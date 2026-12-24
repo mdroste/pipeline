@@ -66,7 +66,7 @@ fn a_long_page_read_stays_inside_the_request_limit_and_keeps_its_newest_pages() 
 #[test]
 fn every_model_call_of_a_turn_makes_room_first() {
     let source = include_str!("drive.rs");
-    let round = &source[source.find("for round in 0..32").unwrap()..];
+    let round = &source[source.find("for round in 0..MODEL_CALLS").unwrap()..];
     let room = round.find("wire::make_room(").unwrap();
     assert!(room < round.find("wire::body(").unwrap());
 }
@@ -292,4 +292,132 @@ fn a_failed_capture_warns_and_leaves_the_turn_alone() {
     };
     assert!(message.contains("A file is over 32 MB"), "{message}");
     assert!(message.contains("refresh the working copy"), "{message}");
+}
+
+/// A streamed Chat Completions reply that calls a tool nobody offered, which
+/// the host refuses without running anything.
+fn calls(ids: &[String]) -> String {
+    let calls: Vec<Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| json!({"index":index,"id":id,"type":"function","function":{"name":"missing","arguments":"{}"}}))
+        .collect();
+    format!(
+        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        json!({"choices":[{"index":0,"delta":{"tool_calls":calls}}]}),
+        json!({"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]})
+    )
+}
+
+fn answer(text: &str) -> String {
+    format!(
+        "{}data: {}\n\ndata: [DONE]\n\n",
+        delta(text),
+        json!({"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]})
+    )
+}
+
+/// The requests of a turn that ends well with these replies.
+async fn run_replies(label: &str, replies: Vec<String>) -> Vec<Value> {
+    let (endpoint, server) =
+        scripted_server(replies.into_iter().map(|reply| ("200 OK", reply)).collect()).await;
+    let mut conn = connection(Provider::Local);
+    conn.endpoint = endpoint;
+    let (store, session, turn) = scripted_turn(label);
+    let (_cancel, receiver) = watch::channel(false);
+    let events = crate::workbench::turn_loop::RecordedEvents::default();
+    let result = Box::pin(drive::run(
+        &wire::client().unwrap(),
+        &conn,
+        &events,
+        &turn,
+        "instructions",
+        "question",
+        &[read_tool()],
+        drive::turn_clock(),
+        receiver,
+    ))
+    .await;
+    if let Err(error) = result {
+        server.abort();
+        panic!("the turn failed: {error}");
+    }
+    // An automation must be able to tell this from a finished answer.
+    let items = store.conversation_snapshot(&session).unwrap().items;
+    let closing = items
+        .iter()
+        .rfind(|item| item.item_kind == "agentMessage")
+        .unwrap();
+    assert_eq!(closing.payload["phase"], "incomplete");
+    server.await.unwrap()
+}
+
+/// Checks the request that had to be the answer: its tools are still declared,
+/// and turned off.
+fn assert_final(request: &Value) {
+    assert_eq!(request["tool_choice"], "none");
+    assert!(request["tools"].is_array());
+    let last = request["messages"].as_array().unwrap().last().unwrap();
+    assert!(last["content"].as_str().unwrap().contains("what remains"));
+}
+
+#[tokio::test]
+async fn a_turn_that_uses_every_model_call_ends_with_an_answer() {
+    let mut replies: Vec<String> = (1..drive::MODEL_CALLS)
+        .map(|round| calls(&[format!("call-{round}")]))
+        .collect();
+    replies.push(answer("Checked 99 tables. Two remain."));
+    let requests = run_replies("model-calls", replies).await;
+    let (last, earlier) = requests.split_last().unwrap();
+    assert_final(last);
+    assert!(earlier.iter().all(|r| r.get("tool_choice").is_none()));
+}
+
+#[tokio::test]
+async fn a_turn_that_uses_every_tool_call_ends_with_an_answer() {
+    // One reply may hold at most 128 calls.
+    let ids: Vec<String> = (0..drive::TOOL_CALLS + 5)
+        .map(|n| format!("call-{n}"))
+        .collect();
+    let mut replies: Vec<String> = ids.chunks(128).map(calls).collect();
+    let rounds = replies.len();
+    replies.push(answer("Stopped there."));
+    let requests = run_replies("tool-calls", replies).await;
+    assert_eq!(requests.len(), rounds + 1);
+    let last = requests.last().unwrap();
+    assert_final(last);
+    // Every call has its result, and those over the limit did not run.
+    let last = last.to_string();
+    assert_eq!(last.matches("tool_call_id").count(), ids.len());
+    assert_eq!(last.matches("did not run").count(), 5);
+}
+
+#[test]
+fn the_last_request_turns_tools_off_for_every_provider() {
+    for provider in PROVIDERS {
+        let conn = connection(provider);
+        let mut messages = read_pages(provider, 1, 1024);
+        let count = messages.len();
+        wire::append_note(provider, &mut messages, "Answer now");
+        let mut body = wire::body(&conn, "instructions", &messages, &[read_tool()]);
+        wire::turn_tools_off(provider, &mut body);
+        assert!(body["tools"].is_array(), "{provider:?}");
+        assert!(body.to_string().contains("Answer now"));
+        match provider {
+            Provider::Anthropic => {
+                assert_eq!(body["tool_choice"], json!({"type":"none"}));
+                assert_eq!(messages.len(), count, "tool results lead their message");
+                assert_eq!(messages[count - 1]["content"][0]["type"], "tool_result");
+            }
+            Provider::Google => {
+                assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "NONE");
+                assert_eq!(messages.len(), count);
+            }
+            Provider::OpenAi | Provider::Local => assert_eq!(body["tool_choice"], "none"),
+        }
+        let mut plain = wire::body(&conn, "instructions", &messages, &[]);
+        let before = plain.clone();
+        wire::turn_tools_off(provider, &mut plain);
+        assert_eq!(plain, before, "{provider:?} has no tools to turn off");
+    }
 }

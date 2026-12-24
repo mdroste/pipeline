@@ -826,3 +826,81 @@ fn incomplete_extraction_cannot_restart_but_an_input_free_review_can() {
         DOCUMENT_TEXT_PATH
     );
 }
+
+#[test]
+fn a_failed_run_keeps_why_it_failed_how_long_it_took_and_its_log() {
+    let temp = tempfile::tempdir().unwrap();
+    let saved = |document: bool| {
+        let id = format!("abc_run-{document}");
+        let mut writer = RunWriter::create_in(temp.path(), &id).unwrap();
+        if document {
+            writer
+                .add_text(DOCUMENT_TEXT_PATH, "Document", "document", "body")
+                .unwrap();
+        }
+        let dir = writer.dir().to_path_buf();
+        fs::create_dir_all(dir.join("logs")).unwrap();
+        fs::write(dir.join("logs/run.log"), "[12:00:00] [warn] slow answer").unwrap();
+        drop(writer); // what an error from the run does
+        dir
+    };
+    let manifest = |dir: &Path| -> RunManifest {
+        serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap()
+    };
+    let took = std::time::Duration::from_secs(125);
+
+    let dir = saved(true);
+    close_stopped_run_dir(&dir, "The document does not fit Paper Review.", took).unwrap();
+    let closed = manifest(&dir);
+    assert_eq!(closed.status, "failed");
+    assert_eq!(closed.duration_secs, 125);
+    let logs = |manifest: &RunManifest| {
+        let entries = manifest.artifacts.iter();
+        entries.filter(|a| a.rel_path == "logs/run.log").count()
+    };
+    assert_eq!(logs(&closed), 1);
+    assert!(run_has_resume_files(&dir, &closed));
+    let report = fs::read_to_string(dir.join("report.json")).unwrap();
+    let report: crate::models::PipelineReport = serde_json::from_str(&report).unwrap();
+    assert_eq!(
+        report.failed_steps[0].error,
+        "The document does not fit Paper Review."
+    );
+
+    // With a report, the record is final.
+    close_stopped_run_dir(&dir, "Something later", std::time::Duration::ZERO).unwrap();
+    assert_eq!(manifest(&dir).duration_secs, 125);
+    assert_eq!(manifest(&dir).failure, closed.failure);
+
+    // Nothing to resume, and still a record of what happened.
+    let dir = saved(false);
+    close_stopped_run_dir(&dir, "The appendix can't be read.", took).unwrap();
+    let closed = manifest(&dir);
+    assert_eq!(
+        closed.failure.as_deref(),
+        Some("The appendix can't be read.")
+    );
+    assert_eq!(logs(&closed), 1);
+    assert!(!run_has_resume_files(&dir, &closed));
+}
+
+#[test]
+fn a_crashed_run_keeps_its_log() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(temp.path(), "abc_crash").unwrap();
+    writer
+        .add_text(DOCUMENT_TEXT_PATH, "Document", "document", "body")
+        .unwrap();
+    let dir = writer.dir().to_path_buf();
+    fs::create_dir_all(dir.join("logs")).unwrap();
+    fs::write(dir.join("logs/run.log"), "[12:00:00] [info] reading").unwrap();
+    std::mem::forget(writer);
+    let mut manifest: RunManifest =
+        serde_json::from_str(&fs::read_to_string(dir.join("manifest.json")).unwrap()).unwrap();
+    recover_resumable_run_dir(&dir, &mut manifest).unwrap();
+    assert_eq!(manifest.status, "interrupted");
+    assert!(manifest
+        .artifacts
+        .iter()
+        .any(|artifact| artifact.rel_path == "logs/run.log"));
+}

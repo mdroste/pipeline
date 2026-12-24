@@ -32,9 +32,15 @@ SELECT w.id, w.name, w.root, w.missing_root_at, w.updated_at,
      AND json_extract(t.body_json, '$.status') NOT IN ('completed', 'rejected')
    ORDER BY (json_extract(t.body_json, '$.status') = 'deferred'), t.updated_at DESC, t.id LIMIT 1),
   (SELECT count(*) FROM research_notes n WHERE n.workspace_id = w.id AND n.state = 'proposed'),
-  (SELECT count(*) FROM project_records a WHERE a.workspace_id = w.id AND a.kind = 'application'
+  -- Each of a project's further folders keeps its edits under its own id.
+  (SELECT count(*) FROM project_records a WHERE a.kind = 'application'
+     AND a.workspace_id IN (SELECT f.id FROM workspaces f WHERE f.id = w.id OR (f.parent_id = w.id AND f.archived_at IS NULL))
      AND json_extract(a.body_json, '$.state') IN ('applying', 'recovery_required')),
-  json_extract(h.body_json, '$.submission')
+  json_extract(h.body_json, '$.submission'),
+  (SELECT a.workspace_id FROM project_records a WHERE a.kind = 'application'
+     AND a.workspace_id IN (SELECT f.id FROM workspaces f WHERE f.id = w.id OR (f.parent_id = w.id AND f.archived_at IS NULL))
+     AND json_extract(a.body_json, '$.state') IN ('applying', 'recovery_required')
+   ORDER BY a.updated_at DESC, a.id LIMIT 1)
 FROM workspaces w
 LEFT JOIN project_records h ON h.workspace_id = w.id AND h.kind = 'home' AND h.id = 'home_' || w.id
 WHERE w.archived_at IS NULL AND w.parent_id IS NULL AND w.id > ?2

@@ -19,6 +19,7 @@ import { appEvents } from "../lib/appEvents";
 const mocks = vi.hoisted(() => ({
   listConversationFiles: vi.fn(),
   previewConversationFile: vi.fn(),
+  statConversationFiles: vi.fn(),
   saveConversationFile: vi.fn(),
   runArtifact: vi.fn(),
   artifactRunStatus: vi.fn(),
@@ -76,6 +77,7 @@ const snapshot: ConversationSnapshot = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.artifactRunStatus.mockResolvedValue(null);
+  mocks.statConversationFiles.mockResolvedValue([]);
   localStorage.clear();
   Element.prototype.scrollIntoView = vi.fn();
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -356,4 +358,58 @@ it("clears a failed file-list load once a later load succeeds", async () => {
     await screen.findByRole("treeitem", { name: "estimate.do" }),
   ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("shows the new version of an open file once the assistant rewrites it", async () => {
+  let version = 1;
+  const text = () => `color = "version ${version}"`;
+  mocks.listConversationFiles.mockImplementation(async () => ({
+    scopeRoot: "/private/conversation",
+    listing: {
+      directory: "",
+      stamp: `folder-${version}`,
+      entries: ["plot.py", ...(version > 1 ? ["table.csv"] : [])].map(
+        (name) => ({ name, path: name, kind: "file" }),
+      ),
+      truncated: false,
+    },
+  }));
+  mocks.previewConversationFile.mockImplementation(
+    async (_session: string, path: string) => ({
+      path,
+      text: text(),
+      mime: "text/plain",
+      scopeRoot: "/private/conversation",
+      hash: `hash-${version}`,
+      stamp: `file-${version}`,
+      editable: true,
+    }),
+  );
+  mocks.statConversationFiles.mockImplementation(
+    async (_session: string, paths: string[]) =>
+      paths.map((path) => ({
+        path,
+        kind: path ? "file" : "folder",
+        stamp: path ? `file-${version}` : `folder-${version}`,
+        size: 1,
+        modifiedMs: version,
+        unavailable: null,
+      })),
+  );
+  render(
+    <ConversationArtifacts
+      snapshot={snapshot}
+      active={false}
+      initial={{ path: "plot.py" }}
+      onClose={vi.fn()}
+    />,
+  );
+  const shown = () =>
+    EditorView.findFromDOM(
+      screen.getByRole("textbox", { name: "Source editor: plot.py" }),
+    )!.state.doc.toString();
+  await waitFor(() => expect(shown()).toBe('color = "version 1"'));
+  version = 2;
+  fireEvent.focus(window);
+  await waitFor(() => expect(shown()).toBe('color = "version 2"'));
 });

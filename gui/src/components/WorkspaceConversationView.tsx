@@ -51,6 +51,7 @@ import {
 } from "./workspace/PendingApprovals";
 import { MessageIcon } from "./workspace/MessageIcons";
 import { handleComposerKey } from "./workspace/composerKeys";
+import { holdsOnlyPicture, PICTURE_PASTED } from "./workspace/pastedPicture";
 import useQueuedMessages, {
   type QueueOptions,
 } from "../hooks/workspace/useQueuedMessages";
@@ -71,7 +72,7 @@ import { FileNavigationContext } from "./file-workspace/FileNavigation";
 import { appEvents } from "../lib/appEvents";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import type { FileLocation } from "../lib/fileLinks";
-import { turnFailures } from "../lib/workspaceTurnLabels";
+import { newestTurn, turnFailures } from "../lib/workspaceTurnLabels";
 import type { MutableRefObject, ReactNode, RefObject } from "react";
 import {
   TranscriptMessage,
@@ -158,6 +159,8 @@ interface Props {
   /** Sends a prompt again, after a failure. */
   onRetry?: (text: string) => void;
   onStop: () => void;
+  /** A queued message is going out, so there is no response to stop yet. */
+  starting?: boolean;
   stopping?: boolean;
   /** Messages written while a response runs wait in this queue. */
   queue?: QueueOptions;
@@ -220,6 +223,7 @@ export default function WorkspaceConversationView({
   onRetry,
   onStop: stopMessage,
   stopping = false,
+  starting = false,
   queue,
   onNewConversation,
   onLatest,
@@ -295,13 +299,16 @@ export default function WorkspaceConversationView({
           snapshot?.items ?? [],
           snapshot?.turns ?? [],
           !snapshot?.olderCursor,
-          snapshot?.workspace?.root ? [snapshot.workspace.root] : [],
+          [snapshot?.folder?.root, snapshot?.workspace?.root].filter(
+            (root): root is string => Boolean(root),
+          ),
         ),
       ),
     [
       snapshot?.items,
       snapshot?.turns,
       snapshot?.olderCursor,
+      snapshot?.folder?.root,
       snapshot?.workspace?.root,
     ],
   );
@@ -325,8 +332,13 @@ export default function WorkspaceConversationView({
     ? (text: string) => appendToDraft(quotedReply(text))
     : undefined;
   // Stable identities for every message, so typing re-renders none of them.
-  const writer = useRef({ quote, appendToDraft });
-  writer.current = { quote, appendToDraft };
+  const writer = useRef({ quote, appendToDraft, draft, sessionId: "" });
+  writer.current = {
+    quote,
+    appendToDraft,
+    draft,
+    sessionId: snapshot?.session.id ?? "",
+  };
   const quoteMessage = useCallback(
     (text: string) => writer.current.quote?.(text),
     [],
@@ -355,13 +367,13 @@ export default function WorkspaceConversationView({
     ? [...renderedItems].reverse().find((item) => fromResearcher(item))
     : undefined;
   const lastPromptText = lastPrompt ? payloadText(lastPrompt) : "";
-  const newestTurn = snapshot?.turns?.[0];
+  const lastTurn = newestTurn(snapshot?.turns);
   const promptOf = (turnId: string) =>
     renderedItems.find(
       (item) => item.turnId === turnId && fromResearcher(item),
     );
   const retryFor = (turnId: string) => {
-    if (!onRetry || !idle || turnId !== newestTurn?.id) return undefined;
+    if (!onRetry || !idle || turnId !== lastTurn?.id) return undefined;
     if (secondKinds.has(turnId)) return undefined;
     const prompt = promptOf(turnId);
     const text = prompt && payloadText(prompt);
@@ -386,7 +398,9 @@ export default function WorkspaceConversationView({
       ? addressMatches(addressing.partial, choices)
       : [];
   const suggested = Math.min(addressIndex, suggestions.length - 1);
+  const [picturePasted, setPicturePasted] = useState(false);
   const editDraft = (next: string) => {
+    setPicturePasted(false);
     if (!next.startsWith("@")) setAddressClosed(false);
     // A typed name addresses the second model only once one is chosen:
     // choosing a model is a setting, and is always an explicit pick.
@@ -416,6 +430,7 @@ export default function WorkspaceConversationView({
     sessionId: snapshot?.session.id,
     busy: active || submitting,
     turns: snapshot?.turns ?? [],
+    items: snapshot?.items ?? [],
     options: queue && {
       ...queue,
       // The queue holds messages for the conversation's own model.
@@ -428,9 +443,15 @@ export default function WorkspaceConversationView({
   const queueDraft = async () => {
     const text = draft.trim();
     if (!text) return;
+    const { sessionId } = writer.current;
     setQueueing(true);
     try {
-      if (await queued.enqueue(text)) onDraft("");
+      if (!(await queued.enqueue(text))) return;
+      // Keep what was typed while the message was being saved.
+      const now = writer.current;
+      if (now.sessionId !== sessionId || now.draft === draft) onDraft("");
+      else if (now.draft.startsWith(draft))
+        onDraft(now.draft.slice(draft.length).trimStart());
     } finally {
       setQueueing(false);
     }
@@ -521,11 +542,11 @@ export default function WorkspaceConversationView({
     revealApprovals(approvals.current);
     setReviewRequested(false);
   }, [reviewRequested, showApprovals]);
-  const failureText = newestTurn
-    ? ((failures.atEnd?.turnId === newestTurn.id
+  const failureText = lastTurn
+    ? ((failures.atEnd?.turnId === lastTurn.id
         ? failures.atEnd.text
         : [...failures.afterItem.values()].find(
-            (failure) => failure.turnId === newestTurn.id,
+            (failure) => failure.turnId === lastTurn.id,
           )?.text) ?? null)
     : null;
   const empty =
@@ -764,7 +785,11 @@ export default function WorkspaceConversationView({
                   <MessageMenuItems
                     target={messageMenu.target}
                     quote={quote}
-                    stop={active ? { run: onStop, stopping } : undefined}
+                    stop={
+                      active && !starting
+                        ? { run: onStop, stopping }
+                        : undefined
+                    }
                   />
                 )}
               </ContextMenu>
@@ -808,7 +833,7 @@ export default function WorkspaceConversationView({
       )}
       <ConversationNotices
         background={background}
-        notice={notice}
+        notice={picturePasted ? PICTURE_PASTED : notice}
         warnings={warnings}
         error={error}
         onDismissError={onDismissError}
@@ -820,13 +845,18 @@ export default function WorkspaceConversationView({
             added={queued.added}
             name={firstName}
             busy={active || submitting}
-            held={queued.held}
             working={queued.working}
             sendable={queued.sendable}
-            automatic={queued.automatic}
             onEdit={(row) => {
+              const { sessionId } = writer.current;
               void queued.cancel(row).then((removed) => {
-                if (removed) appendToDraft(row.request.text);
+                if (!removed) return;
+                const now = writer.current;
+                const append =
+                  now.sessionId === sessionId
+                    ? now.appendToDraft
+                    : appendToDraft;
+                append(row.request.text);
               });
             }}
             onCancel={(row) => void queued.cancel(row)}
@@ -873,6 +903,11 @@ export default function WorkspaceConversationView({
               disabled={Boolean(onNewConversation)}
               readOnly={!canEditDraft}
               onChange={(event) => editDraft(event.target.value)}
+              onPaste={(event) =>
+                setPicturePasted(
+                  canWrite && holdsOnlyPicture(event.clipboardData),
+                )
+              }
               onFocus={() => setFieldFocused(true)}
               onBlur={() => setFieldFocused(false)}
               onCompositionStart={() => {
@@ -905,7 +940,9 @@ export default function WorkspaceConversationView({
                       : undefined,
                   // An open inspector takes Escape first.
                   onStop:
-                    active && !stopping && !inspectorOpen ? onStop : undefined,
+                    active && !starting && !stopping && !inspectorOpen
+                      ? onStop
+                      : undefined,
                   onRecall:
                     canWrite && !draft && lastPromptText
                       ? () => editPrompt(lastPromptText)
@@ -944,30 +981,34 @@ export default function WorkspaceConversationView({
               {/* One control in one place: Send when idle, Stop while working. */}
               <Tooltip
                 label={
-                  active
-                    ? canQueue
-                      ? `Stop the response (Esc). ${shortcut} queues your next message.`
-                      : "Stop the response (Esc)"
-                    : `Send · ${shortcut}. Shift+Enter adds a line.`
+                  starting
+                    ? "Sending…"
+                    : active
+                      ? canQueue
+                        ? `Stop the response (Esc). ${shortcut} queues your next message.`
+                        : "Stop the response (Esc)"
+                      : `Send · ${shortcut}. Shift+Enter adds a line.`
                 }
               >
                 <button
                   type="button"
-                  disabled={active ? stopping : disabled || !draft.trim()}
+                  disabled={
+                    active ? starting || stopping : disabled || !draft.trim()
+                  }
                   onClick={() => (active ? onStop() : onSend())}
                   className="workspace-send-button"
                   aria-label={
-                    active
+                    active && !starting
                       ? stopping
                         ? "Stopping…"
                         : "Stop response"
-                      : submitting
+                      : starting || submitting
                         ? "Sending…"
                         : "Send"
                   }
                 >
                   <Icon
-                    name={active ? "stop" : "arrow-up"}
+                    name={active && !starting ? "stop" : "arrow-up"}
                     className="h-3.5 w-3.5"
                   />
                 </button>

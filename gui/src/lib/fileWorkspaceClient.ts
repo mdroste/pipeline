@@ -3,6 +3,7 @@ import type { ArtifactContent } from "./artifactTypes";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { studioClient } from "./studioClient";
 import type { FileKind } from "./fileKinds";
+import { textBase64 } from "./textBase64";
 export interface FilePreview {
   path: string;
   hash: string;
@@ -136,6 +137,8 @@ export interface FileAdapter {
   /** Bytes inline, for images embedded in rendered Markdown. */
   readInline?: (path: string) => Promise<FilePreview>;
   save?: (file: FilePreview, text: string) => Promise<string>;
+  /** Save text as a new file, and return its hash. Fails if the path is taken. */
+  saveNew?: (path: string, text: string) => Promise<string>;
   reveal?: (path: string) => Promise<void>;
   external?: (path: string) => Promise<void>;
   openCopyWith?: (path: string) => Promise<void>;
@@ -278,6 +281,15 @@ export function workspaceFileAdapter(scope: WorkspaceFileScope): FileAdapter {
                 path: file.path,
                 expectedHash: file.hash,
                 content,
+              })
+            ).hash,
+          saveNew: async (path: string, content: string) =>
+            (
+              await studioClient.mutate(workspaceId, {
+                action: "createFile",
+                checkpointId,
+                path,
+                base64: textBase64(content),
               })
             ).hash,
           external: (path: string) =>

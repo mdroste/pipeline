@@ -72,10 +72,7 @@ pub(in crate::commands) fn assemble_report(
     }
     if let Some(writer) = run_writer.as_mut() {
         for warning in writer.capture_qualified_evidence(&mut products, &roots) {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!("WARNING: {warning}") }),
-            );
+            crate::pipeline::logging::emit(app, format!("WARNING: {warning}"));
         }
     }
     crate::pipeline::analyzers::quotes::verify_run(

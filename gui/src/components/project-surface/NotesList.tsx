@@ -65,9 +65,19 @@ export function NoteCard({
     if (selected) setExpanded(true);
   }, [selected]);
   const [body, setBody] = useState(note.body);
+  // The text the edit began from. Another window or computer can save the note
+  // meanwhile, and this list then shows the newer text.
+  const [basis, setBasis] = useState(note.body);
+  const [changed, setChanged] = useState(false);
   const [saving, setSaving] = useState(false);
   const saveBody = async () => {
     if (saving || !body.trim()) return;
+    if (note.body !== basis) {
+      // Shown first. Saving again replaces a text the researcher has seen.
+      setBasis(note.body);
+      setChanged(true);
+      return;
+    }
     setSaving(true);
     await run(async () => {
       await researchClient.updateNote({
@@ -93,6 +103,8 @@ export function NoteCard({
     if (editing) return;
     setExpanded(true);
     setBody(note.body);
+    setBasis(note.body);
+    setChanged(false);
     setEditing(true);
   };
   const inBrief = brief.includes(note.id) || note.pinned;
@@ -116,6 +128,9 @@ export function NoteCard({
         },
       });
     });
+  const earlier = (data.noteHistory ?? []).filter(
+    (item) => item.noteId === note.id && item.details.previous,
+  );
   const hidden = excluded.includes(note.id);
   const setHidden = (checked: boolean) =>
     void saveSettings({
@@ -202,6 +217,16 @@ export function NoteCard({
                   autoFocus
                 />
               </label>
+              {changed && (
+                <Notice
+                  tone="warning"
+                  role="alert"
+                  title="This note changed while you were editing it."
+                >
+                  <p className="whitespace-pre-wrap">{note.body}</p>
+                  <p>Choose Save changes again to replace this text.</p>
+                </Notice>
+              )}
               <div className="flex gap-2">
                 <button
                   className="ui-button ui-button--primary"
@@ -221,6 +246,19 @@ export function NoteCard({
             </form>
           ) : (
             <p className="my-2 whitespace-pre-wrap text-sm">{note.body}</p>
+          )}
+          {earlier.length > 0 && (
+            <details className={`my-2 ${muted}`}>
+              <summary className="cursor-pointer">Earlier wording</summary>
+              {earlier.map((item, index) => (
+                <div key={index} className="mt-2">
+                  <p>{formatDate(item.createdAt)}</p>
+                  <p className="whitespace-pre-wrap text-ink">
+                    {item.details.previous!.body}
+                  </p>
+                </div>
+              ))}
+            </details>
           )}
           {proposed && (
             <div className="flex gap-2">
@@ -494,28 +532,6 @@ export default function NotesList(props: NotesListProps) {
       <ContextMenu menu={noteMenu} label="Note actions">
         {noteMenu.target && <NoteMenuItems actions={noteMenu.target} />}
       </ContextMenu>
-      {data.noteHistory?.length ? (
-        <details className={`rounded-ui-md border border-line p-3 ${muted}`}>
-          <summary className="cursor-pointer">
-            Earlier wording of edited notes
-          </summary>
-          {data.noteHistory.map((item, index) => (
-            <div key={`${item.noteId}-${index}`} className="mt-3">
-              <p>{formatDate(item.createdAt)}</p>
-              {item.details.previous ? (
-                <p className="whitespace-pre-wrap text-ink">
-                  {item.details.previous.body}
-                </p>
-              ) : (
-                <p>
-                  Only the note’s settings changed; the earlier text was not
-                  kept.
-                </p>
-              )}
-            </div>
-          ))}
-        </details>
-      ) : null}
     </section>
   );
 }

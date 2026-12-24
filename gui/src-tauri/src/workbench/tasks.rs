@@ -1,4 +1,5 @@
 //! Workspace-owned task binding and turn inspection. Database calls use runtime::run_store.
+use super::project::conversation_copy;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,13 @@ pub struct TaskBinding {
     pub preset_id: Option<String>,
     #[serde(skip)]
     pub access: Option<String>,
+    /// See `reach`.
+    #[serde(skip)]
+    pub reach: Option<Vec<String>>,
+    /// Set for an automation's first use of its conversation. Whatever was said
+    /// there since it was set up comes before it, as for any later message.
+    #[serde(skip)]
+    pub follows: bool,
 }
 fn error(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Task conversation", e)
@@ -73,6 +81,33 @@ pub(super) fn access(effective: &super::research::EffectiveHarness) -> String {
     value["capabilities"]["browser"] = json!(false);
     super::desk::hash(value.to_string().as_bytes())
 }
+/// What the project lets a conversation do that `access` doesn't cover: read its
+/// other folders and its datasets' contents, and change files when none is
+/// locked. `access` is saved as one hash; this is a list, so that more can be
+/// told from less.
+fn reach(
+    store: &Store,
+    effective: &super::research::EffectiveHarness,
+) -> WorkbenchResult<Vec<String>> {
+    let folders = effective.readable_folders.iter();
+    let mut reach: Vec<String> = folders.map(|root| format!("folder:{root}")).collect();
+    if let Some(workspace) = &effective.workspace_id {
+        let policy = super::data::policy(store, workspace)?;
+        for (allowed, name) in [
+            (policy.dictionary, "data:dictionary"),
+            (policy.summaries, "data:summaries"),
+            (policy.assistant_rows, "data:rows"),
+        ] {
+            if allowed {
+                reach.push(name.into());
+            }
+        }
+        if super::project::agent_locks::list(store, workspace)?.is_empty() {
+            reach.push("files:unlocked".into());
+        }
+    }
+    Ok(reach)
+}
 pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
     let snapshot = store.session_snapshot(session)?;
     if snapshot.session.archived_at.is_some()
@@ -83,15 +118,20 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
     {
         return Err(WorkbenchError::invalid("Task conversation is archived"));
     }
-    let effective = super::research::resolve_harness(store, session)?;
+    let effective = super::research::resolve_automation_harness(store, session)?;
+    // The project's own folder, never a review copy's address: a copy ends when
+    // its edits are accepted, and the next turn gets another.
+    let root = conversation_copy::home_root(store, session)?;
     Ok(TaskBinding {
         session_id: session.into(),
         workspace_id: snapshot.session.workspace_id,
         cursor: cursor(store, session)?,
         access: Some(access(&effective)),
+        reach: Some(reach(store, &effective)?),
         harness_fingerprint: effective.fingerprint,
         permission_profile: Some(effective.permission_profile),
         preset_id: Some(effective.preset.id),
+        follows: false,
         connection_id: Some(
             crate::connections::ConnectionId::from_runtime(
                 snapshot
@@ -103,11 +143,48 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
             )
             .map_err(WorkbenchError::invalid)?,
         ),
-        root_identity: super::store::root_identity(&store.runtime_root(session)?)?,
-        runtime_root: store.runtime_root(session)?.to_string_lossy().into_owned(),
+        root_identity: super::store::root_identity(&root)?,
+        runtime_root: root.to_string_lossy().into_owned(),
     })
 }
-/// The connection, project, folder, cursor and harness a step was prepared for.
+/// Whether an automation saved with this folder still belongs to the one the
+/// conversation works in. Earlier versions saved the address of the review copy
+/// the conversation had at the time; that is a copy of the same folder.
+pub(crate) fn same_folder(
+    store: &Store,
+    root: &str,
+    identity: &str,
+    actual: &TaskBinding,
+) -> WorkbenchResult<bool> {
+    Ok(
+        (actual.runtime_root == root && actual.root_identity == identity)
+            || conversation_copy::was_copy(store, &actual.session_id, root)?,
+    )
+}
+/// Whether a conversation still has the access a step was prepared with.
+/// Research context, such as notes and the current manuscript, moves with
+/// ordinary project activity and app updates, so it isn't compared. A binding
+/// saved without its access has only the whole harness to hold it to. One that
+/// can read less than before, such as while a folder's disk is away, is fine.
+fn same_access(expected: &TaskBinding, actual: &TaskBinding) -> bool {
+    if expected.access.is_none() {
+        return actual.harness_fingerprint == expected.harness_fingerprint;
+    }
+    actual.access == expected.access
+        && actual.permission_profile == expected.permission_profile
+        && actual.preset_id == expected.preset_id
+        && expected.reach.as_ref().is_none_or(|known| {
+            let mut now = actual.reach.iter().flatten();
+            now.all(|item| known.contains(item))
+        })
+}
+/// Whether the conversation is where a step expects it.
+fn in_turn(expected: &TaskBinding, actual: &TaskBinding) -> bool {
+    let latest = actual.cursor.rsplit_once(':');
+    compatible_cursor(&expected.cursor, &actual.cursor)
+        || (expected.follows && latest.is_none_or(|(_, state)| ended(state)))
+}
+/// The connection, project, folder, cursor and access a step was prepared for.
 /// Delivery stops here: it never touches the composer, so a draft can't affect it.
 pub fn validate_context(store: &Store, expected: &TaskBinding) -> WorkbenchResult<()> {
     let actual = binding(store, &expected.session_id)?;
@@ -116,15 +193,65 @@ pub fn validate_context(store: &Store, expected: &TaskBinding) -> WorkbenchResul
             "This automation's connection is missing or changed. Choose Use current conversation context before continuing.",
         ));
     }
-    if actual.root_identity != expected.root_identity
-        || !compatible_cursor(&expected.cursor, &actual.cursor)
+    if !same_folder(
+        store,
+        &expected.runtime_root,
+        &expected.root_identity,
+        &actual,
+    )? || !in_turn(expected, &actual)
         || actual.workspace_id != expected.workspace_id
-        || actual.runtime_root != expected.runtime_root
-        || actual.harness_fingerprint != expected.harness_fingerprint
+        || !same_access(expected, &actual)
     {
         return Err(WorkbenchError::conflict("The conversation, project, or research settings changed. Review the new context before continuing the automation."));
     }
     Ok(())
+}
+/// Where a conversation holds the file at `path` now, and the path from there.
+/// `saved` is the folder and identity an automation remembers, which must still
+/// be the conversation's. The path may be a full one inside that folder.
+pub(crate) fn working_folder(
+    store: &Store,
+    session: &str,
+    saved: (&str, &str),
+    path: &str,
+    starting: bool,
+) -> WorkbenchResult<(String, String, String)> {
+    let actual = binding(store, session)?;
+    if !same_folder(store, saved.0, saved.1, &actual)? {
+        return Err(WorkbenchError::conflict(
+            "The conversation's folder is not the one this automation was prepared for. Choose Use current conversation context, then retry.",
+        ));
+    }
+    if starting {
+        // A response running there has already brought the copy up to date.
+        let scope = super::runtime::TurnScope::Conversation(session.into());
+        if let Some(_hold) = super::runtime::hold_turns(scope) {
+            conversation_copy::refresh(store, session)?;
+        }
+    }
+    let home = std::path::Path::new(&actual.runtime_root);
+    let path = inside(home, path).unwrap_or_else(|| path.to_owned());
+    let root = conversation_copy::folder_of(store, session, &path)?;
+    Ok((
+        root.to_string_lossy().into_owned(),
+        super::store::root_identity(&root)?,
+        path,
+    ))
+}
+/// A full path as one from `folder`, or `None` when it isn't inside.
+pub(crate) fn inside(folder: &std::path::Path, path: &str) -> Option<String> {
+    let path = std::path::Path::new(path);
+    if !path.is_absolute() {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    let relative = path.strip_prefix(folder.canonicalize().ok()?).ok()?;
+    let relative = relative.to_string_lossy().replace('\\', "/");
+    Some(if relative.is_empty() {
+        ".".into()
+    } else {
+        relative
+    })
 }
 pub fn validate_binding(store: &Store, expected: &TaskBinding) -> WorkbenchResult<()> {
     validate_context(store, expected)?;
@@ -155,6 +282,8 @@ struct TurnReply {
     truncated: bool,
     /// The answer itself is over the limit, so no step may use it as complete.
     too_long: bool,
+    /// The assistant had to stop at a limit, and says what remains.
+    cut_off: bool,
 }
 fn submitted_turn(
     store: &Store,
@@ -285,6 +414,9 @@ fn read_outcome(
     if reply.too_long {
         value["replyTooLong"] = json!(true);
     }
+    if reply.cut_off && state == "completed" {
+        value["cutOff"] = json!(true);
+    }
     if let Some(code) = failure.as_deref().and_then(turn_error_code) {
         value["errorCode"] = json!(code);
     }
@@ -329,10 +461,13 @@ fn reply_items(c: &rusqlite::Connection, turn: &str) -> WorkbenchResult<(Vec<Str
 /// not repeated in `text`, and an answer over the limit is reported, never cut.
 fn turn_text(items: Vec<String>) -> WorkbenchResult<TurnReply> {
     let mut messages = Vec::new();
+    let mut cut_off = false;
     for item in items {
         let v: Value = serde_json::from_str(&item).map_err(error)?;
         if let Some(s) = v.get("text").and_then(Value::as_str) {
-            let last = v.get("phase").and_then(Value::as_str) == Some("final_answer");
+            let phase = v.get("phase").and_then(Value::as_str);
+            let last = phase == Some("final_answer");
+            cut_off |= phase == Some("incomplete");
             messages.push((s.to_string(), last));
         }
     }
@@ -376,6 +511,7 @@ fn turn_text(items: Vec<String>) -> WorkbenchResult<TurnReply> {
         final_text: final_text.filter(|_| !too_long),
         truncated,
         too_long,
+        cut_off,
     })
 }
 
@@ -440,6 +576,18 @@ pub fn returned_context(
     Ok(result)
 }
 
+/// The access an earlier version saved for a conversation that had no review
+/// copy yet. Its occurrences now get one, so such a schedule may go on.
+fn access_without_copy(
+    store: &Store,
+    session: &super::store::WorkbenchSession,
+) -> WorkbenchResult<String> {
+    let mut overrides = session.overrides.clone();
+    conversation_copy::without_copy(&mut overrides, None);
+    let effective = super::research::resolve_harness_as(store, &session.id, &overrides)?;
+    Ok(access(&effective))
+}
+
 /// Each recurring occurrence has a new conversation. Both mutations have stable
 /// operation identities, so a crash between them never creates a second session.
 pub fn occurrence_session(
@@ -460,16 +608,16 @@ pub fn occurrence_session(
     // has to match. A schedule saved before this identity was recorded has
     // nothing else to hold its permissions to until it is refreshed.
     let same_authority = if source.access.is_some() {
-        current.permission_profile == source.permission_profile
-            && current.preset_id == source.preset_id
-            && current.access == source.access
+        current.preset_id == source.preset_id
+            && (current.permission_profile == source.permission_profile
+                && current.access == source.access
+                || source.access == Some(access_without_copy(store, &original.session)?))
     } else {
         current.harness_fingerprint == source.harness_fingerprint
     };
-    if current.root_identity != source.root_identity
+    if !same_folder(store, &source.runtime_root, &source.root_identity, &current)?
         || !same_authority
         || current.workspace_id != source.workspace_id
-        || current.runtime_root != source.runtime_root
     {
         return Err(WorkbenchError::conflict(
             "This schedule's project, folder or conversation permissions changed. Choose Use current conversation settings in Schedules, or prepare a new schedule.",
@@ -506,13 +654,16 @@ pub fn occurrence_session(
         )
         .map_err(error)?;
     if !configured {
+        // Each occurrence keeps its edits in a review copy of its own.
+        let mut overrides = original.session.overrides;
+        conversation_copy::without_copy(&mut overrides, None);
         store.update_session(super::store::UpdateSessionRequest {
             session_id: session.id.clone(),
             expected_revision: session.revision,
             operation_id: configure_op,
             title: None,
             draft: None,
-            overrides: Some(original.session.overrides),
+            overrides: Some(overrides),
             archived: None,
             preset_id: original.session.preset_id,
             paper_id: original.session.paper_id,
@@ -542,6 +693,8 @@ pub fn archive_occurrence(store: &Store, session: &str) -> WorkbenchResult<()> {
     if snapshot.archived_at.is_some() || continued {
         return Ok(());
     }
+    conversation_copy::give_back_unchanged(store, session);
+    let snapshot = store.session_snapshot(session)?.session;
     store.update_session(super::store::UpdateSessionRequest {
         session_id: session.into(),
         expected_revision: snapshot.revision,
@@ -657,8 +810,12 @@ pub fn with_delivery_context(
         && next.preset_id == expected.preset_id
         && next.connection_id == expected.connection_id
         && next.workspace_id == expected.workspace_id
-        && next.root_identity == expected.root_identity
-        && next.runtime_root == expected.runtime_root
+        && same_folder(
+            store,
+            &expected.runtime_root,
+            &expected.root_identity,
+            &next,
+        )?
         && compatible_cursor(&expected.cursor, &next.cursor)
     {
         delivered["harnessFingerprint"] = json!(next.harness_fingerprint);

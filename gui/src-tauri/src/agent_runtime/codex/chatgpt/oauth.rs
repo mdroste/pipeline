@@ -23,7 +23,8 @@ const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const MAX_REPLY: usize = 256 * 1024;
 const DEADLINE: Duration = Duration::from_secs(30);
-const UNREACHABLE: &str = "Pipeline couldn't reach ChatGPT. Check your connection and try again.";
+pub(crate) const UNREACHABLE: &str =
+    "Pipeline couldn't reach ChatGPT. Check your connection and try again.";
 
 /// Why a request to the sign-in service failed.
 #[derive(Debug, Clone, PartialEq, Eq)]

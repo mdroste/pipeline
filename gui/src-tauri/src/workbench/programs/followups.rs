@@ -1,4 +1,11 @@
-//! Explicit one-turn queue. No automatic transport on reconnect or process startup.
+//! A conversation's queue of messages. Rows never send themselves: the
+//! researcher chooses Send now, or `runtime::queued` sends one written in the
+//! message box when its response completes. Nothing goes out on reconnect or
+//! process startup.
+//!
+//! A queued message is a typed message that waited. It goes to the project and
+//! connection it was written for, whatever else changed meanwhile. The context
+//! saved with it is only what Review current context compares.
 use super::*;
 use crate::workbench::{research, runtime as host, tasks};
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,7 +68,7 @@ pub fn review_context(
         None
     };
     let snapshot = store.session_snapshot(session)?;
-    let effective = research::resolve_harness(store, session)?;
+    let effective = research::resolve_automation_harness(store, session)?;
     if effective.fingerprint != request.binding.harness_fingerprint {
         return Err(WorkbenchError::conflict(
             "The research settings changed during review; review the context again",
@@ -116,6 +123,13 @@ pub fn refresh_context(
     }
     list(store, session)
 }
+/// The row a queue operation creates, so a retried one finds it again.
+pub fn row_id(session: &str, operation: &str) -> String {
+    format!(
+        "followup_{}",
+        desk::hash(format!("{session}:{operation}").as_bytes())
+    )
+}
 pub fn enqueue(
     store: &Store,
     session: &str,
@@ -137,10 +151,7 @@ pub fn enqueue(
         turn_budget: 1,
     };
     let body = serde_json::to_string(&request).map_err(err)?;
-    let id = format!(
-        "followup_{}",
-        desk::hash(format!("{session}:{operation}").as_bytes())
-    );
+    let id = row_id(session, operation);
     let scope = desk::hash(body.as_bytes());
     let c = store.connection()?;
     if let Some(old) = c
@@ -178,14 +189,14 @@ pub fn list_history(store: &Store, session: &str, history_offset: u32) -> Workbe
     store.session_snapshot(session)?;
     settle_terminal(store, session)?;
     let c = store.connection()?;
-    let mut q=c.prepare("SELECT id,position,revision,request_json,state,scope_hash,result_json FROM research_followups
+    let mut q=c.prepare("SELECT id,position,revision,request_json,state,scope_hash,result_json,operation_id FROM research_followups
         WHERE session_id=?1 AND (state IN ('queued','dispatching','running','attention') OR id IN (
             SELECT id FROM research_followups WHERE session_id=?1 AND state IN ('completed','failed','cancelled')
             ORDER BY position DESC,id DESC LIMIT 100 OFFSET ?2))
         ORDER BY CASE WHEN state IN ('queued','dispatching','running','attention') THEN 0 ELSE 1 END,
             CASE WHEN state IN ('queued','dispatching','running','attention') THEN position END,
             position DESC,id DESC").map_err(err)?;
-    let rows=q.query_map(params![session, history_offset],|r|Ok(json!({"id":r.get::<_,String>(0)?,"position":r.get::<_,i64>(1)?,"revision":r.get::<_,i64>(2)?,"request":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null),"state":r.get::<_,String>(4)?,"fingerprint":r.get::<_,String>(5)?,"result":r.get::<_,Option<String>>(6)?.and_then(|s|serde_json::from_str::<Value>(&s).ok())}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let rows=q.query_map(params![session, history_offset],|r|{let id=r.get::<_,String>(0)?;let (automatic,held)=host::queued::state(session,&id);Ok(json!({"id":id,"automatic":automatic,"held":held,"submissionId":r.get::<_,String>(7)?,"position":r.get::<_,i64>(1)?,"revision":r.get::<_,i64>(2)?,"request":serde_json::from_str::<Value>(&r.get::<_,String>(3)?).unwrap_or(Value::Null),"state":r.get::<_,String>(4)?,"fingerprint":r.get::<_,String>(5)?,"result":r.get::<_,Option<String>>(6)?.and_then(|s|serde_json::from_str::<Value>(&s).ok())}))}).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
     Ok(json!(rows))
 }
 pub fn control(
@@ -258,39 +269,94 @@ pub fn control(
     tx.commit().map_err(err)?;
     list(store, session)
 }
+/// The first message in the queue among `marked`, with its fingerprint.
+pub fn next_marked(
+    store: &Store,
+    session: &str,
+    marked: &std::collections::HashSet<String>,
+) -> WorkbenchResult<Option<(String, String)>> {
+    let c = store.connection()?;
+    let mut waiting = c
+        .prepare("SELECT id,scope_hash FROM research_followups WHERE session_id=?1 AND state='queued' ORDER BY position")
+        .map_err(err)?;
+    let rows = waiting
+        .query_map([session], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<(String, String)>, _>>()
+        .map_err(err)?;
+    Ok(rows.into_iter().find(|(id, _)| marked.contains(id)))
+}
+/// Takes a queued message to send as a turn of its own. Only its project and
+/// connection must still be the ones it was written for. Later responses, a
+/// stopped one, a new draft and changed settings are nothing it depends on.
 pub fn prepare_dispatch(
     store: &Store,
     session: &str,
     id: &str,
     fingerprint: &str,
-) -> WorkbenchResult<(host::SendTurnRequest, tasks::TaskBinding)> {
+) -> WorkbenchResult<host::SendTurnRequest> {
     let c = store.connection()?;
-    let (body,scope,state,operation):(String,String,String,String)=c.query_row("SELECT request_json,scope_hash,state,operation_id FROM research_followups WHERE session_id=?1 AND id=?2",params![session,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(err)?;
-    if state != "queued" || scope != fingerprint {
-        return Err(WorkbenchError::conflict(
-            "Follow-up is no longer queued or its reviewed context changed",
+    let body: String = c
+        .query_row(
+            "SELECT request_json FROM research_followups WHERE session_id=?1 AND id=?2 AND scope_hash=?3 AND state='queued'",
+            params![session, id, fingerprint],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or_else(no_longer_waiting)?;
+    let r: Request = serde_json::from_str(&body).map_err(err)?;
+    let now = store.session_snapshot(session)?;
+    if now.session.archived_at.is_some()
+        || now
+            .workspace
+            .as_ref()
+            .is_some_and(|w| w.archived_at.is_some())
+    {
+        return Err(WorkbenchError::invalid(
+            "This conversation or its project is archived. Restore it before sending this message.",
         ));
     }
-    let r: Request = serde_json::from_str(&body).map_err(err)?;
-    tasks::validate_binding(store, &r.binding)?;
-    if !host::task_turn_available(session) {
+    let runtime = now.session.overrides["runtime"].as_str().unwrap_or("codex");
+    let connection =
+        crate::connections::ConnectionId::from_runtime(runtime).map_err(WorkbenchError::invalid)?;
+    if r.binding.connection_id.as_ref() != Some(&connection)
+        || r.binding.workspace_id != now.session.workspace_id
+    {
+        return Err(WorkbenchError::conflict(host::QUEUED_FOR_ANOTHER));
+    }
+    if host::turns().get(session).is_some() {
         return Err(WorkbenchError::conflict(
             "Wait for the response running in this conversation",
         ));
     }
-    c.execute("UPDATE research_followups SET state='dispatching',revision=revision+1,updated_at=?2 WHERE id=?1 AND state='queued'",params![id,desk::now()]).map_err(err)?;
-    Ok((
-        host::SendTurnRequest {
-            session_id: session.into(),
-            text: r.text,
-            model: r.model,
-            effort: r.effort,
-            client_submission_id: operation,
-            expected_primary: None,
-            second: None,
-        },
-        r.binding,
-    ))
+    // Send now and a completed response can both reach for the row. Only the
+    // one that changes it may send.
+    let operation: String = c
+        .query_row(
+            "UPDATE research_followups SET state='dispatching',revision=revision+1,updated_at=?2 WHERE id=?1 AND state='queued' RETURNING operation_id",
+            params![id, desk::now()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or_else(no_longer_waiting)?;
+    Ok(host::SendTurnRequest {
+        session_id: session.into(),
+        text: r.text,
+        model: r.model,
+        effort: r.effort,
+        client_submission_id: operation,
+        expected_primary: None,
+        second: None,
+        queued: Some(host::QueuedTurn {
+            runtime: runtime.into(),
+            workspace_id: r.binding.workspace_id,
+        }),
+    })
+}
+fn no_longer_waiting() -> WorkbenchError {
+    WorkbenchError::conflict("This message is no longer waiting in the queue")
 }
 /// Takes a queued message to add to the response already running, with the
 /// message ID the runtime records. That response keeps its own model, settings
@@ -312,9 +378,7 @@ pub fn prepare_steer(
         )
         .optional()
         .map_err(err)?;
-    let (body, operation) = taken.ok_or_else(|| {
-        WorkbenchError::conflict("This message is no longer waiting in the queue")
-    })?;
+    let (body, operation) = taken.ok_or_else(no_longer_waiting)?;
     let request: Request = serde_json::from_str(&body).map_err(err)?;
     Ok((request.text, operation))
 }
@@ -380,15 +444,38 @@ pub fn requeue_unsent(
     if tasks::outcome(store, session, &operation)?.is_some() {
         return Ok(false);
     }
-    let mut result = result_object(previous);
-    result["lastAttempt"] = json!({"notSent": true, "error": error});
+    let result = refused_result(previous, error);
     let changed = c
         .execute(
             "UPDATE research_followups SET state='queued',result_json=?3,updated_at=?4 WHERE session_id=?1 AND id=?2 AND state='dispatching'",
-            params![session, id, result.to_string(), desk::now()],
+            params![session, id, result, desk::now()],
         )
         .map_err(err)?;
     Ok(changed == 1)
+}
+/// Keeps why a message still in the queue could not be taken to send.
+pub fn note_refusal(store: &Store, session: &str, id: &str, error: &Value) -> WorkbenchResult<()> {
+    let c = store.connection()?;
+    let previous: Option<String> = c
+        .query_row(
+            "SELECT result_json FROM research_followups WHERE session_id=?1 AND id=?2 AND state='queued'",
+            params![session, id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .flatten();
+    c.execute(
+        "UPDATE research_followups SET result_json=?3,updated_at=?4 WHERE session_id=?1 AND id=?2 AND state='queued'",
+        params![session, id, refused_result(previous, error), desk::now()],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+fn refused_result(previous: Option<String>, error: &Value) -> String {
+    let mut result = result_object(previous);
+    result["lastAttempt"] = json!({"notSent": true, "error": error});
+    result.to_string()
 }
 /// Moves sent follow-ups whose turn has ended to their final state. It only
 /// reads the turn, so it sends nothing, and a row without a finished turn is

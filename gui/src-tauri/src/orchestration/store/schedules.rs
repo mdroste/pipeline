@@ -114,6 +114,7 @@ impl Store {
             created_at: now(),
             tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
             pending_event: None,
+            waiting_since: Some(now()),
             after_failure,
         };
         let mut c = self.connection()?;

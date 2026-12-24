@@ -173,12 +173,17 @@ fn one_line(text: &str) -> String {
 }
 
 /// Who writes one file of an exhibit, in a few words.
-fn written_by(file: &ExhibitFile) -> String {
+fn written_by(file: &ExhibitFile, map: &ProjectMap) -> String {
     if !file.exists {
         return "not in the folder".to_owned();
     }
     if file.producers.is_empty() {
-        return "named by no script in the folder".to_owned();
+        return if map.coverage.code_unread {
+            "named by no script Pipeline read"
+        } else {
+            "named by no script in the folder"
+        }
+        .to_owned();
     }
     let writers: Vec<String> = file
         .producers
@@ -196,7 +201,7 @@ fn written_by(file: &ExhibitFile) -> String {
 }
 
 /// One sentence on why the exhibit has the state it has.
-fn why(exhibit: &Exhibit) -> Option<String> {
+fn why(exhibit: &Exhibit, map: &ProjectMap) -> Option<String> {
     let state = &exhibit.state;
     Some(match state.state.as_str() {
         "behind_script" | "behind_data" => {
@@ -209,16 +214,24 @@ fn why(exhibit: &Exhibit) -> Option<String> {
                 || "after the file was written".to_owned(),
                 |ms| format!("after the file was written {}", stamp(ms)),
             );
-            let basis = match state.basis.as_deref() {
-                Some("git") => " (Git commit times)",
-                Some(_) => " (file times)",
-                None => "",
-            };
+            let basis = state.basis.as_ref().map_or("", |_| " (file times)");
             format!("{cause} {changed}, {written}{basis}")
         }
         "not_in_code" => "No script in the folder names this file".to_owned(),
         "missing" => "The paper shows a file that is not in the folder".to_owned(),
-        "unknown" => "Its file and its script could not be compared".to_owned(),
+        "unknown" => match (state.because.as_deref(), state.because_ms) {
+            (Some(cause), Some(ms)) => format!(
+                "{cause} was committed {}, after this file. Commit dates can't show whether it was run again",
+                stamp(ms)
+            ),
+            _ if map.coverage.code_unread
+                && exhibit.files.iter().all(|file| file.producers.is_empty()) =>
+            {
+                "Not all of the folder's code was read, and no script that was read names this file"
+                    .to_owned()
+            }
+            _ => "Its file and its script could not be compared".to_owned(),
+        },
         _ => return None,
     })
 }
@@ -309,9 +322,9 @@ pub(super) fn status(folder: &str, reading: &FolderReading) -> String {
         lines.push(String::new());
         lines.extend(heading(exhibit));
         for file in &exhibit.files {
-            lines.push(format!("  File: {}, {}", file.path, written_by(file)));
+            lines.push(format!("  File: {}, {}", file.path, written_by(file, map)));
         }
-        if let Some(why) = why(exhibit) {
+        if let Some(why) = why(exhibit, map) {
             lines.push(format!("  Why: {why}"));
         }
     }
@@ -429,7 +442,7 @@ pub(super) fn map(folder: &str, reading: &FolderReading) -> String {
         for file in &exhibit.files {
             lines.push(format!("  File: {}", file.path));
             if !file.exists || file.producers.is_empty() {
-                lines.push(format!("    {}", sentence(&written_by(file))));
+                lines.push(format!("    {}", sentence(&written_by(file, map))));
             }
             for producer in &file.producers {
                 lines.push(format!(

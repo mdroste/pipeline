@@ -17,7 +17,7 @@ pub fn save_policy(
     expected: i64,
     policy: CheckPolicy,
 ) -> WorkbenchResult<ProjectRecord> {
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     files::relative(&policy.source_path)?;
     if ignored(&policy.source_path, &[])
         || !policy.source_path.to_lowercase().ends_with(".tex")

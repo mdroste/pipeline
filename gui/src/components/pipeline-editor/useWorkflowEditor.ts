@@ -12,7 +12,10 @@ import { conditionUpstreamIds } from "./utils";
 type EditingMode = WaveSelection | null;
 const RECOVERY_WARNING =
   "Draft recovery storage is unavailable. Your edits remain open; save or export this review before leaving.";
-export function useWorkflowEditor(onDirtyChange?: (dirty: boolean) => void) {
+export function useWorkflowEditor(
+  /** Told whether the open workflow has unsaved edits, and which it is. */
+  onDirtyChange?: (dirty: boolean, workflow?: string) => void,
+) {
   const [config, setConfig] = useState<PipelineConfig | null>(null);
   const [recoveryWarning, setRecoveryWarning] = useState("");
   const recoveryDisabled = useRef(false);
@@ -38,8 +41,8 @@ export function useWorkflowEditor(onDirtyChange?: (dirty: boolean) => void) {
   configRef.current = config;
   activeProfileRef.current = activeProfile;
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(dirty, activeProfile);
+  }, [dirty, activeProfile, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 

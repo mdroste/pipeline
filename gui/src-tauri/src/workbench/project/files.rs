@@ -110,12 +110,29 @@ pub(super) struct SafeRoot {
     /// Whether paths come from saved records. See `recorded`.
     records: bool,
 }
-pub(super) fn ensure_available(file: &fs::File) -> WorkbenchResult<()> {
+/// Whether this is an online-only cloud file, which the sync client downloads
+/// as soon as something reads it.
+pub(super) fn online_only(metadata: &fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        metadata.st_flags() & entries::SF_DATALESS != 0
+    }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
-        // Offline, recall-on-open, and recall-on-data-access cloud placeholders.
-        if file.metadata().map_err(err)?.file_attributes() & (0x1000 | 0x40000 | 0x400000) != 0 {
+        metadata.file_attributes() & windows::ONLINE_ONLY != 0
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+pub(super) fn ensure_available(file: &fs::File) -> WorkbenchResult<()> {
+    #[cfg(windows)]
+    {
+        if online_only(&file.metadata().map_err(err)?) {
             return Err(WorkbenchError::invalid(
                 "This cloud file is not available locally. Make it available offline and retry.",
             ));

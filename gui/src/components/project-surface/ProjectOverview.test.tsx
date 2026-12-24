@@ -464,12 +464,20 @@ it("says in plain words what version control holds and checks the remote only wh
     "workbench_repository_fetch",
     expect.anything(),
   );
+  const historyReads = () =>
+    invoke.mock.calls.filter(
+      ([command]) => command === "workbench_project_since",
+    ).length;
+  await waitFor(() => expect(historyReads()).toBeGreaterThan(0));
+  const before = historyReads();
   fireEvent.click(button("Check GitHub for updates"));
   expect(
     await screen.findByRole("button", {
       name: "Version control: 1 change not yet saved · 1 new commit on GitHub",
     }),
   ).toBeVisible();
+  // The new commits belong in what changed since the last visit.
+  await waitFor(() => expect(historyReads()).toBeGreaterThan(before));
   expect(invoke).toHaveBeenCalledWith("workbench_repository_fetch", {
     workspaceId: "ws",
   });

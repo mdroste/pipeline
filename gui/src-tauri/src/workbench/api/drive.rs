@@ -12,6 +12,16 @@ const MODEL_TIMEOUT: &str = "The API turn timed out after 60 minutes of model ti
 const HOST_TIMEOUT: &str =
     "The API turn stopped after 4 hours in project tools and local jobs; it was not retried.";
 
+/// Model calls and tool calls one turn may make. Its model time, and an
+/// automation's allowance, end a runaway turn sooner. The last model call can't
+/// use tools, so a turn that reaches a limit still answers.
+pub(super) const MODEL_CALLS: usize = 100;
+pub(super) const TOOL_CALLS: usize = 400;
+/// Sent with the last model call, never shown or saved.
+const FINAL_ANSWER: &str = "This message has used all the steps it may take, so tools are now turned off. Do not call any more tools. Say what you did, what you found and what remains to be done, so the researcher can ask you to continue.";
+const TOOL_LIMIT: &str =
+    "This tool did not run: this message has used all the tool calls it may make.";
+
 pub(super) fn turn_clock() -> ModelClock {
     ModelClock::new(MODEL_TIME_LIMIT, HOST_TIME_LIMIT)
 }
@@ -43,12 +53,19 @@ pub(super) async fn run(
         let mut calls = 0;
         let mut seen = HashSet::new();
         let mut ceiling = 0;
-        for round in 0..32 {
+        for round in 0..MODEL_CALLS {
+            let last = round + 1 == MODEL_CALLS || calls >= TOOL_CALLS;
+            if last {
+                wire::append_note(connection.provider, &mut messages, FINAL_ANSWER);
+            }
             let item_id = format!("{}-assistant-{round}", turn.id);
             let mut attempts = fit::ATTEMPTS;
             let response = loop {
                 wire::make_room(connection, instructions, &mut messages, specs);
                 let mut body = wire::body(connection, instructions, &messages, specs);
+                if last {
+                    wire::turn_tools_off(connection.provider, &mut body);
+                }
                 let response = clock
                     .model(model_call(
                         client,
@@ -97,15 +114,19 @@ pub(super) async fn run(
                 .await
                 .map_err(|e| e.message)?;
             if !reply.text.is_empty() {
-                turn.emit(app, turn.reply_event(round, &reply)).await?;
+                turn.emit(app, turn.reply_event(round, &reply, last))
+                    .await?;
             }
             turn.unsaved.saved(&item_id);
             if !has_tool_calls(&reply)? {
                 return Ok(());
             }
-            calls += reply.calls.len();
-            if calls > 128 {
-                return Err("The conversation reached its tool-call limit".into());
+            if last {
+                return if reply.text.trim().is_empty() {
+                    Err("The model used all the steps one message may take and gave no answer. Send another message to continue.".into())
+                } else {
+                    Ok(())
+                };
             }
             messages.extend(reply.history);
             let mut results = Vec::new();
@@ -117,6 +138,12 @@ pub(super) async fn run(
                         "The model repeated a tool call identifier; it was not run again".into(),
                     );
                 }
+                calls += 1;
+                if calls > TOOL_CALLS {
+                    let refused = json!({"success":false,"contentItems":[{"type":"inputText","text":TOOL_LIMIT}]});
+                    results.push((call, refused));
+                    continue;
+                }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
                 let result = clock
                     .host(execute(app, turn, connection, &id, call, specs))
@@ -126,7 +153,7 @@ pub(super) async fn run(
             }
             messages.extend(wire::tool_results(connection.provider, results));
         }
-        Err("The conversation reached its model-call limit".into())
+        unreachable!("the last model call ends the turn")
     };
     cancellable(work, cancel).await
 }
@@ -305,8 +332,7 @@ async fn execute(
     } else if super::super::conversation_tools::owns(&call.name) {
         // Boxed because this future is too large for a thread's stack unoptimized.
         Box::pin(super::super::conversation_tools::handle_on(
-            params,
-            Some(connection),
+            params, connection,
         ))
         .await
     } else {

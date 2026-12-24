@@ -6,7 +6,7 @@
 //! numbers in a paper come from no table.
 
 use super::paper::{Document, Format};
-use super::tables::{self, Grid, Number};
+use super::tables::{self, Grid, Number, Place, Rows};
 use super::tex::{self, regex};
 use super::{Context, Exhibit, NumberNote};
 use regex::Regex;
@@ -28,8 +28,7 @@ struct Written {
 /// One numeric cell of a table.
 struct Cell<'a> {
     table: &'a str,
-    row: &'a str,
-    line: usize,
+    row: usize,
     column: usize,
     number: Number,
 }
@@ -41,76 +40,123 @@ const COMMON: &[&str] = &[
     "0.99",
 ];
 
+/// The number inline mathematics holds, by where it is in `math`: `$-0.062$`,
+/// `$N = 48{,}210$` or `$0.145^{***}$`. A formula, a bound such as `$p < 0.05$`
+/// and a range hold none.
+fn in_mathematics(math: &str) -> Option<(usize, usize)> {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    regex(
+        &PATTERN,
+        r"^(?:\$|\\\()\s*(?:[^=<>.$]*(?:=|\\approx|\\simeq)\s*)?([+−-]?\s*\d(?:\d|,|\{,\}|\\,)*(?:\.\d+)?)\s*(?:\^\s*(?:\*+|\{\s*(?:\*|\\ast|\s)+\}))?\s*(?:\\%)?\s*(?:\$|\\\))$",
+    )
+    .captures(math)
+    .and_then(|found| found.get(1))
+    .map(|number| (number.start(), number.end()))
+}
+
 fn written(document: &Document) -> Vec<Written> {
     static PATTERN: OnceLock<Regex> = OnceLock::new();
     let pattern = regex(&PATTERN, r"[+−-]?\d[\d,]*(?:\.\d+)?");
     let text = document.flat.text.as_str();
     let bytes = text.as_bytes();
-    let mut found = Vec::new();
+    // Where each number is, and the text just before it on its own terms: in
+    // mathematics, the text before the dollar sign.
+    let mut places: Vec<(usize, usize, (usize, usize))> = Vec::new();
     for &(from, to) in &document.prose {
         for hit in pattern.find_iter(&text[from..to]) {
-            let (start, mut end) = (from + hit.start(), from + hit.end());
-            // Part of a name or a version, as in `t3`, `v1.2` or `2SLS`.
-            let before = start.checked_sub(1).map(|i| bytes[i]);
-            if before.is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'\\'))
-                || bytes.get(end).is_some_and(u8::is_ascii_alphabetic)
-            {
+            let start = from + hit.start();
+            places.push((start, from + hit.end(), (from, start)));
+        }
+    }
+    for &(from, to) in &document.inline_math {
+        if let Some((start, end)) = in_mathematics(&text[from..to]) {
+            let before = document.prose.partition_point(|(_, to)| *to < from);
+            let before = document
+                .prose
+                .get(before)
+                .filter(|(_, to)| *to == from)
+                .map_or(from, |(from, _)| *from);
+            places.push((from + start, from + end, (before, from)));
+        }
+    }
+    places.sort_unstable();
+    let mut found = Vec::new();
+    for (start, mut end, (from, to)) in places {
+        // Part of a name or a version, as in `t3`, `v1.2` or `2SLS`.
+        let before = start.checked_sub(1).map(|i| bytes[i]);
+        if before.is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'\\'))
+            || bytes.get(end).is_some_and(u8::is_ascii_alphabetic)
+        {
+            continue;
+        }
+        // A comma that ends a clause is not a separator.
+        while text[start..end].ends_with(',') {
+            end -= 1;
+        }
+        let in_math = to < start;
+        // `48{,}210` and `- 0.062` are how mathematics writes them.
+        let word = match in_math {
+            true => text[start..end]
+                .replace("{,}", ",")
+                .replace("\\,", ",")
+                .replace(' ', ""),
+            false => text[start..end].to_owned(),
+        };
+        let word = word.as_str();
+        let Some(number) = tables::number(word) else {
+            continue;
+        };
+        let whole = number.decimals == 0;
+        if whole {
+            // Small counts match cells by chance, and a year is a year.
+            let year = !word.contains(',') && (1800.0..=2100.0).contains(&number.value);
+            if number.value.abs() < 1000.0 || year {
                 continue;
             }
-            // A comma that ends a clause is not a separator.
-            while text[start..end].ends_with(',') {
-                end -= 1;
-            }
-            let word = &text[start..end];
-            let Some(number) = tables::number(word) else {
-                continue;
-            };
-            let whole = number.decimals == 0;
-            if whole {
-                // Small counts match cells by chance, and a year is a year.
-                let year = !word.contains(',') && (1800.0..=2100.0).contains(&number.value);
-                if number.value.abs() < 1000.0 || year {
-                    continue;
-                }
-            }
-            if COMMON.contains(&number.digits.as_str()) {
-                continue;
-            }
-            let after = text[end..].trim_start_matches(['~', ' ']);
-            let significant = number
-                .digits
-                .trim_start_matches(['0', '.'])
-                .bytes()
-                .filter(u8::is_ascii_digit)
-                .count();
-            // An unsigned amount following "lowers ... by" states the magnitude
-            // of a decrease. Keep that direction only within the same sentence.
-            static DECREASE: OnceLock<Regex> = OnceLock::new();
-            let cut = start.saturating_sub(180).max(from);
-            let cut = (cut..=start)
-                .find(|&at| text.is_char_boundary(at))
-                .unwrap_or(start);
-            let preceding = &text[cut..start];
-            let clause = preceding
-                .rsplit_once("\n\n")
-                .map_or(preceding, |(_, tail)| tail);
-            let clause = clause.rsplit_once(". ").map_or(clause, |(_, tail)| tail);
-            let decrease = !word.starts_with(['-', '−', '+'])
+        }
+        if COMMON.contains(&number.digits.as_str()) {
+            continue;
+        }
+        let after = text[end..].trim_start_matches(['~', ' ']);
+        let after = match in_math {
+            true => after
+                .trim_start_matches("\\)")
+                .trim_start_matches(['$', '~', ' ']),
+            false => after,
+        };
+        let significant = number
+            .digits
+            .trim_start_matches(['0', '.'])
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .count();
+        // An unsigned amount following "lowers ... by" states the magnitude
+        // of a decrease. Keep that direction only within the same sentence.
+        static DECREASE: OnceLock<Regex> = OnceLock::new();
+        let cut = to.saturating_sub(180).max(from);
+        let cut = (cut..=to)
+            .find(|&at| text.is_char_boundary(at))
+            .unwrap_or(to);
+        let preceding = &text[cut..to];
+        let clause = preceding
+            .rsplit_once("\n\n")
+            .map_or(preceding, |(_, tail)| tail);
+        let clause = clause.rsplit_once(". ").map_or(clause, |(_, tail)| tail);
+        let decrease = !word.starts_with(['-', '−', '+'])
                 && regex(&DECREASE, r"(?is)\b(?:lowers?|lowered|reduces?|reduced|decreases?|decreased|falls?|fell|declines?|declined|drops?|dropped)\b[^.!?;]{0,65}\bby\s+(?:\d[\d.,]*[^.!?;]{0,60}\b(?:against|versus)\s+)?$").is_match(clause);
-            found.push(Written {
-                decrease,
-                at: start,
-                text: word.to_owned(),
-                number,
-                percent: after.starts_with("\\%")
-                    || after.starts_with('%')
-                    || after.starts_with("percent")
-                    || after.starts_with("per cent"),
-                significant,
-            });
-            if found.len() >= 5_000 {
-                return found;
-            }
+        found.push(Written {
+            decrease,
+            at: start,
+            text: word.to_owned(),
+            number,
+            percent: after.starts_with("\\%")
+                || after.starts_with('%')
+                || after.starts_with("percent")
+                || after.starts_with("per cent"),
+            significant,
+        });
+        if found.len() >= 5_000 {
+            break;
         }
     }
     found
@@ -143,15 +189,63 @@ fn same(written: &Written, cell: &Number) -> bool {
             && close(value / 100.0, written.number.decimals + 2))
 }
 
+/// The cells of every table by value, so that those a number may equal are
+/// found without reading them all: a paper has thousands of each.
+struct ByValue<'a> {
+    cells: &'a [Cell<'a>],
+    /// Values and the cells that hold them, from the smallest.
+    order: Vec<(f64, usize)>,
+}
+
+impl<'a> ByValue<'a> {
+    fn new(cells: &'a [Cell<'a>]) -> Self {
+        let mut order: Vec<(f64, usize)> = cells
+            .iter()
+            .enumerate()
+            .map(|(at, cell)| (cell.number.value, at))
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        ByValue { cells, order }
+    }
+
+    /// The cells `written` is the same as, in the order of the tables.
+    fn same(&self, written: &Written) -> Vec<&'a Cell<'a>> {
+        let mut found: Vec<usize> = Vec::new();
+        let value = if written.decrease {
+            -written.number.value
+        } else {
+            written.number.value
+        };
+        let mut near = |value: f64, decimals: usize| {
+            // A little wider than `same` allows, which decides.
+            let far = 10f64.powi(-(decimals as i32)) + 1e-9;
+            let from = self.order.partition_point(|(cell, _)| *cell < value - far);
+            found.extend(
+                self.order[from..]
+                    .iter()
+                    .take_while(|(cell, _)| *cell <= value + far)
+                    .map(|(_, at)| *at)
+                    .filter(|at| same(written, &self.cells[*at].number)),
+            );
+        };
+        near(value, written.number.decimals);
+        if written.percent {
+            near(value / 100.0, written.number.decimals + 2);
+        }
+        found.sort_unstable();
+        found.dedup();
+        found.into_iter().map(|at| &self.cells[at]).collect()
+    }
+}
+
 fn cells<'a>(table: &'a str, grid: &'a Grid) -> Vec<Cell<'a>> {
     let mut cells = Vec::new();
-    for row in &grid.rows {
+    for (at, row) in grid.rows.iter().enumerate() {
         for (column, raw) in row.cells.iter().enumerate() {
             if let Some(number) = tables::number(raw) {
                 cells.push(Cell {
                     table,
-                    row: &row.label,
-                    line: row.line,
+                    row: at,
                     column,
                     number,
                 });
@@ -210,13 +304,6 @@ fn column_name(grid: &Grid, column: usize) -> String {
         .unwrap_or_else(|| format!("column {}", column + 1))
 }
 
-fn row_name(label: &str, line: usize) -> String {
-    match line {
-        0 => label.to_owned(),
-        line => format!("{label}, line {}", line + 1),
-    }
-}
-
 /// `typed` names the exhibit, by index, of each table typed into the paper,
 /// whose grid is among `grids` under a name of its own.
 pub(super) fn notes(
@@ -227,6 +314,10 @@ pub(super) fn notes(
     context: &Context,
 ) -> Vec<NumberNote> {
     if grids.is_empty() {
+        return Vec::new();
+    }
+    let numbers = written(document);
+    if numbers.is_empty() {
         return Vec::new();
     }
     let text = document.flat.text.as_str();
@@ -254,8 +345,8 @@ pub(super) fn notes(
         .iter()
         .flat_map(|(path, grid)| cells(path, grid))
         .collect();
+    let by_value = ByValue::new(&all);
     let dismissed: HashSet<&str> = context.dismissed.iter().map(String::as_str).collect();
-    let numbers = written(document);
 
     // Whether the prose near a number points at a table: by a reference in
     // the same paragraph, or by sitting in the section that discusses it.
@@ -275,10 +366,14 @@ pub(super) fn notes(
 
     let mut notes = Vec::new();
     let mut tied: HashSet<usize> = HashSet::new();
-    let note = |written: &Written, cell: &Cell<'_>, status: &str, now: Option<String>| {
+    // `reading` is the one the cell is from.
+    let note = |written: &Written,
+                cell: &Cell<'_>,
+                reading: &Rows<'_>,
+                status: &str,
+                now: Option<String>| {
         let (path, line) = document.flat.locate(written.at);
         let snippet = tex::clip(tex::line_at(text, written.at), 220);
-        let grid = grids.get(cell.table)?;
         let exhibit = owner.get(cell.table)?;
         let key = key(&written.text, cell.table, &snippet);
         (!dismissed.contains(key.as_str())).then(|| NumberNote {
@@ -291,8 +386,8 @@ pub(super) fn notes(
             section: document.section_at(written.at).map(str::to_owned),
             exhibit: exhibit.id.clone(),
             table: cell.table.to_owned(),
-            row: row_name(cell.row, cell.line),
-            column: column_name(grid, cell.column),
+            row: reading.name(cell.row),
+            column: column_name(reading.grid, cell.column),
             now,
         })
     };
@@ -346,12 +441,8 @@ pub(super) fn notes(
         .collect();
     for (index, written) in numbers.iter().enumerate() {
         let scope = &cited_tables[index];
-        let hits: Vec<&Cell<'_>> = all
-            .iter()
-            .filter(|cell| {
-                (scope.is_empty() || scope.contains(cell.table)) && same(written, &cell.number)
-            })
-            .collect();
+        let mut hits = by_value.same(written);
+        hits.retain(|cell| scope.is_empty() || scope.contains(cell.table));
         if hits.is_empty() {
             continue;
         }
@@ -385,7 +476,8 @@ pub(super) fn notes(
                 .iter()
                 .find(|cell| cell.table == table)
                 .expect("a hit in the table");
-            notes.extend(note(written, cell, "matches", None));
+            let reading = Rows::new(&grids[table]);
+            notes.extend(note(written, cell, &reading, "matches", None));
         }
     }
 
@@ -394,22 +486,24 @@ pub(super) fn notes(
         let Some(earlier) = context.earlier_tables.get(*table) else {
             continue;
         };
-        let now: HashMap<(&str, usize, usize), &str> = grid
-            .rows
-            .iter()
-            .flat_map(|row| {
-                row.cells.iter().enumerate().map(move |(column, raw)| {
-                    ((row.label.as_str(), row.line, column), raw.as_str())
-                })
-            })
-            .collect();
+        let rows = Rows::new(grid);
         let mut reported: HashSet<usize> = HashSet::new();
         for before in earlier.iter().take(5) {
+            let was = Rows::new(before);
             for old in cells(table, before) {
-                let Some(current) = now.get(&(old.row, old.line, old.column)) else {
-                    continue;
+                // `None` when the table no longer says which row or column it
+                // was: the value is gone, and no other takes its place.
+                let current = match (rows.find(&was, old.row), rows.column(&was, old.column)) {
+                    (Place::Gone, _) => continue,
+                    (Place::At(row), Some(column)) => match grid.rows[row].cells.get(column) {
+                        Some(cell) => Some(cell),
+                        None => continue,
+                    },
+                    _ => None,
                 };
-                if tables::number(current).is_none_or(|current| current == old.number) {
+                if current.is_some_and(|current| {
+                    tables::number(current).is_none_or(|current| current == old.number)
+                }) {
                     continue;
                 }
                 for (index, written) in numbers.iter().enumerate() {
@@ -424,8 +518,7 @@ pub(super) fn notes(
                     if !(near || written.significant >= 3) || changed >= 100 {
                         continue;
                     }
-                    if let Some(found) = note(written, &old, "changed", Some((*current).to_owned()))
-                    {
+                    if let Some(found) = note(written, &old, &was, "changed", current.cloned()) {
                         notes.push(found);
                         reported.insert(index);
                         changed += 1;

@@ -305,6 +305,76 @@ describe("models set elsewhere", () => {
       step_models: { [COMBINE]: [2] },
     });
   });
+
+  it("shows the level a workflow's model will really get", () => {
+    const value = adoptWorkflowModels(
+      start,
+      paper,
+      [
+        entry({
+          step_ids: ["literature"],
+          step_labels: ["literature"],
+          model: { mode: "pinned", model: "mini" },
+          effort: "max",
+          source: "workflow",
+        }),
+      ],
+      {
+        codex: {
+          models: [{ id: "mini", supported_efforts: ["low", "high"] }],
+          roles: [],
+        },
+      } as never,
+    );
+    expect(value.added_models).toEqual([model("codex", "mini", "high")]);
+  });
+
+  it("gives a stage's model a level it lists, and a saved tier its model", () => {
+    const catalogs = {
+      codex: {
+        models: [
+          { id: "mini", supported_efforts: ["low", "medium", "high"] },
+          { id: "astra", supported_efforts: ["low", "high", "max"] },
+        ],
+        roles: [{ id: "quality", model: "astra" }],
+      },
+    } as never;
+    const settings = (selection: object) =>
+      ({
+        preferred_provider: "codex",
+        default_sequential_model_overrides: { codex: selection },
+      }) as unknown as Settings;
+    const review = model("codex", "sol", "max");
+    // The default model's Max, inherited by a smaller model.
+    expect(
+      settingsModels(
+        settings({ mode: "pinned", model: "mini" }),
+        review,
+        catalogs,
+      ),
+    ).toEqual({
+      added_models: [model("codex", "mini", "high")],
+      stage_models: { check: [1] },
+    });
+    expect(
+      settingsModels(
+        settings({ mode: "role", role: "quality" }),
+        review,
+        catalogs,
+      ),
+    ).toEqual({
+      added_models: [model("codex", "astra", "max")],
+      stage_models: { check: [1] },
+    });
+    // The review's own model isn't a second one, whatever its level.
+    expect(
+      settingsModels(
+        settings({ mode: "pinned", model: "mini" }),
+        model("codex", "mini", "max"),
+        catalogs,
+      ),
+    ).toEqual({});
+  });
 });
 
 describe("fitThinking", () => {

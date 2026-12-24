@@ -199,6 +199,23 @@ fn an_over_limit_reply_is_reported_and_never_passed_off_as_the_answer() {
     assert!(value["cursor"].as_str().unwrap().ends_with(":completed"));
 }
 #[test]
+fn an_answer_cut_off_by_a_limit_is_not_a_finished_one() {
+    let (_temp, s, id) = fixture();
+    let value = finished_turn(
+        &s,
+        &id,
+        "cut-off",
+        vec![
+            json!({"id":"a","type":"agentMessage","text":"Checking tables","phase":"commentary"}),
+            json!({"id":"b","type":"agentMessage","text":"Checked 60 of 90 tables","phase":"incomplete"}),
+        ],
+    );
+    assert_eq!(value["state"], "completed");
+    assert_eq!(value["cutOff"], true);
+    assert!(value["finalText"].is_null());
+    assert!(value["text"].as_str().unwrap().contains("60 of 90"));
+}
+#[test]
 fn delivery_ignores_a_draft_but_a_step_does_not() {
     let (_temp, s, id) = fixture();
     let expected = binding(&s, &id).unwrap();
@@ -628,4 +645,121 @@ fn a_recovered_native_turn_still_belongs_to_the_automation_that_submitted_it() {
             .client_submission_id,
         "provider:turn-1"
     );
+}
+
+#[test]
+fn a_new_note_does_not_stop_a_later_step_but_new_permissions_do() {
+    let (_temp, s, _) = fixture();
+    let (workspace, _) = project_note(&s);
+    let id = s
+        .create_session(super::super::store::CreateSessionRequest {
+            workspace_id: Some(workspace.clone()),
+            title: "Research".into(),
+            operation_id: "research-chat".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let set = |operation: &str, overrides: Value| {
+        let revision = s.session_snapshot(&id).unwrap().session.revision;
+        s.update_session(serde_json::from_value(json!({"sessionId":id,"expectedRevision":revision,"operationId":operation,"presetId":"research","overrides":overrides})).unwrap())
+            .unwrap();
+    };
+    set("research-profile", json!({"mode":"inspect"}));
+    let saved = binding(&s, &id).unwrap();
+    super::super::research::create_note(
+        &s,
+        super::super::research::CreateNoteRequest {
+            workspace_id: workspace,
+            paper_id: None,
+            kind: "question".into(),
+            body: "Added while the automation runs".into(),
+            state: Some("accepted".into()),
+            origin: "Researcher".into(),
+            pinned: true,
+            operation_id: "added-note".into(),
+        },
+        false,
+    )
+    .unwrap();
+    assert_ne!(
+        binding(&s, &id).unwrap().harness_fingerprint,
+        saved.harness_fingerprint
+    );
+    validate_binding(&s, &saved).unwrap();
+    set("wider", json!({"mode":"edit"}));
+    assert!(validate_binding(&s, &saved).is_err());
+}
+
+#[test]
+fn a_step_stops_when_its_conversation_may_read_more_than_it_could() {
+    use super::super::data::{save_policy, DataPolicy};
+    use super::super::store::{AddFolderRequest, CreateSessionRequest, CreateWorkspaceRequest};
+    let (temp, s, _) = fixture();
+    let folder = |name: &str| {
+        let root = temp.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        root.to_string_lossy().into_owned()
+    };
+    let workspace = s
+        .create_workspace(CreateWorkspaceRequest {
+            name: "Wages".into(),
+            root: Some(folder("wages")),
+            operation_id: "wages".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let id = s
+        .create_session(CreateSessionRequest {
+            workspace_id: Some(workspace.clone()),
+            title: "Follow-up".into(),
+            operation_id: "follow-up".into(),
+        })
+        .unwrap()
+        .record
+        .id;
+    let saved = binding(&s, &id).unwrap();
+    let rows = |allowed| {
+        let policy = DataPolicy {
+            assistant_rows: allowed,
+            ..Default::default()
+        };
+        save_policy(&s, &workspace, policy).unwrap();
+    };
+    rows(true);
+    assert!(validate_binding(&s, &saved).is_err());
+    rows(false);
+    validate_binding(&s, &saved).unwrap();
+
+    s.add_project_folder(AddFolderRequest {
+        workspace_id: workspace.clone(),
+        root: folder("restricted"),
+        name: Some("Restricted".into()),
+        operation_id: "restricted".into(),
+    })
+    .unwrap();
+    assert!(validate_binding(&s, &saved).is_err());
+    // A folder that is away for now is less to read, and no reason to stop.
+    let both = binding(&s, &id).unwrap();
+    std::fs::remove_dir(temp.path().join("restricted")).unwrap();
+    validate_binding(&s, &both).unwrap();
+    // A run saved before this was recorded goes on as it did.
+    let mut older = saved.clone();
+    older.reach = None;
+    validate_binding(&s, &older).unwrap();
+}
+
+#[test]
+fn only_an_automations_first_message_comes_after_whatever_was_said_meanwhile() {
+    let (_temp, s, id) = fixture();
+    let mut saved = binding(&s, &id).unwrap();
+    finished_turn(&s, &id, "researcher", Vec::new());
+    assert!(validate_binding(&s, &saved).is_err());
+    saved.follows = true;
+    validate_binding(&s, &saved).unwrap();
+    // A turn that has not ended is still in the way.
+    let bound = s.active_binding(&id).unwrap().unwrap();
+    s.record_turn_submission(&bound.id, "open", "open").unwrap();
+    assert!(validate_binding(&s, &saved).is_err());
 }

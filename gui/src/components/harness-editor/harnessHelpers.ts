@@ -5,33 +5,40 @@ import { moduleName } from "./harnessCopy";
 
 import type {
   EffectiveHarness,
+  HarnessCatalog,
   HarnessModule,
   HarnessPreset,
   InstructionSection,
   ModuleAvailability,
 } from "../../lib/workbench/harnessTypes";
 
-export type ModuleKind = HarnessModule["kind"];
+/** What a profile's switches choose. Saved profiles and automations still list
+ *  inspector modules, which opened views Pipeline no longer has. */
+type ModuleKind = Exclude<HarnessModule["kind"], "inspector">;
+
+export const hasSwitch = (module: HarnessModule) => module.kind !== "inspector";
+
+/** The modules a copy of `preset` starts with. */
+export const modulesForCopy = (
+  catalog: Pick<HarnessCatalog, "copyModules">,
+  preset: Pick<HarnessPreset, "id" | "modules">,
+): string[] => [...(catalog.copyModules?.[preset.id] ?? preset.modules)];
 
 export const MODULE_KIND_ORDER: ModuleKind[] = [
   "context_provider",
   "tool",
-  "inspector",
   "recipe",
 ];
 
 export const MODULE_KIND_LABELS: Record<ModuleKind, string> = {
   context_provider: "Context",
   tool: "Tools",
-  inspector: "Research panels",
   recipe: "Recipes",
 };
 
 export const MODULE_KIND_HINTS: Record<ModuleKind, string> = {
   context_provider: "Source material included with each message.",
   tool: "Tools the assistant can use. Each use is recorded.",
-  inspector:
-    "Research panels for you to view; these do not change the assistant’s instructions.",
   recipe: "Saved instructions for specific research tasks.",
 };
 
@@ -80,13 +87,13 @@ const BUNDLE_DEFINITIONS: Array<
     id: "ledger",
     label: "Manuscript & findings",
     description:
-      "Also lets the assistant suggest notes, claims, and evidence for review.",
+      "Also lets the assistant suggest notes and sources for you to review.",
     modules: ["paper_context", "research_ledger", "evidence_inspector"],
   },
   {
     id: "execution",
     label: "Manuscript, findings & analyses",
-    description: "Also adds tested local commands and a panel to view results.",
+    description: "Also runs the local commands you have tested.",
     modules: [
       "paper_context",
       "research_ledger",
@@ -133,11 +140,17 @@ export function activeBundle(
   bundles: ModuleBundle[],
   catalog: HarnessModule[],
 ): string | null {
-  const capabilities = selected
-    .filter((id) => !isAutomatic(id, catalog))
-    .sort();
+  const switchable = (ids: string[]) =>
+    ids
+      .filter((id) => !isAutomatic(id, catalog))
+      .filter((id) => {
+        const module = catalog.find((item) => item.id === id);
+        return !module || hasSwitch(module);
+      })
+      .sort();
+  const capabilities = switchable(selected);
   const match = bundles.find((bundle) => {
-    const wanted = [...bundle.modules].sort();
+    const wanted = switchable(bundle.modules);
     return (
       wanted.length === capabilities.length &&
       wanted.every((id, index) => id === capabilities[index])
@@ -179,7 +192,7 @@ export function describeModules(
   // does not add them.
   const modules = orderModules(selected, catalog)
     .map((id) => catalog.find((module) => module.id === id)!)
-    .filter((module) => !module.automatic);
+    .filter((module) => !module.automatic && hasSwitch(module));
   if (modules.length === 0) {
     return instructions.trim()
       ? "Uses the profile’s instructions with no added sources or research tools."
@@ -189,7 +202,6 @@ export function describeModules(
     (module) => module.kind === "context_provider",
   );
   const tools = modules.filter((module) => module.kind === "tool");
-  const inspectors = modules.filter((module) => module.kind === "inspector");
   const parts: string[] = [];
   if (context.length)
     parts.push(
@@ -201,8 +213,6 @@ export function describeModules(
         ? tools.map((module) => moduleName(module).toLowerCase()).join(" and ")
         : plural(tools.length, "tool"),
     );
-  if (inspectors.length)
-    parts.push(plural(inspectors.length, "research panel"));
   const sentence = `Adds ${joinList(parts)}.`;
   return instructions.trim() ? sentence : `${sentence} No preset instructions.`;
 }

@@ -51,6 +51,8 @@ pub struct Project {
     pub revision_list: Option<RevisionListKey>,
 }
 
+/// A trashed list's copy from before its findings were separated.
+const TRASHED_BEFORE_SPLIT: &str = "ledger.before-split.json";
 const REVISION_LIST_RUNS: &str =
     "Pipeline adds reviews to a project's Revision list automatically.";
 const REVISION_LIST_TRASH: &str =
@@ -465,6 +467,11 @@ fn delete_project_in(dir: &Path, id: &str) -> Result<(), String> {
             ));
         }
     }
+    // Only a copy, so losing it must not undo the move.
+    let _ = fs::rename(
+        ledger::before_split_path(dir, id)?,
+        destination.join(TRASHED_BEFORE_SPLIT),
+    );
     sync_dir(dir)?;
     sync_dir(&trash)?;
     Ok(())
@@ -540,6 +547,14 @@ fn restore_trashed_project_in(dir: &Path, id: &str) -> Result<(), String> {
             let _ = fs::rename(&destination, canonical.join("project.json"));
             return Err(format!("Failed to restore project issue ledger: {error}"));
         }
+    }
+    let trashed_copy = canonical.join(TRASHED_BEFORE_SPLIT);
+    if trashed_copy.exists() {
+        let copy = ledger::before_split_path(dir, id)?;
+        copy.parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| fs::rename(&trashed_copy, copy))
+            .map_err(|error| format!("Failed to restore project issue ledger: {error}"))?;
     }
     fs::remove_dir(&canonical)
         .map_err(|error| format!("Failed to finish project restore: {error}"))?;
@@ -647,8 +662,11 @@ mod tests {
             b"ledger-placeholder",
         )
         .unwrap();
+        let copy = ledger::before_split_path(root.path(), &project.id).unwrap();
+        fs::write(&copy, b"before-split").unwrap();
 
         delete_project_in(root.path(), &project.id).unwrap();
+        assert!(!copy.exists());
         assert!(list_projects_from(root.path()).unwrap().projects.is_empty());
         let trashed = list_trashed_projects_from(root.path()).unwrap();
         assert_eq!(trashed.len(), 1);
@@ -659,7 +677,10 @@ mod tests {
         assert!(ledger::ledger_path(root.path(), &project.id)
             .unwrap()
             .exists());
+        assert_eq!(fs::read(&copy).unwrap(), b"before-split");
         assert!(list_trashed_projects_from(root.path()).unwrap().is_empty());
+        ledger::delete_ledger_from(root.path(), &project.id).unwrap();
+        assert!(!copy.exists());
     }
 
     #[test]

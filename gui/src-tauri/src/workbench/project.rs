@@ -45,7 +45,8 @@ pub(crate) use inventory::InventoryScan;
 #[cfg(all(test, unix))]
 use inventory::inventory_at;
 use inventory::{
-    capture_inventory_at, check_for_changes, ignored, listing_at, refresh, scan_limited,
+    capture_budget, capture_inventory_at, check_for_changes, ignored, listing_at, refresh,
+    scan_limited,
 };
 pub(crate) use inventory::{left_out_of_captures, materialize_research_files, task_capture};
 pub use inventory::{FileEntry, Inventory};
@@ -58,6 +59,7 @@ use records::{decode, put, read_record};
 pub(crate) mod assistant_files;
 pub(crate) mod conversation_copy;
 mod conversation_edit;
+mod conversation_links;
 pub use conversation_edit::{save_conversation_file, ConversationFileSave};
 pub mod agent_locks;
 mod discovery_files;
@@ -76,6 +78,7 @@ pub mod relations;
 pub mod repository;
 pub mod review_edits;
 pub mod version_control;
+pub use conversation_links::{conversation_file_locations, stat_conversation_files};
 pub use file_browser::{
     external_target, list_conversation_directory, list_workspace_directory, reveal_target,
     scoped_folder, search_folder, stat_workspace_files, ConversationFileListing, FileListEntry,
@@ -88,7 +91,7 @@ pub use file_formats::{
 pub(crate) use file_open::WorkspaceOpen;
 pub use file_open::{open_workspace_file, preview_conversation_file};
 pub use file_search::{search_files, FileSearchMatch, FileSearchRequest, FileSearchResult};
-pub(crate) use file_workspace::conversation_file_bytes;
+pub(crate) use file_workspace::{conversation_file_bytes, linked_file_bytes};
 pub use file_workspace::{
     read_conversation_file, read_workspace_file, snapshot_conversation_file, FilePreview,
     FileReadRequest,
@@ -114,6 +117,10 @@ mod home_identity_tests;
 mod home_tests;
 #[cfg(test)]
 mod research_workflow_tests;
+#[cfg(test)]
+mod review_copy_tests;
+#[cfg(test)]
+mod review_copy_update_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(all(test, unix))]
@@ -181,7 +188,30 @@ pub(crate) fn root(store: &Store, workspace_id: &str) -> WorkbenchResult<PathBuf
     }
     store.registered_root(&workspace)
 }
-fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
+/// An exclusive file lock, held until this is dropped.
+///
+/// A program Pipeline is starting holds a copy of every open file until it has
+/// loaded, and closing ours alone would leave the lock with that copy. The next
+/// save or commit would then be refused for no reason, so dropping unlocks.
+#[derive(Debug)]
+pub struct FileLock(fs::File);
+
+impl FileLock {
+    fn try_new(file: fs::File) -> Option<Self> {
+        file.try_lock().is_ok().then(|| Self(file))
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+/// The project lock, refused at once while another operation holds it. For work
+/// nobody asked for, which can leave a busy project alone; what a person or an
+/// assistant asked for takes `lock_waiting`.
+fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
     valid_id(workspace_id)?;
     let file = fs::OpenOptions::new()
         .create(true)
@@ -194,16 +224,16 @@ fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
                 .join(format!(".project-{workspace_id}.lock")),
         )
         .map_err(err)?;
-    file.try_lock().map_err(|_| {
+    FileLock::try_new(file).ok_or_else(|| {
         WorkbenchError::conflict("Another project operation is in progress; retry when it finishes")
             .transient()
-    })?;
-    Ok(file)
+    })
 }
 /// The project lock, waiting up to two seconds while another operation (a
-/// scan, a Git action, a save) finishes instead of failing at once. Only the
-/// lock is retried, so any other conflict still surfaces immediately.
-fn lock_waiting(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
+/// folder check being saved, a Git action, a save) finishes instead of failing
+/// at once. Only the lock is retried, so any other conflict still surfaces
+/// immediately.
+fn lock_waiting(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
     let mut attempts = 0;
     loop {
         match lock(store, workspace_id) {
@@ -306,7 +336,7 @@ pub struct ProjectMutation {
 pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value> {
     scope(store, &request.workspace_id)?;
     valid_id(&request.operation_id)?;
-    let _lock = lock(store, &request.workspace_id)?;
+    let _lock = lock_waiting(store, &request.workspace_id)?;
     // A refresh only re-reads the folder, runs on every window focus, and is never
     // replayed, so it keeps no row that would hold a copy of the whole inventory.
     let journaled = !matches!(
@@ -422,13 +452,13 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
     Ok(value)
 }
 
-pub(crate) fn execution_lock(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
-    lock(store, workspace_id)
+pub(crate) fn execution_lock(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
+    lock_waiting(store, workspace_id)
 }
 
 /// Held for a job's whole run, apart from the short-lived mutation lock, so that
 /// a second Pipeline process cannot start a job in the same project.
-pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<fs::File> {
+pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
     valid_id(workspace_id)?;
     let file = fs::OpenOptions::new()
         .create(true)
@@ -441,10 +471,9 @@ pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<fs:
                 .join(format!(".project-{workspace_id}.job.lock")),
         )
         .map_err(err)?;
-    file.try_lock().map_err(|_| {
+    FileLock::try_new(file).ok_or_else(|| {
         WorkbenchError::conflict("Another Pipeline window is running a job in this project")
-    })?;
-    Ok(file)
+    })
 }
 
 /// App-owned generated inputs live under the validated project root. This creates
@@ -454,7 +483,7 @@ pub(crate) fn program_directory(
     ws: &str,
     identity: &str,
 ) -> WorkbenchResult<PathBuf> {
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     if identity.len() != 64 || !identity.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(WorkbenchError::invalid(
             "Invalid generated directory identity",

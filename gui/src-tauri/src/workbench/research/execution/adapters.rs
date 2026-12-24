@@ -7,6 +7,7 @@
 //! alias and therefore accepts only plain words and quoted paths.
 
 use super::profiles::safe_relative_path;
+use super::types::ExecutionProfile;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 
 /// Adapters accepted when a profile is saved. `command` keeps its original,
@@ -104,6 +105,25 @@ pub(super) fn stata_mode(argv: &[String]) -> StataMode {
 /// a clock wrapper), so a stop request waits briefly before forcing them.
 pub(super) fn waits_for_stata_launcher(adapter: &str, argv: &[String]) -> bool {
     adapter == "stata" && stata_mode(argv) == StataMode::CustomLauncher
+}
+
+/// The arguments as the program must receive them. Stata for Mac and Linux joins
+/// them into one Stata command, so a do-file name with a space needs Stata's own
+/// quotes. Windows quotes such an argument by itself.
+pub(super) fn program_arguments(profile: &ExecutionProfile) -> Vec<String> {
+    let stata = !cfg!(windows)
+        && profile.adapter == "stata"
+        && stata_mode(&profile.argv) == StataMode::Direct;
+    profile.argv[1..]
+        .iter()
+        .map(|argument| {
+            if stata && argument.contains(char::is_whitespace) && !argument.contains('"') {
+                format!("\"{argument}\"")
+            } else {
+                argument.clone()
+            }
+        })
+        .collect()
 }
 
 pub(super) fn stata_mode_label(adapter: &str, argv: &[String]) -> Option<&'static str> {
@@ -669,7 +689,12 @@ fn parse_stata_launcher(argv: &[String]) -> Result<AdapterShape, String> {
     if !batch_seen || words.get(index).map(String::as_str) != Some("do") {
         return Err(LAUNCHER_SHAPE.into());
     }
+    // Stata's own quotes around a name with a space sit inside the shell's.
     let script = words.get(index + 1).ok_or(LAUNCHER_SHAPE)?;
+    let script = script
+        .strip_prefix('"')
+        .and_then(|script| script.strip_suffix('"'))
+        .unwrap_or(script);
     // Launchers predate relative-path enforcement: an absolute do-file stays
     // accepted, but a relative one must stay inside the working folder.
     if !(script.starts_with('/') || safe_relative_path("Stata do-file", script).is_ok())
@@ -682,7 +707,7 @@ fn parse_stata_launcher(argv: &[String]) -> Result<AdapterShape, String> {
     let name = file_name(script, false);
     let stem = &name[..name.len() - 3];
     Ok(AdapterShape {
-        script: Some(script.clone()),
+        script: Some(script.to_owned()),
         stata_log: Some(format!("{stem}.log")),
         ..AdapterShape::default()
     })

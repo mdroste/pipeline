@@ -1,7 +1,7 @@
 // One sentence that Deslopify marked: the words that give it away, why, and
 // what the author can put in its place. One press decides. A decided card shows
 // the text that decision keeps, with a way back.
-import { useId, useRef, useState } from "react";
+import { memo, useId, useRef, useState } from "react";
 import {
   editName,
   editPlace,
@@ -15,10 +15,20 @@ import Button from "../../ui/Button";
 import TextField from "../../ui/TextField";
 import type { Annotation } from "../report-workspace/findingNotes";
 import { InlineMathText } from "./CompactMarkdown";
+import type { OpenPassage } from "./EditsReader";
 import FindingHeader from "./FindingHeader";
 import "./markCard.css";
 
 export type MarkChoice = Omit<Annotation, "note">;
+
+/** The box for the author's own wording, as far as it isn't saved. */
+export interface OwnBox {
+  /** What the open box shows while there is nothing to save: the sentence as
+   *  it is, or no words at all. */
+  shown?: string;
+  /** Wording the author canceled, to start from again. */
+  canceled?: string;
+}
 
 /** The version an accepted mark uses; the first when none was named. */
 function chosenVersion(edit: DocumentEdit, choice?: MarkChoice) {
@@ -123,37 +133,51 @@ function VersionRow({
   );
 }
 
-export default function MarkCard({
+/** Memoized, and its callbacks take the edit, so typing in one card doesn't
+ *  draw the rest. */
+const MarkCard = memo(function MarkCard({
   edit,
   number,
   id,
   choice,
+  box,
   ready,
   onOpen,
   onDecide,
+  onBox,
 }: {
   edit: DocumentEdit;
   number: number;
   id: string;
+  /** What the author decided. An undecided mark's has only a draft. */
   choice?: MarkChoice;
+  box?: OwnBox;
   /** Saved decisions have loaded, so a new one can't overwrite them. */
   ready: boolean;
-  onOpen?: () => void;
-  onDecide: (choice: MarkChoice) => void;
+  onOpen?: OpenPassage;
+  onDecide: (edit: string, choice: MarkChoice) => void;
+  onBox: (edit: string, box: OwnBox) => void;
 }) {
   const field = useId();
   const card = useRef<HTMLElement>(null);
+  // The reader keeps the draft, so it outlasts this card. Only pressing Write
+  // my own moves the keyboard to it.
+  const typed = choice?.draft;
+  const own = typed?.text ?? box?.shown;
+  const setDraft = (text?: string) =>
+    onDecide(edit.id, { status: "", draft: text ? { text } : undefined });
+  const [writing, setWriting] = useState(false);
   // The pressed button goes away with the choice it made, so the keyboard
   // moves to the control that takes its place.
   const decide = (next: MarkChoice) => {
-    onDecide(next);
+    onDecide(edit.id, next);
+    if (box?.shown !== undefined) onBox(edit.id, {});
     requestAnimationFrame(() =>
       card.current
         ?.querySelector<HTMLElement>(".edit-actions button")
         ?.focus({ preventScroll: true }),
     );
   };
-  const [draft, setDraft] = useState<string | null>(null);
   const verdict = (choice?.status ?? "") as EditVerdict;
   const place = editPlace(edit) || "Show in document";
   return (
@@ -171,7 +195,13 @@ export default function MarkCard({
           .join(" · ")}
         actions={
           onOpen ? (
-            <button type="button" className="edit-place" onClick={onOpen}>
+            <button
+              type="button"
+              className="edit-place"
+              onClick={() =>
+                onOpen({ page: edit.page, quote: edit.original }, number)
+              }
+            >
               {place}
             </button>
           ) : (
@@ -184,10 +214,12 @@ export default function MarkCard({
           edit={edit}
           choice={choice!}
           ready={ready}
-          onUndo={() => {
-            setDraft(choice?.text ?? null);
-            decide({ status: "" });
-          }}
+          onUndo={() =>
+            decide({
+              status: "",
+              draft: choice?.text ? { text: choice.text } : typed,
+            })
+          }
         />
       ) : (
         <>
@@ -202,10 +234,16 @@ export default function MarkCard({
                 edit={edit}
                 version={version}
                 ready={ready}
-                onUse={() => decide({ status: "accept", version: version.id })}
+                onUse={() =>
+                  decide({
+                    status: "accept",
+                    version: version.id,
+                    draft: typed,
+                  })
+                }
               />
             ))}
-            {draft !== null && (
+            {own !== undefined && (
               <li className="mark-own">
                 <TextField
                   id={field}
@@ -213,24 +251,26 @@ export default function MarkCard({
                   help={edit.question}
                   multiline
                   rows={3}
-                  value={draft}
-                  autoFocus
-                  onChange={(event) => setDraft(event.target.value)}
+                  value={own}
+                  autoFocus={writing}
+                  onChange={({ target: { value } }) => {
+                    if (value.trim()) return setDraft(value);
+                    onBox(edit.id, { shown: value });
+                    setDraft();
+                  }}
                 />
                 <Button
                   size="sm"
-                  disabled={!ready || !draft.trim()}
+                  disabled={!ready || !own.trim()}
                   aria-label="Use your own wording"
-                  onClick={() =>
-                    decide({ status: "accept", text: draft.trim() })
-                  }
+                  onClick={() => decide({ status: "accept", text: own.trim() })}
                 >
                   Use
                 </Button>
               </li>
             )}
           </ul>
-          {edit.question && draft === null && (
+          {edit.question && own === undefined && (
             <p className="mark-question">
               <InlineMathText text={edit.question} />
             </p>
@@ -239,20 +279,35 @@ export default function MarkCard({
             <Button
               size="sm"
               disabled={!ready}
-              onClick={() => decide({ status: "reject" })}
+              onClick={() => decide({ status: "reject", draft: typed })}
             >
               Keep mine
             </Button>
-            {draft === null ? (
+            {own === undefined ? (
               <Button
                 size="sm"
                 variant="quiet"
-                onClick={() => setDraft(edit.original.replace(/\s+/g, " "))}
+                disabled={!ready}
+                onClick={() => {
+                  setWriting(true);
+                  if (box?.canceled) setDraft(box.canceled);
+                  else
+                    onBox(edit.id, {
+                      shown: edit.original.replace(/\s+/g, " "),
+                    });
+                }}
               >
                 Write my own
               </Button>
             ) : (
-              <Button size="sm" variant="quiet" onClick={() => setDraft(null)}>
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => {
+                  onBox(edit.id, { canceled: typed?.text });
+                  if (typed !== undefined) setDraft();
+                }}
+              >
                 Cancel
               </Button>
             )}
@@ -261,4 +316,6 @@ export default function MarkCard({
       )}
     </article>
   );
-}
+});
+
+export default MarkCard;

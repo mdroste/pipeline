@@ -12,6 +12,7 @@ export type ShortcutId =
   | "search"
   | "newConversation"
   | "settings"
+  | "closeTab"
   | "toggleSidebar"
   | "back"
   | "forward"
@@ -24,6 +25,7 @@ export function shortcutKeys(mac = isMac): Record<ShortcutId, string[]> {
     search: [mod, "K"],
     newConversation: [mod, "N"],
     settings: [mod, ","],
+    closeTab: [mod, "W"],
     toggleSidebar: mac ? ["⌃", "⌘", "S"] : ["Ctrl", "Alt", "S"],
     back: mac ? ["⌘", "["] : ["Alt", "←"],
     forward: mac ? ["⌘", "]"] : ["Alt", "→"],

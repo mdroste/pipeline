@@ -65,13 +65,15 @@ impl AppServerSupervisor {
         let account = self.account.as_ref().ok_or_else(|| {
             RequestError::unavailable("A managed account is required for a side turn")
         })?;
+        // Before the launch: a sign-in that works closes every App Server.
+        let permit = account.hold().await.map_err(RequestError::unavailable)?;
         let home = tempfile::Builder::new()
             .prefix(SIDE_HOME_PREFIX)
             .tempdir()
             .map_err(|e| RequestError::unavailable(e.to_string()))?;
         let mut side = Self::launch_with_codex_home(self.epoch, home.path().join("codex")).await?;
         let guard = SideAccountUse {
-            permit: None,
+            permit: Some(permit),
             native: side.native.clone(),
             completed: false,
             submitted: false,

@@ -18,6 +18,8 @@ export interface ProjectFileDrag {
 
 export interface AppEventMap {
   "open-search": { kind?: string };
+  /** The close-tab key found no tab, so it closes the window. */
+  "close-window": Record<string, never>;
   "agent-locks-changed": { workspaceId: string; paths: string[] };
   /** Assistant settings that conversations inherit were saved, for one
    * project or, without a project, as the app's defaults. */

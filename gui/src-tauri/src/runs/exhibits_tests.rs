@@ -160,6 +160,108 @@ fn latex_floats_have_numbers_until_the_appendix() {
 }
 
 #[test]
+fn a_latex_float_keeps_its_notes() {
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(root.path(), "notes").unwrap();
+    writer
+        .add_text(
+            DOCUMENT_TEXT_PATH,
+            "Readable document",
+            "document",
+            r"\documentclass{article}\begin{document}
+\begin{sidewaystable}\caption{Means\label{tab:m}}
+\begin{tabular}{ll}a & b\end{tabular}
+\begin{minipage}{\textwidth}\footnotesize
+\textit{Notes:} Wages are in \emph{2010} dollars.
+\end{minipage}\end{sidewaystable}
+\end{document}",
+        )
+        .unwrap();
+    let found = listed(&writer);
+    assert_eq!(found[0].label, "Table 1");
+    assert_eq!(found[0].notes, "Notes: Wages are in 2010 dollars.");
+}
+
+/// A Word table is in the readable text as paragraphs and as a grid at the end,
+/// and in the bundle once from that grid and once from the file.
+#[test]
+fn a_word_table_is_listed_once_under_its_caption() {
+    use crate::models::ExtractionResult;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("paper.docx");
+    let paragraph = |text: &str| format!("<w:p><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let table = |rows: &[[&str; 2]]| {
+        let rows: String = rows
+            .iter()
+            .map(|row| {
+                let cells: String = row
+                    .iter()
+                    .map(|cell| format!("<w:tc>{}</w:tc>", paragraph(cell)))
+                    .collect();
+                format!("<w:tr>{cells}</w:tr>")
+            })
+            .collect();
+        format!("<w:tbl>{rows}</w:tbl>")
+    };
+    let body = [
+        paragraph("Table 1. Sample by district"),
+        table(&[["District", "Women"], ["Harbor", "1,204"]]),
+        paragraph("Buses run late."),
+        table(&[["Term", "Meaning"], ["Trip", "One ride"]]),
+        paragraph("The end of the paper."),
+    ]
+    .concat();
+    let xml = format!(r#"<w:document xmlns:w="word"><w:body>{body}</w:body></w:document>"#);
+    let mut archive = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    archive
+        .start_file(
+            "word/document.xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+    std::io::Write::write_all(&mut archive, xml.as_bytes()).unwrap();
+    archive.finish().unwrap();
+    let text = crate::document_bundle::extract_docx_text(&path).unwrap();
+    let run = tempfile::tempdir().unwrap();
+    let bundle = crate::document_bundle::build(
+        &ExtractionResult {
+            text: text.clone(),
+            method: "docx".into(),
+            source_path: path.to_string_lossy().into_owned(),
+            paper_hash: "0123456789abcdef".into(),
+            quality_notes: Vec::new(),
+        },
+        run.path(),
+    )
+    .unwrap()
+    .bundle;
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(root.path(), "word").unwrap();
+    writer
+        .add_text(DOCUMENT_TEXT_PATH, "Readable document", "document", &text)
+        .unwrap();
+    writer
+        .add_text(
+            "context/document_bundle.json",
+            "Bundle",
+            "document",
+            &serde_json::to_string(&bundle).unwrap(),
+        )
+        .unwrap();
+    let found = listed(&writer);
+    let shape: Vec<_> = found
+        .iter()
+        .map(|e| (e.label.as_str(), e.title.as_str()))
+        .collect();
+    assert_eq!(
+        shape,
+        [("Table 1", "Sample by district"), ("", "Word table 2")]
+    );
+    let cells = &found[0].text.as_ref().unwrap().content;
+    assert!(cells.contains("<td>Harbor</td><td>1,204</td>"), "{cells}");
+}
+
+#[test]
 fn plain_page_text_lists_captions_by_page() {
     let root = tempfile::tempdir().unwrap();
     let mut writer = RunWriter::create_in(root.path(), "plain").unwrap();
@@ -168,7 +270,7 @@ fn plain_page_text_lists_captions_by_page() {
             DOCUMENT_TEXT_PATH,
             "Readable document",
             "document",
-            "<!-- PAGE 1 -->\nFigure 1 shows wages.\n<!-- PAGE 2 -->\nFigure 1: Wages\n<!-- PAGE 3 -->\nTable 2. Means\nFigure 1: Wages",
+            "<!-- PAGE 1 -->\nFigure 1 shows wages.\n$$\\begin{aligned} y &= x \\end{aligned}$$\n<!-- PAGE 2 -->\nFigure 1: Wages\n<!-- PAGE 3 -->\nTable 2. Means\nFigure 1: Wages",
         )
         .unwrap();
     let shape: Vec<_> = listed(&writer)

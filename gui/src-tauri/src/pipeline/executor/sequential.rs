@@ -489,14 +489,14 @@ async fn run_sequential_call(
         // Multi-agent execution (and its merge) exists only for Parallel
         // steps. Each sequential call uses the first agent. Say so instead of
         // silently ignoring the extra agents.
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "WARNING: sequential step '{}' lists {} agents; only the first ('{}') runs. Use a Parallel step with a merge to combine multiple agents.",
                 step.id,
                 step.agents.len(),
                 agent.unwrap_or_default()
-            ) }),
+            ),
         );
     }
 
@@ -518,7 +518,12 @@ async fn run_sequential_call(
         Some(&step.id),
     )
     .await??;
-    let effort = step.effort_for(settings, &provider);
+    let effort = crate::pipeline::call::thinking_for(
+        app,
+        log_label,
+        &resolution,
+        step.effort_for(settings, &provider),
+    );
     let model_policy = resolution.selection.label();
     let editorial_inputs = output_schema
         .and_then(crate::pipeline::editorial::stage)

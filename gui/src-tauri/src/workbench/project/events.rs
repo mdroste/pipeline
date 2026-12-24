@@ -6,8 +6,9 @@
 //! matches it against event schedules. That is the only way they cross: nothing
 //! here waits for automations or reads their state. A build or run that was
 //! stopped, or whose outcome is unknown, sends nothing.
+use super::inventory::{scan_limited, too_large, UNAVAILABLE};
 use super::repository::Arrived;
-use super::Inventory;
+use super::{FileEntry, Inventory};
 use crate::orchestration::project_events::publish;
 use crate::orchestration::triggers::{EventKind, ProjectNotice};
 use crate::workbench::research::ResearchExecution;
@@ -75,26 +76,42 @@ pub(crate) fn files_changed(workspace_id: &str, previous: &Inventory, next: &Inv
     }
 }
 
-/// Files added, changed, or gone since the last check. A file whose content
-/// wasn't read either time, such as one too large to read, is left out.
+/// Files added, changed, or gone since the last check. Content that was read both
+/// times decides. Otherwise the modified time does: for a file too large to read,
+/// and for one that couldn't be read last time, whose list kept the time before.
 fn files_notice(
     workspace_id: &str,
     previous: &Inventory,
     next: &Inventory,
 ) -> Option<ProjectNotice> {
-    let before: HashMap<&str, Option<&String>> = previous
+    let since = chrono::DateTime::parse_from_rfc3339(&previous.captured_at)
+        .map(|at| at.timestamp_millis().max(0) as u64)
+        .unwrap_or(0);
+    let before: HashMap<&str, &FileEntry> = previous
         .files
         .iter()
         .filter(|file| file.status != "missing")
-        .map(|file| (file.path.as_str(), file.hash.as_ref()))
+        .map(|file| (file.path.as_str(), file))
         .collect();
+    let seen = |file: &FileEntry| file.hash.is_some() || too_large(file);
+    // A check that stopped at a limit didn't reach every file, so one it doesn't
+    // list is new only when it was saved since.
+    let partial = scan_limited(previous);
+    let new = |path: &str| !partial || next.modified_ms.get(path).is_some_and(|at| *at >= since);
     let paths: Vec<String> = next
         .files
         .iter()
         .filter(|file| match before.get(file.path.as_str()) {
-            None => file.status != "missing" && file.hash.is_some(),
+            None => file.status != "missing" && seen(file) && new(&file.path),
             Some(_) if file.status == "missing" => true,
-            Some(old) => file.hash.is_some() && old.is_some() && file.hash.as_ref() != *old,
+            Some(_) if !seen(file) => false,
+            Some(old) => match (&old.hash, &file.hash) {
+                (Some(old), Some(new)) => old != new,
+                _ => match previous.modified_ms.get(&file.path) {
+                    Some(at) => next.modified_ms.get(&file.path) != Some(at),
+                    None => old.status == UNAVAILABLE,
+                },
+            },
         })
         .map(|file| file.path.clone())
         .collect();
@@ -108,11 +125,7 @@ fn files_notice(
     Some(ProjectNotice {
         paths,
         modified_ms,
-        scan_from_ms: Some(
-            chrono::DateTime::parse_from_rfc3339(&previous.captured_at)
-                .map(|at| at.timestamp_millis().max(0) as u64)
-                .unwrap_or(0),
-        ),
+        scan_from_ms: Some(since),
         ..notice(EventKind::Files, workspace_id, String::new())
     })
 }
@@ -146,7 +159,6 @@ fn commits_notice(workspace_id: &str, arrived: &Arrived) -> ProjectNotice {
 mod tests {
     use super::*;
     use crate::workbench::project::repository::RepositoryCommit;
-    use crate::workbench::project::FileEntry;
 
     fn execution(adapter: &str, outcome: &str) -> ResearchExecution {
         ResearchExecution {
@@ -226,6 +238,7 @@ mod tests {
             captured_at: String::new(),
             complete: true,
             modified_ms: [("output/t1.tex".to_string(), 5_000)].into(),
+            stopped: false,
         }
     }
 
@@ -254,6 +267,22 @@ mod tests {
         );
         assert_eq!(notice.modified_ms.get("output/t1.tex"), Some(&5_000));
         assert!(files_notice("ws", &after, &after).is_none());
+    }
+
+    #[test]
+    fn a_file_the_last_check_did_not_reach_is_new_only_when_it_was_saved_since() {
+        let mut before = inventory(&[("main.do", Some("a"), "current")]);
+        before.captured_at = "1970-01-01T00:00:06Z".into();
+        let mut after = inventory(&[
+            ("main.do", Some("a"), "current"),
+            ("output/t1.tex", Some("b"), "added"),
+            ("output/t2.tex", Some("c"), "added"),
+        ]);
+        after.modified_ms.insert("output/t2.tex".into(), 7_000);
+        let paths = |before: &Inventory| files_notice("ws", before, &after).unwrap().paths;
+        assert_eq!(paths(&before), ["output/t1.tex", "output/t2.tex"]);
+        before.warnings = vec![super::super::inventory::LIMIT_WARNING.into()];
+        assert_eq!(paths(&before), ["output/t2.tex"]);
     }
 
     #[test]

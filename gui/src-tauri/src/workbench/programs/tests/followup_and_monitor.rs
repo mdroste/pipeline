@@ -46,6 +46,91 @@ fn followup_unknown_acknowledgement_cannot_be_dispatched_again() {
     assert_eq!(rows[0]["state"], "attention");
     assert!(followups::prepare_dispatch(&f.store, &f.session, id, fp).is_err());
 }
+/// Puts a turn in the conversation's saved history, or changes how it ended.
+fn saved_turn(f: &Fixture, id: &str, state: &str) {
+    let c = f.store.connection().unwrap();
+    c.execute("INSERT OR IGNORE INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('b',?1,'test','thread',1,'t')", [&f.session]).unwrap();
+    c.execute("INSERT INTO turns(id,binding_id,client_submission_id,provider_turn_id,state,created_at,updated_at) VALUES(?1,'b',?1,?1,?2,?1,'t') ON CONFLICT(id) DO UPDATE SET state=excluded.state", [id, state]).unwrap();
+}
+fn send(f: &Fixture, row: &Value) -> WorkbenchResult<crate::workbench::runtime::SendTurnRequest> {
+    followups::prepare_dispatch(
+        &f.store,
+        &f.session,
+        row["id"].as_str().unwrap(),
+        row["fingerprint"].as_str().unwrap(),
+    )
+}
+#[test]
+fn a_queued_message_waits_like_a_typed_one_whatever_happened_meanwhile() {
+    let f = fixture(false);
+    saved_turn(&f, "1", "inProgress");
+    followups::enqueue(&f.store, &f.session, "Second", None, None, "a").unwrap();
+    followups::enqueue(&f.store, &f.session, "Third", None, None, "b").unwrap();
+    let rows = followups::enqueue(&f.store, &f.session, "Fourth", None, None, "c").unwrap();
+    // The response completes, and each message is a turn of its own.
+    saved_turn(&f, "1", "completed");
+    assert_eq!(send(&f, &rows[0]).unwrap().text, "Second");
+    saved_turn(&f, "2", "completed");
+    assert_eq!(send(&f, &rows[1]).unwrap().text, "Third");
+    // A stopped response and a draft typed since change nothing either.
+    saved_turn(&f, "3", "interrupted");
+    f.store
+        .connection()
+        .unwrap()
+        .execute("UPDATE sessions SET draft='And also check'", [])
+        .unwrap();
+    let sent = send(&f, &rows[2]).unwrap();
+    assert_eq!(sent.text, "Fourth");
+    assert!(sent.keeps_draft(), "the message box's text is not its own");
+    assert_eq!(
+        f.store.session_snapshot(&f.session).unwrap().session.draft,
+        "And also check"
+    );
+}
+#[test]
+fn a_queued_message_goes_only_where_it_was_written_for() {
+    let f = fixture(true);
+    let rows = followups::enqueue(&f.store, &f.session, "Local only", None, None, "a").unwrap();
+    let c = f.store.connection().unwrap();
+    let before: String = c
+        .query_row(
+            "SELECT overrides_json FROM sessions WHERE id=?1",
+            [&f.session],
+            |r| r.get(0),
+        )
+        .unwrap();
+    c.execute(
+        "UPDATE sessions SET overrides_json=json_set(overrides_json,'$.runtime','local') WHERE id=?1",
+        [&f.session],
+    )
+    .unwrap();
+    let refused = send(&f, &rows[0]).unwrap_err();
+    assert!(
+        refused.message.contains("Choose Edit"),
+        "{}",
+        refused.message
+    );
+    c.execute(
+        "UPDATE sessions SET overrides_json=?2 WHERE id=?1",
+        [&f.session, &before],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE sessions SET workspace_id=NULL WHERE id=?1",
+        [&f.session],
+    )
+    .unwrap();
+    assert!(send(&f, &rows[0]).is_err());
+    c.execute(
+        "UPDATE sessions SET workspace_id=?2 WHERE id=?1",
+        [&f.session, &f.ws],
+    )
+    .unwrap();
+    let sent = send(&f, &rows[0]).unwrap();
+    // The connection is checked once more when the turn is prepared.
+    assert!(sent.check_primary(&json!({"runtime":"claude"})).is_err());
+    assert!(sent.check_primary(&json!({})).is_ok());
+}
 #[test]
 fn a_message_added_to_a_running_response_is_sent_once() {
     let f = fixture(false);
@@ -309,8 +394,7 @@ fn followup_history_pages_never_hide_the_active_queue() {
         next[0]["id"].as_str().unwrap(),
         next[0]["fingerprint"].as_str().unwrap(),
     )
-    .unwrap()
-    .0;
+    .unwrap();
     assert_eq!(request.text, "Runnable");
 }
 
@@ -331,7 +415,7 @@ fn followup_refresh_reviews_new_turns_and_preserves_the_saved_request() {
         .clone();
     let id = second["id"].as_str().unwrap();
     let old_fingerprint = second["fingerprint"].as_str().unwrap();
-    let (sent, _) = followups::prepare_dispatch(
+    let sent = followups::prepare_dispatch(
         &f.store,
         &f.session,
         first["id"].as_str().unwrap(),
@@ -342,7 +426,6 @@ fn followup_refresh_reviews_new_turns_and_preserves_the_saved_request() {
     c.execute("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('b',?1,'test','thread',1,'t')", [&f.session]).unwrap();
     c.execute("INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at,terminal_at) VALUES('first-turn','b',?1,'completed','t','t','t')", [sent.client_submission_id]).unwrap();
     followups::reconcile(&f.store, &f.session, first["id"].as_str().unwrap(), None).unwrap();
-    assert!(followups::prepare_dispatch(&f.store, &f.session, id, old_fingerprint).is_err());
     let review = followups::review_context(&f.store, &f.session, id, 1).unwrap();
     assert!(review.conversation_changed);
     assert_eq!(review.request.text, "Keep this wording");
@@ -377,7 +460,7 @@ fn followup_refresh_reviews_new_turns_and_preserves_the_saved_request() {
     assert_eq!(row["state"], "queued");
     assert_eq!(row["revision"], 2);
     assert!(followups::prepare_dispatch(&f.store, &f.session, id, old_fingerprint).is_err());
-    let (request, _) = followups::prepare_dispatch(
+    let request = followups::prepare_dispatch(
         &f.store,
         &f.session,
         id,
@@ -423,7 +506,7 @@ fn followup_refused_before_sending_returns_to_the_queue_with_its_reason() {
     assert_eq!(rows[0]["state"], "queued");
     assert_eq!(rows[0]["result"]["lastAttempt"]["notSent"], true);
     assert_eq!(rows[0]["result"]["lastAttempt"]["error"], refusal);
-    let (sent, _) = followups::prepare_dispatch(&f.store, &f.session, id, fp).unwrap();
+    let sent = followups::prepare_dispatch(&f.store, &f.session, id, fp).unwrap();
 
     // Once a turn exists for the operation, the row is no longer provably unsent.
     let c = f.store.connection().unwrap();
@@ -458,7 +541,7 @@ fn followups_whose_turn_finished_settle_and_free_the_queue() {
             .find(|r| r["state"] == "queued")
             .unwrap();
         let id = row["id"].as_str().unwrap();
-        let (sent, _) = followups::prepare_dispatch(
+        let sent = followups::prepare_dispatch(
             &f.store,
             &f.session,
             id,
@@ -549,7 +632,7 @@ fn a_provider_switch_clears_the_saved_model_in_the_reviewed_context() {
         .find(|r| r["id"] == id.as_str())
         .unwrap()
         .clone();
-    let (request, _) = followups::prepare_dispatch(
+    let request = followups::prepare_dispatch(
         &f.store,
         &f.session,
         &id,

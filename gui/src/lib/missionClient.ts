@@ -1,6 +1,6 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
-import { allowAutomations } from "./chatgptNotes";
+import { allowAutomations, allowBefore } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -178,6 +178,8 @@ export interface Mission {
   methods: MissionMethod[];
   selectedMethods: MissionMethod[];
   activeChild: string | null;
+  /** When the current action tries again, while it waits to. */
+  retryAt?: number | null;
   childIds: string[];
   phase: string;
   actionsReserved: number;
@@ -230,11 +232,13 @@ export const missionClient = {
       subjectVersion,
     }),
   control: (m: Mission, action: string) =>
-    invoke<Mission>("mission_control", {
-      id: m.id,
-      revision: m.revision,
-      action,
-    }),
+    allowBefore(action).then(() =>
+      invoke<Mission>("mission_control", {
+        id: m.id,
+        revision: m.revision,
+        action,
+      }),
+    ),
   answer: (
     id: string,
     questionId: string,

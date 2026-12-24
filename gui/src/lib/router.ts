@@ -65,6 +65,8 @@ export type AppRoute =
       noteId?: string;
       /** Select this assistant edit, on the edits destination. */
       editId?: string;
+      /** Show this one of the project's folders in Files or Changes. */
+      folderId?: string;
     }
   | {
       page: "tasks";
@@ -163,6 +165,7 @@ export function serializeRoute(route: AppRoute): string {
       if (route.revisionId) query.set("revision", route.revisionId);
       if (route.noteId) query.set("note", route.noteId);
       if (route.editId) query.set("edit", route.editId);
+      if (route.folderId) query.set("folder", route.folderId);
       if (route.file && route.filePage)
         query.set("filePage", String(route.filePage));
       if (route.file && route.fileLine)
@@ -270,6 +273,7 @@ export function parseRoute(
             : {}),
           ...(query.get("note") ? { noteId: query.get("note")! } : {}),
           ...(query.get("edit") ? { editId: query.get("edit")! } : {}),
+          ...(query.get("folder") ? { folderId: query.get("folder")! } : {}),
           ...(query.get("file") && position("filePage") !== undefined
             ? { filePage: position("filePage") }
             : {}),
@@ -468,6 +472,18 @@ class Router {
     }
     if (this.hashInstalled && this.pendingHash === null)
       this.writeHash(serializeRoute(next), true);
+  }
+
+  /**
+   * Reopen `next` after a restart instead of the page on screen, whose address
+   * lasts only until Pipeline quits. The window's address stays as it is.
+   */
+  rememberForRestart(next: AppRoute) {
+    try {
+      localStorage.setItem(ROUTE_STORAGE_KEY, serializeRoute(next));
+    } catch {
+      /* Preference storage is optional. */
+    }
   }
 
   /** Reflect committed routes into the window hash and honor back/forward. */

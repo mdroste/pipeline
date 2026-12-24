@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 /// the marks a PDF prints as "??".
 static REFERENCE: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(
-        r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref)\*?(?:\[[^\]]*\])*\{[^}]*\}|\\footnote\b|\?\?+|\(\?\)",
+        r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|[a-zA-Z]*ref)\*?(?:\[[^\]]*\])*\{[^}]*\}|\\(?:footnote|footnotemark|endnote|endnotemark|tablefootnote|sidenote|marginpar|marginnote|tnote)\b|\?\?+|\(\?\)",
     )
     .expect("valid reference pattern")
 });

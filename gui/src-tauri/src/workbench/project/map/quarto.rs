@@ -604,6 +604,7 @@ pub(super) fn read(
         bibliographies,
         flat: read.flat,
         prose: read.prose,
+        inline_math: read.inline_math,
         spans: read.spans,
         aux: Default::default(),
         statements: Vec::new(),

@@ -17,7 +17,9 @@ appears when an edit has its own copy. Unsaved drafts are kept for each file. If
 a file changed elsewhere, Pipeline tells you when you come back to it, and stops
 any save. Choose **Compare with current file** to keep your draft and see it
 against the current file. A file with no draft updates by itself.
-**Source** and **Changes** appear once you have a draft.
+**Source** and **Changes** appear once you have a draft. If the file was moved
+or deleted, choose **Save as a new file…** to keep your draft under its old name
+or another one, or **Discard draft**.
 
 Edits appear in other open editors of the same file immediately. Pipeline
 keeps a recovery copy after typing pauses and before closing an editor or
@@ -29,8 +31,10 @@ To build the manuscript:
    Pipeline saves manuscript drafts in the selected working copy before preparing
    the build. A file conflict stops the build and keeps the conflicting draft.
 2. Check **Root TeX document** and **Engine**. Pipeline detects installed TeX
-   tools and suggests latexmk when available. Open **TeX installation** to choose
-   a different executable or repeat detection.
+   tools and suggests latexmk when available, or xelatex when the paper loads
+   `fontspec` or `unicode-math`. With latexmk installed, every TeX engine runs
+   through it, so citations and references are settled in one build. Open
+   **TeX installation** to choose a different executable or repeat detection.
 3. Leave **Track dependencies automatically** on to find sources, bibliographies,
    and figures throughout the build folder before each build. TeX's recorder
    also supplies other local inputs after a build. Put unusual inputs needed for
@@ -50,10 +54,13 @@ links, cache folders, and generated TeX files. For a larger folder, use a smalle
 build folder or list inputs manually. It includes nearby source files even when
 the current document does not use them.
 
-Shell escape is always off. A successful build keeps its PDF, log, and SyncTeX
-file. When a build ends, its result opens beside the source: the PDF, or its
-errors with file and line if there is no PDF. The PDF keeps your page and zoom
-when a new build opens. Double-click the PDF to find the source line.
+Full shell escape is always off. TeX can run only the few converters it allows
+by default, such as the one that turns an EPS figure into a PDF. A successful
+build keeps its PDF, log, and SyncTeX file. When a build ends, its result opens
+beside the source: the PDF, or its errors with file and line if there is no PDF.
+Messages come from the last pass, so a citation that an earlier pass had not
+settled is not listed. The PDF keeps your page and zoom when a new build opens.
+Double-click the PDF to find the source line.
 
 Select text in Files or Manuscript and choose **Review passage** to leave a
 comment or revise the selection. **Suggest wording** sends the selected passage
@@ -64,6 +71,9 @@ Right-click selected source text for **Comment on selection** or **Revise select
 In a PDF, right-click highlighted text to comment, propose wording, or find its
 source. Use the region tool to mark a figure or table with a rectangle. Open
 **Comments** without a selection to see saved comments and jump to a passage.
+After a new build, comments made on the PDF before it are listed under **From
+earlier versions**. Comments on a source file follow it when you rename or move
+it in **Files**.
 **Propose wording** keeps a suggestion with the PDF. **Find source** uses the
 build’s SyncTeX file when available, or searches its recorded inputs for the
 selected text. For an imported PDF, you can choose a source file to search.
@@ -166,7 +176,10 @@ each other's files in a loop. Nothing runs until you choose **Run**, which
 runs the scripts one at a time and stops at the first that fails. A script
 needs a run set up, with a passing test, before the plan can run it; set one
 up with **Run…** in the script's file. Commands not yet authorized on this
-computer are authorized when you choose **Authorize and run**.
+computer are authorized when you choose **Authorize and run**. That also covers
+input files that an earlier script in the plan writes while it runs. If a script,
+its program, or an input changes in any other way after you review the plan, that
+script doesn't run.
 
 
 ## Reviews
@@ -174,9 +187,10 @@ computer are authorized when you choose **Authorize and run**.
 ### Reviews & findings
 
 **Reviews & findings** lists reviews of documents in your project folder
-and versions you sent for review. Pipeline groups matching findings across
-completed reviews automatically. Use **Document** to switch between saved
-documents when you have several.
+and versions you sent for review. Pipeline groups findings across completed
+reviews automatically when they have the same title and section, or when the
+reviews gave them the same descriptive ID. Use **Document** to switch between
+saved documents when you have several.
 
 Each saved document has its own revision list. Reviews of files in the
 project folder that you did not send for review share one list for the
@@ -274,7 +288,7 @@ For a smaller selection of files, create a copy yourself:
 3. Choose **Open conversation** to work with the assistant in the copy.
 4. When it's done, choose **Check for changes** and read each file's diff.
 5. Tick the files to keep and accept them. Within a text file, you can accept
-   only selected changes. The diff then shows what is left, and you can accept
+   only selected changes. The edit then shows what is left, and you can accept
    the rest later. **Discard this edit** drops what you haven't accepted and
    keeps the copy for reference.
 
@@ -288,6 +302,10 @@ review it again. Afterward, rebuild the manuscript or rerun your checks.
 acceptance while the files still match it. If accepting was interrupted,
 **Restore original files** puts the originals back.
 
+**Your saves** lists the files you saved in **Files** or **Editor**, each with
+its own **Undo**. They are not assistant edits, so they don't appear in
+**Journal** or among the edits to review.
+
 Accepting an edit never commits or pushes. With a Git branch, you decide what
 to commit.
 
@@ -300,8 +318,9 @@ automations don't use this page.
 Choices here that change your files wait while a response is running, as they do
 in [Files](projects.md#files). They also wait for a local job, which the message names. A commit
 goes ahead if it leaves out the job's files. Git uses saved files, so Pipeline asks first if a file it would
-touch has an unsaved draft in **Files** or **Editor**. Your commit message and a running push stay in place
-when you leave the page and come back.
+touch has an unsaved draft in **Files** or **Editor**. A running push stays in place
+when you leave the page and come back. Your commit message and the files you
+unchecked also stay after you close Pipeline.
 
 Right-click a changed file to open it, include or leave it out of the commit,
 copy its path, add it to `.gitignore`, or discard its changes. Right-click a
@@ -322,7 +341,8 @@ remotes or that uses a Git helper program. The error names the setting. If you
 set it up yourself, run `git fetch` from a terminal in the folder.
 
 A submodule shows as changed when its commit changes, not when it has
-uncommitted work inside.
+uncommitted work inside. **Push** never publishes a submodule's own commits.
+Publish those from its folder.
 
 A new folder that holds its own Git repository, such as an Overleaf clone, can't
 be included in a commit here. Git would save a link to it and none of its files,
@@ -336,7 +356,9 @@ you connect a remote and push.
 **To save your work**:
 
 1. Open **Changes** and select a file to see what changed.
-2. Clear the checkbox beside anything you want to leave out.
+2. Clear the checkbox beside anything you want to leave out. It stays out of
+   later commits until you check it again. If you rename or move it outside
+   Pipeline, any new file that may be it starts unchecked too.
 3. Write a summary, then choose **Commit**.
 
 The first time, Pipeline asks for the name and email to record on your commits.
@@ -365,8 +387,10 @@ message and changed files. Commits marked **Not pushed** exist only on this
 computer.
 
 **Branch**, at the top, shows the current branch. Open it to switch branches or
-choose **New branch…**. If a project folder is part of a larger repository, the
-page shows only that folder, but branches apply to the whole repository.
+choose **New branch…**. A branch that several remotes have is listed once for
+each, such as `journal/revision` and `origin/revision`. If a project folder is
+part of a larger repository, the page shows only that folder, but branches apply
+to the whole repository.
 
 #### Connect GitHub or Bitbucket
 
@@ -399,7 +423,9 @@ change it to `ssh.bitbucket.org`.
 #### Work with coauthors
 
 The main button shows the next step: **Push**, **Pull**, **Publish branch**, or
-**Check for updates**. **Stop** ends a push or pull that's taking too long.
+**Check for updates**. On a new branch in a repository with several remotes, it is
+**Choose destination**, because Pipeline never picks a remote for you. **Stop**
+ends a push or pull that's taking too long.
 
 On a branch other than `main` or `master`, **Open pull request** opens the
 pull request page on GitHub or Bitbucket.
@@ -409,7 +435,18 @@ marks those files as conflicts. For each one, choose **Keep this branch's
 version** or **Keep incoming version**. Pipeline asks first, and your current
 copy of the file goes to the Trash. To combine them, edit the file, remove
 Git's conflict markers, and choose **I fixed this file**. Then commit to finish.
-**Abort** puts everything back as it was before the pull.
+**Abort** puts your committed files back as they were before the pull. That
+undoes conflicts you resolved and changes you staged since. If it would also lose
+a file you added since, or an edit Git holds no copy of, Pipeline stops and names
+the file. Move or rename it, then abort again.
+
+Git keeps no copy of a file it isn't tracking, such as one that `.gitignore`
+lists. If a pull, a branch switch, or **Abort** would write over one, Pipeline
+stops and names it. Move or rename the file, then try again.
+
+If you renamed a folder and a coauthor added a file to it under the old name, the
+pull leaves their file in a folder with the old name. Move it if you want it with
+the rest.
 
 Finish a rebase from a terminal. **Version control** shows that one is
 unfinished and can abort it.
@@ -432,7 +469,8 @@ sets up its own command, so you need this page only for other programs.
 6. After a passing test, **Run** works the same way.
 
 Choose **Edit** on a saved profile to change it. Saving a change clears its
-test result, so test it again before running.
+test result, so test it again before running. **Delete** removes the profile and
+keeps its past runs.
 
 Verbose runs keep their outcome and output references available to the
 assistant, which can read more of the saved log as needed. A job cancelled
@@ -452,7 +490,7 @@ research execution tools and choose **File changes → Direct edits** in
 | Julia script | `julia --project=. analysis.jl` | The Julia version, `Project.toml`, and `Manifest.toml` |
 | Jupyter notebook | `jupyter nbconvert --execute`, into a new file | The executed copy must be an expected output. Your notebook stays as it was. |
 | Quarto or R Markdown document | `quarto render report.qmd` | The rendered file must be an expected output |
-| LaTeX | latexmk, pdflatex, xelatex, lualatex, or tectonic | Shell escape stays off. The PDF must be an expected output. |
+| LaTeX | latexmk, pdflatex, xelatex, lualatex, or tectonic | Full shell escape stays off. The PDF must be an expected output. |
 | Command | Any program | Expected outputs only |
 
 Arguments go straight to the program, so shell operators such as `;`, `|`,
@@ -468,7 +506,7 @@ folder.
 
 If you start Stata through a shell alias, choose **Stata do-file** and enter a
 launcher such as `/bin/zsh -lic "stata -q -b do main.do"`. When you stop a
-run, the launcher gets up to 30 seconds to exit before Pipeline forces it to
-stop. An installed Stata stops at once. After a forced stop, check that Stata
+run, Stata stops at once, and the launcher gets up to 30 seconds to finish
+before Pipeline forces it to stop. After a forced stop, check that Stata
 has exited and that anything your launcher changes, such as the clock, is
 restored.

@@ -221,7 +221,15 @@ fn a_save_racing_an_external_edit_retires_its_copy_and_can_be_retried() {
     inventory::AFTER_LISTING.with(|hook| {
         *hook.borrow_mut() = Some(Box::new(move || fs::write(&external, "external").unwrap()));
     });
-    let saved = save_text(&f.store, &f.ws, None, "main.tex", &hash(b"old"), "new");
+    let saved = save_text(
+        &f.store,
+        &f.ws,
+        None,
+        "main.tex",
+        &hash(b"old"),
+        "new",
+        tasks::Author::Researcher,
+    );
     inventory::AFTER_LISTING.with(|hook| *hook.borrow_mut() = None);
     assert!(saved.unwrap_err().message.contains("External change"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "external");
@@ -234,7 +242,16 @@ fn a_save_racing_an_external_edit_retires_its_copy_and_can_be_retried() {
     let checkpoint: Checkpoint = decode(&checkpoints[0]).unwrap();
     assert_eq!(checkpoint.state, "rejected");
     assert!(!Path::new(&checkpoint.task_root).exists());
-    save_text(&f.store, &f.ws, None, "main.tex", &hash(b"external"), "new").unwrap();
+    save_text(
+        &f.store,
+        &f.ws,
+        None,
+        "main.tex",
+        &hash(b"external"),
+        "new",
+        tasks::Author::Researcher,
+    )
+    .unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }
 
@@ -275,4 +292,58 @@ fn a_save_that_landed_is_reported_as_saved_when_removing_its_copy_fails() {
         fs::read_to_string(f.root.join("notes.md")).unwrap(),
         "third"
     );
+}
+
+#[test]
+fn comments_follow_a_renamed_file_and_folder() {
+    let f = fixture();
+    fs::create_dir(f.root.join("sections")).unwrap();
+    fs::write(f.root.join("sections/intro.tex"), "Buses run late.").unwrap();
+    fs::write(f.root.join("sections.tex"), "Another file.").unwrap();
+    let conn = f.store.connection().unwrap();
+    for (id, key) in [
+        ("file", r#"source:[null,"sections/intro.tex"]"#),
+        ("sibling", r#"source:[null,"sections.tex"]"#),
+        ("copy", r#"source:["task","sections/intro.tex"]"#),
+        ("pdf", "pdf-bytes:sections"),
+    ] {
+        conn.execute(
+            "INSERT INTO passage_comments(id,workspace_id,document_key,anchor_json,body) VALUES(?1,?2,?3,'{}','Comment')",
+            rusqlite::params![id, f.ws, key],
+        )
+        .unwrap();
+    }
+    for (from, to) in [
+        ("sections", "text"),
+        ("text/intro.tex", "text/Über \"uns\".tex"),
+    ] {
+        if cfg!(windows) && to.contains('"') {
+            continue;
+        }
+        act(
+            &f,
+            StudioAction::MoveEntry {
+                from: from.into(),
+                to: to.into(),
+            },
+        );
+    }
+    let key = |id: &str| -> String {
+        conn.query_row(
+            "SELECT document_key FROM passage_comments WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let expected = if cfg!(windows) {
+        r#"source:[null,"text/intro.tex"]"#
+    } else {
+        // As `JSON.stringify` writes it, which the reader looks up.
+        r#"source:[null,"text/Über \"uns\".tex"]"#
+    };
+    assert_eq!(key("file"), expected);
+    assert_eq!(key("sibling"), r#"source:[null,"sections.tex"]"#);
+    assert_eq!(key("copy"), r#"source:["task","sections/intro.tex"]"#);
+    assert_eq!(key("pdf"), "pdf-bytes:sections");
 }

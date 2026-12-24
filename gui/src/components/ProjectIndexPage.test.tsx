@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -11,7 +12,11 @@ import { open } from "@tauri-apps/plugin-dialog";
 import ProjectIndexPage from "./ProjectIndexPage";
 import DialogService from "./DialogService";
 import { rememberWork } from "../lib/project-overview/continuation";
-import type { ProjectIndexItem } from "../lib/projectIndex";
+import {
+  loadProjectPins,
+  saveProjectPins,
+  type ProjectIndexItem,
+} from "../lib/projectIndex";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -461,4 +466,25 @@ it("opens the registered project by folder without creating a record", async () 
   );
   expect(onOpenProject).toHaveBeenCalledWith(project.id, "files");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps a project pinned in the sidebar when another is pinned here", async () => {
+  invoke.mockResolvedValue([
+    project,
+    { ...project, id: "wages", name: "Minimum wages" },
+  ]);
+  render(
+    <ProjectIndexPage
+      onOpenProject={vi.fn()}
+      onResumeConversation={vi.fn()}
+      onNewConversation={vi.fn()}
+    />,
+  );
+  await screen.findByRole("button", { name: "Minimum wages" });
+  act(() => saveProjectPins(["networks"]));
+  const pinned = await screen.findByRole("region", { name: "Pinned" });
+  expect(within(pinned).getByText("Production networks")).toBeVisible();
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Minimum wages" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: /^Pin/ }));
+  expect(loadProjectPins()).toEqual(["networks", "wages"]);
 });

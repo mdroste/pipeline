@@ -177,3 +177,28 @@ fn a_library_from_before_reports_learns_who_wrote_its_revisions() {
             .device_id
     );
 }
+
+#[test]
+fn a_replaced_computer_can_be_forgotten_until_it_syncs_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let (a, b) = (
+        Device::new(folder.path(), "Office"),
+        Device::new(folder.path(), "Old laptop"),
+    );
+    seed(&a);
+    let layout = json!({"pipeline.workspace.workspaceId":"project"});
+    cycle(&b.store, layout, None).unwrap();
+    let status = a.run();
+    let old = other(&status).device_id.clone();
+    let layouts = |status: &Status| status.devices.iter().any(|d| d.device_id == old);
+    assert!(layouts(&status));
+
+    assert!(forget_computer(&b.store, &old).is_err());
+    let status = forget_computer(&a.store, &old).unwrap();
+    assert!(status.computers.is_empty() && !layouts(&status));
+    let status = a.run();
+    assert!(status.computers.is_empty() && !layouts(&status));
+    assert_eq!(status.conflict_count + status.pending.len(), 0);
+    b.run();
+    assert_eq!(other(&a.run()).device_name, "Old laptop");
+}

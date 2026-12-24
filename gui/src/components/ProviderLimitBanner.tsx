@@ -1,17 +1,15 @@
+import { connectionDescription, type ConnectionId } from "../lib/connections";
+import { PROVIDER_LABELS } from "../lib/providers";
 import type { ProviderLimitNotice } from "../lib/reviewRuntimeTypes";
 import { isMac } from "../lib/platform";
 import Banner from "../ui/Banner";
 import Button from "../ui/Button";
 import { BANNER_PRIORITY, useBannerTurn } from "./app/bannerSlot";
 
-function providerName(provider: string | null): string {
-  if (!provider) return "fallback provider";
-  if (provider === "claude") return "Claude";
-  if (provider === "codex") return "ChatGPT";
-  if (provider === "antigravity") return "Antigravity";
-  if (provider === "local") return "Local";
-  return provider;
-}
+const accountName = (provider: string, connection?: ConnectionId | null) =>
+  connection
+    ? connectionDescription(connection).label
+    : (PROVIDER_LABELS[provider as keyof typeof PROVIDER_LABELS] ?? provider);
 
 /** A review hit a model account's usage limit; says what Pipeline did next. */
 export default function ProviderLimitBanner({
@@ -45,18 +43,19 @@ export default function ProviderLimitBanner({
   const recovered = notices.filter(
     (notice) => notice.status === "recovered",
   ).length;
+  const name = accountName(latest.provider, latest.connection);
   const fallback = latest.fallback_provider
-    ? `${providerName(latest.fallback_provider)}${latest.fallback_model ? ` (${latest.fallback_model})` : ""}`
+    ? `${accountName(latest.fallback_provider, latest.fallback_connection)}${latest.fallback_model ? ` (${latest.fallback_model})` : ""}`
     : null;
   const summary = blocking
     ? latest.status === "fallback_blocked"
-      ? `${providerName(latest.provider)} reached its account usage limit. No backup call was attempted. ${latest.message}`
+      ? `${name} reached its account usage limit. No backup call was attempted. ${latest.message}`
       : latest.status === "fallback_failed"
-        ? `${providerName(latest.provider)} reached its account usage limit, and ${fallback ?? "the fallback"} also failed.`
-        : `${providerName(latest.provider)} reached its account usage limit. No backup provider is set.`
+        ? `${name} reached its account usage limit, and ${fallback ?? "the fallback"} also failed.`
+        : `${name} reached its account usage limit. No backup provider is set.`
     : latest.status === "recovered"
-      ? `${providerName(latest.provider)} reached its account usage limit. Pipeline continued with ${fallback}.`
-      : `${providerName(latest.provider)} reached its account usage limit. Switching this call to ${fallback}.`;
+      ? `${name} reached its account usage limit. Pipeline continued with ${fallback}.`
+      : `${name} reached its account usage limit. Switching this call to ${fallback}.`;
 
   return (
     <Banner

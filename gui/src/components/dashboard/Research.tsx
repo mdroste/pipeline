@@ -17,7 +17,15 @@ import {
   type ConversationIndexRow,
 } from "../../lib/workbench/conversationClient";
 import { MoveConversationDialog } from "../WorkspaceConversationActions";
-import { actions, chats, commits, runRoute, runs, useRows } from "./data";
+import {
+  actions,
+  chats,
+  commits,
+  runRoute,
+  runs,
+  useRows,
+  type FolderCommit,
+} from "./data";
 import { Action, List, project, quiet, Row, type Props } from "./Rows";
 import { loadAttentionPreferences } from "../../lib/project-overview/attention";
 import { Commit } from "./commit";
@@ -154,16 +162,13 @@ export function Conversations({
 export function Commits({ tile, projects, revision }: Props) {
   const data = useRows(
     "history",
-    projects.filter((p) => p.root && !p.missingRootAt).map((p) => p.id),
+    projects.map((p) => p.id),
     revision,
     commits,
   );
   const merged = new Map<
     string,
-    {
-      commit: Awaited<ReturnType<typeof commits>>["commits"][number];
-      projects: Props["projects"];
-    }
+    { commit: FolderCommit; projects: Props["projects"] }
   >();
   for (const p of projects)
     for (const commit of data.rows.get(p.id)?.data?.commits ?? []) {
@@ -182,6 +187,12 @@ export function Commits({ tile, projects, revision }: Props) {
       empty="No local commits in available project folders."
       errors={[
         ...data.errors,
+        ...projects.flatMap((p) =>
+          (data.rows.get(p.id)?.data?.problems ?? []).map((message) => ({
+            id: p.id,
+            message,
+          })),
+        ),
         ...projects
           .filter((p) => p.missingRootAt)
           .map((p) => ({ id: p.id, message: "Project folder unavailable." })),
@@ -246,7 +257,7 @@ export function Automations({
             title="Recover interrupted edits"
             meta={p.name}
             status={<WorkStatus state="attention" />}
-            onClick={() => project(p.id, "edits")}
+            onClick={() => project(p.id, "edits", p.interruptedFolder)}
           />
         ))
     : [];

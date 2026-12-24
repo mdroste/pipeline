@@ -25,6 +25,20 @@ impl Mode {
         }
     }
 
+    /// The mode a conversation's saved settings give its turns, or none for a
+    /// connection with no approvals. Claude Code runs without questions until
+    /// the researcher chooses otherwise; ChatGPT asks.
+    pub(crate) fn chosen(overrides: &Value) -> WorkbenchResult<Option<Self>> {
+        if super::api::selected(overrides)?.is_some() {
+            return Ok(None);
+        }
+        Ok(Some(match Self::parse(&overrides["approvalMode"]) {
+            Some(mode) => mode,
+            None if super::claude::selected(overrides)? => Self::Sandbox,
+            None => Self::default(),
+        }))
+    }
+
     pub(crate) fn codex_fingerprint(self, harness: &str) -> String {
         // An already loaded thread keeps its approval settings on resume.
         // Keep legacy fingerprints compatible with the default policy.

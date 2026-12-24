@@ -87,8 +87,8 @@ fn jpeg_width(bytes: &[u8]) -> u32 {
     panic!("not a JPEG");
 }
 
-/// The installers bundle no `pdfinfo`, so the size and the end of the document
-/// can't depend on a page count.
+/// The count can be missing, so the size and the end of the document can't
+/// depend on it.
 #[test]
 fn a_page_view_is_the_same_with_and_without_a_page_count() {
     if std::process::Command::new("pdftoppm")

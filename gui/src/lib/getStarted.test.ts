@@ -50,6 +50,17 @@ it("keeps a dismissal saved with the earlier kind-of-work choice", () => {
   });
 });
 
+it("comes back when Pipeline quit before the guide was closed", () => {
+  localStorage.setItem("pipeline.ui.theme", "dark");
+  // Someone who opened it from Settings was never offered it.
+  saveGetStarted({ step: 1 });
+  expect(shouldOfferGetStarted()).toBe(false);
+  saveGetStarted({ offered: true });
+  expect(shouldOfferGetStarted()).toBe(true);
+  saveGetStarted({ dismissedAt: "2026-12-23T12:00:00.000Z" });
+  expect(shouldOfferGetStarted()).toBe(false);
+});
+
 it("does not open over an existing installation's work", () => {
   localStorage.setItem("pipeline.ui.route", "#/projects");
   expect(shouldOfferGetStarted()).toBe(false);

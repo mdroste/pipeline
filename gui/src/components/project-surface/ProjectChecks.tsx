@@ -144,7 +144,7 @@ export default function ProjectChecks({
               <Icon name="book" />
               <span className="checks-title">Citation keys</span>
               <span className="checks-detail">
-                Checks the citation keys in your TeX files against your
+                Checks the citation keys in your paper against your
                 bibliographies.
               </span>
               <button
@@ -165,7 +165,7 @@ export default function ProjectChecks({
     <section className="project-section space-y-3">
       <h3>Research checks</h3>
       <p className="text-xs text-ink-muted">
-        Check citation keys in your TeX files and bibliographies.
+        Check citation keys in your paper and bibliographies.
       </p>
       <Button disabled={busy} onClick={configure}>
         Configure and view history

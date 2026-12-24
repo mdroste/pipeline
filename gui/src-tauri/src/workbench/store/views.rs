@@ -184,19 +184,15 @@ impl Store {
         let folder = snapshot.working_folder().cloned();
         if let (Some(workspace), Some(checkpoint)) = (
             folder.as_ref(),
-            snapshot
-                .session
-                .overrides
-                .get("projectCheckpointId")
-                .and_then(Value::as_str),
+            crate::workbench::project::conversation_copy::live_copy(self, &snapshot)?,
         ) {
             let root =
-                crate::workbench::project::session_task_root(self, &workspace.id, checkpoint)?;
+                crate::workbench::project::session_task_root(self, &workspace.id, &checkpoint)?;
             return Ok((
                 root,
                 RuntimeFileOwner::Project {
                     workspace_id: workspace.id.clone(),
-                    checkpoint_id: Some(checkpoint.into()),
+                    checkpoint_id: Some(checkpoint),
                 },
             ));
         }

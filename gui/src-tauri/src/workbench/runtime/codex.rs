@@ -5,6 +5,7 @@ pub(crate) mod bridge_events;
 #[cfg(test)]
 mod conversation_servers_tests;
 pub(crate) mod requests;
+pub(crate) mod turn_events;
 
 // Include the generated Tauri registration macros with the public handlers.
 
@@ -16,9 +17,9 @@ use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
 use super::{
     announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
-    run_store, spawn_title_generation, stop_connection_tools, submit_turn, turn_has_live_owner,
-    turn_in_setup, turn_origin, turns, turns_on_connection, with_session, RuntimeCommandError,
-    SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
+    record_ending, record_stop, run_store, spawn_title_generation, stop_connection_tools,
+    submit_turn, turn_has_live_owner, turn_in_setup, turn_origin, turns, turns_on_connection,
+    with_session, RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::store::{ReconcileResult, WorkbenchError, WorkbenchResult};
@@ -130,6 +131,7 @@ pub(crate) async fn codex_interrupt_turn(
             "Stop this turn from its automation.",
         ));
     }
+    record_stop(&thread_id, &turn_id);
     interrupt_runtime_turn(thread_id, turn_id).await
 }
 
@@ -137,6 +139,8 @@ pub(crate) async fn interrupt_runtime_turn(
     thread_id: String,
     turn_id: String,
 ) -> Result<(), crate::workbench::codex::RequestError> {
+    // Whatever it was waiting to be allowed can no longer be allowed.
+    crate::workbench::host_requests::withdraw_turn(&thread_id, &turn_id);
     if thread_id.starts_with("api-") {
         return crate::workbench::api::interrupt(&thread_id, &turn_id);
     }
@@ -506,13 +510,20 @@ pub(crate) fn ensure_event_bridge(
                                 == Some("workbench_research_run");
                             let tool_supervisor = supervisor.clone();
                             let tool_app = app.clone();
+                            let turn_events = turn_events::CodexTurn {
+                                events: app.clone(),
+                                supervisor: supervisor.clone(),
+                            };
                             tokio::spawn(async move {
                                 let response = if crate::workbench::conversation_tools::owns(
                                     params["tool"].as_str().unwrap_or_default(),
                                 ) {
                                     // Boxed because this future is too large for a thread's stack unoptimized.
-                                    Box::pin(crate::workbench::conversation_tools::handle(params))
-                                        .await
+                                    Box::pin(crate::workbench::conversation_tools::handle(
+                                        params,
+                                        &turn_events,
+                                    ))
+                                    .await
                                 } else {
                                     // The research tools run only for a recorded
                                     // turn, so wait for setup first, outside any
@@ -609,6 +620,7 @@ pub(crate) fn ensure_event_bridge(
                         }
                     }
                     crate::workbench::tasks::activity::observe(&event);
+                    turn_events::observe_ended_call(&event);
                     match &event {
                         crate::agent_runtime::events::NormalizedEvent::ServerRequest {
                             request_id,
@@ -646,6 +658,7 @@ pub(crate) fn ensure_event_bridge(
                                 crate::workbench::conversation_tools::finish(thread_id, turn_id)
                                     .await,
                             );
+                            record_ending(thread_id, turn_id, status);
                             complete_active_turn(*epoch, thread_id, turn_id);
                             if status == "completed" {
                                 spawn_title_generation(
@@ -748,6 +761,8 @@ async fn reconcile_active_turn(
                 epoch,
                 crate::workbench::conversation_tools::finish(&thread, &turn).await,
             );
+            let status = native_turn["status"].as_str().unwrap_or_default();
+            record_ending(&thread, &turn, status);
             complete_active_turn(epoch, &thread, &turn);
             // The same loss that hid completion from the permit owner can hide
             // it from the renderer. Re-emit the authoritative terminal identity.

@@ -1,8 +1,9 @@
 //! One cancellation and publication envelope for all action bodies.
 use super::{
     artifact_path, atomic_json, normalize_review, review_input, save_version, task_binding,
-    terminal_failure,
+    terminal_failure, working_folder,
 };
+use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
 use crate::orchestration::{
     definition::{Action, Binding},
     state::Ready,
@@ -11,10 +12,41 @@ use crate::orchestration::{
 use crate::workbench::{runtime::run_store, tasks};
 use serde_json::{json, Value};
 
+/// Whether this step is the run's first use of its conversation. Once the run
+/// has sent or delivered something there, a message from someone else is a
+/// change to review, and so is one found when the researcher retries.
+fn opens_conversation(store: &Store, run: &TaskRun, address: &str) -> Result<bool> {
+    use super::contract::Kind;
+    let used = run.progress.receipts.values().any(|receipt| {
+        receipt.address != address
+            && receipt
+                .action_kind
+                .is_none_or(|kind| matches!(kind, Kind::Workspace | Kind::Deliver))
+    });
+    // An automatic attempt follows one that did nothing.
+    let retried = !run.progress.retries.contains_key(address)
+        && store
+            .retried_addresses(&run.id)?
+            .iter()
+            .any(|a| a == address);
+    Ok(!used && !retried)
+}
+
 fn resolve(binding: &Binding, run: &TaskRun, ready: &Ready) -> Result<Value> {
     binding
         .resolve(&run.progress.outputs, &ready.inputs)
         .ok_or_else(|| format!("{}: required output is unavailable", ready.step.label))
+}
+
+/// Whether the run's assistant has not been asked for anything yet.
+fn starting(run: &TaskRun) -> bool {
+    let mut steps = Vec::new();
+    super::flatten(&run.chain.steps, &mut steps);
+    !run.progress.receipts.values().any(|receipt| {
+        steps.iter().any(|step| {
+            step.id == receipt.step_id && matches!(step.action, Action::Workspace { .. })
+        })
+    })
 }
 
 /// A reply at the turn limit, held twice for its two output fields and escaped
@@ -211,9 +243,9 @@ async fn execute_inner(
                 .cloned();
             let value = resolve(input, &run, &ready)?;
             let local = store.clone();
-            let scope = run.scope.clone();
             let filename = filename.clone();
             mark()?;
+            let (scope, value) = working_folder(&run.scope, value, starting(&run)).await?;
             let result = tokio::task::spawn_blocking(move || {
                 if let Some(corrected) = replacement {
                     artifact_path(&local, &corrected)?;
@@ -248,7 +280,8 @@ async fn execute_inner(
                 &run.progress.outputs,
                 &ready.inputs,
             )?;
-            let binding = task_binding(&run.scope)?;
+            let mut binding = task_binding(&run.scope)?;
+            binding.follows = opens_conversation(&store, &run, &ready.address)?;
             if let Some(count) =
                 crate::orchestration::discovery::storage::idea_team(&store, &run.id)?
             {
@@ -313,16 +346,24 @@ async fn execute_inner(
                         effort: effort.clone(),
                         expected_primary: None,
                         second: None,
+                        queued: None,
                     },
                     Some(binding),
                     crate::workbench::submission::Control(Some(stop.clone())),
                 )
                 .await
-                .map_err(|e| {
-                    serde_json::to_value(e)
-                        .ok()
-                        .and_then(|v| v["message"].as_str().map(str::to_string))
-                        .unwrap_or_else(|| "Workspace submission outcome is unknown".into())
+                .map_err(|error| {
+                    let unreachable = error.code == CHATGPT_UNREACHABLE;
+                    if crate::workbench::runtime::definitely_not_sent(&error) {
+                        // Without this record the outcome reads as unknown, which
+                        // is safe.
+                        let _ = super::contract::mark_unsent(&store, &operation, unreachable);
+                    }
+                    if unreachable {
+                        "Pipeline couldn't reach ChatGPT. Check your connection.".into()
+                    } else {
+                        error.message
+                    }
                 })?;
                 (sent.thread_id, sent.turn_id)
             };
@@ -351,8 +392,12 @@ async fn execute_inner(
             interpretation,
             variables,
         } => {
-            let chosen = resolve(input, &run, &ready)?;
-            let (local, scope, wanted) = (store.clone(), run.scope.clone(), interpretation.clone());
+            let mut chosen = resolve(input, &run, &ready)?;
+            let mut scope = run.scope.clone();
+            if chosen.get("hash").is_none() {
+                (scope, chosen) = working_folder(&scope, chosen, starting(&run)).await?;
+            }
+            let (local, wanted) = (store.clone(), interpretation.clone());
             let (artifact, path, interpretation) = tokio::task::spawn_blocking(move || {
                 // A file or folder named in the step itself is saved first, so
                 // the Review reads a version that can't change under it.
@@ -443,13 +488,13 @@ async fn execute_inner(
             let receipt=run_store(move|s| {
                 if let Some(plan_id) = plan {
                     let status = crate::workbench::research::execution_plan::status(&s,&workspace,&plan_id)?;
-                    if !status.authorized || status.record.content_hash != expected { return Err(crate::workbench::store::WorkbenchError::conflict("This captured check changed or lost its approval. Approve it in the project's Results view, then retry.")); }
+                    if !status.authorized || status.record.content_hash != expected { return Err(crate::workbench::store::WorkbenchError::conflict("This saved analysis plan changed or lost its approval, and it can't be approved again. Use a check that runs one of the project's commands instead.")); }
                     let captured: crate::workbench::research::execution_plan::ExecutionPlan = serde_json::from_value(status.record.body).map_err(|e|crate::workbench::store::WorkbenchError::invalid(e.to_string()))?;
                     return crate::workbench::research::jobs::queue(&s,crate::workbench::research::RunExecutionRequest{plan_id:Some(plan_id),profile_id:captured.profile.id,session_id:session,test_only:true,operation_id:op},"detached",None);
                 }
-                if !crate::workbench::research::list_execution_profiles(&s,&workspace)?.iter().any(|p|p.id==profile) {return Err(crate::workbench::store::WorkbenchError::invalid("Check belongs to another project"));}
+                if !crate::workbench::research::list_execution_profiles(&s,&workspace)?.iter().any(|p|p.id==profile) {return Err(crate::workbench::store::WorkbenchError::invalid("This check no longer exists in the project. Choose another one for this step."));}
                 let preview=crate::workbench::research::preview_host_execution(&s,&profile)?;
-                if preview.fingerprint!=expected||!preview.authorized{return Err(crate::workbench::store::WorkbenchError::conflict("This check's inputs or approval changed. Approve it again in the project's Results view, then retry."));}
+                if preview.fingerprint!=expected||!preview.authorized{return Err(crate::workbench::store::WorkbenchError::conflict(format!("This check's inputs or approval changed. {}. Then retry.", crate::orchestration::APPROVE_CHECK)));}
                 crate::workbench::research::jobs::queue(&s,crate::workbench::research::RunExecutionRequest{plan_id:None,profile_id:profile,session_id:session,test_only:false,operation_id:op},"detached",None)
             }).await.map_err(|e|e.message)?;
             crate::workbench::research::jobs::launch_pending();
@@ -487,7 +532,8 @@ async fn execute_inner(
         Action::Deliver { input } => {
             let value = resolve(input, &run, &ready)?;
             let source = store.clone();
-            let binding = task_binding(&run.scope)?;
+            let mut binding = task_binding(&run.scope)?;
+            binding.follows = opens_conversation(&store, &run, &ready.address)?;
             let input = input.clone();
             let (value, files) = tokio::task::spawn_blocking(move || {
                 super::delivery::action_files(&source, &run, &input, &value)
@@ -529,6 +575,20 @@ mod tests {
             super::super::failure_message(&refused),
             "This step's output exceeds 3 MiB; select a smaller result"
         );
+    }
+
+    /// The next step would otherwise read a partial answer as the whole one.
+    #[test]
+    fn an_answer_cut_off_by_a_limit_fails_the_step_and_says_so() {
+        let cut_off =
+            json!({"state":"completed","cutOff":true,"cursor":"t:completed","answer":"60 of 90"});
+        assert!(super::terminal_failure(&cut_off));
+        assert!(!super::super::oversized_reply(&cut_off));
+        let message = super::super::failure_message(&cut_off);
+        assert!(message.contains("stopped before it finished"), "{message}");
+        assert!(!super::terminal_failure(
+            &json!({"state":"completed","answer":"Done"})
+        ));
     }
 
     #[test]

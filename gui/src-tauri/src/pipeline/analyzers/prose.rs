@@ -5,6 +5,7 @@
 //!
 //! - `text` finds the prose, its sentences, and the pages they are on.
 //! - `latex` blanks what isn't prose in a LaTeX file, for `text` to read.
+//! - `layout` finds the headings and paragraphs of a PDF's own text layer.
 //! - `parts` divides the document into the opening, body, and back matter.
 //! - `repeats` finds sentences repeated word for word.
 //! - `signs` finds the constructions that model-written prose overuses.
@@ -13,6 +14,7 @@
 //! - `leftovers` finds what a chat window left in copied text.
 
 pub(crate) mod latex;
+pub(crate) mod layout;
 mod leads;
 pub(crate) mod leftovers;
 mod parts;

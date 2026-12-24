@@ -114,18 +114,21 @@ const HOSTS = [
  * with either host, so creating the repository happens there. */
 export function ConnectRemote({
   remote = null,
+  another = false,
   busy,
   onAct,
   onDone,
 }: {
   /** The remote this replaces. Git keeps the name and any others. */
   remote?: RepositoryRemote | null;
+  /** There are other remotes, and one may be called `origin`. */
+  another?: boolean;
   busy: boolean;
   onAct: (action: VersionControlAction) => Promise<boolean>;
   onDone: () => void;
 }) {
   const [url, setUrl] = useState("");
-  const [name, setName] = useState(remote ? "research" : "origin");
+  const [name, setName] = useState(remote || another ? "research" : "origin");
   const [replace, setReplace] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();

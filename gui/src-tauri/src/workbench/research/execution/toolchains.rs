@@ -93,15 +93,27 @@ pub(super) fn artifact_program(kind: &str) -> Option<PathBuf> {
     program_with(&Host::current(), kind)
 }
 
+/// The Python that starts when the researcher has not chosen one.
+pub fn automatic_python() -> Option<String> {
+    artifact_program("python").map(|path| path.to_string_lossy().into_owned())
+}
+
 /// The newest install of `kind` that detection would not refuse to start.
 /// Installs without a known version keep their discovery order, after the
-/// versioned ones.
+/// versioned ones. For Python, the first one on PATH comes before all others:
+/// it is the one a terminal and a saved run use, with the packages installed
+/// for it.
 fn program_with(host: &Host, kind: &str) -> Option<PathBuf> {
     let mut found = locations::candidates(host)
         .into_iter()
         .filter(|candidate| candidate.kind == kind)
         .filter(|candidate| probe::probe_blocked(&candidate.path, host.platform).is_none())
         .collect::<Vec<_>>();
+    if kind == "python" {
+        if let Some(index) = found.iter().position(|found| found.source == "path") {
+            return Some(found.swap_remove(index).path);
+        }
+    }
     // Stable, so equal versions (Stata editions in one folder) keep their order.
     found.sort_by_key(|candidate| std::cmp::Reverse(version_rank(candidate)));
     found.into_iter().next().map(|candidate| candidate.path)

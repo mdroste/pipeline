@@ -24,6 +24,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Stata writes this one itself in batch mode, for the whole session.
+const BATCH_LOG: &str = "artifact.log";
+/// How long an interrupted Python has to stop its command before the session ends.
+const INTERRUPT_WAIT: Duration = Duration::from_secs(5);
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Command {
@@ -59,6 +64,8 @@ struct Session {
     root: PathBuf,
     scratch: Arc<tempfile::TempDir>,
     sequence: u32,
+    /// Where the current command begins in Stata's own batch log.
+    batch_start: u64,
     previous: Vec<String>,
     exit: Arc<Mutex<Option<String>>>,
     /// Held only while a command runs.
@@ -67,7 +74,7 @@ struct Session {
 /// What a running command holds back from jobs in this and other windows.
 struct Claim {
     _capacity: tokio::sync::SemaphorePermit<'static>,
-    _slot: fs::File,
+    _slot: project::FileLock,
 }
 #[derive(Default)]
 struct Registry {
@@ -86,16 +93,18 @@ pub(crate) fn status(ws: &str) -> Option<Status> {
 /// Polling reads only the tail of the current command's own log. Keep disk
 /// reads off the app thread and outside the session registry lock.
 pub(crate) fn progress(ws: &str) -> Option<Status> {
-    let (mut state, path) = {
+    let (mut state, path, start) = {
         let live = registry();
         let s = live.sessions.get(ws)?;
-        (
-            s.state.clone(),
-            s.scratch.path().join(format!("{}.log", s.sequence)),
-        )
+        // A do-file can close every log but Stata's own.
+        let (name, start) = match s.state.language.as_str() {
+            "stata" => (BATCH_LOG.into(), s.batch_start),
+            _ => (format!("{}.log", s.sequence), 0),
+        };
+        (s.state.clone(), s.scratch.path().join(name), start)
     };
     if state.busy {
-        state.progress = artifact::read_batch_log(&path).map(|(text, _)| text);
+        state.progress = artifact::read_log_since(&path, start).map(|(text, _)| text);
     }
     Some(state)
 }
@@ -128,7 +137,52 @@ pub(crate) fn cancel_all() {
         signal(session)
     }
 }
+/// Stop what the session is doing. Python stops its command and keeps the
+/// session when it answers in time. Batch Stata can only end.
 pub(crate) fn stop(ws: &str, id: &str) -> WorkbenchResult<()> {
+    if interrupt(ws, id) {
+        return Ok(());
+    }
+    end(ws, id)
+}
+/// Whether the running command stopped and left its session open.
+fn interrupt(ws: &str, id: &str) -> bool {
+    let running = |live: &Registry| {
+        live.sessions
+            .get(ws)
+            .filter(|s| {
+                s.state.id == id
+                    && s.state.language == "python"
+                    && s.state.busy
+                    && !s.state.stopping
+            })
+            .map(|s| (s.sequence, s.scratch.clone()))
+    };
+    let Some((step, scratch)) = running(&registry()) else {
+        return false;
+    };
+    let start = Instant::now();
+    let mut asked = 0;
+    while start.elapsed() < INTERRUPT_WAIT {
+        // Ask again each second: a request that arrives before Python has read
+        // the command does nothing, and a command is interrupted only once.
+        if start.elapsed().as_secs() >= asked {
+            asked += 1;
+            #[cfg(unix)]
+            super::process::request_interrupt(id);
+            #[cfg(windows)]
+            let _ = fs::File::create(scratch.path().join("interrupt"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        if running(&registry()).is_none_or(|(now, _)| now != step) {
+            return true;
+        }
+    }
+    drop(scratch);
+    false
+}
+/// End the interpreter and discard its variables.
+fn end(ws: &str, id: &str) -> WorkbenchResult<()> {
     if let Some(s) = registry().sessions.get_mut(ws).filter(|s| s.state.id == id) {
         signal(s)
     }
@@ -184,6 +238,10 @@ fn start(ws: &str, root: &Path, language: &str, python: Option<&str>) -> Workben
                 include_str!("console.do"),
             )
             .map_err(io)?;
+            // The wrapper reads this again after each command, because a
+            // do-file may clear every macro.
+            profile.environment["PIPELINE_CONSOLE_DIR"] =
+                json!(crate::file_viewer::system_path(Path::new(&profile.cwd)));
             folder
         }
         None => {
@@ -225,6 +283,7 @@ fn start(ws: &str, root: &Path, language: &str, python: Option<&str>) -> Workben
             scratch,
             root: root.into(),
             sequence: 0,
+            batch_start: 0,
             previous: vec![],
             exit: exit.clone(),
             claim: None,
@@ -259,6 +318,7 @@ pub(crate) struct Pending {
     dir: Arc<tempfile::TempDir>,
     exit: Arc<Mutex<Option<String>>>,
     step: u32,
+    batch_start: u64,
     persistent: bool,
     previous: Vec<String>,
 }
@@ -321,6 +381,7 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
     }
     let step = session.sequence + 1;
     let dir = session.scratch.path();
+    let batch_start = fs::metadata(dir.join(BATCH_LOG)).map_or(0, |log| log.len());
     let publish = || -> std::io::Result<()> {
         if language == "stata" {
             writeln!(
@@ -345,6 +406,7 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
         return Err(io(error));
     }
     session.sequence = step;
+    session.batch_start = batch_start;
     session.state.busy = true;
     session.claim = Some(claim);
     Ok(Pending {
@@ -352,6 +414,7 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
         id: session.state.id.clone(),
         dir: session.scratch.clone(),
         step,
+        batch_start,
         persistent: cmd.persistent,
         previous: session.previous.clone(),
         exit: session.exit.clone(),
@@ -361,26 +424,27 @@ pub(crate) fn submit(store: &Store, cmd: Command) -> WorkbenchResult<Pending> {
 pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
     let started = Instant::now();
     let path = |suffix: &str| p.dir.path().join(format!("{}{suffix}", p.step));
+    let batch_log = p.dir.path().join(BATCH_LOG);
     while !path(".ok").exists() && !path(".err").exists() {
         if let Some(error) = p.exit.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             let log = artifact::read_batch_log(&path(".log"))
-                .or_else(|| artifact::read_batch_log(&p.dir.path().join("artifact.log")));
+                .or_else(|| artifact::read_batch_log(&batch_log));
             return Err(WorkbenchError::invalid(format!(
                 "{error}\n{}",
                 log.unwrap_or_default().0
             )));
         }
-        if [path(".log"), p.dir.path().join("artifact.log")]
+        if [&path(".log"), &batch_log]
             .iter()
             .any(|file| fs::symlink_metadata(file).is_ok_and(|m| m.len() > 64 * 1024 * 1024))
         {
-            stop(&p.ws, &p.id)?;
+            end(&p.ws, &p.id)?;
             return Err(WorkbenchError::invalid(
                 "The interpreter log exceeded 64 MiB. The session ended.",
             ));
         }
         if started.elapsed() > Duration::from_secs(600) {
-            stop(&p.ws, &p.id)?;
+            end(&p.ws, &p.id)?;
             return Err(WorkbenchError::invalid(
                 "The command exceeded ten minutes. The session ended.",
             ));
@@ -388,8 +452,14 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
         std::thread::sleep(Duration::from_millis(60));
     }
     let success = path(".ok").exists();
-    let (mut output, mut truncated) = artifact::read_batch_log(&path(".log"))
-        .unwrap_or_else(|| ("No command log was available.".into(), true));
+    // "log close _all" in a do-file closed this command's own log.
+    let log = if path(".closed").exists() {
+        artifact::read_log_since(&batch_log, p.batch_start)
+    } else {
+        artifact::read_batch_log(&path(".log"))
+    };
+    let (mut output, mut truncated) =
+        log.unwrap_or_else(|| ("No command log was available.".into(), true));
     let mut plots = vec![];
     let mut hashes = vec![];
     let mut remaining = 12 * 1024 * 1024;
@@ -416,7 +486,7 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
         }
         hashes.push(digest);
     }
-    for suffix in [".do", ".run", ".log", ".ok", ".err"] {
+    for suffix in [".do", ".run", ".log", ".closed", ".ok", ".err"] {
         let _ = fs::remove_file(path(suffix));
     }
     let mut state = None;
@@ -433,7 +503,7 @@ pub(crate) fn finish(p: Pending) -> WorkbenchResult<Response> {
         }
     }
     if !p.persistent {
-        stop(&p.ws, &p.id)?;
+        end(&p.ws, &p.id)?;
     }
     Ok(Response {
         session: state,
@@ -474,6 +544,7 @@ pub(crate) fn open_test_session(ws: &str, root: &Path, busy: bool) -> TestSessio
             root: root.into(),
             scratch: Arc::new(tempfile::tempdir().unwrap()),
             sequence: 0,
+            batch_start: 0,
             previous: vec![],
             exit: Arc::new(Mutex::new(None)),
             claim: None,
@@ -531,7 +602,7 @@ mod tests {
         let refused = jobs::ensure_project_idle(&ws, "testing").unwrap_err();
         assert_eq!(
             refused.message,
-            "The Files interpreter session in this project is running a command. Wait for it to finish, or choose Stop session in Files, before testing."
+            "The Files interpreter session in this project is running a command. Wait for it to finish, or stop it in Files, before testing."
         );
         assert!(project::job_slot(&store, &ws).is_err());
 
@@ -587,13 +658,47 @@ mod tests {
             let saved = finish(save).unwrap();
             assert_eq!(saved.plots.len(), 2, "{}", saved.output);
             assert!(root.join("saved.png").is_file());
+            // Stop ends the command and keeps the session with its variables.
             let waiting =
                 submit(&store, command(id.clone(), "import time; time.sleep(60)")).unwrap();
+            let started = Instant::now();
+            let stopped = std::thread::spawn(move || finish(waiting).unwrap());
             stop(&ws, id.as_deref().unwrap()).unwrap();
-            assert!(finish(waiting).is_err());
+            let stopped = stopped.join().unwrap();
+            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(!stopped.success);
+            assert!(stopped.output.contains("KeyboardInterrupt"));
+            assert_eq!(stopped.session.map(|s| s.id), id);
+            // Code that closes its output costs only that command its output.
+            let close = "import sys; sys.stdout.close()";
+            finish(submit(&store, command(id.clone(), close)).unwrap()).unwrap();
+            let kept = finish(submit(&store, command(id.clone(), "x")).unwrap()).unwrap();
+            assert_eq!(kept.output.trim(), "72");
+            // Code that ignores the request loses the session after a wait.
+            let deaf = "while True:\n    try: time.sleep(60)\n    except KeyboardInterrupt: pass";
+            let waiting = submit(&store, command(id.clone(), deaf)).unwrap();
+            let ended = std::thread::spawn(move || finish(waiting).is_err());
+            stop(&ws, id.as_deref().unwrap()).unwrap();
+            assert!(ended.join().unwrap());
         } else {
             assert!(error.output.contains("r(198)"));
+            // Closing every log leaves Stata's own, which has the output.
+            let closed = "capture log close _all\ndisplay 40 + 2\nmacro drop _all";
+            let closed = finish(submit(&store, command(id.clone(), closed)).unwrap()).unwrap();
+            assert!(closed.output.contains("\n42"), "{}", closed.output);
+            let rows = finish(submit(&store, command(id.clone(), "display _N")).unwrap()).unwrap();
+            assert!(rows.output.contains("\n74"), "{}", rows.output);
+            assert!(!rows.output.contains("\n42"));
+            assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+            // A busy Stata ends at once, without the wait for a launcher.
+            let busy = "forvalues i = 1/1000000000 {\nlocal z = `i'\n}";
+            let waiting = submit(&store, command(id.clone(), busy)).unwrap();
+            let ended = std::thread::spawn(move || finish(waiting).is_err());
+            std::thread::sleep(Duration::from_secs(1));
+            let started = Instant::now();
             stop(&ws, id.as_deref().unwrap()).unwrap();
+            assert!(started.elapsed() < Duration::from_secs(10));
+            assert!(ended.join().unwrap());
         }
         assert!(status(&ws).is_none());
         let clean = finish(
@@ -625,7 +730,7 @@ mod tests {
     fn live_stata_console() {
         exercise(
             "figures.do",
-            "local x 72\nsysuse auto, clear\nscatter price mpg\nsummarize mpg",
+            "clear all\nmacro drop _all\nlocal x 72\nsysuse auto, clear\nscatter price mpg\nsummarize mpg",
             "display `x' + r(N) - 71",
             "error 198",
         )

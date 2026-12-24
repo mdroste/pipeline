@@ -2,13 +2,15 @@
 //! and staged publication files. A save that replaces a file records its claim
 //! in `project_operations` before the file moves aside, so a save the app
 //! stopped during is put right before the copy is read or written again: by
-//! the next save, capture, Studio change, or Edit turn. Callers hold the
-//! project lock.
+//! the next save, capture, Studio change, or Edit turn. An update of the copy
+//! from the project folder records every file it places until the edit's record
+//! says so too; one that stopped before that is taken back, so its files never
+//! read as the assistant's. Callers hold the project lock.
 
 use super::{copies::task_root_path, Checkpoint};
-use crate::workbench::project::{decode, err, files, hash, id, now, record};
+use crate::workbench::project::{blob_read, decode, err, files, hash, id, now, record};
 use crate::workbench::store::{Store, WorkbenchResult};
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 // Returns from the next failed save at once, as if the app stopped there.
@@ -25,8 +27,11 @@ struct CopySave {
     checkpoint_id: String,
     path: String,
     claim: String,
-    /// The content the save places.
+    /// The content the save places; empty when it removes the file.
     hash: String,
+    /// For a file an update placed, whether the one it replaced was executable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    update: Option<bool>,
 }
 
 /// The rows of one copy share this prefix, so finding them reads only the
@@ -47,11 +52,11 @@ pub(in crate::workbench::project) fn save_to_copy(
     expected: Option<&str>,
     bytes: &[u8],
 ) -> WorkbenchResult<()> {
-    let mode = copy.executable(path)?;
+    let executable = copy.executable(path)?;
     let claim = id("editor")?;
     let Some(previous) = expected else {
         // Creating a file sets nothing aside, so there is nothing to record.
-        return copy.replace(path, None, mode, Some(bytes), mode, &claim);
+        return copy.replace(path, None, executable, Some(bytes), executable, &claim);
     };
     let save = CopySave {
         workspace_id: ws.into(),
@@ -59,10 +64,19 @@ pub(in crate::workbench::project) fn save_to_copy(
         path: path.into(),
         claim: claim.clone(),
         hash: hash(bytes),
+        update: None,
     };
     let key = format!("{}{claim}", prefix(ws, cp));
     journal(store, &key, previous, &save)?;
-    if let Err(error) = copy.replace(path, Some(previous), mode, Some(bytes), mode, &claim) {
+    let placed = copy.replace(
+        path,
+        Some(previous),
+        executable,
+        Some(bytes),
+        executable,
+        &claim,
+    );
+    if let Err(error) = placed {
         #[cfg(test)]
         if STOP_AFTER_FAILED_SAVE.with(|stop| stop.replace(false)) {
             return Err(error);
@@ -78,6 +92,97 @@ pub(in crate::workbench::project) fn save_to_copy(
         let _ = forget(store, &key);
     }
     Ok(())
+}
+
+/// Gives the copy the project folder's version of a file, or with no `content`
+/// removes it. `original` is what the copy holds, with its executable bit, and
+/// must be the edit's base, whose content is kept. The record stays until
+/// `forget_updates`. Returns whether the file was placed; an error means the
+/// original could not be put back yet, so the update must stop there.
+pub(super) fn update_in_copy(
+    store: &Store,
+    ws: &str,
+    cp: &str,
+    copy: &files::SafeRoot,
+    path: &str,
+    original: Option<&(String, bool)>,
+    content: Option<(&[u8], bool)>,
+) -> WorkbenchResult<bool> {
+    let claim = id("editor")?;
+    let previous = original.map(|(hash, _)| hash.as_str());
+    let mode = original.is_some_and(|(_, executable)| *executable);
+    let (bytes, executable) = content.map_or((None, false), |(b, x)| (Some(b), x));
+    let save = CopySave {
+        workspace_id: ws.into(),
+        checkpoint_id: cp.into(),
+        path: path.into(),
+        claim: claim.clone(),
+        hash: bytes.map(hash).unwrap_or_default(),
+        update: Some(mode),
+    };
+    let key = format!("{}{claim}", prefix(ws, cp));
+    let recorded = previous.unwrap_or_default();
+    journal(store, &key, recorded, &save)?;
+    if copy
+        .replace(path, previous, mode, bytes, executable, &claim)
+        .is_err()
+    {
+        take_back(store, copy, &key, recorded, &save, mode)?;
+        return Ok(false);
+    }
+    // The base keeps the original's content. A claim that can't be removed yet
+    // stays hidden in the copy.
+    let _ = copy.clear_claim(path, &claim);
+    Ok(true)
+}
+
+/// Ends the records of an update, in the transaction that saves its edit.
+pub(super) fn forget_updates(tx: &Connection, ws: &str, cp: &str) -> WorkbenchResult<()> {
+    let (start, end) = range(ws, cp);
+    tx.execute(
+        "DELETE FROM project_operations WHERE operation_id > ?1 AND operation_id < ?2
+         AND json_extract(response_json, '$.update') IS NOT NULL",
+        params![start, end],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Puts back what an update replaced, unless the file has changed since. It can
+/// stop anywhere and start again: only `claim` ever holds a file set aside.
+fn take_back(
+    store: &Store,
+    copy: &files::SafeRoot,
+    key: &str,
+    previous: &str,
+    save: &CopySave,
+    executable: bool,
+) -> WorkbenchResult<()> {
+    let (path, claim) = (save.path.as_str(), save.claim.as_str());
+    // A folder on the path that is no longer a folder holds nothing of this.
+    if let Ok(claimed) = copy.claimed(path, claim) {
+        if claimed && !copy.recover_claim(path, claim)? {
+            copy.clear_claim(path, claim)?;
+        }
+        let current = copy.optional_read(path)?.as_deref().map(hash);
+        let placed = Some(&save.hash).filter(|hash| !hash.is_empty());
+        if current.as_ref() == placed {
+            let original = Some(previous)
+                .filter(|hash| !hash.is_empty())
+                .map(|hash| blob_read(store, &save.workspace_id, hash))
+                .transpose()?;
+            copy.replace(
+                path,
+                current.as_deref(),
+                copy.executable(path)?,
+                original.as_deref(),
+                executable,
+                claim,
+            )?;
+            copy.clear_claim(path, claim)?;
+        }
+    }
+    forget(store, key)
 }
 
 fn journal(store: &Store, key: &str, previous: &str, save: &CopySave) -> WorkbenchResult<()> {
@@ -107,20 +212,28 @@ fn forget(store: &Store, key: &str) -> WorkbenchResult<()> {
     Ok(())
 }
 
-fn pending(store: &Store, ws: &str, cp: &str) -> WorkbenchResult<Vec<(String, String)>> {
+/// Every row of a copy sorts after its prefix and before the same text ending
+/// in '.', the character after '-'.
+fn range(ws: &str, cp: &str) -> (String, String) {
     let prefix = prefix(ws, cp);
-    // Every row of this copy sorts after the prefix and before the same text
-    // ending in '.', the character after '-'.
     let end = format!("{}.", prefix.trim_end_matches('-'));
+    (prefix, end)
+}
+
+/// Each pending save's key, the content it replaced, and its record.
+fn pending(store: &Store, ws: &str, cp: &str) -> WorkbenchResult<Vec<(String, String, String)>> {
+    let (start, end) = range(ws, cp);
     let connection = store.connection()?;
     let mut statement = connection
         .prepare(
-            "SELECT operation_id, response_json FROM project_operations
+            "SELECT operation_id, request_hash, response_json FROM project_operations
              WHERE operation_id > ?1 AND operation_id < ?2 ORDER BY operation_id",
         )
         .map_err(err)?;
     let rows = statement
-        .query_map(params![prefix, end], |row| Ok((row.get(0)?, row.get(1)?)))
+        .query_map(params![start, end], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .map_err(err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(err)?;
@@ -140,9 +253,13 @@ pub(in crate::workbench::project) fn recover_saves(
     }
     let c: Checkpoint = decode(&record(store, ws, cp, "checkpoint")?)?;
     let copy = files::SafeRoot::open(&task_root_path(store, ws, cp, &c)?)?;
-    for (key, save) in pending {
+    for (key, previous, save) in pending {
         let save: CopySave = serde_json::from_str(&save).map_err(err)?;
-        settle(store, &copy, &key, &save).map_err(|mut error| {
+        let settled = match save.update {
+            Some(executable) => take_back(store, &copy, &key, &previous, &save, executable),
+            None => settle(store, &copy, &key, &save),
+        };
+        settled.map_err(|mut error| {
             error.message = format!(
                 "Pipeline could not finish an interrupted save to {}: {}",
                 save.path, error.message
@@ -202,7 +319,7 @@ mod tests {
         pending(&f.store, &f.ws, cp)
             .unwrap()
             .into_iter()
-            .map(|(_, save)| serde_json::from_str::<CopySave>(&save).unwrap().path)
+            .map(|(_, _, save)| serde_json::from_str::<CopySave>(&save).unwrap().path)
             .collect()
     }
 
@@ -295,6 +412,7 @@ mod tests {
             path: path.into(),
             claim: claim.into(),
             hash: hash(b"edited"),
+            update: None,
         };
         let key = format!("{}{claim}", prefix(&f.ws, cp));
         journal(&f.store, &key, &hash(b"original"), &save).unwrap();

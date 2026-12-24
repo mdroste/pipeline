@@ -14,6 +14,8 @@ export interface GetStartedRecord {
    */
   step?: number;
   pendingSettings?: boolean;
+  /** The guide opened by itself, on a first launch. */
+  offered?: boolean;
 }
 
 export type GetStartedView = "setup" | "example" | "project-example";
@@ -37,6 +39,7 @@ export function parseGetStarted(raw: string | null): GetStartedRecord | null {
       record.step <= 3
         ? { step: record.step }
         : {}),
+      ...(record.offered === true ? { offered: true } : {}),
       ...(typeof record.pendingSettings === "boolean"
         ? { pendingSettings: record.pendingSettings }
         : {}),
@@ -94,13 +97,18 @@ export function hasPriorPipelineState(
   return false;
 }
 
-/** Offer the sheet once, on a first launch, until it has been closed. */
+/**
+ * Offer the sheet on a first launch, and again on later ones until it has been
+ * closed. Opening it from Home or Settings is not an offer, so it never opens
+ * by itself over the work of someone who already uses Pipeline.
+ */
 export function shouldOfferGetStarted(
   storage: Pick<Storage, "getItem" | "length" | "key"> = localStorage,
 ): boolean {
   try {
-    if (readGetStarted(storage)?.dismissedAt) return false;
-    return !hasPriorPipelineState(storage);
+    const record = readGetStarted(storage);
+    if (record?.dismissedAt) return false;
+    return !!record?.offered || !hasPriorPipelineState(storage);
   } catch {
     return false;
   }

@@ -40,6 +40,7 @@ pub mod runs;
 pub mod safety;
 mod scholarly;
 pub mod settings;
+mod single_instance;
 mod stata;
 pub mod storage;
 pub mod updates;
@@ -71,6 +72,9 @@ fn app_context() -> tauri::Context<tauri::Wry> {
 
 pub fn run() {
     process::suppress_windows_error_dialogs();
+    let Ok(instance) = single_instance::claim() else {
+        return;
+    };
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e")]
     let builder = builder
@@ -130,6 +134,10 @@ pub fn run() {
         )
         .setup(|app| {
             main_window::create(app)?;
+            if let Some(instance) = instance {
+                let handle = app.handle().clone();
+                instance.serve(move || app_close::show_main_window(&handle));
+            }
             // Pin storage before any recovery or background work opens a store.
             // Settings remains accessible if a configured drive is unavailable.
             let _ = storage::data_root();
@@ -162,6 +170,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_close::set_app_close_guard,
+            app_close::acknowledge_quit_request,
             app_close::app_close_hides,
             app_close::complete_app_close,
             workbench::programs::commands::workbench_program,
@@ -276,6 +285,8 @@ pub fn run() {
             commands::run_queue::set_paddle_paused,
             commands::run_queue::get_queued_run_result,
             commands::run_queue::dismiss_queued_runs,
+            commands::run_queue::waiting::list_left_reviews,
+            commands::run_queue::waiting::dismiss_left_reviews,
             // Annotations
             commands::artifacts::get_annotations,
             commands::artifacts::save_annotations,
@@ -403,6 +414,7 @@ pub fn run() {
             workbench::commands::workbench_project_capabilities,
             workbench::commands::workbench_preview_host_execution,
             workbench::commands::workbench_authorize_host_execution,
+            workbench::commands::workbench_authorize_planned_execution,
             workbench::commands::workbench_project_mutate,
             workbench::commands::workbench_project_check_for_changes,
             workbench::commands::workbench_document_read,
@@ -422,6 +434,7 @@ pub fn run() {
             workbench::commands::workbench_conversation_folder_reveal,
             workbench::commands::workbench_conversation_file_read,
             workbench::commands::workbench_conversation_file_preview,
+            workbench::commands::workbench_conversation_file_stat,
             workbench::commands::workbench_conversation_file_save,
             workbench::commands::workbench_conversation_file_run,
             workbench::commands::workbench_conversation_file_run_status,
@@ -434,12 +447,14 @@ pub fn run() {
             workbench::commands::workbench_paper_read,
             workbench::commands::workbench_paper_search,
             workbench::commands::workbench_save_execution_profile,
+            workbench::commands::workbench_delete_execution_profile,
             workbench::commands::workbench_list_execution_profiles,
             workbench::commands::workbench_detect_toolchains,
             workbench::commands::workbench_run_execution,
             workbench::commands::workbench_list_jobs,
             workbench::commands::workbench_script_command,
             workbench::commands::workbench_script_status,
+            workbench::commands::workbench_automatic_python,
             workbench::commands::workbench_script_stop,
             workbench::commands::workbench_execution_preview,
             workbench::commands::workbench_export_figure,
@@ -480,7 +495,10 @@ pub fn run() {
             workbench::commands::workbench_storage_report,
             workbench::commands::workbench_sync_status,
             workbench::commands::workbench_sync_configure,
+            workbench::commands::workbench_sync_stop,
+            workbench::commands::workbench_sync_forget_computer,
             workbench::commands::workbench_sync_now,
+            workbench::commands::workbench_sync_publish,
             workbench::commands::workbench_sync_read_version,
             workbench::commands::workbench_prune_storage,
             workbench::commands::workbench_restore_trash,
@@ -561,6 +579,7 @@ pub fn run() {
             dashboard::auth::dashboard_sign_in,
             dashboard::auth::dashboard_cancel_sign_in,
             dashboard::connections::dashboard_connections,
+            dashboard::dashboard_library,
             dashboard::dashboard_feed,
             dashboard::papers::dashboard_papers,
             pangram::pangram_account,
@@ -608,9 +627,11 @@ pub fn run() {
                 app_close::on_exit_requested(app, &api, code)
             }
             tauri::RunEvent::Exit => {
+                single_instance::closing();
                 stop_runtimes();
                 // `run` never returns, so temp cleanup must happen here.
                 commands::cleanup_print_export();
+                single_instance::release();
             }
             // AppKit does not show a window hidden by background operation
             // again when the Dock icon is clicked or the app is reopened.
@@ -626,6 +647,11 @@ pub fn run() {
 /// Stop every runtime that owns child processes. Runs on normal exit and
 /// before the Windows updater ends the process, which skips the exit event.
 fn stop_runtimes() {
+    // First, so no answer given while the app closes still changes a file.
+    workbench::host_requests::withdraw_all();
+    // Before the coordinator, because stopping an automation can free a slot
+    // for a waiting review, which would then leave the list.
+    commands::run_queue::waiting::keep_for_next_launch();
     workbench::store::Store::close_idle_connection();
     workbench::shell::cancel_all();
     engines::cancel_install();
@@ -692,6 +718,7 @@ mod smoke_tests {
         let coordinator = stops.find("orchestration::shutdown()").unwrap();
         assert!(coordinator < stops.find("stop_all_runs()").unwrap());
         assert!(stops.find("cancel_install()").unwrap() < coordinator);
+        assert!(stops.find("keep_for_next_launch()").unwrap() < coordinator);
     }
 }
 

@@ -55,7 +55,8 @@ impl FoldedPaths {
     }
 }
 
-fn portable_component(name: &str) -> bool {
+/// Whether every computer can hold a file or folder of this name.
+pub(in crate::workbench::release) fn portable_component(name: &str) -> bool {
     let stem = name
         .split('.')
         .next()
@@ -95,17 +96,38 @@ impl PortablePaths {
         self.insert_kind(name, false)
     }
 
+    /// Adds a file or folder, or returns the part of its path that another
+    /// computer can't hold: the path down to the first refused name.
+    pub(super) fn accept(&mut self, name: &str, is_file: bool) -> Result<(), String> {
+        let mut prefix = String::new();
+        for part in name.split('/') {
+            if !prefix.is_empty() {
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+            if !portable_component(part) {
+                return Err(prefix);
+            }
+        }
+        self.paths
+            .insert(name, is_file)
+            .map_err(|(_, prefix)| prefix)
+    }
+
+    /// For names that must all travel. An archive that breaks this was not
+    /// made by Pipeline, so the refusal says what is wrong and nothing to do.
     fn insert_kind(&mut self, name: &str, is_file: bool) -> WorkbenchResult<()> {
         if !safe_archive_name(name) {
             return Err(WorkbenchError::invalid(format!(
                 "Archive contains an unsafe traversal path: {name:?}"
             )));
         }
-        if !name.split('/').all(portable_component) {
-            return Err(WorkbenchError::invalid(format!("The filename {name:?} cannot be restored on Windows. Rename the source file before creating a portable backup.")));
-        }
-        self.paths.insert(name, is_file).map_err(|(old, prefix)| {
-            WorkbenchError::invalid(format!("Archive contains duplicate or conflicting paths {old:?} and {prefix:?}. Rename the source files or folders so their names differ by more than letter case or the way accented letters are stored."))
+        self.accept(name, is_file).map_err(|refused| {
+            WorkbenchError::invalid(if refused.split('/').all(portable_component) {
+                format!("This file holds “{refused}” twice, or beside a name that differs from it only by letter case or by how accented letters are stored, so it can't be opened on every computer.")
+            } else {
+                format!("This file holds the name “{refused}”, which Windows can't use, so it can't be opened on every computer.")
+            })
         })
     }
 }

@@ -105,6 +105,31 @@ it("leaves out a series too long to expand and keeps the rest", () => {
   const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
   expect(list.map((m) => m.series)).toEqual(["lunch"]);
 });
+it("lists an invitation to one date of someone else's series", () => {
+  const text = wrap(
+    event(
+      "committee",
+      "RECURRENCE-ID:20261222T150000Z\nDTSTART:20261222T160000Z\nDTEND:20261222T170000Z",
+    ),
+    event(
+      "called-off",
+      "RECURRENCE-ID:20261222T150000Z\nDTSTART:20261222T160000Z\nDTEND:20261222T170000Z\nSTATUS:CANCELLED",
+    ),
+    event(
+      "seminar",
+      "DTSTART:20261214T150000Z\nDTEND:20261214T160000Z\nRRULE:FREQ=WEEKLY;COUNT=2",
+    ),
+    event(
+      "seminar",
+      "RECURRENCE-ID:20261221T150000Z\nDTSTART:20261221T180000Z\nDTEND:20261221T190000Z",
+    ),
+  );
+  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+  expect(list.map((m) => [m.series, m.start])).toEqual([
+    ["seminar", Date.parse("2026-12-21T18:00Z")],
+    ["committee", Date.parse("2026-12-22T16:00Z")],
+  ]);
+});
 it("excludes pull requests and external destinations from issue results", () => {
   const issue = {
     number: 2,
@@ -113,11 +138,13 @@ it("excludes pull requests and external destinations from issue results", () => 
   };
   expect(
     issues(
-      JSON.stringify([
-        issue,
-        { ...issue, pull_request: {} },
-        { ...issue, html_url: "https://example.org" },
-      ]),
+      JSON.stringify({
+        rows: [
+          issue,
+          { ...issue, pull_request: {} },
+          { ...issue, html_url: "https://example.org" },
+        ],
+      }),
     ),
   ).toEqual([{ title: "Fix", url: issue.html_url, number: 2 }]);
 });

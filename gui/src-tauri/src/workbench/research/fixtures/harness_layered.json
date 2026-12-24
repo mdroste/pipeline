@@ -348,65 +348,6 @@
       "type": "function"
     },
     {
-      "description": "Propose a research claim with model provenance.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "claim": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "claim",
-          "kind"
-        ],
-        "type": "object"
-      },
-      "name": "workbench_claim_propose",
-      "type": "function"
-    },
-    {
-      "description": "Propose an evidence link. The host validates the target and records model assessment only.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "claimVersionId": {
-            "type": "string"
-          },
-          "locator": {
-            "description": "Where in the target the evidence is, such as a page, passage or byte span.",
-            "type": "object"
-          },
-          "relation": {
-            "enum": [
-              "supports",
-              "contradicts",
-              "qualifies"
-            ],
-            "type": "string"
-          },
-          "targetId": {
-            "type": "string"
-          },
-          "targetType": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "claimVersionId",
-          "targetType",
-          "targetId",
-          "relation"
-        ],
-        "type": "object"
-      },
-      "name": "workbench_evidence_propose",
-      "type": "function"
-    },
-    {
       "description": "Propose a source for user review without registering or merging it.",
       "inputSchema": {
         "additionalProperties": false,
@@ -539,7 +480,7 @@
       "name": "web_download"
     }
   ],
-  "fingerprint": "bea2406711894e87a977d6d4bb559bd4d6a394e81716d9376f4377f1e218f6bc",
+  "fingerprint": "3ee9a0ff54074463dfbbf7387c0059d5b732ee62e9a6bcb92211a2a63a954b8a",
   "valueSources": {
     "commandDomains": "builtIn",
     "commandNetwork": "workspace",

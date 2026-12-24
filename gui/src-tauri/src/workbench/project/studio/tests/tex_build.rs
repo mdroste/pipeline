@@ -125,3 +125,80 @@ fn passage_build_uses_pdf_bytes_and_recovers_historical_working_directory() {
         .unwrap()
         .is_none());
 }
+
+/// Runs one build the way the Build sheet does and returns its receipt.
+#[cfg(target_os = "macos")]
+fn live_build(f: &Fixture, folder: &str, engine: &str) -> (research::ResearchExecution, Value) {
+    let name = format!("{folder} {engine}");
+    let config = serde_json::from_value(json!({"name":name, "checkpointId":null, "directory":folder, "rootDocument":"main.tex", "expectedPdf":"main.pdf", "engine":engine, "timeoutSeconds":120, "inputs":["main.tex"], "advancedArgv":null, "automaticDependencies":true})).unwrap();
+    let saved = save_build(&f.store, &f.ws, None, 0, config).unwrap();
+    let profile = saved.body["profile"]["id"].as_str().unwrap();
+    let preview = research::preview_host_execution(&f.store, profile).unwrap();
+    research::authorize_host_execution(&f.store, profile, &preview.fingerprint).unwrap();
+    let run = research::run_execution(
+        &f.store,
+        research::RunExecutionRequest {
+            plan_id: None,
+            profile_id: profile.into(),
+            session_id: None,
+            test_only: true,
+            operation_id: id("build").unwrap(),
+        },
+    )
+    .unwrap();
+    let receipt = inspect_build(&f.store, &f.ws, &run.id).unwrap();
+    (run, receipt["diagnostics"].clone())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "Runs local latexmk against disposable manuscripts"]
+fn live_builds_say_what_stopped_them_and_settle_citations() {
+    let f = fixture();
+    let write = |path: &str, text: &str| {
+        let path = f.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    let paper = |packages: &str, body: &str| {
+        format!("\\documentclass{{article}}\n{packages}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
+    };
+    let cited = "\\section{One}\\label{one}See Section~\\ref{one} and \\cite{smith}.\n\\bibliographystyle{plain}\n\\bibliography{refs}";
+    let entry = |journal: &str| {
+        format!("@article{{smith, author={{Smith, A.}}, title={{A Paper}}, journal={{{journal}}}, year={{2020}}}}\n")
+    };
+
+    write("amp/main.tex", &paper("", cited));
+    write("amp/refs.bib", &entry("Economics & Statistics"));
+    for _ in 0..2 {
+        // The second build finds nothing to do, and the reason is still there.
+        let (run, messages) = live_build(&f, "amp", "latexmk");
+        assert_eq!(run.outcome, "failed");
+        assert_eq!(messages[0]["severity"], "error", "{messages}");
+        let first = messages[0]["message"].as_str().unwrap();
+        assert!(first.starts_with("main.bbl, line 6: Misplaced alignment tab"));
+        assert!(first.contains("Economics &"), "{first}");
+    }
+
+    write("font/main.tex", &paper("\\usepackage{fontspec}", cited));
+    write("font/refs.bib", &entry("Economics"));
+    let (run, messages) = live_build(&f, "font", "latexmk");
+    assert_eq!(run.outcome, "failed");
+    let first = messages[0]["message"].as_str().unwrap();
+    assert!(first.starts_with("fontspec.sty, line "), "{first}");
+    assert!(first.contains("\"xelatex\" or \"lualatex\""), "{first}");
+    let (run, messages) = live_build(&f, "font", "xelatex");
+    assert_eq!(run.outcome, "completed", "{messages}");
+    assert_eq!(messages, json!([]));
+
+    write(
+        "eps/main.tex",
+        &paper("\\usepackage{graphicx}", "\\includegraphics{plot.eps}"),
+    );
+    write(
+        "eps/plot.eps",
+        "%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 100 100\nnewpath 10 10 moveto 90 90 lineto stroke\nshowpage\n%%EOF\n",
+    );
+    let (run, messages) = live_build(&f, "eps", "pdflatex");
+    assert_eq!(run.outcome, "completed", "{messages}");
+}

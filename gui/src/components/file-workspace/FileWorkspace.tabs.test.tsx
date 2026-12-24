@@ -7,6 +7,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FileWorkspace from "./FileWorkspace";
+import { closeTabOrWindow } from "../app/closeTab";
+import { appEvents } from "../../lib/appEvents";
 import type { FilePreview } from "../../lib/fileWorkspaceClient";
 
 vi.mock("./SourceEditor", () => ({
@@ -270,4 +272,21 @@ it("closes other tabs, and tabs to the right, from a tab's menu", async () => {
     screen.queryByRole("menuitem", { name: "Open to the side" }),
   ).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Copy path" })).toBeVisible();
+});
+
+it("closes the open file from the keyboard as its close button does, then the window", async () => {
+  const closeWindow = vi.fn();
+  const stop = appEvents.on("close-window", closeWindow);
+  open(["a.do", "b.do"]);
+  await screen.findByText("text of a.do");
+  act(() => closeTabOrWindow());
+  await screen.findByText("text of b.do");
+  expect(order()).toEqual(["b.do"]);
+  expect(saved()).toEqual(["b.do"]);
+  act(() => closeTabOrWindow());
+  await waitFor(() => expect(screen.queryByRole("tab")).toBeNull());
+  expect(closeWindow).not.toHaveBeenCalled();
+  act(() => closeTabOrWindow());
+  expect(closeWindow).toHaveBeenCalledOnce();
+  stop();
 });

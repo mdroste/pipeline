@@ -19,6 +19,19 @@ fn import(f: &Fixture, text: &str) -> research::PaperRevision {
     .revision
     .unwrap()
 }
+/// A program that is starting holds a copy of the lock's file until it has
+/// loaded. That copy must not keep the project locked.
+#[test]
+fn a_finished_operation_frees_the_project_while_a_program_starts() {
+    let f = fixture();
+    let held = lock(&f.store, &f.ws).unwrap();
+    let copy = held.0.try_clone().unwrap();
+    assert!(lock(&f.store, &f.ws).is_err());
+    drop(held);
+    assert!(lock(&f.store, &f.ws).is_ok());
+    drop(copy);
+}
+
 #[test]
 fn mutations_have_scoped_identity_and_replay_protection() {
     let f = fixture();
@@ -885,7 +898,7 @@ fn accepted_manuscript_and_prior_note_revisions_survive_new_work() {
             paper_id: None,
             kind: "decision".into(),
             body: "Original decision".into(),
-            state: Some("accepted".into()),
+            state: Some("proposed".into()),
             origin: "user".into(),
             pinned: true,
             operation_id: "note".into(),
@@ -893,6 +906,20 @@ fn accepted_manuscript_and_prior_note_revisions_survive_new_work() {
         false,
     )
     .unwrap();
+    // Accepting a suggestion changes no wording.
+    let note = research::update_note(
+        &f.store,
+        research::UpdateNoteRequest {
+            note_id: note.id,
+            expected_revision: note.revision,
+            body: None,
+            state: Some("accepted".into()),
+            pinned: None,
+            operation_id: "accept-note".into(),
+        },
+    )
+    .unwrap();
+    assert!(home(&f.store, &f.ws).unwrap().note_history.is_empty());
     research::update_note(
         &f.store,
         research::UpdateNoteRequest {

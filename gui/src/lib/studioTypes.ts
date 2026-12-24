@@ -340,7 +340,12 @@ export type StudioAction =
     }
   | { action: "captureContext"; source: SourceContextRequest }
   | { action: "responseContext"; id: string; expectedRevision: number }
-  | { action: "createFile"; checkpointId: null; path: string; base64: string }
+  | {
+      action: "createFile";
+      checkpointId: string | null;
+      path: string;
+      base64: string;
+    }
   | { action: "createFolder"; path: string }
   | { action: "moveEntry"; from: string; to: string }
   | { action: "trashEntry"; path: string }

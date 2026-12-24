@@ -3,6 +3,7 @@
 //! two connections can number their requests alike.
 
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::host_requests;
 use crate::workbench::runtime::{
     chat_approval, with_session, PendingRequest, ResolveServerRequest,
 };
@@ -59,9 +60,10 @@ pub(crate) async fn codex_resolve_server_request(
     mut request: ResolveServerRequest,
 ) -> Result<(), crate::workbench::codex::RequestError> {
     chat_approval::remember_pending(&mut request).await?;
-    if request.method == crate::workbench::claude::approval::METHOD {
-        return crate::workbench::claude::approval::resolve(
+    if host_requests::owns(&request.method) {
+        return host_requests::resolve(
             request.epoch,
+            &request.method,
             &request.request_id,
             request.result.as_ref(),
         );
@@ -124,7 +126,7 @@ pub(crate) fn codex_pending_requests() -> Vec<PendingRequest> {
         .values()
         .cloned()
         .collect::<Vec<_>>();
-    pending.extend(crate::workbench::claude::approval::pending());
+    pending.extend(host_requests::pending());
     pending.sort_by_key(|event| match event {
         crate::agent_runtime::events::NormalizedEvent::ServerRequest {
             epoch, request_id, ..

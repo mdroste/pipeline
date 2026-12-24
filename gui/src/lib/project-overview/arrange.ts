@@ -1,5 +1,6 @@
 import type { OverviewBlock, OverviewRow } from "./types";
 import type { ProjectHome } from "../projectClient";
+import { changedPaths } from "../projectSelection";
 import { clip } from "./presentation";
 import type { ProjectFolder } from "../projectFolders";
 
@@ -25,7 +26,8 @@ export function attentionRows(
         : "suggestion",
     }));
   for (const edit of data.changes.filter(
-    (item) => item.body.state === "review",
+    (item) =>
+      item.body.state === "review" && changedPaths(item.body).length > 0,
   ))
     rows.push({
       id: `edit-${edit.id}`,

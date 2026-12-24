@@ -5,7 +5,7 @@
 //!   computer. It never enters a settings snapshot, an exported workflow, a run
 //!   record, or a synced folder, and is never sent back to the interface.
 //!   Pipeline has no Pangram key of its own.
-//! - `text` and `layout` choose the prose to send; `quote` counts and prices it.
+//! - `text` chooses the prose to send; `quote` counts and prices it.
 //! - `receipt` makes sure one approval pays for one check.
 //! - `check` sends the text, collects the result, and `place`s the labels.
 //!
@@ -17,13 +17,13 @@
 mod check;
 mod client;
 mod key;
-mod layout;
 mod place;
 pub(crate) mod quote;
 mod receipt;
 mod text;
 
 use crate::models::{PangramReport, StepOutput};
+use crate::pipeline::analyzers::prose::layout;
 use crate::pipeline_config::PipelineConfig;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -95,6 +95,19 @@ pub(crate) async fn pangram_disconnect() -> Result<Account, String> {
         connected: false,
         credits: None,
     })
+}
+
+/// Whether the text has two printed columns run together, which Pangram would
+/// judge, and charge for, as sentences nobody wrote.
+fn mixes_columns(source: &str, method: &str) -> bool {
+    method == layout::METHOD && layout::has_columns(source)
+}
+
+fn two_columns() -> String {
+    format!(
+        "{} Nothing was sent. Read it with the Full Parser, or choose the paper’s LaTeX or Word file.",
+        layout::COLUMNS
+    )
 }
 
 fn is_check(step: &crate::pipeline_config::StepConfig) -> bool {
@@ -210,7 +223,7 @@ pub(crate) async fn run_check(
         check::Request {
             options,
             source: document,
-            layout: method == "pdftotext",
+            method,
             run,
             key: &key,
             api: &api,

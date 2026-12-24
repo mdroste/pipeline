@@ -53,7 +53,14 @@ pub fn editor_file(
     path: &str,
 ) -> WorkbenchResult<EditorFile> {
     editable(path)?;
-    let bytes = files::SafeRoot::open(&editor_root(store, ws, checkpoint)?)?.read(path)?;
+    let bytes = files::SafeRoot::open(&editor_root(store, ws, checkpoint)?)?
+        .optional_read(path)?
+        .ok_or_else(|| {
+            // The editors offer to save the draft elsewhere for this code.
+            let mut error = WorkbenchError::invalid(format!("Missing file: {path}"));
+            error.code = "file_missing".into();
+            error
+        })?;
     if bytes.len() > 2 * 1024 * 1024 {
         return Err(WorkbenchError::invalid(
             "The editor supports files through 2 MiB",
@@ -66,16 +73,17 @@ pub fn editor_file(
         checkpoint_id: checkpoint.map(str::to_owned),
     })
 }
-pub(super) fn save_text(
+/// The file a save would replace, refused when the save itself would be.
+pub(in crate::workbench::project) fn text_to_replace(
     store: &Store,
     ws: &str,
     checkpoint_id: Option<&str>,
     path: &str,
     expected_hash: &str,
-    content: &str,
-) -> WorkbenchResult<Value> {
+    size: usize,
+) -> WorkbenchResult<EditorFile> {
     editable(path)?;
-    if content.len() > 2 * 1024 * 1024 {
+    if size > 2 * 1024 * 1024 {
         return Err(WorkbenchError::invalid("Text exceeds 2 MiB"));
     }
     research::jobs::ensure_paths_free(ws, &editor_root(store, ws, checkpoint_id)?, [path])?;
@@ -86,6 +94,18 @@ pub(super) fn save_text(
              draft, or reload to discard it.",
         ));
     }
+    Ok(current)
+}
+pub(super) fn save_text(
+    store: &Store,
+    ws: &str,
+    checkpoint_id: Option<&str>,
+    path: &str,
+    expected_hash: &str,
+    content: &str,
+    author: tasks::Author,
+) -> WorkbenchResult<Value> {
+    let current = text_to_replace(store, ws, checkpoint_id, path, expected_hash, content.len())?;
     if current.content == content {
         return Ok(json!({"saved":true,"hash":current.hash,"changed":false}));
     }
@@ -96,6 +116,7 @@ pub(super) fn save_text(
         path,
         Some(expected_hash),
         content.as_bytes(),
+        author,
     )?;
     Ok(
         json!({"saved":true,"hash":hash(content.as_bytes()),"checkpointId":cp,"application":application,"checksValid":false}),
@@ -110,6 +131,83 @@ pub(super) fn stage_text(
     content: &str,
 ) -> WorkbenchResult<()> {
     tasks::stage_file(store, ws, cp, path, expected, content.as_bytes())
+}
+/// The program for the selected TeX engine: the researcher's choice, or the
+/// installed one.
+fn tex_program(config: &BuildConfig) -> WorkbenchResult<Option<PathBuf>> {
+    let Some(executable) = config.executable.as_deref().filter(|s| !s.is_empty()) else {
+        return Ok(research::tex_program(&config.engine));
+    };
+    let path = Path::new(executable);
+    if !path.is_absolute()
+        || !path
+            .file_stem()
+            .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&config.engine))
+    {
+        return Err(WorkbenchError::invalid(
+            "Choose an absolute path to the selected TeX engine",
+        ));
+    }
+    Ok(Some(path.into()))
+}
+/// The latexmk that can run the selected engine: the one installed with it.
+fn latexmk_for(config: &BuildConfig, engine: Option<&Path>) -> Option<PathBuf> {
+    let found = match config.executable.as_deref().filter(|s| !s.is_empty()) {
+        Some(_) => engine
+            .map(|path| {
+                path.with_file_name(if cfg!(windows) {
+                    "latexmk.exe"
+                } else {
+                    "latexmk"
+                })
+            })
+            .filter(|path| path.is_file()),
+        None => research::tex_program("latexmk"),
+    }?;
+    // MiKTeX installs latexmk without the Perl it needs.
+    (!is_miktex(&found) || crate::deps::find_on_path("perl").is_some()).then_some(found)
+}
+fn is_miktex(program: &Path) -> bool {
+    fs::canonicalize(program)
+        .unwrap_or_else(|_| program.into())
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .contains("miktex")
+}
+/// The engine alone makes one pass and never runs BibTeX or Biber, which leaves
+/// citations and references as "?". latexmk repeats until they are settled.
+fn tex_argv(
+    engine: &str,
+    program: Option<&Path>,
+    latexmk: Option<&Path>,
+    root_document: &str,
+) -> Vec<String> {
+    let through_latexmk = engine == "latexmk" || latexmk.is_some();
+    let program = latexmk
+        .or(program)
+        .map_or_else(|| engine.into(), |path| path.to_string_lossy().into_owned());
+    // TeX Live's restricted mode runs only its own short list of converters,
+    // which EPS figures need. MiKTeX has no option by this name.
+    let shell = if is_miktex(Path::new(&program)) {
+        "-no-shell-escape"
+    } else {
+        "-shell-restricted"
+    };
+    let mut argv = vec![program];
+    if through_latexmk {
+        argv.push("-norc".into());
+        argv.push(match engine {
+            "xelatex" => "-xelatex".into(),
+            "lualatex" => "-lualatex".into(),
+            _ => "-pdf".into(),
+        });
+    }
+    argv.extend([shell, "-interaction=nonstopmode"].map(String::from));
+    if !through_latexmk {
+        argv.push("-halt-on-error".into());
+    }
+    argv.extend(["-file-line-error", "-synctex=1", "-recorder", root_document].map(String::from));
+    argv
 }
 pub(super) fn save_build(
     store: &Store,
@@ -180,7 +278,7 @@ pub(super) fn save_build(
         .with_extension("")
         .to_string_lossy()
         .into_owned();
-    let mut argv = if let Some(argv) = &config.advanced_argv {
+    let argv = if let Some(argv) = &config.advanced_argv {
         argv.clone()
     } else {
         match config.engine.as_str() {
@@ -199,27 +297,20 @@ pub(super) fn save_build(
                 "--output".into(),
                 config.expected_pdf.clone(),
             ],
-            "pdflatex" | "xelatex" | "lualatex" => vec![
-                config.engine.clone(),
-                "-no-shell-escape".into(),
-                "-interaction=nonstopmode".into(),
-                "-halt-on-error".into(),
-                "-file-line-error".into(),
-                "-synctex=1".into(),
-                "-recorder".into(),
-                config.root_document.clone(),
-            ],
-            "latexmk" => vec![
-                "latexmk".into(),
-                "-norc".into(),
-                "-pdf".into(),
-                "-recorder".into(),
-                "-no-shell-escape".into(),
-                "-interaction=nonstopmode".into(),
-                "-file-line-error".into(),
-                "-synctex=1".into(),
-                config.root_document.clone(),
-            ],
+            "pdflatex" | "xelatex" | "lualatex" | "latexmk" => {
+                let program = tex_program(&config)?;
+                let latexmk = if config.engine == "latexmk" {
+                    program.clone()
+                } else {
+                    latexmk_for(&config, program.as_deref())
+                };
+                tex_argv(
+                    &config.engine,
+                    program.as_deref(),
+                    latexmk.as_deref(),
+                    &config.root_document,
+                )
+            }
             _ => {
                 return Err(WorkbenchError::invalid(
                     "Choose a supported engine or use the advanced argv editor",
@@ -232,25 +323,6 @@ pub(super) fn save_build(
             "The build command must name the selected output source",
         ));
     }
-    if config.advanced_argv.is_none() {
-        if let Some(executable) = config.executable.as_deref().filter(|s| !s.is_empty()) {
-            let path = Path::new(executable);
-            if !path.is_absolute()
-                || !path
-                    .file_stem()
-                    .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(&config.engine))
-            {
-                return Err(WorkbenchError::invalid(
-                    "Choose an absolute path to the selected TeX engine",
-                ));
-            }
-            argv[0] = executable.into();
-        } else if adapter == "latex" {
-            if let Some(program) = research::tex_program(&config.engine) {
-                argv[0] = program.to_string_lossy().into_owned();
-            }
-        }
-    }
     if config.automatic_dependencies && adapter == "latex" {
         inputs = super::tex_inputs::discover_project(
             store,
@@ -260,11 +332,8 @@ pub(super) fn save_build(
             std::slice::from_ref(&config.expected_pdf),
         )?;
     }
-    // Even advanced TeX engine profiles retain the no-shell-escape policy.
-    if argv
-        .iter()
-        .any(|a| a.contains("shell-escape") && a != "-no-shell-escape" || a.contains("write18"))
-    {
+    // Even an advanced TeX command may not turn on full shell access.
+    if argv.iter().any(|a| research::enables_shell_escape(a)) {
         return Err(WorkbenchError::invalid(
             "Build profiles cannot enable shell escape",
         ));
@@ -317,96 +386,6 @@ pub(super) fn save_build(
         expected,
         &json!({"recordType":"configuration","config":config,"profile":profile,"localAuthorizationRequired":true}),
     )
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BuildDiagnostic {
-    pub severity: String,
-    pub message: String,
-    pub path: Option<String>,
-    pub line: Option<u64>,
-}
-const MAX_BUILD_MESSAGES: usize = 500;
-/// Errors come first: a build stops at its fatal error, so in log order hundreds
-/// of warnings could push out the one message that says why.
-pub fn parse_diagnostics(text: &str) -> Vec<BuildDiagnostic> {
-    let location = regex::Regex::new(r"^(.+?\.(?:tex|bib|qmd|rmd|typ)):(\d+):\s*(.*)$")
-        .expect("diagnostic regex");
-    let typst_location =
-        regex::Regex::new(r"^\s*[┌╭]─\s*(.+?\.typ):(\d+):\d+").expect("typst location");
-    let lines: Vec<_> = text.lines().collect();
-    let (mut messages, warnings): (Vec<_>, Vec<_>) = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &line)| {
-            if line.starts_with("error:") || line.starts_with("warning:") {
-                if let Some(c) = lines
-                    .iter()
-                    .skip(i + 1)
-                    .take(2)
-                    .find_map(|s| typst_location.captures(s))
-                {
-                    return Some(BuildDiagnostic {
-                        severity: if line.starts_with("error:") {
-                            "error"
-                        } else {
-                            "warning"
-                        }
-                        .into(),
-                        message: line.into(),
-                        path: Some(c[1].into()),
-                        line: c[2].parse().ok(),
-                    });
-                }
-            }
-            if let Some(c) = location.captures(line) {
-                return Some(BuildDiagnostic {
-                    severity: "error".into(),
-                    message: c[3].into(),
-                    path: Some(c[1].trim_start_matches("./").into()),
-                    line: c[2].parse().ok(),
-                });
-            }
-            if line.starts_with("error:")
-                || line.starts_with("ERROR:")
-                || line.contains("Warning")
-                || line.contains("undefined")
-                || line.starts_with("! ")
-                || line.contains("Overfull")
-                || line.contains("Underfull")
-            {
-                Some(BuildDiagnostic {
-                    severity: if line.starts_with('!')
-                        || line.starts_with("error:")
-                        || line.starts_with("ERROR:")
-                    {
-                        "error"
-                    } else {
-                        "warning"
-                    }
-                    .into(),
-                    message: line.into(),
-                    path: None,
-                    line: None,
-                })
-            } else {
-                None
-            }
-        })
-        .partition(|message: &BuildDiagnostic| message.severity == "error");
-    messages.extend(warnings);
-    if messages.len() > MAX_BUILD_MESSAGES {
-        let kept = MAX_BUILD_MESSAGES - 1;
-        let left_out = messages.len() - kept;
-        messages.truncate(kept);
-        messages.push(BuildDiagnostic {
-            severity: "warning".into(),
-            message: format!("{left_out} more build messages are not shown."),
-            path: None,
-            line: None,
-        });
-    }
-    messages
 }
 /// The saved configuration that owns a build profile. Looked up by key, not
 /// from a page of "build" records, which receipts would eventually fill.
@@ -501,11 +480,7 @@ pub(super) fn inspect_build(store: &Store, ws: &str, execution_id: &str) -> Work
     if matches!(e.outcome.as_str(), "queued" | "running") {
         return Err(WorkbenchError::invalid("The build is still active"));
     }
-    let diagnostics = parse_diagnostics(&format!(
-        "{}\n{}",
-        e.stdout.as_deref().unwrap_or(""),
-        e.stderr.as_deref().unwrap_or("")
-    ));
+    let diagnostics = super::build_messages::of_run(&e);
     let source_scope = review_source_scope(store, ws, &e, config.as_ref());
     let document_id =
         config.and_then(|r| r.body["config"]["documentId"].as_str().map(str::to_owned));
@@ -810,4 +785,33 @@ pub(super) fn inspect_pages(
     body["pageInspectedAt"] = json!(now());
     put(store, ws, &object_id, "build", old.revision, &body)?;
     Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_engine_runs_through_latexmk_when_it_is_installed() {
+        let latexmk = Path::new("/tex/latexmk");
+        let command = |engine: &str, latexmk: Option<&Path>| {
+            let program = PathBuf::from(format!("/tex/{engine}"));
+            tex_argv(engine, Some(&program), latexmk, "main.tex").join(" ")
+        };
+        assert_eq!(
+            command("xelatex", Some(latexmk)),
+            "/tex/latexmk -norc -xelatex -shell-restricted -interaction=nonstopmode -file-line-error -synctex=1 -recorder main.tex"
+        );
+        assert!(command("lualatex", Some(latexmk)).contains(" -lualatex "));
+        assert!(command("pdflatex", Some(latexmk)).contains(" -pdf "));
+        assert!(command("latexmk", Some(latexmk)).contains(" -pdf "));
+        assert_eq!(
+            command("xelatex", None),
+            "/tex/xelatex -shell-restricted -interaction=nonstopmode -halt-on-error -file-line-error -synctex=1 -recorder main.tex"
+        );
+        let miktex = Path::new("/apps/MiKTeX/bin/latexmk");
+        assert!(command("xelatex", Some(miktex)).contains(" -no-shell-escape "));
+        // Without TeX the command still names the engine.
+        assert_eq!(tex_argv("latexmk", None, None, "main.tex")[0], "latexmk");
+    }
 }

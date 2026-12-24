@@ -1,7 +1,7 @@
 //! Deliberate portable-data allowlist. Permissions, jobs, bindings, and credentials
 //! are never general-purpose rows in the sync protocol.
 use super::blobs::{Exporter, BLOB_PREFIX, REFERENCE_COLUMNS, TREE_PREFIX, WAITING};
-use super::protocol::{identifier, value_hash_of_encoded, Entity, ACTIVITY_DATE};
+use super::protocol::{identifier, value_hash_of_encoded, Entity, Version, ACTIVITY_DATE};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::research::{legacy_document_type, validate_document_type};
 use crate::workbench::store::is_left_out_reference;
@@ -11,7 +11,7 @@ use rusqlite::{
     Connection, OptionalExtension,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 pub struct Spec {
@@ -21,7 +21,7 @@ pub struct Spec {
     optional: &'static [&'static str],
     revision: bool,
     updated: bool,
-    filter: &'static str,
+    pub filter: &'static str,
 }
 pub const SPECS: &[Spec] = &[
     // A project's further folders travel as rows without their location, which
@@ -298,6 +298,9 @@ pub struct Capture {
     /// Records left out of this pass and why. They are neither published nor
     /// overwritten, and never count as deleted.
     pub skipped: BTreeMap<Entity, String>,
+    /// Skipped records that never leave this computer, whatever an earlier
+    /// version sent. Their revisions in Dropbox are settled, not applied.
+    pub local: Vec<Entity>,
     /// Changed records left for the next pass by the per-pass memory limit.
     pub deferred: usize,
     /// Records left for a later pass until their stored files are copied.
@@ -330,6 +333,76 @@ fn read_value(row: &rusqlite::Row<'_>, names: &[&str]) -> WorkbenchResult<Value>
         value.insert((*name).into(), field);
     }
     Ok(Value::Object(value))
+}
+
+/// A research discovery's internal conversations, which stay on this computer,
+/// and whether an earlier version sent each to the others as an ordinary one.
+fn internal_conversations(connection: &Connection) -> WorkbenchResult<HashMap<String, bool>> {
+    let mut statement = connection
+        .prepare("SELECT r.session_id,EXISTS(SELECT 1 FROM sync_applied a WHERE a.kind='sessions' AND a.entity_id=r.session_id AND json_type(a.value_json)='object' AND json_extract(a.value_json,'$.archived_at') IS NULL) FROM discovery_roles r")
+        .map_err(err)?;
+    let rows = statement
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err);
+    rows
+}
+/// The task behind a conversation's private edit copy, or behind a file the
+/// researcher saved. The copy and the save's undo stay on their computer, so
+/// another one could do nothing with it.
+fn private_task(kind: &str, value: &Value) -> bool {
+    let body = &value["body_json"];
+    kind == "project_records"
+        && value["kind"] == "task"
+        && (body["automatic"] == true || body["origin"].is_string())
+}
+
+/// Whether this is a further folder taken out of its project.
+pub fn removed_folder(kind: &str, value: &Value) -> bool {
+    kind == "workspaces" && value["parent_id"].is_string() && value["archived_at"].is_string()
+}
+
+/// The kinds of record that refer to stored files.
+pub fn kinds_with_files() -> Vec<&'static str> {
+    SPECS
+        .iter()
+        .filter(|spec| REFERENCE_COLUMNS.iter().any(|c| spec.columns.contains(c)))
+        .map(|spec| spec.kind)
+        .collect()
+}
+/// The latest of the delivered revisions that refer to stored files.
+pub fn with_files(delivered: &[Version]) -> Vec<Version> {
+    let kinds = kinds_with_files();
+    let superseded = delivered
+        .iter()
+        .flat_map(|version| &version.parents)
+        .collect::<HashSet<_>>();
+    delivered
+        .iter()
+        .filter(|version| {
+            kinds.contains(&version.kind.as_str()) && !superseded.contains(&version.id)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Copies the files an incoming record refers to into private storage, before
+/// the pass that applies it: the pass then finds each one checked and
+/// remembered. A file that can't be copied yet is reported by the pass.
+pub fn import_files(
+    store: &Store,
+    connection: &Connection,
+    root: &Path,
+    version: &Version,
+) -> WorkbenchResult<()> {
+    if version.value.is_null() || same_content(connection, &version.kind, &version.value)?.is_some()
+    {
+        return Ok(());
+    }
+    let mut value = version.value.clone();
+    let _ = super::blobs::import(store, connection, root, &version.kind, &mut value);
+    Ok(())
 }
 
 /// Copies the files records keep in their reference columns, before the
@@ -400,9 +473,11 @@ pub fn capture(
         hashes: BTreeMap::new(),
         changed: BTreeMap::new(),
         skipped: BTreeMap::new(),
+        local: Vec::new(),
         deferred: 0,
         waiting: 0,
     };
+    let internal = internal_conversations(connection)?;
     let mut held = 0usize;
     let mut queries = SPECS
         .iter()
@@ -435,7 +510,23 @@ pub fn capture(
         while let Some(row) = rows.next().map_err(err)? {
             let id = row.get::<_, String>(0).map_err(err)?;
             let key = (kind.to_string(), id.clone());
-            let prepared = read_value(row, &names).and_then(|mut value| {
+            let mut read = read_value(row, &names);
+            if let Ok(value) = &mut read {
+                let conversation = match kind {
+                    "sessions" => Some(id.as_str()),
+                    _ => value["session_id"].as_str(),
+                };
+                let shown = conversation.and_then(|id| internal.get(id)).copied();
+                if kind == "sessions" && shown == Some(true) {
+                    // Archived once everywhere else, then left alone.
+                    value["archived_at"] = value["created_at"].clone();
+                } else if shown.is_some() || private_task(kind, value) {
+                    capture.skipped.insert(key.clone(), String::new());
+                    capture.local.push(key);
+                    continue;
+                }
+            }
+            let prepared = read.and_then(|mut value| {
                 let date = value.as_object_mut().and_then(|v| v.remove(ACTIVITY_DATE));
                 // A source entrypoint is a relative locator, never another computer's path.
                 if kind == "paper_revisions" {
@@ -585,10 +676,21 @@ pub fn apply(
     if value.is_null() {
         return Err(WorkbenchError::conflict("Deletion from another computer needs review. Keep the local record or archive the project/conversation locally."));
     }
+    // One an earlier version sent stays on the computer whose edit it follows.
+    if private_task(kind, value) {
+        return Ok(Some(Value::Null));
+    }
     // The same content made on both computers stays one row. Its other id is
     // recorded as synced and absent, so it is neither applied nor deleted.
     if same_content(connection, kind, value)?.is_some() {
         return Ok(Some(Value::Null));
+    }
+    let removed_folder = removed_folder(kind, value);
+    if removed_folder {
+        let id = value["id"].as_str().unwrap_or("");
+        if crate::workbench::project::folders::holds_unfinished_work(connection, id)? {
+            return Err(WorkbenchError::conflict("This folder was removed from its project on another computer. Accept or discard the assistant's edits in it, and it will be removed here too."));
+        }
     }
     let mut held = None;
     let reference = match kind {
@@ -661,6 +763,9 @@ pub fn apply(
                 params_from_iter(values),
             )
             .map_err(err)?;
+        if removed_folder {
+            crate::workbench::store::detach_folder(connection, value["id"].as_str().unwrap_or(""))?;
+        }
         // Use the local revision id after content deduplication. If its
         // contents have yet to arrive, the incoming-apply savepoint rolls
         // the selection and its evidence changes back together.
@@ -745,12 +850,65 @@ pub fn apply(
     Ok(held)
 }
 
+/// The word for a record of this kind that has no name of its own.
+fn noun(kind: &str, value: &Value) -> &'static str {
+    match kind {
+        "workspaces" => "Project",
+        "sessions" => "Conversation",
+        "papers" => "Document",
+        "artifacts" => "Saved file",
+        "paper_revisions" => "Document version",
+        "research_notes" => "Note",
+        "sources" => "Source",
+        "source_versions" => "Source version",
+        "turns" => "Response",
+        "transcript_items" => "Message",
+        "layout" => "Workspace layout",
+        _ => match value["kind"].as_str() {
+            Some("home") => "Project settings",
+            Some("task") => "Action item",
+            Some("anchor") => "Passage",
+            Some("response") => "Review response",
+            Some("bibliography") => "Bibliography",
+            _ => "Project record",
+        },
+    }
+}
+/// `title`, and for a project's settings the project they belong to.
+pub fn described(
+    connection: &Connection,
+    kind: &str,
+    value: &Value,
+    id: &str,
+) -> WorkbenchResult<String> {
+    if kind == "project_records" && value["kind"] == "home" {
+        let project: Option<String> = connection
+            .query_row(
+                "SELECT name FROM workspaces WHERE id=?1",
+                [value["workspace_id"].as_str()],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        if let Some(project) = project {
+            return Ok(format!("{} · {project}", noun(kind, value)));
+        }
+    }
+    Ok(title(kind, value, id))
+}
+/// What the researcher knows a record by.
 pub fn title(kind: &str, value: &Value, id: &str) -> String {
-    value["title"]
-        .as_str()
-        .or_else(|| value["name"].as_str())
-        .or_else(|| value["body"].as_str())
-        .or_else(|| value["body_json"]["title"].as_str())
-        .map(|s| s.chars().take(120).collect())
-        .unwrap_or_else(|| format!("{kind} · {id}"))
+    let body = &value["body_json"];
+    [
+        &value["title"],
+        &value["name"],
+        &value["body"],
+        &body["title"],
+        &body["objective"],
+        &body["selection"]["quote"],
+    ]
+    .into_iter()
+    .find_map(|field| field.as_str().filter(|text| !text.trim().is_empty()))
+    .map(|text| text.chars().take(120).collect())
+    .unwrap_or_else(|| format!("{} · {id}", noun(kind, value)))
 }

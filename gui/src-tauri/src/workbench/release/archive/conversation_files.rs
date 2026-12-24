@@ -2,9 +2,9 @@
 //! Models write these folders, so what cannot travel is left out and counted.
 //! It never fails the backup, and links are never followed. A name that cannot
 //! be restored everywhere (one Windows refuses, or one that differs from
-//! another only by letter case) is left out too, and the portability note
-//! names its conversation and file so the researcher can have it renamed.
-use super::format::{BlobManifest, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
+//! another only by letter case) is left out too, and the export report names
+//! its conversation and file so the researcher can have it renamed.
+use super::format::{BlobManifest, LeftOut, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, safe_archive_name};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::Connection;
@@ -42,27 +42,22 @@ pub(super) struct Staged {
     pub(super) unportable: Vec<(String, String)>,
 }
 
-/// At most this many left-out names are listed; the rest are counted.
-const LISTED_NAMES: usize = 10;
-
-/// The portability note's sentence about files left out for their names.
-pub(super) fn unportable_note(unportable: &[(String, String)]) -> Option<String> {
-    if unportable.is_empty() {
-        return None;
+impl Staged {
+    pub(super) fn left_out(&self) -> impl Iterator<Item = LeftOut> {
+        let names = self
+            .unportable
+            .iter()
+            .map(|(title, file)| format!("“{title}”: {file}"))
+            .collect();
+        let named = LeftOut::named("These conversation working files were left out because Windows can't use their names, or because another file's name differs only by letter case. To include them, ask the assistant in that conversation to rename them, then export the backup again.", names);
+        let others = (self.omitted > self.unportable.len()).then(|| LeftOut {
+            reason: "Some conversation working files were left out: links, special files, unreadable files, and files too large for a backup.".into(),
+            items: Vec::new(),
+        });
+        named.into_iter().chain(others)
     }
-    let mut listed: Vec<String> = unportable
-        .iter()
-        .take(LISTED_NAMES)
-        .map(|(title, file)| format!("“{title}”: {file}"))
-        .collect();
-    if unportable.len() > LISTED_NAMES {
-        listed.push(format!("and {} more", unportable.len() - LISTED_NAMES));
-    }
-    Some(format!(
-        "These conversation working files were left out because their names can't be restored on Windows or differ from another file only by letter case: {}. To include them, ask the assistant in that conversation to rename the files, then export the backup again.",
-        listed.join("; ")
-    ))
 }
+
 /// Space left for these files after the rest of the archive.
 pub(super) struct Budget {
     pub(super) entries: usize,

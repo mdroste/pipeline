@@ -1,6 +1,8 @@
 /** Google expands recurrences. Keep date-only boundaries in local time so
- * all-day events don't shift a day west of UTC. */
+ * all-day events don't shift a day west of UTC. The first event of a series
+ * comes with the start of the meeting before it. */
 import type { Meeting } from "./calendar";
+import { rowsOf } from "../../lib/dashboardClient";
 type When = { date?: string; dateTime?: string };
 function time(value?: When) {
   return Date.parse(
@@ -8,11 +10,9 @@ function time(value?: When) {
   );
 }
 export function googleEvents(raw: string, busy: boolean): Meeting[] {
-  const rows = JSON.parse(raw);
-  if (!Array.isArray(rows)) throw Error("Expected events");
   const results: Meeting[] = [];
   const previous = new Map<string, number>();
-  for (const row of rows) {
+  for (const row of rowsOf(raw)) {
     const start = time(row?.start),
       end = time(row?.end);
     if (
@@ -33,7 +33,7 @@ export function googleEvents(raw: string, busy: boolean): Meeting[] {
       title: busy
         ? "Busy"
         : String(row.summary || "Untitled meeting").slice(0, 300),
-      previous: previous.get(series),
+      previous: previous.get(series) ?? (time(row.previous) || undefined),
     });
     previous.set(series, start);
   }

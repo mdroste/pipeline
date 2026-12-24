@@ -8,7 +8,7 @@
 use super::budget::{RunBudget, BUDGET_STOP_PREFIX};
 use crate::{output, run_scope};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How often a waiting request re-checks the time limit and its admission.
 const ADMISSION_RECHECK: Duration = Duration::from_secs(5);
@@ -16,7 +16,8 @@ const ADMISSION_RECHECK: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct DispatchBudget {
     limits: RunBudget,
-    started: Option<Instant>,
+    /// Leaves out time spent with PDF parsing paused.
+    pub(crate) started: Option<run_scope::paddle::Clock>,
     attempts: u64,
     settled: f64,
     in_flight: f64,
@@ -34,11 +35,15 @@ enum Admission {
 }
 
 impl DispatchBudget {
-    pub(crate) fn new(limits: RunBudget, generation: u64) -> Self {
+    pub(crate) fn new(
+        limits: RunBudget,
+        generation: u64,
+        started: run_scope::paddle::Clock,
+    ) -> Self {
         Self {
             limits,
             generation,
-            started: Some(Instant::now()),
+            started: Some(started),
             ..Self::default()
         }
     }
@@ -57,7 +62,7 @@ impl DispatchBudget {
                 return Err(format!("{BUDGET_STOP_PREFIX} limit of {max} model calls."));
             }
         }
-        if let (Some(max), Some(start)) = (self.limits.max_minutes, self.started) {
+        if let (Some(max), Some(start)) = (self.limits.max_minutes, &self.started) {
             if start.elapsed().as_secs() >= u64::from(max) * 60 {
                 return Err(format!("{BUDGET_STOP_PREFIX} time limit of {max} minutes."));
             }
@@ -325,6 +330,7 @@ mod tests {
                     ..Default::default()
                 },
                 1,
+                run_scope::paddle::Clock::start(),
             );
             reserve(None, true).unwrap(); // orientation
             let mut units = tokio::task::JoinSet::new();
@@ -351,6 +357,7 @@ mod tests {
                 ..Default::default()
             },
             1,
+            run_scope::paddle::Clock::start(),
         );
         assert!(budget.admit(Some(("unknown-price", 1, 1))).is_err());
         assert!(budget.admit(Some(("claude-sonnet", 1000, 1000))).is_ok());
@@ -375,6 +382,7 @@ mod tests {
                     ..Default::default()
                 },
                 1,
+                run_scope::paddle::Clock::start(),
             );
             let api = Some(("claude-sonnet", 10_000, 4_000));
             let class = crate::usage_allowance::Class::Api;
@@ -436,6 +444,7 @@ mod tests {
                 ..Default::default()
             },
             1,
+            run_scope::paddle::Clock::start(),
         )
     }
 
@@ -474,7 +483,8 @@ mod tests {
                 review_max_calls: 1,
                 ..Default::default()
             };
-            let _review = crate::pipeline::review_budget::begin(&settings, Instant::now());
+            let _review =
+                crate::pipeline::review_budget::begin(&settings, std::time::Instant::now());
             let permit = crate::pipeline::review_budget::admit().unwrap();
             permit
                 .scope(async {
@@ -508,6 +518,7 @@ mod tests {
                     ..Default::default()
                 },
                 1,
+                run_scope::paddle::Clock::start(),
             );
             let api = Some(("claude-sonnet", 1_000, 1_000));
             let class = crate::usage_allowance::Class::Api;
@@ -537,6 +548,7 @@ fn native_claude_api_cannot_bypass_a_dollar_budget() {
             ..Default::default()
         },
         1,
+        run_scope::paddle::Clock::start(),
     );
     let error = budget
         .admit(Some((

@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileListing, FilePreview } from "../fileWorkspaceClient";
+import type {
+  FileListing,
+  FilePreview,
+  FileStamp,
+} from "../fileWorkspaceClient";
 import type {
   CreateSessionRequest,
   DeleteSessionRequest,
@@ -143,6 +147,13 @@ export const conversationClient = {
   },
   revealConversationFolder(sessionId: string) {
     return invoke<void>("workbench_conversation_folder_reveal", { sessionId });
+  },
+  /** Whether files the conversation links to changed on disk. */
+  statConversationFiles(sessionId: string, paths: string[]) {
+    return invoke<FileStamp[]>("workbench_conversation_file_stat", {
+      sessionId,
+      paths,
+    });
   },
   readConversationFile(sessionId: string, path: string) {
     return invoke<FilePreview>("workbench_conversation_file_read", {

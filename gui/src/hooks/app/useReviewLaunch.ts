@@ -7,11 +7,17 @@ import {
 } from "../../lib/authorNote";
 import { router } from "../../lib/router";
 import type { PendingRun, PreparedLaunch } from "../../lib/appRunPreparation";
-import type { PrimaryInputSelection } from "../../lib/workflowTypes";
+import type {
+  InputInterpretation,
+  PrimaryInputSelection,
+} from "../../lib/workflowTypes";
+import type { LeftReview } from "../../lib/reviewTypes";
 import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
 import type { DepsReport } from "../../lib/settingsTypes";
 import { notify } from "../../components/DialogService";
 import type { usePipeline } from "../usePipeline";
+import { filledReview } from "../../lib/reviewDraft";
+import { releaseClient } from "../../lib/workbench/releaseClient";
 import { confirmRerunRequirements } from "./rerunRequirements";
 import type { ReviewSetup } from "./useReviewSetup";
 import type { AppNavigation } from "./useAppNavigation";
@@ -91,6 +97,7 @@ export function useReviewLaunch(
     runProfile,
     runProfileConfigSnapshotId,
     parallelOverrides,
+    parallelOverridesSeed,
     setParallelOverrides,
     setDepsReport,
     setShowDeps,
@@ -128,6 +135,21 @@ export function useReviewLaunch(
     setupInputs,
   };
   const signature = draftSignature(reviewDraft);
+  // New review keeps its values after they start a review. Until something
+  // changes, or New review is opened afresh, they are not unsaved work.
+  const filled = filledReview({
+    ...reviewDraft,
+    parallelOverridesSeed,
+    optionsOpen: pendingRun !== null,
+  });
+  const filledRef = useRef(filled);
+  filledRef.current = filled;
+  const startedRef = useRef<string | null>(null);
+  const hasUnstartedReview = useCallback(
+    () =>
+      filledRef.current !== null && filledRef.current !== startedRef.current,
+    [],
+  );
   const estimateKey =
     estimableDraft(reviewDraft) && !preparingRun ? signature : null;
   const signatureRef = useRef(signature);
@@ -395,6 +417,7 @@ export function useReviewLaunch(
               ...overrides,
             }),
           ];
+      startedRef.current = filledRef.current;
       noteEditPreview.current = null;
       optionDraft.current = null;
       setPrepared(null);
@@ -537,6 +560,7 @@ export function useReviewLaunch(
       selectionKind:
         handoff.inputInterpretation === "document" ? "file" : "folder",
     };
+    startedRef.current = null;
     noteEditPreview.current = null;
     optionDraft.current = null;
     setSetupInputs({});
@@ -575,8 +599,10 @@ export function useReviewLaunch(
     }
   };
 
+  /** Opens an empty New review; false if the open page refused to close. */
   const handleNewRun = async () => {
-    if (!(await router.navigate({ page: "main" }))) return;
+    if (!(await router.navigate({ page: "main" }))) return false;
+    startedRef.current = null;
     noteEditPreview.current = null;
     optionDraft.current = null;
     setSetupInputs({});
@@ -593,6 +619,75 @@ export function useReviewLaunch(
     setLaunchError(null);
     setParallelOverrides(null);
     setSelectionKey((key) => key + 1);
+    return true;
+  };
+
+  /** Open New review with the workflow and documents of reviews that never
+   *  started; several must share both the workflow and the project link. Their
+   *  other choices were not kept, and nothing starts here. False, having said
+   *  why, when that can't be done; New review then keeps what it holds. */
+  const setUpAgain = async (reviews: LeftReview[]) => {
+    const [first] = reviews;
+    const refuse = (reason: string) => {
+      const what = reviews.length === 1 ? first.title : "these reviews";
+      notify(`Couldn't set up ${what} again. ${reason}`);
+      return false;
+    };
+    const paths = [
+      ...new Set(reviews.map((review) => review.inputPath).filter(Boolean)),
+    ];
+    const interpretation = (
+      paths.length > 1 ? "batch" : (first.inputInterpretation ?? "document")
+    ) as InputInterpretation;
+    const selectionKind =
+      interpretation === "document" || interpretation === "batch"
+        ? "file"
+        : "folder";
+    const gone = `The workflow ${first.profileName} can't be opened. It may have been deleted.`;
+    let mode: string;
+    try {
+      const config = await workflowProfileClient.profileConfig({
+        id: first.profileId,
+      });
+      mode = config.extraction?.input_mode?.trim() || "document";
+    } catch {
+      return refuse(gone);
+    }
+    if (paths.length && mode === "none")
+      return refuse(`${first.profileName} no longer takes a document.`);
+    if (paths.length && mode === "folder" && selectionKind === "file")
+      return refuse(`${first.profileName} now takes a folder.`);
+    const handoff = first.reviewHandoffId;
+    // A failed lookup keeps the link; starting the review checks it again.
+    const linked =
+      !!handoff &&
+      (await releaseClient.reviewProject(handoff).then(
+        (project) => project !== null,
+        () => true,
+      ));
+    if (!(await handleNewRun())) return false;
+    try {
+      setup.handleProfileChange(
+        await workflowProfileClient.switch({ id: first.profileId }),
+      );
+    } catch {
+      return refuse(gone);
+    }
+    if (paths.length) {
+      setPaperPath(paths[0]);
+      setInputSelection({
+        ...(linked ? { reviewHandoffId: handoff } : {}),
+        paths,
+        interpretation,
+        selectionKind,
+      });
+    }
+    if (handoff && !linked)
+      notify(
+        "The link to this review's project is gone, so its results won't appear in the project.",
+        "info",
+      );
+    return true;
   };
 
   /** Queue a re-run of a past run and open it. */
@@ -682,6 +777,8 @@ export function useReviewLaunch(
     startPreparedLaunch,
     handleWorkspaceReviewHandoff,
     handleNewRun,
+    setUpAgain,
+    hasUnstartedReview,
     rerunReview,
     openRun,
   };

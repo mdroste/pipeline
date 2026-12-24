@@ -7,6 +7,7 @@
 //! - `dollars` tells formulas from amounts of money.
 //! - `align` finds a passage in the source.
 //! - `rewrite` writes only the words that differ, or says why it can't.
+//! - `after` tells what would lose its sentence when one is taken out.
 //! - `printed` tells a number that a reference or macro prints from one that is
 //!   spelled out.
 //! - `done` notices an edit that the LaTeX already has.
@@ -17,6 +18,7 @@
 //! - `paper` picks the LaTeX to look in and reads it.
 
 mod accepted;
+mod after;
 mod align;
 mod dollars;
 mod done;
@@ -453,11 +455,13 @@ impl<'a> Reading<'a> {
             Text { raw, tokens }
         };
         // The text of the footnotes in it comes after all the rest.
+        let notes = |tokens: &[Token]| {
+            let note = |token: &Token| token.kind == Kind::Break && token.key == "note";
+            tokens.iter().position(note).unwrap_or(tokens.len())
+        };
         let beside = |text: &str| {
             let mut tokens = read(text, tex);
-            let note = |token: &Token| token.kind == Kind::Break && token.key == "note";
-            let end = tokens.iter().position(note).unwrap_or(tokens.len());
-            tokens.truncate(end);
+            tokens.truncate(notes(&tokens));
             tokens
         };
         let mut before = beside(&change.before);
@@ -465,9 +469,24 @@ impl<'a> Reading<'a> {
         let all = [&before, &after].map(|tokens| words(tokens).collect());
         before.drain(..before.len().saturating_sub(CONTEXT));
         after.truncate(CONTEXT);
+        let (mut old, mut new) = (unnumbered(&change.original), unnumbered(new));
+        // A footnote's own text goes where its command does, so a passage that
+        // quotes the command is found by the text around it.
+        let (outside, kept) = (notes(&old.tokens), notes(&new.tokens));
+        let same = |(a, b): (&Token, &Token)| a.kind == b.kind && a.key == b.key;
+        if new.tokens.is_empty()
+            || old.tokens.len() - outside == new.tokens.len() - kept
+                && old.tokens[outside..]
+                    .iter()
+                    .zip(&new.tokens[kept..])
+                    .all(same)
+        {
+            old.tokens.truncate(outside);
+            new.tokens.truncate(kept);
+        }
         Self {
-            old: unnumbered(&change.original),
-            new: unnumbered(new),
+            old,
+            new,
             before,
             after,
             beside: all,
@@ -790,5 +809,7 @@ pub fn plan(files: &[(String, String)], changes: &[AcceptedChange], tex: bool) -
 
 #[cfg(test)]
 mod own_tests;
+#[cfg(test)]
+mod place_tests;
 #[cfg(test)]
 mod tests;

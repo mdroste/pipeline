@@ -29,6 +29,17 @@ pub(super) fn in_project(trigger: &Trigger, scope: &Scope) -> Result<()> {
 }
 
 impl Store {
+    /// The projects whose files an enabled schedule, or a maintenance
+    /// investigation that has not ended, waits for.
+    pub fn watched_projects(&self) -> Result<Vec<String>> {
+        let c = self.connection()?;
+        let mut q = c
+            .prepare("SELECT workspace_id project FROM missions WHERE state IN ('queued','running','waiting','paused','attention') AND json_valid(body) AND json_extract(body,'$.definition.mode')='maintenance' UNION SELECT json_extract(body,'$.scope.workspaceId') FROM schedules WHERE enabled=1 AND json_valid(body) AND json_extract(body,'$.trigger.kind')='event' AND json_extract(body,'$.trigger.on.event')='files' AND json_extract(body,'$.scope.workspaceId') IS NOT NULL AND id NOT IN (SELECT id FROM damaged_records WHERE kind='schedule') ORDER BY project LIMIT 1000")
+            .map_err(err)?;
+        let projects = q.query_map([], |r| r.get(0)).map_err(err)?;
+        projects.collect::<std::result::Result<_, _>>().map_err(err)
+    }
+
     /// Adds `notice` to each enabled event schedule in its project that waits
     /// for it. Returns how many took it.
     pub fn take_project_event(&self, notice: &ProjectNotice, time: i64) -> Result<usize> {
@@ -58,6 +69,47 @@ impl Store {
         Ok(taken)
     }
 
+    /// `notice` without the files saved before `since`, in seconds, or while one
+    /// of an automation's `own` runs was at work.
+    pub(in crate::orchestration) fn new_files(
+        &self,
+        notice: &ProjectNotice,
+        since: i64,
+        own: &[(u64, u64)],
+    ) -> ProjectNotice {
+        // A persisted inventory can span a shutdown, or be older than the
+        // automation. On that first scan only, retain what was provably written
+        // since. A missing path carries no deletion time, so it becomes part of
+        // the baseline.
+        let mut files = notice.clone();
+        let since = self
+            .opened_ms
+            .max((since.max(0) as u64).saturating_mul(1000));
+        if files.scan_from_ms.is_some_and(|start| start < since) {
+            files
+                .paths
+                .retain(|path| files.modified_ms.get(path).is_some_and(|at| *at >= since));
+        }
+        for (from, to) in own {
+            files = files.outside(*from, *to);
+        }
+        files
+    }
+
+    /// When a mission's actions that ended at or after `since_ms`, or are still
+    /// open, were at work.
+    pub(in crate::orchestration) fn mission_windows(
+        &self,
+        mission: &str,
+        since_ms: u64,
+    ) -> Result<Vec<(u64, u64)>> {
+        let c = self.connection()?;
+        let q = c
+            .prepare(&format!("SELECT json_extract(body,'$.createdAt'),CASE WHEN {OPEN} THEN NULL ELSE updated_at END FROM runs JOIN mission_children ON task_id=id WHERE mission_id=?1 AND ({OPEN} OR updated_at>=?2) ORDER BY updated_at DESC LIMIT {OWN_RUNS}"))
+            .map_err(err)?;
+        windows(q, mission, since_ms)
+    }
+
     /// The part of `notice` that `schedule` waits for, without what its own
     /// runs did.
     fn wanted(&self, schedule: &Schedule, notice: &ProjectNotice) -> Result<Option<ProjectNotice>> {
@@ -82,25 +134,9 @@ impl Store {
             }
         }
         if notice.kind == EventKind::Files {
-            // A persisted inventory can span a shutdown. On that first
-            // scan only, retain provably post-launch writes. A missing path
-            // carries no deletion time, so it becomes part of the baseline.
-            let mut files = notice.clone();
-            if files
-                .scan_from_ms
-                .is_some_and(|start| start < self.opened_ms)
-            {
-                files.paths.retain(|path| {
-                    files
-                        .modified_ms
-                        .get(path)
-                        .is_some_and(|at| *at >= self.opened_ms)
-                });
-            }
-            for (from, to) in own_runs(&c, &schedule.id, files.scan_from_ms.unwrap_or(0))? {
-                files = files.outside(from, to);
-            }
-            return Ok(on.matched(&files));
+            let own = own_runs(&c, &schedule.id, notice.earliest_ms())?;
+            let since = schedule.waiting_since.unwrap_or(0);
+            return Ok(on.matched(&self.new_files(notice, since, &own)));
         }
         Ok(on.matched(notice))
     }
@@ -153,18 +189,23 @@ const OWN_RUNS: usize = 32;
 /// ended or stopped for you, or open-ended while it runs. A run the researcher
 /// deleted left its times on its occurrence. Newest first.
 fn own_runs(c: &rusqlite::Connection, schedule: &str, since_ms: u64) -> Result<Vec<(u64, u64)>> {
-    let ms = |seconds: i64| u64::try_from(seconds).unwrap_or(0).saturating_mul(1000);
-    // A run saved at second `s` ended by `s * 1000 + 999` ms.
-    let since = i64::try_from(since_ms / 1000).unwrap_or(i64::MAX);
-    let mut q = c
+    let q = c
         .prepare(&format!(
-            "SELECT json_extract(body,'$.createdAt'),CASE WHEN state IN {OPEN} THEN NULL ELSE updated_at END,updated_at last,id FROM runs WHERE schedule_id=?1 AND (state IN {OPEN} OR updated_at>=?2)
+            "SELECT json_extract(body,'$.createdAt'),CASE WHEN {OPEN} THEN NULL ELSE updated_at END,updated_at last,id FROM runs WHERE schedule_id=?1 AND ({OPEN} OR updated_at>=?2)
             UNION ALL SELECT json_extract(ran,'$[0]'),json_extract(ran,'$[1]'),json_extract(ran,'$[1]'),'' FROM (SELECT CASE WHEN json_valid(disposition) THEN json_extract(disposition,'$.ran') END ran FROM occurrences WHERE schedule_id=?1 AND run_id IS NULL) WHERE json_extract(ran,'$[1]')>=?2
             ORDER BY last DESC,id DESC LIMIT {OWN_RUNS}"
         ))
         .map_err(err)?;
+    windows(q, schedule, since_ms)
+}
+
+/// Reads when each run was at work from a query for its start and its end.
+fn windows(mut q: rusqlite::Statement<'_>, owner: &str, since_ms: u64) -> Result<Vec<(u64, u64)>> {
+    let ms = |seconds: i64| u64::try_from(seconds).unwrap_or(0).saturating_mul(1000);
+    // A run saved at second `s` ended by `s * 1000 + 999` ms.
+    let since = i64::try_from(since_ms / 1000).unwrap_or(i64::MAX);
     let rows = q
-        .query_map(params![schedule, since], |r| {
+        .query_map(params![owner, since], |r| {
             let start: Option<i64> = r.get(0)?;
             let end: Option<i64> = r.get(1)?;
             // Times are saved in whole seconds; the last one covers all of it.
@@ -179,5 +220,6 @@ fn own_runs(c: &rusqlite::Connection, schedule: &str, since_ms: u64) -> Result<V
     Ok(windows)
 }
 
-/// States in which a run is still at work.
-const OPEN: &str = "('queued','running','waiting','cancelling','stopping')";
+/// Whether a run is still at work. One that was paused, or that needs you, is
+/// while a step it had started has not ended.
+const OPEN: &str = "(state IN ('queued','running','waiting','cancelling','stopping') OR (state IN ('paused','attention') AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(body) THEN body ELSE '{}' END,'$.progress.receipts') j WHERE json_extract(j.value,'$.state')='running')))";

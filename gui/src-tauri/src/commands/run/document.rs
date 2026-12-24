@@ -59,25 +59,16 @@ fn build_document_bundle(
         Ok(mut build) => {
             for (rel_path, label, group) in &build.added_artifacts {
                 if let Err(error) = w.register_existing(rel_path, label, group) {
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!("WARNING: {error}")
-                        }),
-                    );
+                    crate::pipeline::logging::emit(app, format!("WARNING: {error}"));
                 }
             }
             w.bind_visual_identities(&mut build.bundle);
             Some(build.bundle)
         }
         Err(error) => {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!(
-                        "WARNING: could not build the structured document bundle: {error}"
-                    )
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("WARNING: could not build the structured document bundle: {error}"),
             );
             None
         }
@@ -101,11 +92,9 @@ fn persist_document_bundle(
         let json = bundle.to_json_pretty()?;
         crate::commands::run_contract::save_base_bundle_json(writer, &json)?;
         if let Err(error) = bundle.validate() {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!("WARNING: document bundle validation failed: {error}")
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("WARNING: document bundle validation failed: {error}"),
             );
         } else {
             let markdown = bundle.to_markdown_with_text(&extraction.text);
@@ -131,13 +120,9 @@ fn persist_document_bundle(
                     bundle_json = Some(json);
                 }
                 Err(error) => {
-                    let _ = app.emit_event(
-                        "pipeline:log",
-                        serde_json::json!({
-                            "line": format!(
-                                "WARNING: structured document context was omitted: {error}"
-                            )
-                        }),
+                    crate::pipeline::logging::emit(
+                        app,
+                        format!("WARNING: structured document context was omitted: {error}"),
                     );
                 }
             }

@@ -94,16 +94,17 @@ impl Record {
     /// never appear twice.
     pub fn sign_in(&mut self, session: Session) {
         let registration = session.registration.clone();
+        // The account used last, even if its sign-in has ended since.
+        let same = self
+            .registrations
+            .first()
+            .is_some_and(|last| last.subject == registration.subject);
+        if !same {
+            self.seen.clear();
+        }
         self.registrations.retain(|known| {
             known.client_id != registration.client_id && known.subject != registration.subject
         });
-        if self
-            .session
-            .as_ref()
-            .is_none_or(|old| old.registration.subject != registration.subject)
-        {
-            self.seen.clear();
-        }
         self.registrations.insert(0, registration);
         self.registrations.truncate(MAX_REGISTRATIONS);
         self.session = Some(session);

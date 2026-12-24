@@ -53,7 +53,7 @@ pub(crate) use runs::insert_run;
 pub struct Store {
     pub root: PathBuf,
     /// First instant at which this coordinator can observe file edits.
-    opened_ms: u64,
+    pub(super) opened_ms: u64,
 }
 impl Store {
     pub fn default_root() -> Result<PathBuf> {

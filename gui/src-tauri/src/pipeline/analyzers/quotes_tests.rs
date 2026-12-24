@@ -128,6 +128,80 @@ fn quote_on_another_page_is_partially_verified() {
 }
 
 #[test]
+fn a_quote_that_crosses_a_page_break_is_found_on_either_page() {
+    let mut note = node(
+        "n2",
+        2,
+        Some(1),
+        "1 The survey is described in the appendix.",
+    );
+    note.kind = "footnote".into();
+    let mut footer = node("n3", 3, Some(1), "14");
+    footer.kind = "page_footer".into();
+    let first = node(
+        "n1",
+        1,
+        Some(1),
+        "The merged sample covers nearly all of the",
+    );
+    let second = node(
+        "n4",
+        4,
+        Some(2),
+        "public schools in the state. It is large.",
+    );
+    let far = node("n5", 5, Some(3), "We conclude.");
+    let quote = "covers nearly all of the public schools in the state";
+    for nodes in [
+        vec![first.clone(), second.clone(), far.clone()],
+        vec![first, note, footer, second, far],
+    ] {
+        let paper = bundle("pdf", nodes);
+        for page in [1, 2] {
+            let mut item = evidence(quote);
+            item.page = Some(page);
+            let outcome = check(&paper, &item);
+            assert_eq!(outcome.status, VERIFIED, "page {page}");
+            assert_eq!(outcome.matched.unwrap().page, Some(1));
+        }
+        let mut item = evidence(quote);
+        item.page = Some(3);
+        assert_ne!(check(&paper, &item).status, VERIFIED);
+        // The neighboring page alone is still another place.
+        let mut item = evidence("public schools in the state.");
+        item.page = Some(1);
+        assert_eq!(check(&paper, &item).reason, "locator_mismatch");
+    }
+}
+
+#[test]
+fn a_page_read_as_one_text_joins_the_next_without_its_page_number() {
+    let whole = |id: &str, order, page, text: &str| {
+        let mut whole = node(id, order, Some(page), text);
+        whole.kind = "page_text".into();
+        whole
+    };
+    let mut caption = node("n2", 2, Some(1), "Table 1: Sample");
+    caption.kind = "table".into();
+    let paper = bundle(
+        "pdf",
+        vec![
+            whole(
+                "n1",
+                1,
+                1,
+                "Table 1: Sample\nThe merged sample covers\n\n   14\n",
+            ),
+            caption,
+            whole("n3", 3, 2, "nearly all public schools."),
+        ],
+    );
+    let mut item = evidence("sample covers nearly all public schools");
+    item.page = Some(1);
+    assert_eq!(check(&paper, &item).status, VERIFIED);
+}
+
+#[test]
 fn unknown_node_is_reported_even_when_the_quote_exists() {
     let paper = paper();
     let mut item = evidence("We conclude that the policy had small effects.");

@@ -31,6 +31,29 @@ static FOOTNOTE: LazyLock<Regex> =
 static GAPS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\S\s{3,}\S").expect("valid gap pattern"));
 
+/// The name of the PDF reading method that gives this text.
+pub(crate) const METHOD: &str = "pdftotext";
+/// Why a page in columns can't be checked or edited.
+pub(crate) const COLUMNS: &str =
+    "This PDF prints its text in two columns, and the PDF’s own text layer mixes them up.";
+
+/// The document's own text in the view of it that steps read, without
+/// Pipeline's description above it.
+pub(crate) fn document(view: &str) -> &str {
+    &view[super::text::start(view)..]
+}
+
+/// `source` as the prose reader needs it, or `None` when it already is.
+/// `method` says how the document was read, which decides what its text holds
+/// besides prose.
+pub(crate) fn by_method(source: &str, method: &str) -> Option<String> {
+    match method {
+        METHOD => Some(readable(source)),
+        "docx" => Some(crate::document_bundle::docx_text::prose(source)),
+        _ => None,
+    }
+}
+
 struct Line<'a> {
     indent: usize,
     text: &'a str,
@@ -254,7 +277,8 @@ impl Output {
     }
 }
 
-pub(super) fn readable(source: &str) -> String {
+/// The page marks, and the text before, between, and after them.
+fn split(source: &str) -> (Vec<&str>, Vec<String>) {
     let mut marks: Vec<&str> = Vec::new();
     let mut texts: Vec<String> = vec![String::new()];
     for line in source.lines() {
@@ -267,6 +291,55 @@ pub(super) fn readable(source: &str) -> String {
         page.push_str(line);
         page.push('\n');
     }
+    (marks, texts)
+}
+
+/// Whether the document prints its text in two columns. The text layer then
+/// has a line of each on one line, and no sentence is whole. A table can look
+/// the same, so it takes a good share of the pages. A paper of one column can
+/// still print its references in two, so those pages don't count.
+pub(crate) fn has_columns(source: &str) -> bool {
+    static REFERENCES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?im)^\s*(?:[\dIVX]{1,4}\.?\s+)?(?:references|bibliography|works cited)\s*$")
+            .expect("valid heading names")
+    });
+    let (mut pages, mut in_columns) = (0, 0);
+    let texts = split(source).1;
+    let end = (texts.len() / 2..texts.len())
+        .find(|index| REFERENCES.is_match(&texts[*index]))
+        .unwrap_or(texts.len());
+    for page in &texts[..end] {
+        let (mut prose, mut beside) = (0, 0);
+        for line in page.lines().map(str::trim) {
+            if long_words(line) >= 5 {
+                prose += 1;
+            }
+            let gaps: Vec<_> = GAPS.find_iter(line).collect();
+            let sides = gaps
+                .iter()
+                .filter(|gap| {
+                    // The characters around the gap can be of any size.
+                    let spaces = gap
+                        .as_str()
+                        .trim_start_matches(|c: char| !c.is_whitespace());
+                    let left = gap.start() + gap.len() - spaces.len();
+                    long_words(&line[..left]) >= 3 && long_words(&line[left..]) >= 3
+                })
+                .count();
+            if sides == 1 && gaps.len() <= 2 {
+                beside += 1;
+            }
+        }
+        if prose >= 15 {
+            pages += 1;
+            in_columns += usize::from(beside >= 8 && beside * 3 >= prose);
+        }
+    }
+    in_columns > 0 && in_columns * 3 >= pages
+}
+
+fn readable(source: &str) -> String {
+    let (marks, texts) = split(source);
     let pages: Vec<Vec<Line<'_>>> = texts.iter().map(|page| lines(page)).collect();
     let running = running_lines(&pages);
 
@@ -349,7 +422,7 @@ pub(super) fn readable(source: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn page(number: usize, body: &str) -> String {
@@ -358,7 +431,7 @@ mod tests {
         )
     }
 
-    fn paper() -> String {
+    pub(crate) fn paper() -> String {
         [
             page(1, "1    Introduction\n\n    The first line opened in 2009 and cut the trip from the eastern districts to the port\nto thirty-five minutes. Women who had needed two buses could now reach the harbor employ-\nment office before it opened in the morning.\n    We study the eleven routes that followed. The city chose their order from a survey of road\nwidth, which predicts the opening year and does not predict earlier growth in jobs.\n\n   1 The survey asks every adult in the household about paid work during the last week only."),
             page(2, "    Table 1: Sample by district\n\n    District          Women      Men     All\n    Harbor            1,204    1,150   2,354\n    Hills               980      990   1,970\n\n    The table counts adults aged eighteen to sixty who answered in every quarter of the year."),
@@ -391,15 +464,65 @@ mod tests {
     }
 
     #[test]
-    fn a_check_of_a_plain_pdf_stops_at_the_references() {
-        let selection = super::super::text::select(&paper(), true, false);
-        assert!(selection.bounded);
-        assert!(selection.text.contains("The first line opened"));
-        assert!(!selection.text.contains("Krueger"), "{}", selection.text);
-        assert_eq!(selection.unchecked, ["References"]);
-        let pages: Vec<_> = selection.paragraphs.iter().map(|p| p.page).collect();
-        assert_eq!(pages.first(), Some(&Some(1)));
-        assert_eq!(pages.last(), Some(&Some(3)));
+    fn deslopify_reads_the_same_paragraphs_a_check_does() {
+        use super::super::passages;
+        let text = by_method(&paper(), METHOD).unwrap();
+        let passages = passages::read(&text);
+        let sections: Vec<_> = passages.iter().map(|p| p.section.as_str()).collect();
+        assert!(sections.contains(&"1 Introduction"), "{sections:?}");
+        assert!(sections.contains(&"2 Conclusion"), "{sections:?}");
+        assert!(!sections.contains(&"References"), "{sections:?}");
+        assert!(by_method(&paper(), "llm").is_none());
+    }
+
+    #[test]
+    fn pipelines_description_of_a_document_names_none_of_its_sections() {
+        let view = |text: &str| {
+            format!(
+            "# Document bundle\n\n- Pages: 4\n\n## Extraction quality\n\n- **warning / text:** Some symbols in this document could not be read.\n\n## Extracted document\n\nThe exact verified extraction view follows. Structural references are in `document_bundle.json`.\n\n{text}"
+        )
+        };
+        let line = "The first line opened in 2009 and cut the trip to the port by half an hour.";
+        for (method, text) in [
+            (METHOD, format!("<!-- PAGE 1 -->\n{line}\n\n1    Costs\n\n{line}\n")),
+            ("docx", format!("# Bus lines\n\n## Costs\n\n{line}\n\n## Routes\n\n{line}\n\n## Footnotes\n\n1. {line}\n\n")),
+        ] {
+            let chapters = |text: &str| -> Vec<String> {
+                super::super::passages::read(&by_method(text, method).unwrap())
+                    .into_iter()
+                    .map(|passage| passage.chapter)
+                    .collect()
+            };
+            let view = view(&text);
+            assert_ne!(chapters(&view), chapters(&text), "{method}");
+            assert_eq!(chapters(document(&view)), chapters(&text), "{method}");
+            assert_eq!(document(&text), text);
+        }
+    }
+
+    #[test]
+    fn two_columns_are_told_from_one_and_from_a_table() {
+        let left = "Attendance rises when classes are smaller, and the";
+        let right = "effect is largest in the first grade of a school.";
+        let columns = format!("{left:<58}{right}\n").repeat(30);
+        let single = format!("{left} {right}\n").repeat(30);
+        assert!(has_columns(&page(1, &columns)));
+        assert!(!has_columns(&page(1, &single)));
+        // Letters of more than one byte beside the gap.
+        let columns = columns.replace("the  ", "é  ").replace("  effect", "  β");
+        assert!(has_columns(&page(1, &columns)));
+        assert!(!has_columns(&paper()));
+        // References in two columns after a paper of one.
+        let references = format!("7    References\n\n{columns}");
+        let paper = [&single, &single, &references, &columns].map(|body| page(1, body));
+        assert!(!has_columns(&paper.join("\n")));
+        let paper = [&columns, &columns, &references, &columns].map(|body| page(1, body));
+        assert!(has_columns(&paper.join("\n")));
+        // One page of variable definitions in a paper of one column.
+        let paper: Vec<_> = (1..=5)
+            .map(|number| page(number, if number == 4 { &columns } else { &single }))
+            .collect();
+        assert!(!has_columns(&paper.join("\n")));
     }
 
     #[test]

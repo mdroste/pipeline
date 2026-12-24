@@ -4,6 +4,7 @@
 //! change is refused for the author to make by hand.
 
 use super::super::map::tex::without_comments;
+use super::after::{drops_last_sentence, left_behind};
 use super::align::{align, Fate, Match};
 use super::own;
 use super::printed::{stands_for_reference, Origins};
@@ -25,11 +26,12 @@ pub enum Reason {
     Reference,
     /// It changes text that a command prints.
     Macro,
-    /// A footnote hangs from the text it changes.
+    /// A footnote hangs from the text it changes, or from the end of a sentence
+    /// it takes out.
     Note,
     /// It adds or moves a formula.
     Formula,
-    /// Formatting or a comment sits inside the text it changes.
+    /// Formatting, a comment, or an index entry sits in the text it changes.
     Formatting,
     /// Another accepted edit changes the same text.
     Overlap,
@@ -221,8 +223,8 @@ fn outside_groups(source: &str, range: Range<usize>) -> Range<usize> {
     start..end
 }
 
-/// Whether what lies between printed tokens is only spacing.
-fn only_spacing(text: &str) -> bool {
+/// The length of the spacing `text` starts with, a tie included.
+pub(super) fn spacing(text: &str) -> usize {
     let mut rest = text;
     while let Some(c) = rest.chars().next() {
         if c.is_whitespace() || c == '~' {
@@ -233,10 +235,15 @@ fn only_spacing(text: &str) -> bool {
         {
             rest = next;
         } else {
-            return false;
+            break;
         }
     }
-    true
+    text.len() - rest.len()
+}
+
+/// Whether what lies between printed tokens is only spacing.
+fn only_spacing(text: &str) -> bool {
+    spacing(text) == text.len()
 }
 
 /// Plain text as LaTeX, with what it takes from elsewhere in the passage in
@@ -440,7 +447,8 @@ pub(super) fn rewrite(
             (0..old.tokens.len()).rev().find(before)
         })
         .collect();
-    if notes > whole.end {
+    // What follows a sentence that goes is told apart below.
+    if notes > whole.end && !new.tokens.is_empty() {
         hosts.push(old.tokens.len() - 1);
     }
     if hosts
@@ -555,7 +563,16 @@ pub(super) fn rewrite(
                             .key
                             .starts_with(|c: char| c.is_ascii_digit())
                 });
-            if shown.is_empty() || shown.iter().any(|i| !gone.contains(i)) || retyped || number {
+            // The stop after a citation that the passage lacks was taken for
+            // what the citation prints.
+            let unseen = matches!(shown[..], [only] if old.tokens[only].kind == Kind::Mark
+                && source.tokens.get(at + 1).is_some_and(|next| next.same(&old.tokens[only])));
+            if shown.is_empty()
+                || unseen
+                || shown.iter().any(|i| !gone.contains(i))
+                || retyped
+                || number
+            {
                 return Err(reason);
             }
         }
@@ -576,6 +593,11 @@ pub(super) fn rewrite(
             to_tex(source, new, added.clone(), slice, &origins, &math)?
         };
         splices.push(spaced(source.raw, region, text));
+    }
+    if new.tokens.is_empty() || drops_last_sentence(&old.tokens, &new.tokens, &differences) {
+        if let Some(reason) = left_behind(source, old, found) {
+            return Err(reason);
+        }
     }
     if new.tokens.is_empty() {
         return Ok(vec![without(source.raw, whole)]);

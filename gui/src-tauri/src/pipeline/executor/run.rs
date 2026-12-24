@@ -6,7 +6,7 @@ use super::checkpoints::{
 };
 use super::contracts::{ExecutionRequest, ExecutionSources};
 use super::findings::collapse_findings_fan_out;
-use super::outputs::{effective_output_schema, enforce_merge_output_schemas};
+use super::outputs::{effective_output_schema, enforce_merge_output_schemas, note_kept_apart};
 use super::parallel::run_parallel_wave;
 use super::schedule::{
     base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, mark_steps_done,
@@ -37,7 +37,7 @@ pub(super) fn record_coverage_notes(outputs: &mut [StepOutput], notes: Vec<(Stri
             .iter_mut()
             .find(|output| !output.skipped && base_id(&output.step_id) == step_id)
         {
-            output.coverage_note = Some(note);
+            super::outputs::add_note(output, note);
         }
     }
 }
@@ -49,32 +49,22 @@ async fn stop_at_budget(
     steps: &[&StepConfig],
     reason: &str,
 ) -> Result<Vec<StepFailure>, String> {
-    let failures = steps
-        .iter()
-        .map(|step| StepFailure {
-            step_id: step.id.clone(),
-            step_label: step.label.clone(),
-            phase: match step.phase {
-                Phase::Parallel => "parallel",
-                _ => "sequential",
-            }
-            .to_string(),
-            error: format!("{} {reason}.", super::budget::BUDGET_STOP_PREFIX),
-            ..Default::default()
-        })
-        .collect::<Vec<_>>();
+    let failures = super::schedule::not_started(
+        steps.iter().copied(),
+        &format!("{} {reason}.", super::budget::BUDGET_STOP_PREFIX),
+    );
     for step in steps {
         let _ = app.emit_event(
             "pipeline:pass",
             serde_json::json!({"name": step.id, "status": "error"}),
         );
     }
-    let _ = app.emit_event(
-        "pipeline:log",
-        serde_json::json!({ "line": format!(
+    crate::pipeline::logging::emit(
+        app,
+        format!(
             "Stopped: this Review reached its {reason}. {} step(s) were not started; completed results are kept.",
             steps.len()
-        ) }),
+        ),
     );
     checkpoint_failures(app, write_dir, &failures).await?;
     Ok(failures)
@@ -281,16 +271,14 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                 "specialistLabels": labels,
             }),
         );
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({
-                "line": format!(
-                    "Auto review detected {} / {}; selected {}",
-                    plan.primary_domain,
-                    plan.subject,
-                    labels.join(", ")
-                )
-            }),
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "Auto review detected {} / {}; selected {}",
+                plan.primary_domain,
+                plan.subject,
+                labels.join(", ")
+            ),
         );
     }
 
@@ -656,7 +644,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                             }
                             let rejected = enforce_merge_output_schemas(
                                 app,
-                                &to_run,
+                                &enabled,
                                 &wave_outputs,
                                 &state.all_outputs,
                                 &mut merged,
@@ -693,21 +681,23 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                             match reserve_failure {
                                 None => wave_outputs = merged,
                                 Some(error) => {
-                                    let _ = app.emit_event(
-                                        "pipeline:log",
-                                        serde_json::json!({ "line": format!(
+                                    crate::pipeline::logging::emit(
+                                        app,
+                                        format!(
                                             "WARNING: merged outputs exceed the run output budget ({error}); keeping the unmerged analyses."
-                                        ) }),
+                                        ),
                                     );
+                                    note_kept_apart(&mut wave_outputs);
                                 }
                             }
                         }
                         Err(e) if is_cancellation_error(&e) => return Err(e),
                         Err(e) => {
-                            let _ = app.emit_event(
-                                "pipeline:log",
-                                serde_json::json!({ "line": format!("WARNING: merge failed: {e}. Using unmerged outputs.") }),
+                            crate::pipeline::logging::emit(
+                                app,
+                                format!("WARNING: merge failed: {e}. Using unmerged outputs."),
                             );
+                            note_kept_apart(&mut wave_outputs);
                         }
                     }
                 }
@@ -956,9 +946,12 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
                     "pipeline:pass",
                     serde_json::json!({"name": step.id, "status": "error"}),
                 );
-                let _ = app.emit_event(
-                    "pipeline:log",
-                    serde_json::json!({ "line": format!("WARNING: step '{}' failed: {e}. Returning prior outputs.", step.label) }),
+                crate::pipeline::logging::emit(
+                    app,
+                    format!(
+                        "WARNING: step '{}' failed: {e}. Returning prior outputs.",
+                        step.label
+                    ),
                 );
                 ledger.record_failed_calls(&calls, settings);
                 // The step's calls go with its failure, so the report shows
@@ -987,6 +980,15 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         }
     }
 
+    // A failed step ends the workflow, so the report names those after it too.
+    if let (None, Some(last)) = (&state.budget_stop, state.failed_steps.last()) {
+        let unstarted = super::schedule::not_started(
+            state.remaining.iter().map(|&i| enabled[i]),
+            &format!("Not started, because {} failed.", last.step_label),
+        );
+        checkpoint_failures(app, write_dir, &unstarted).await?;
+        state.failed_steps.extend(unstarted);
+    }
     shared_context_pool.release().await;
     Ok(ExecutionResult {
         outputs: Arc::unwrap_or_clone(state.all_outputs),

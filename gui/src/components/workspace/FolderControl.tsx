@@ -2,6 +2,7 @@
 // conversation changes. It reads the others. A project with one folder has
 // nothing to choose, so the selector stays away.
 import { useRef, useState } from "react";
+import Button from "../../ui/Button";
 import Popover from "../../ui/Popover";
 import { appEvents } from "../../lib/appEvents";
 import { displayPath } from "../../lib/displayPath";
@@ -33,6 +34,10 @@ export default function FolderControl({
   const current =
     folders.find((folder) => folder.id === snapshot.folder?.id) ??
     folders.find((folder) => folder.main)!;
+  // Sync brings a folder without its place here, and a disk can be away. The
+  // host refuses to send until the researcher says where it is.
+  const away =
+    !current.main && (!current.root || Boolean(current.missingRootAt));
   const choose = async (id: string) => {
     if (saving) return;
     if (id === current.id) return setOpen(false);
@@ -65,10 +70,15 @@ export default function FolderControl({
     <>
       <ComposerChip
         buttonRef={chip}
-        label={`Works in: ${current.name}`}
+        label={`Works in: ${current.name}${away ? ", not found on this computer" : ""}`}
         text={current.name}
         compact={current.name}
-        title={`Works in ${current.name}`}
+        title={
+          away
+            ? `${current.name} was not found on this computer`
+            : `Works in ${current.name}`
+        }
+        warning={away}
         open={open}
         onClick={() => {
           setError("");
@@ -98,6 +108,27 @@ export default function FolderControl({
           }))}
           onChoose={(id) => void choose(id)}
         >
+          {away && project && (
+            <div className="border-t border-line px-3 py-2 text-ui-meta">
+              <p>
+                {current.name} was not found on this computer. Choose where it
+                is, or work in another folder.
+              </p>
+              <Button
+                size="sm"
+                variant="link"
+                onClick={() => {
+                  setOpen(false);
+                  appEvents.emit("workspace-destination", {
+                    workspaceId: project,
+                    tab: "project-settings",
+                  });
+                }}
+              >
+                Go to Project settings
+              </Button>
+            </div>
+          )}
           {error && (
             <p role="alert" className="px-3 py-2 text-ui-meta text-danger">
               {error}

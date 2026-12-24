@@ -1,6 +1,7 @@
 //! The latest runs across projects, for the Dashboard's Code runs section:
 //! what ran, how it ended and when. Never output, manifests or validation;
-//! the project's own run list stays the place for those.
+//! the project's own run list stays the place for those. A project's further
+//! folders keep their runs under their own ids, so each read covers them too.
 
 use super::super::{open_connection, validate_id};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
@@ -10,7 +11,11 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub struct RecentExecution {
     pub id: String,
+    /// The project, whichever of its folders ran the code.
     pub workspace_id: String,
+    /// The further folder it ran in, or nothing for the main one.
+    pub folder_id: Option<String>,
+    pub folder_name: Option<String>,
     pub adapter: String,
     pub command: Vec<String>,
     pub outcome: String,
@@ -36,29 +41,33 @@ pub fn recent_executions(
     }
     let limit = limit.clamp(1, MAX_PER_PROJECT) as i64;
     let connection = open_connection(store)?;
-    // One indexed read per project (research_executions_workspace_created).
+    // One indexed read per folder (research_executions_workspace_created).
     let mut statement = connection
         .prepare(
-            "SELECT id, workspace_id, adapter, command_json, outcome, started_at, ended_at, exit_status, created_at
-             FROM research_executions WHERE workspace_id = ?1
-             ORDER BY created_at DESC, id LIMIT ?2",
+            "SELECT e.id, w.parent_id, w.name, e.adapter, e.command_json, e.outcome, e.started_at, e.ended_at, e.exit_status, e.created_at, w.id
+             FROM workspaces w JOIN research_executions e ON e.workspace_id = w.id
+             WHERE w.id = ?1 OR w.parent_id = ?1
+             ORDER BY e.created_at DESC, e.id LIMIT ?2",
         )
         .map_err(|error| WorkbenchError::storage("Failed to prepare recent runs", error))?;
     let mut runs = Vec::new();
     for id in workspace_ids {
         let rows = statement
             .query_map(rusqlite::params![id, limit], |row| {
-                let command: String = row.get(3)?;
+                let command: String = row.get(4)?;
+                let further = row.get::<_, Option<String>>(1)?.is_some();
                 Ok(RecentExecution {
                     id: row.get(0)?,
-                    workspace_id: row.get(1)?,
-                    adapter: row.get(2)?,
+                    workspace_id: id.clone(),
+                    folder_id: further.then(|| row.get(10)).transpose()?,
+                    folder_name: further.then(|| row.get(2)).transpose()?,
+                    adapter: row.get(3)?,
                     command: serde_json::from_str(&command).unwrap_or_default(),
-                    outcome: row.get(4)?,
-                    started_at: row.get(5)?,
-                    ended_at: row.get(6)?,
-                    exit_status: row.get(7)?,
-                    created_at: row.get(8)?,
+                    outcome: row.get(5)?,
+                    started_at: row.get(6)?,
+                    ended_at: row.get(7)?,
+                    exit_status: row.get(8)?,
+                    created_at: row.get(9)?,
                 })
             })
             .map_err(|error| WorkbenchError::storage("Failed to read recent runs", error))?;
@@ -106,6 +115,22 @@ mod tests {
         assert_eq!(runs[0].command, vec!["do", "clean.do"]);
         let json = serde_json::to_string(&runs).unwrap();
         assert!(!json.contains("SECRET_OUTPUT") && !json.contains("manifest"));
+        assert!(runs.iter().all(|run| run.folder_id.is_none()));
+        // The second project becomes a folder of the first one.
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET parent_id=?1 WHERE id=?2",
+                [&ids[0], &ids[1]],
+            )
+            .unwrap();
+        let runs = recent_executions(&store, &ids[..1], 3).unwrap();
+        assert_eq!(runs.len(), 3);
+        assert!(runs.iter().all(|run| run.workspace_id == ids[0]));
+        let further = runs.iter().find(|run| run.folder_id.is_some()).unwrap();
+        assert_eq!(further.folder_id.as_ref(), Some(&ids[1]));
+        assert_eq!(further.folder_name.as_deref(), Some("second"));
         assert!(recent_executions(&store, &vec!["x".to_string(); 101], 3).is_err());
     }
 }

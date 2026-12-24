@@ -48,12 +48,26 @@ pub(crate) fn call_as(
         .ok_or_else(|| WorkbenchError::invalid("Select a project first"))?;
     let ws = folder.id.as_str();
     let others = store.readable_folders(&snapshot)?;
-    let checkpoint = snapshot
-        .session
-        .overrides
-        .get("projectCheckpointId")
-        .and_then(Value::as_str);
+    let checkpoint = conversation_copy::live_copy(store, &snapshot)?;
+    let checkpoint = checkpoint.as_deref();
     let root = store.runtime_root(session_id)?;
+    let discovery = super::super::discovery::is_role(store, session_id)?;
+    let mut input = std::borrow::Cow::Borrowed(input);
+    if let (Some(path), false) = (input["path"].as_str(), discovery) {
+        if let Some(own) = own_path(store, folder, &root, path)?.map(str::to_owned) {
+            input.to_mut()["path"] = json!(own);
+        }
+    }
+    let mut note = None;
+    if let ("project_edit", Some(path), Some(content)) =
+        (tool, input["path"].as_str(), input["content"].as_str())
+    {
+        if let Some((text, kept)) = like_current(&root, path, content) {
+            input.to_mut()["content"] = json!(text);
+            note = Some(kept);
+        }
+    }
+    let input = input.as_ref();
     let argument = |name: &str| {
         input
             .get(name)
@@ -65,8 +79,14 @@ pub(crate) fn call_as(
             // A listing reads no file: project_read gives the hash an edit needs.
             // The project itself leaves out what its settings exclude, as its
             // working copies already do.
-            if let Some(named) = input["folder"].as_str().filter(|name| !name.is_empty()) {
-                let named = format!("@{}/", named.trim_start_matches('@').trim_end_matches('/'));
+            let named = input["folder"].as_str().filter(|name| !name.is_empty());
+            let named = named
+                .map(|name| format!("@{}/", name.trim_start_matches('@').trim_end_matches('/')));
+            let own = match &named {
+                Some(named) => own_path(store, folder, &root, named)?.is_some(),
+                None => true,
+            };
+            if let Some(named) = named.filter(|_| !own) {
                 let ((folder, root), _) = store::split_folder_path(&named, &others, named_folder)
                     .ok_or_else(|| {
                     WorkbenchError::invalid(format!(
@@ -137,47 +157,32 @@ pub(crate) fn call_as(
             Ok(json!({"path":requested,"hash":digest,"text":text}))
         }
         "project_edit" | "project_create" | "project_artifact" => {
-            let edit = match turn {
-                Some(turn) => turn.mode == "edit",
-                None => research::resolve_harness(store, session_id)?.mode == "edit",
+            let own;
+            let turn = match turn {
+                Some(turn) => turn,
+                None => {
+                    own = research::resolve_harness(store, session_id)?;
+                    &own
+                }
             };
-            if !edit {
-                return Err(WorkbenchError::invalid(
-                    "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
-                ));
-            }
-            if let Some(((other, _), _)) =
-                store::split_folder_path(argument("path")?, &others, named_folder)
-            {
-                return Err(WorkbenchError::invalid(format!(
-                    "This conversation can read @{} but not change it. Ask the researcher to choose that folder under Works in, below the message box, or to start a conversation there.",
-                    other.name
-                )));
-            }
+            let named = match discovery {
+                true => None,
+                false => folder_named(store, folder, argument("path")?)?,
+            };
+            may_write(turn, checkpoint, named.map(|(folder, _)| folder.name))?;
             let _write_lease = super::agent_locks::admit(store, ws, &root, argument("path")?)?;
             if super::super::discovery::role_policy(store, session_id)?.is_some() {
-                return super::discovery_files::mutate(
-                    store,
-                    session_id,
-                    tool,
-                    input,
-                    operation_id,
-                );
+                let saved =
+                    super::discovery_files::mutate(store, session_id, tool, input, operation_id)?;
+                return Ok(noted(saved, note));
             }
-            let editor_root = match checkpoint {
-                Some(id) => session_task_root(store, ws, id)?,
-                None => super::root(store, ws)?,
-            };
-            if root != editor_root {
-                return Err(WorkbenchError::invalid(
-                    "This scoped conversation cannot edit the project's main working folder",
-                ));
-            }
+            works_in_editor_folder(store, ws, checkpoint, &root)?;
             // Only a job that declares this file holds it back. An idle Files
             // interpreter session claims nothing, and none reaches a copy.
             research::jobs::ensure_paths_free(ws, &root, [argument("path")?])?;
-            studio::studio_mutate(
+            studio::studio_mutate_as(
                 store,
+                tasks::Author::Assistant,
                 studio::StudioMutation {
                     workspace_id: ws.into(),
                     operation_id: operation_id.into(),
@@ -203,15 +208,195 @@ pub(crate) fn call_as(
                     },
                 },
             )
-            .map_err(|mut error| {
-                if error.message.starts_with(EXISTS) {
-                    error.message = "This file already exists; read it and use project_edit".into();
-                }
-                error
-            })
+            .map(|saved| noted(saved, note))
+            .map_err(taken)
         }
         _ => Err(WorkbenchError::invalid("Unknown project file tool")),
     }
+}
+
+/// A write as the researcher is asked about it.
+pub(crate) struct Preview {
+    /// The folder `path` is in.
+    pub folder: PathBuf,
+    pub path: String,
+    /// The file's text now, or none when the write creates it.
+    pub before: Option<String>,
+    /// Its text afterwards, or none when that is not text.
+    pub after: Option<String>,
+}
+
+/// Checks a write to the project's own files as the write itself will be
+/// checked, and changes nothing. None when the file already holds `bytes`.
+/// `expected` is the hash an edit was read at; without one the file is new.
+pub(crate) fn preview(
+    store: &Store,
+    session_id: &str,
+    turn: &research::EffectiveHarness,
+    path: &str,
+    expected: Option<&str>,
+    bytes: &[u8],
+) -> WorkbenchResult<Option<Preview>> {
+    let snapshot = store.session_snapshot(session_id)?;
+    let folder = snapshot
+        .working_folder()
+        .ok_or_else(|| WorkbenchError::invalid("Select a project first"))?;
+    let ws = folder.id.as_str();
+    let root = store.runtime_root(session_id)?;
+    let own = own_path(store, folder, &root, path)?;
+    let path = own.unwrap_or(path);
+    let kept = expected
+        .and_then(|_| std::str::from_utf8(bytes).ok())
+        .and_then(|text| like_current(&root, path, text));
+    let bytes = kept.as_ref().map_or(bytes, |(text, _)| text.as_bytes());
+    let named = folder_named(store, folder, path)?;
+    may_write(turn, None, named.map(|(folder, _)| folder.name))?;
+    let _write_lease = super::agent_locks::admit(store, ws, &root, path)?;
+    works_in_editor_folder(store, ws, None, &root)?;
+    let before = match expected {
+        Some(expected) => {
+            let current = studio::text_to_replace(store, ws, None, path, expected, bytes.len())?;
+            if current.content.as_bytes() == bytes {
+                return Ok(None);
+            }
+            Some(current.content)
+        }
+        None => {
+            free_for_file(store, ws, None, path, bytes.len()).map_err(taken)?;
+            None
+        }
+    };
+    let after = std::str::from_utf8(bytes)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+        .map(str::to_owned);
+    Ok(Some(Preview {
+        folder: root,
+        path: path.into(),
+        before,
+        after,
+    }))
+}
+
+/// `path` without the `@Name/` of the folder the conversation works in, which
+/// its history can hold from when it worked in another. `None` for any other
+/// path, and for one that names a file as it is written.
+fn own_path<'a>(
+    store: &Store,
+    working: &store::Workspace,
+    root: &Path,
+    path: &'a str,
+) -> WorkbenchResult<Option<&'a str>> {
+    if !path.starts_with('@') || root.join(path).is_file() {
+        return Ok(None);
+    }
+    Ok(folder_named(store, working, path)?
+        .filter(|(folder, _)| folder.id == working.id)
+        .map(|(_, inside)| inside))
+}
+
+/// The project folder that `@Name/path` names, whether or not it is on this
+/// computer, and the path inside it.
+fn folder_named<'a>(
+    store: &Store,
+    working: &store::Workspace,
+    path: &'a str,
+) -> WorkbenchResult<Option<(store::ProjectFolder, &'a str)>> {
+    if !path.starts_with('@') {
+        return Ok(None);
+    }
+    let folders = store.project_folders(working.parent_id.as_deref().unwrap_or(&working.id))?;
+    let named = store::split_folder_path(path, &folders, |folder| &folder.name);
+    Ok(named.map(|(folder, inside)| (folder.clone(), inside)))
+}
+
+/// `text` with the line endings and byte-order mark the file at `path` has now,
+/// and what was kept, when they differ. Models usually answer with plain line
+/// feeds, and every line of a Windows file would then read as changed. A file
+/// that already mixes endings is left to the text.
+fn like_current(root: &Path, path: &str, text: &str) -> Option<(String, &'static str)> {
+    const MARK: char = '\u{feff}';
+    let current = files::SafeRoot::open(root)
+        .ok()?
+        .optional_read(path)
+        .ok()??;
+    let current = std::str::from_utf8(&current).ok()?;
+    let mut kept = text.to_owned();
+    let lines = current.matches('\n').count();
+    match current.matches("\r\n").count() {
+        _ if lines == 0 => (),
+        0 => kept = kept.replace("\r\n", "\n"),
+        windows if windows == lines => kept = kept.replace("\r\n", "\n").replace('\n', "\r\n"),
+        _ => (),
+    }
+    if current.starts_with(MARK) && !kept.starts_with(MARK) {
+        kept.insert(0, MARK);
+    }
+    (kept != text).then_some((
+        kept,
+        "The file's own line endings and byte-order mark were kept.",
+    ))
+}
+
+fn noted(mut saved: Value, note: Option<&str>) -> Value {
+    if let (Some(note), Some(fields)) = (note, saved.as_object_mut()) {
+        fields.insert("note".into(), json!(note));
+    }
+    saved
+}
+
+/// `elsewhere` is the project folder the path names, when it names one.
+fn may_write(
+    turn: &research::EffectiveHarness,
+    copy: Option<&str>,
+    elsewhere: Option<String>,
+) -> WorkbenchResult<()> {
+    if turn.mode != "edit" {
+        return Err(WorkbenchError::invalid(
+            "File editing needs Allow edits, under Assistants in Project settings or Access mode in Assistant settings",
+        ));
+    }
+    if let Some(other) = elsewhere {
+        return Err(WorkbenchError::invalid(format!(
+            "This conversation can read @{other} but not change it. Ask the researcher to choose that folder under Works in, below the message box, or to start a conversation there."
+        )));
+    }
+    // A discovery role has a folder of its own and no project copy.
+    if copy.is_none()
+        && turn.file_mode == "review"
+        && !turn.permission_profile.starts_with("discovery-")
+    {
+        return Err(WorkbenchError::conflict(
+            "This conversation keeps file changes in a review copy, and it has none now. Its next message makes one. Nothing was changed.",
+        ));
+    }
+    Ok(())
+}
+
+fn works_in_editor_folder(
+    store: &Store,
+    ws: &str,
+    checkpoint: Option<&str>,
+    root: &Path,
+) -> WorkbenchResult<()> {
+    let editor_root = match checkpoint {
+        Some(id) => session_task_root(store, ws, id)?,
+        None => super::root(store, ws)?,
+    };
+    if root != editor_root {
+        return Err(WorkbenchError::invalid(
+            "This scoped conversation cannot edit the project's main working folder",
+        ));
+    }
+    Ok(())
+}
+
+/// Tells an assistant what to do about a path that is taken.
+fn taken(mut error: WorkbenchError) -> WorkbenchError {
+    if error.message.starts_with(EXISTS) {
+        error.message = "This file already exists; read it and use project_edit".into();
+    }
+    error
 }
 
 fn named_folder(folder: &(store::ProjectFolder, PathBuf)) -> &str {
@@ -240,9 +425,26 @@ pub(super) fn create_file(
     checkpoint: Option<&str>,
     path: &str,
     bytes: &[u8],
+    author: tasks::Author,
 ) -> WorkbenchResult<Value> {
+    free_for_file(store, ws, checkpoint, path, bytes.len())?;
+    let (cp, application) =
+        tasks::save_editor_file(store, ws, checkpoint, path, None, bytes, author)?;
+    Ok(
+        json!({"created":true,"path":path,"hash":hash(bytes),"bytes":bytes.len(),"checkpointId":cp,"application":application}),
+    )
+}
+
+/// Whether a new file of this size may be created at `path`.
+fn free_for_file(
+    store: &Store,
+    ws: &str,
+    checkpoint: Option<&str>,
+    path: &str,
+    size: usize,
+) -> WorkbenchResult<()> {
     files::relative(path)?;
-    if bytes.len() as u64 > MAX_FILE || ignored(path, &[]) {
+    if size as u64 > MAX_FILE || ignored(path, &[]) {
         return Err(WorkbenchError::invalid(
             "Choose a file outside build/cache folders, no larger than 32 MiB",
         ));
@@ -255,22 +457,19 @@ pub(super) fn create_file(
     if files::SafeRoot::open(&root)?.optional_read(path)?.is_some() {
         return Err(WorkbenchError::conflict(format!("{EXISTS}{path}")));
     }
-    let (cp, application) = tasks::save_editor_file(store, ws, checkpoint, path, None, bytes)?;
-    Ok(
-        json!({"created":true,"path":path,"hash":hash(bytes),"bytes":bytes.len(),"checkpointId":cp,"application":application}),
-    )
+    Ok(())
 }
 
 pub(crate) fn capture_session(store: &Store, session: &str) -> WorkbenchResult<()> {
     let snapshot = store.session_snapshot(session)?;
     if let (Some(ws), Some(cp)) = (
         snapshot.working_folder().map(|folder| folder.id.as_str()),
-        snapshot.session.overrides["projectCheckpointId"].as_str(),
+        conversation_copy::live_copy(store, &snapshot)?,
     ) {
         // A background scan holds the lock only briefly; wait for it rather
         // than lose the turn's capture.
         let _guard = lock_waiting(store, ws)?;
-        tasks::capture_changes(store, ws, cp)?;
+        tasks::capture_changes(store, ws, &cp)?;
     }
     Ok(())
 }

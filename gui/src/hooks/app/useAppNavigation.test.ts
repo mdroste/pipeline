@@ -95,10 +95,12 @@ it("restores the earlier source when leaving the current page is declined", asyn
 
 it("forgets a workflow's recovery copy when its edits are discarded on leaving", async () => {
   localStorage.setItem("pipeline.workflowDraft.grant", "{}");
-  invoke.mockResolvedValue("grant");
+  // New review uses another workflow, whose own copy stays.
+  localStorage.setItem("pipeline.workflowDraft.paper", "{}");
+  invoke.mockResolvedValue("paper");
   const { result } = renderNavigation();
   await act(() => router.navigate({ page: "pipeline" }));
-  act(() => result.current.setWorkflowDirty(true));
+  act(() => result.current.setWorkflowDirty(true, "grant"));
 
   confirmDialog.mockResolvedValueOnce(false);
   await act(() => router.navigate({ page: "main" }));
@@ -109,6 +111,7 @@ it("forgets a workflow's recovery copy when its edits are discarded on leaving",
   await act(() => router.navigate({ page: "main" }));
   expect(router.route.page).toBe("main");
   expect(localStorage.getItem("pipeline.workflowDraft.grant")).toBeNull();
+  expect(localStorage.getItem("pipeline.workflowDraft.paper")).toBe("{}");
 });
 
 it("creates no conversation when leaving unsaved work is declined", async () => {
@@ -221,4 +224,20 @@ it("checks readiness on leaving Settings only after the window was left during t
   await act(() => router.navigate({ page: "settings" }));
   await act(() => router.navigate({ page: "projects" }));
   expect(checkDependencies).toHaveBeenCalledOnce();
+});
+
+it("asks before leaving a Dashboard layout that isn't saved", async () => {
+  const { result } = renderNavigation();
+  await act(() => router.navigate({ page: "dashboard" }));
+  act(() => result.current.setDashboardDirty(true));
+  confirmDialog.mockResolvedValueOnce(false);
+  await act(() => router.navigate({ page: "home" }));
+  expect(router.route.page).toBe("dashboard");
+  expect(confirmDialog).toHaveBeenCalledWith(
+    expect.stringContaining("Dashboard layout"),
+    expect.objectContaining({ title: "Discard unsaved changes?" }),
+  );
+  confirmDialog.mockResolvedValueOnce(true);
+  await act(() => router.navigate({ page: "home" }));
+  expect(router.route.page).toBe("home");
 });

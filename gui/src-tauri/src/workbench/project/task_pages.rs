@@ -1,4 +1,6 @@
 //! Open-task context selection and explicit paging for the full task history.
+//! The record behind a file the researcher saved, which has an `origin`, is no
+//! action item.
 use super::*;
 const TASK_LIMIT: usize = 500;
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +45,7 @@ pub(super) fn page_on(
             return Err(WorkbenchError::invalid("Invalid task cursor"));
         }
     }
-    let mut query=conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='task' AND (?2=0 OR json_extract(body_json,'$.status') NOT IN ('completed','rejected')) AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id>?4)) ORDER BY updated_at DESC,id LIMIT ?5").map_err(err)?;
+    let mut query=conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='task' AND json_type(body_json,'$.origin') IS NULL AND (?2=0 OR json_extract(body_json,'$.status') NOT IN ('completed','rejected')) AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id>?4)) ORDER BY updated_at DESC,id LIMIT ?5").map_err(err)?;
     let mut records = query
         .query_map(
             params![
@@ -91,7 +93,7 @@ pub fn search_task_page(
         }
     }
     let conn = store.connection()?;
-    let mut statement = conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='task' AND (?2='all' OR (?2='open' AND json_extract(body_json,'$.status') NOT IN ('completed','rejected')) OR json_extract(body_json,'$.status')=?2) AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id>?4)) ORDER BY updated_at DESC,id").map_err(err)?;
+    let mut statement = conn.prepare("SELECT id,workspace_id,kind,revision,body_json,updated_at FROM project_records WHERE workspace_id=?1 AND kind='task' AND json_type(body_json,'$.origin') IS NULL AND (?2='all' OR (?2='open' AND json_extract(body_json,'$.status') NOT IN ('completed','rejected')) OR json_extract(body_json,'$.status')=?2) AND (?3 IS NULL OR updated_at<?3 OR (updated_at=?3 AND id>?4)) ORDER BY updated_at DESC,id").map_err(err)?;
     let rows = statement
         .query_map(
             params![

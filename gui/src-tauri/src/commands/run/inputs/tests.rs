@@ -89,15 +89,20 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
         let readable = std::path::PathBuf::from(&resolved_inputs["rubric"]);
         assert_eq!(std::fs::read_to_string(&readable).unwrap(), text);
         assert_eq!(extra_tmps.len(), 1);
-        assert_eq!(
-            *recorded.0.lock().unwrap(),
-            vec![(
-                "pipeline:log".to_string(),
-                serde_json::json!({
-                    "line": format!("Extra input 'rubric' extracted via text ({} chars)", text.len())
-                })
-            )]
-        );
+        {
+            let events = recorded.0.lock().unwrap();
+            let [(event, payload)] = events.as_slice() else {
+                panic!("{events:?}");
+            };
+            assert_eq!(event, "pipeline:log");
+            assert_eq!(
+                payload["line"],
+                format!(
+                    "Extra input 'rubric' extracted via text ({} chars)",
+                    text.len()
+                )
+            );
+        }
         drop(extra_tmps);
         assert!(!readable.exists());
         assert_eq!(std::fs::read_to_string(durable).unwrap(), text);

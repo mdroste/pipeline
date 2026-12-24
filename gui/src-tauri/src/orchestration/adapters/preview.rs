@@ -37,6 +37,13 @@ pub(in crate::orchestration) fn terminal_failure(value: &Value) -> bool {
         value["state"].as_str(),
         Some("failed" | "interrupted" | "cancelled")
     ) || oversized_reply(value)
+        || cut_off(value)
+}
+
+/// A turn that ran out of steps and answered with what it had. The step fails
+/// on the record, so nothing after it takes a partial answer for the whole one.
+fn cut_off(value: &Value) -> bool {
+    value["state"] == "completed" && value["cutOff"] == true
 }
 
 /// A turn that finished with a reply too long for a step to carry. The step
@@ -60,6 +67,9 @@ pub(in crate::orchestration) fn failure_message(value: &Value) -> String {
     }
     if oversized_reply(value) {
         return "The assistant's reply is over 512 KiB, too long for this step to use. The complete reply stays in its conversation.".into();
+    }
+    if cut_off(value) {
+        return "The assistant used all the steps one message may take and stopped before it finished. The conversation has its answer, which says what remains.".into();
     }
     if value["outputTooLarge"] == true {
         if let Some(reason) = value["error"].as_str() {

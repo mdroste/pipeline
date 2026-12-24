@@ -5,12 +5,16 @@ import { useReviewLaunch } from "./useReviewLaunch";
 import type { PipelineConfig } from "../../lib/workflowTypes";
 import type { RunModelOverrides } from "../../lib/reviewModelTypes";
 import { settingsClient } from "../../lib/settingsClient";
+import { router } from "../../lib/router";
+import { notify } from "../../components/DialogService";
 
 const client = vi.hoisted(() => ({
   runSetup: vi.fn(),
   executionPlan: vi.fn(),
   pipelineConfig: vi.fn(),
   switchProfile: vi.fn(),
+  profileConfig: vi.fn(),
+  reviewProject: vi.fn(),
   inputFiles: vi.fn(),
 }));
 vi.mock("../../lib/appClient", () => ({ appClient: client }));
@@ -29,8 +33,13 @@ vi.mock("../../lib/workflowProfileClient", () => ({
   workflowProfileClient: {
     config: client.pipelineConfig,
     switch: client.switchProfile,
+    profileConfig: client.profileConfig,
   },
 }));
+vi.mock("../../lib/workbench/releaseClient", () => ({
+  releaseClient: { reviewProject: client.reviewProject },
+}));
+vi.mock("../../components/DialogService", () => ({ notify: vi.fn() }));
 vi.mock("../../lib/router", () => ({
   router: {
     route: { page: "main" },
@@ -553,4 +562,139 @@ it("leaves a batch to be prepared on Start", async () => {
     }),
   );
   expect(result.current.launch.summary.estimateKey).toBeNull();
+});
+
+const left = {
+  key: "run-1",
+  title: "draft.pdf",
+  inputPath: "/papers/draft.pdf",
+  inputInterpretation: "document",
+  profileId: "slide-review",
+  profileName: "Slide Review",
+  queuedAt: 1,
+  runId: null,
+  inputMissing: false,
+};
+
+const opens = (input_mode: string) => {
+  const opened = { ...config, extraction: { input_mode } };
+  client.profileConfig.mockResolvedValue(opened);
+  client.switchProfile.mockResolvedValue(opened);
+};
+
+it("sets a review that never started up again without starting it", async () => {
+  const { result } = await setupReview();
+  opens("document");
+  client.reviewProject.mockResolvedValue("project-1");
+  await act(async () => {
+    expect(
+      await result.current.launch.setUpAgain([
+        { ...left, reviewHandoffId: "handoff-1" },
+      ]),
+    ).toBe(true);
+  });
+  expect(client.switchProfile).toHaveBeenCalledWith({ id: "slide-review" });
+  expect(result.current.setup.paperPath).toBe("/papers/draft.pdf");
+  expect(result.current.setup.inputSelection).toEqual({
+    reviewHandoffId: "handoff-1",
+    paths: ["/papers/draft.pdf"],
+    interpretation: "document",
+    selectionKind: "file",
+  });
+  expect(result.current.setup.authorNote).toBe("");
+  expect(queue.enqueue).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("sets the documents of one workflow up together", async () => {
+  const { result } = await setupReview();
+  opens("document");
+  await act(async () => {
+    await result.current.launch.setUpAgain([
+      left,
+      { ...left, key: "run-2", inputPath: "/papers/other.pdf" },
+      { ...left, key: "run-3" },
+    ]);
+  });
+  expect(result.current.setup.inputSelection).toEqual({
+    paths: ["/papers/draft.pdf", "/papers/other.pdf"],
+    interpretation: "batch",
+    selectionKind: "file",
+  });
+});
+
+it("sets a review up without a project link that is gone, and says so", async () => {
+  const { result } = await setupReview();
+  opens("document");
+  client.reviewProject.mockResolvedValue(null);
+  await act(async () => {
+    expect(
+      await result.current.launch.setUpAgain([
+        { ...left, reviewHandoffId: "handoff-1" },
+      ]),
+    ).toBe(true);
+  });
+  expect(result.current.setup.inputSelection).not.toHaveProperty(
+    "reviewHandoffId",
+  );
+  expect(notify).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("project is gone"),
+    "info",
+  );
+});
+
+it("keeps New review as it was, and says why, when the workflow is gone or takes another input", async () => {
+  const { result } = await setupReview();
+  const attempt = async () =>
+    act(async () => {
+      expect(await result.current.launch.setUpAgain([left])).toBe(false);
+    });
+  client.profileConfig.mockRejectedValueOnce(new Error("Profile not found"));
+  await attempt();
+  expect(notify).toHaveBeenLastCalledWith(
+    "Couldn't set up draft.pdf again. The workflow Slide Review can't be opened. It may have been deleted.",
+  );
+  opens("folder");
+  await attempt();
+  expect(notify).toHaveBeenLastCalledWith(
+    "Couldn't set up draft.pdf again. Slide Review now takes a folder.",
+  );
+  expect(client.switchProfile).not.toHaveBeenCalled();
+  expect(result.current.setup.paperPath).toBe("/paper.pdf");
+});
+
+it("changes nothing when the open page refuses to close", async () => {
+  const { result } = await setupReview();
+  opens("document");
+  vi.mocked(router.navigate).mockResolvedValueOnce(false);
+  await act(async () => {
+    expect(await result.current.launch.setUpAgain([left])).toBe(false);
+  });
+  expect(client.switchProfile).not.toHaveBeenCalled();
+  expect(result.current.setup.paperPath).toBe("/paper.pdf");
+});
+
+it("counts a filled New review as unstarted until it is started", async () => {
+  const { result } = await setupReview();
+  const unstarted = () => result.current.launch.hasUnstartedReview();
+  expect(unstarted()).toBe(true);
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  await act(async () => {
+    await result.current.launch.startPreparedLaunch();
+  });
+  expect(queue.enqueue).toHaveBeenCalledOnce();
+  // The page still holds the document it started.
+  expect(result.current.setup.paperPath).toBe("/paper.pdf");
+  expect(unstarted()).toBe(false);
+  act(() => result.current.setup.setAuthorNote("Check the instruments."));
+  expect(unstarted()).toBe(true);
+  await act(async () => {
+    await result.current.launch.handleNewRun();
+  });
+  expect(unstarted()).toBe(false);
+  // The same document again is a new review to set up.
+  act(() => result.current.setup.setInputSelection(selection));
+  expect(unstarted()).toBe(true);
 });

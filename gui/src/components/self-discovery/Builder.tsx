@@ -252,7 +252,7 @@ export default function Builder({
             [
               "Workflow",
               profiles.find((item) => item.id === definition.reviewProfileId)
-                ?.name ?? "Default workflow",
+                ?.name ?? "Built-in reviewers only",
             ],
             [
               "Results",

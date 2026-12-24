@@ -24,7 +24,7 @@ use std::time::Duration;
 use thread_contract::{
     approval_settings, parse_thread_connection, same_roots, validate_thread_contract,
 };
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::{broadcast, oneshot, Mutex};
 
 const MAX_TURN_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SIDE_TURN_TEXT_BYTES: usize = 64 * 1024;
@@ -215,7 +215,7 @@ impl AppServerSupervisor {
         if self.account.is_some() {
             return crate::agent_runtime::codex::chatgpt::chatgpt_model_catalog()
                 .await
-                .map_err(RequestError::unavailable);
+                .map_err(RequestError::account);
         }
         self.native.client.model_catalog().await
     }
@@ -236,7 +236,7 @@ impl AppServerSupervisor {
                 .lease(&self.native.client)
                 .await
                 .map(Some)
-                .map_err(RequestError::unavailable),
+                .map_err(RequestError::account),
             None => Ok(None),
         }
     }
@@ -557,6 +557,29 @@ impl AppServerSupervisor {
             .client
             .respond_after_claim(request_id, result, claim)
             .await
+    }
+
+    /// Keeps App Server from moving the thread's turn on while the researcher
+    /// decides, until the returned value is dropped. Its `exec` tool otherwise
+    /// returns to the model after about thirty seconds of waiting. The methods
+    /// are experimental ones in the pinned reference. A server that refuses
+    /// them moves the turn on as before, and the request still waits.
+    pub(crate) fn hold_for_person(&self, thread_id: &str) -> oneshot::Sender<()> {
+        let (hold, released) = oneshot::channel();
+        let client = self.native.client.clone();
+        let params = json!({"threadId": thread_id});
+        // One task sends both, in order, so every count added is taken back
+        // however the wait ends.
+        tokio::spawn(async move {
+            let count = |method| client.request(method, params.clone(), DEFAULT_REQUEST_TIMEOUT);
+            let held = count("thread/increment_elicitation").await;
+            if held.is_err_and(|error| error.rpc_code.is_some()) {
+                return;
+            }
+            let _ = released.await;
+            let _ = count("thread/decrement_elicitation").await;
+        });
+        hold
     }
 
     /// See [`crate::agent_runtime::codex::AppServerClient::respond_to_tool_call`].

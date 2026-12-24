@@ -27,8 +27,11 @@ export const initialBuild: BuildConfig = {
   inputs: ["main.tex"],
   advancedArgv: null,
 };
+/** Packages that pdfLaTeX stops at. */
+const NEEDS_XELATEX =
+  /^[^%\n]*\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{[^}]*\b(?:fontspec|unicode-math)\b/m;
 /** Start with the root only; the backend discovers dependencies before each build. */
-export function suggestBuild(path: string): BuildConfig {
+export function suggestBuild(path: string, source = ""): BuildConfig {
   const slash = path.lastIndexOf("/");
   const directory = slash < 0 ? "." : path.slice(0, slash);
   const prefix = slash < 0 ? "" : `${directory}/`;
@@ -40,7 +43,9 @@ export function suggestBuild(path: string): BuildConfig {
       ? { engine: "typst", automaticDependencies: false }
       : /\.(qmd|rmd)$/i.test(path)
         ? { engine: "quarto", automaticDependencies: false }
-        : {}),
+        : NEEDS_XELATEX.test(source)
+          ? { engine: "xelatex" }
+          : {}),
     directory,
     rootDocument,
     expectedPdf,

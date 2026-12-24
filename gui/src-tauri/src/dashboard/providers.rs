@@ -5,7 +5,7 @@ mod scholar;
 mod tasks;
 use super::auth::{Grant, Provider};
 use super::Credential;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::Value;
@@ -18,6 +18,14 @@ pub(crate) struct Resource {
     pub(super) address: String,
     pub(super) name: String,
     pub(super) private: bool,
+}
+
+/// What a source holds that Dashboard shows.
+#[derive(Default, Serialize)]
+pub(super) struct Listed {
+    rows: Vec<Value>,
+    /// The service had more than Pipeline reads.
+    more: bool,
 }
 
 pub(super) fn text(value: &Value, field: &str) -> Result<String, String> {
@@ -135,7 +143,11 @@ pub(super) async fn discover(grant: &Grant, hint: &str) -> Result<(String, Vec<R
     Ok((account.unwrap_or_else(|| "Google".into()), resources))
 }
 
-fn events_url(calendar: &str, busy: bool) -> Result<Url, String> {
+/// Past events are read only to find a series' previous meeting.
+const LOOKBACK_DAYS: i64 = 90;
+const MAX_EVENTS: usize = 500;
+
+fn events_url(calendar: &str, busy: bool, now: DateTime<Utc>) -> Result<Url, String> {
     if calendar.is_empty() || matches!(calendar, "." | "..") {
         return Err(INVALID.into());
     }
@@ -144,52 +156,111 @@ fn events_url(calendar: &str, busy: bool) -> Result<Url, String> {
         .map_err(|_| INVALID)?
         .push(calendar)
         .push("events");
-    let now = Utc::now();
     url.query_pairs_mut()
-        .append_pair("timeMin", &now.to_rfc3339())
+        .append_pair(
+            "timeMin",
+            &(now - Duration::days(LOOKBACK_DAYS)).to_rfc3339(),
+        )
         .append_pair("timeMax", &(now + Duration::days(60)).to_rfc3339())
         .append_pair("singleEvents", "true")
         .append_pair("orderBy", "startTime")
-        .append_pair("maxResults", "500")
+        .append_pair("maxResults", "2500")
         .append_pair(
             "fields",
             if busy {
-                "items(id,recurringEventId,start,end,status)"
+                "nextPageToken,items(id,recurringEventId,start,end,status)"
             } else {
-                "items(id,recurringEventId,start,end,status,summary)"
+                "nextPageToken,items(id,recurringEventId,start,end,status,summary)"
             },
         );
     Ok(url)
 }
 
-pub(super) async fn feed(grant: &Grant, address: &str, busy: bool) -> Result<String, String> {
-    let rows: Vec<Value> = match grant.provider {
-        Provider::Todoist => tasks::todoist_feed(grant, address).await?,
-        Provider::Trello => tasks::trello_feed(grant, address).await?,
-        Provider::OpenAlex => scholar::citations(grant, address).await?,
-        Provider::Google => {
-            let response = get(grant, events_url(address, busy)?).await?;
-            let events = response["items"].as_array().ok_or(INVALID)?;
-            events
-                .iter()
-                .take(500)
-                .map(|row| {
-                    serde_json::json!({
-                        "id": row["id"],
-                        "recurringEventId": row["recurringEventId"],
-                        "start": row["start"],
-                        "end": row["end"],
-                        "status": row["status"],
-                        "summary": if busy {Value::Null} else {row["summary"].clone()}
-                    })
-                })
-                .collect()
+/// Whether an event is over. An all-day event names the day after its last.
+fn ended(event: &Value, now: DateTime<Utc>) -> bool {
+    let end = &event["end"];
+    match (end["dateTime"].as_str(), end["date"].as_str()) {
+        (Some(at), _) => DateTime::parse_from_rfc3339(at).is_ok_and(|at| at < now),
+        (None, Some(day)) => {
+            *day <= *now
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        Provider::Github => {
-            let url = super::target(address).ok_or(INVALID)?;
-            let response = get(grant, url).await?;
-            let issues = response.as_array().ok_or(INVALID)?;
-            issues
+        _ => false,
+    }
+}
+
+/// The events that aren't over, in time order, each series' first with the
+/// start of the meeting before it.
+fn upcoming(events: &[Value], busy: bool, now: DateTime<Utc>) -> Vec<Value> {
+    let mut previous = std::collections::HashMap::new();
+    let mut rows = Vec::new();
+    for event in events {
+        let series = event["recurringEventId"].as_str();
+        if ended(event, now) {
+            if let Some(series) = series.filter(|_| event["status"] != "cancelled") {
+                previous.insert(series, &event["start"]);
+            }
+            continue;
+        }
+        rows.push(serde_json::json!({
+            "id": event["id"],
+            "recurringEventId": event["recurringEventId"],
+            "start": event["start"],
+            "end": event["end"],
+            "status": event["status"],
+            "summary": if busy { Value::Null } else { event["summary"].clone() },
+            "previous": series.and_then(|series| previous.remove(series)),
+        }));
+    }
+    rows
+}
+
+async fn google_events(grant: &Grant, calendar: &str, busy: bool) -> Result<Listed, String> {
+    let now = Utc::now();
+    let mut events = Vec::new();
+    let mut next = String::new();
+    let mut more = true;
+    for _ in 0..4 {
+        let mut url = events_url(calendar, busy, now)?;
+        if !next.is_empty() {
+            url.query_pairs_mut().append_pair("pageToken", &next);
+        }
+        let mut response = get(grant, url).await?;
+        match response.get_mut("items").map(Value::take) {
+            Some(Value::Array(items)) => events.extend(items),
+            _ => return Err(INVALID.into()),
+        }
+        let Ok(token) = text(&response, "nextPageToken") else {
+            more = false;
+            break;
+        };
+        next = token;
+    }
+    let mut rows = upcoming(&events, busy, now);
+    more |= rows.len() > MAX_EVENTS;
+    rows.truncate(MAX_EVENTS);
+    Ok(Listed { rows, more })
+}
+
+const ISSUE_PAGES: usize = 4;
+
+/// A repository's open issues, latest change first. GitHub lists pull requests
+/// among them, so one page can hold few issues or none.
+async fn github_issues(grant: Option<&Grant>, address: &str) -> Result<Listed, String> {
+    let mut listed = Listed::default();
+    for page in 1..=ISSUE_PAGES {
+        let mut url = super::target(address).ok_or(INVALID)?;
+        url.query_pairs_mut().append_pair("page", &page.to_string());
+        let response = match grant {
+            Some(grant) => get(grant, url).await?,
+            None => serde_json::from_str(&super::request(url, None, None).await?)
+                .map_err(|_| INVALID)?,
+        };
+        let items = response.as_array().ok_or(INVALID)?;
+        listed.rows.extend(
+            items
                 .iter()
                 .filter(|i| i.get("pull_request").is_none())
                 .map(|i| {
@@ -198,11 +269,36 @@ pub(super) async fn feed(grant: &Grant, address: &str, busy: bool) -> Result<Str
                         "number": i["number"],
                         "html_url": i["html_url"]
                     })
-                })
-                .collect()
+                }),
+        );
+        if items.len() < super::ISSUE_PAGE {
+            return Ok(listed);
         }
-    };
-    serde_json::to_string(&rows).map_err(|_| INVALID.into())
+        if listed.rows.len() >= super::ISSUE_PAGE {
+            break;
+        }
+    }
+    listed.more = true;
+    Ok(listed)
+}
+
+fn encoded(listed: &Listed) -> Result<String, String> {
+    serde_json::to_string(listed).map_err(|_| INVALID.into())
+}
+
+/// The issues of a public repository someone pasted a link to.
+pub(super) async fn public_issues(address: &str) -> Result<String, String> {
+    encoded(&github_issues(None, address).await?)
+}
+
+pub(super) async fn feed(grant: &Grant, address: &str, busy: bool) -> Result<String, String> {
+    encoded(&match grant.provider {
+        Provider::Todoist => tasks::todoist_feed(grant, address).await?,
+        Provider::Trello => tasks::trello_feed(grant, address).await?,
+        Provider::OpenAlex => scholar::citations(grant, address).await?,
+        Provider::Google => google_events(grant, address, busy).await?,
+        Provider::Github => github_issues(Some(grant), address).await?,
+    })
 }
 
 #[cfg(test)]
@@ -210,10 +306,45 @@ mod tests {
     use super::*;
     #[test]
     fn restrict_calendar_fields_and_encode_ids() {
-        let url = events_url("group/a?other=1", true).unwrap();
+        let now = Utc::now();
+        let url = events_url("group/a?other=1", true, now).unwrap();
         assert!(url.path().ends_with("/group%2Fa%3Fother=1/events"));
         assert!(!url.as_str().contains("summary"));
-        assert!(events_url("a", false).unwrap().as_str().contains("summary"));
+        assert!(events_url("a", false, now)
+            .unwrap()
+            .as_str()
+            .contains("summary"));
+    }
+
+    #[test]
+    fn the_next_meeting_names_the_last_one_of_its_series() {
+        let at = |day: &str| serde_json::json!({"dateTime": format!("{day}T15:00:00Z")});
+        let event = |id: &str, series: &str, day: &str| {
+            serde_json::json!({"id":id,"recurringEventId":series,"start":at(day),"end":at(day),
+                "status":"confirmed","summary":"Seminar"})
+        };
+        let now = DateTime::parse_from_rfc3339("2026-12-23T12:00:00Z")
+            .unwrap()
+            .to_utc();
+        let mut called_off = event("c", "s1", "2026-12-16");
+        called_off["status"] = "cancelled".into();
+        let rows = upcoming(
+            &[
+                event("a", "s1", "2026-10-21"),
+                event("b", "s1", "2026-11-18"),
+                called_off,
+                event("d", "s1", "2027-01-13"),
+                event("e", "s1", "2027-02-10"),
+                serde_json::json!({"id":"f","start":{"date":"2026-12-01"},"end":{"date":"2026-12-02"}}),
+                serde_json::json!({"id":"g","start":{"date":"2027-01-01"},"end":{"date":"2027-01-02"}}),
+            ],
+            true,
+            now,
+        );
+        let ids: Vec<_> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["d", "e", "g"]);
+        assert_eq!(rows[0]["previous"], at("2026-11-18"));
+        assert!(rows[1]["previous"].is_null() && rows[0]["summary"].is_null());
     }
     #[test]
     fn private_repo_choices_contain_no_credential_or_url() {

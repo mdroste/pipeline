@@ -1,7 +1,7 @@
 //! Todoist tasks and Trello cards: open items the researcher assigned to
 //! a project. Read only; each row carries a title, a due date, the list it
 //! sits in, and a link back to the service, never a token.
-use super::{get, text, Resource, INVALID};
+use super::{get, text, Listed, Resource, INVALID};
 use crate::dashboard::auth::Grant;
 use reqwest::Url;
 use serde_json::{json, Value};
@@ -30,6 +30,10 @@ fn row(id: &Value, title: &Value, due: Option<&str>, url: String, list: &str) ->
     }))
 }
 
+/// Open items read from one source. Services order them their own way, so a
+/// short list could leave out something due today.
+const MAX_ITEMS: usize = 1000;
+const TODOIST_PAGE: usize = 200;
 const TODOIST: &str = "https://api.todoist.com/api/v1";
 
 pub(super) async fn todoist_discover(grant: &Grant) -> Result<(String, Vec<Resource>), String> {
@@ -56,34 +60,50 @@ pub(super) async fn todoist_discover(grant: &Grant) -> Result<(String, Vec<Resou
     Ok(("Todoist".into(), resources))
 }
 
-pub(super) async fn todoist_feed(grant: &Grant, address: &str) -> Result<Vec<Value>, String> {
-    let mut url = Url::parse(&format!("{TODOIST}/tasks")).unwrap();
-    url.query_pairs_mut().append_pair("limit", "200");
-    if address != "all" {
+pub(super) async fn todoist_feed(grant: &Grant, address: &str) -> Result<Listed, String> {
+    let mut listed = Listed::default();
+    let mut cursor = String::new();
+    for _ in 0..MAX_ITEMS / TODOIST_PAGE {
+        let mut url = Url::parse(&format!("{TODOIST}/tasks")).unwrap();
         url.query_pairs_mut()
-            .append_pair("project_id", service_id(address).ok_or(INVALID)?);
+            .append_pair("limit", &TODOIST_PAGE.to_string());
+        if address != "all" {
+            url.query_pairs_mut()
+                .append_pair("project_id", service_id(address).ok_or(INVALID)?);
+        }
+        if !cursor.is_empty() {
+            url.query_pairs_mut().append_pair("cursor", &cursor);
+        }
+        let page = get(grant, url).await?;
+        listed.rows.extend(
+            page["results"]
+                .as_array()
+                .ok_or(INVALID)?
+                .iter()
+                .filter(|task| task["checked"] != true)
+                .filter_map(todoist_row),
+        );
+        let Ok(next) = text(&page, "next_cursor") else {
+            return Ok(listed);
+        };
+        cursor = next;
     }
-    let page = get(grant, url).await?;
-    Ok(page["results"]
-        .as_array()
-        .ok_or(INVALID)?
-        .iter()
-        .filter(|task| task["checked"] != true)
-        .filter_map(|task| {
-            let id = task["id"].as_str().and_then(service_id)?;
-            let due = task["due"]["datetime"]
-                .as_str()
-                .or(task["due"]["date"].as_str());
-            row(
-                &task["id"],
-                &task["content"],
-                due,
-                format!("https://app.todoist.com/app/task/{id}"),
-                "",
-            )
-        })
-        .take(200)
-        .collect())
+    listed.more = true;
+    Ok(listed)
+}
+
+fn todoist_row(task: &Value) -> Option<Value> {
+    let id = task["id"].as_str().and_then(service_id)?;
+    let due = task["due"]["datetime"]
+        .as_str()
+        .or(task["due"]["date"].as_str());
+    row(
+        &task["id"],
+        &task["content"],
+        due,
+        format!("https://app.todoist.com/app/task/{id}"),
+        "",
+    )
 }
 
 const TRELLO: &str = "https://api.trello.com/1";
@@ -123,7 +143,7 @@ pub(super) async fn trello_discover(grant: &Grant) -> Result<(String, Vec<Resour
     Ok((format!("@{}", text(&me, "username")?), resources))
 }
 
-pub(super) async fn trello_feed(grant: &Grant, address: &str) -> Result<Vec<Value>, String> {
+pub(super) async fn trello_feed(grant: &Grant, address: &str) -> Result<Listed, String> {
     let board = service_id(address).ok_or(INVALID)?;
     let lists = get(
         grant,
@@ -144,9 +164,8 @@ pub(super) async fn trello_feed(grant: &Grant, address: &str) -> Result<Vec<Valu
         .unwrap(),
     )
     .await?;
-    Ok(cards
-        .as_array()
-        .ok_or(INVALID)?
+    let cards = cards.as_array().ok_or(INVALID)?;
+    let mut rows: Vec<Value> = cards
         .iter()
         .filter(|card| card["dueComplete"] != true)
         .filter_map(|card| {
@@ -166,8 +185,12 @@ pub(super) async fn trello_feed(grant: &Grant, address: &str) -> Result<Vec<Valu
                 list,
             )
         })
-        .take(200)
-        .collect())
+        .collect();
+    // Trello itself stops at this many cards.
+    let more = cards.len() >= MAX_ITEMS;
+    rows.sort_by_key(|row| (row["due"].is_null(), row["due"].as_str().map(str::to_owned)));
+    rows.truncate(MAX_ITEMS);
+    Ok(Listed { rows, more })
 }
 
 #[cfg(test)]

@@ -694,3 +694,57 @@ fn deslopify_estimate_counts_one_reading_the_test_and_batches() {
     let book = estimate(2_000_000);
     assert_eq!(book.calls_high, 77, "{book:?}");
 }
+
+#[test]
+fn a_call_limit_is_compared_with_the_requests_an_api_connection_sends() {
+    let mut reader = step("reader", Phase::Parallel, &["claude"]);
+    reader.tools = vec!["Read".into()];
+    let estimate = |mode: &str| {
+        estimate_usage(
+            &config(vec![reader.clone()]),
+            20_000,
+            &Settings {
+                default_orientation_agent: "claude".into(),
+                claude_access_mode: mode.into(),
+                ..Default::default()
+            },
+            &priced,
+            RunBudget {
+                max_calls: Some(5),
+                ..Default::default()
+            },
+            Some("Look at the tables"),
+        )
+    };
+    let api = estimate("api");
+    assert_eq!(api.calls_high, 2, "the overview and one reviewer");
+    assert_eq!(api.requests_high, 1 + 24);
+    assert!(api.exceeds_call_limit);
+    // Claude Code counts one call for each turn, however it is billed.
+    for mode in ["subscription", "code_api"] {
+        let turns = estimate(mode);
+        assert_eq!(turns.requests_high, 2, "{mode}");
+        assert!(!turns.exceeds_call_limit, "{mode}");
+    }
+}
+
+#[test]
+fn a_latex_project_is_estimated_with_every_file_it_includes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("sections")).unwrap();
+    let main = dir.path().join("main.tex");
+    std::fs::write(
+        &main,
+        "\\documentclass{article}\\begin{document}\\input{sections/intro}\\end{document}",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("sections/intro.tex"),
+        "word ".repeat(60_000),
+    )
+    .unwrap();
+    for path in [dir.path(), main.as_path()] {
+        let tokens = document_token_estimate(path.to_str().unwrap(), None);
+        assert!((75_000..75_100).contains(&tokens), "{tokens}");
+    }
+}

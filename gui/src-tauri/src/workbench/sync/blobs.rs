@@ -4,7 +4,8 @@
 //! is a manifest of the folder's files. Copies are streamed, never read whole.
 //! Only the copying before a pass reads and copies files; the pass, which
 //! holds the database and every conversation, uses what that copying
-//! remembered and reports the files it could not copy.
+//! remembered and reports the files it could not copy. Incoming files are
+//! copied the same way, ahead of the pass that applies their records.
 use super::protocol::hash_id;
 use super::transport::{publish, read_bounded, safe_directory};
 use super::{err, Store, WorkbenchError, WorkbenchResult};
@@ -112,6 +113,26 @@ fn remember(
         )
         .map_err(err)?;
     Ok(())
+}
+
+/// The content remembered for the file at `path`, when it is unchanged since.
+fn remembered(
+    connection: &Connection,
+    path: &Path,
+    metadata: &fs::Metadata,
+) -> WorkbenchResult<Option<String>> {
+    connection
+        .query_row(
+            "SELECT sha256 FROM sync_blob_exports WHERE local_path=?1 AND size_bytes=?2 AND modified_ns=?3",
+            params![
+                path.to_string_lossy(),
+                metadata.len() as i64,
+                modified_ns(metadata)
+            ],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(err)
 }
 
 /// Streams `source` into `sink` (when given) and returns its SHA-256.
@@ -357,14 +378,7 @@ impl Exporter {
                 MAX_BLOB_BYTES / (1024 * 1024)
             )));
         }
-        let cached: Option<String> = connection
-            .query_row(
-                "SELECT sha256 FROM sync_blob_exports WHERE local_path=?1 AND size_bytes=?2 AND modified_ns=?3",
-                params![path.to_string_lossy(), size as i64, modified_ns(metadata)],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(err)?;
+        let cached = remembered(connection, path, metadata)?;
         // A remembered file already in Dropbox needs no reads at all.
         if let Some(hash) = cached.as_ref().filter(|hash| self.present.contains(*hash)) {
             return Ok(hash.clone());
@@ -388,7 +402,7 @@ impl Exporter {
             return Err(waiting());
         }
         self.spent += size;
-        let remembered = cached.is_some();
+        let known = cached.is_some();
         let copied = (|| -> WorkbenchResult<String> {
             let hash = match cached {
                 Some(hash) => hash,
@@ -431,7 +445,7 @@ impl Exporter {
             }
         };
         self.present.insert(hash.clone());
-        if !remembered {
+        if !known {
             remember(connection, path, metadata, &hash)?;
         }
         Ok(hash)
@@ -566,6 +580,13 @@ fn import_file(
         None => hash.to_string(),
     };
     let local = destination.join(name);
+    // Already copied and checked, usually by the reading before the pass.
+    if let Ok(metadata) = fs::symlink_metadata(&local) {
+        if metadata.is_file() && remembered(connection, &local, &metadata)?.as_deref() == Some(hash)
+        {
+            return Ok(local.to_string_lossy().into_owned());
+        }
+    }
     let source = root.join("blobs").join(hash);
     let size = fs::symlink_metadata(&source)
         .map_err(|_| WorkbenchError::invalid("Waiting for document contents from Dropbox."))?

@@ -2,38 +2,15 @@
 
 use super::code::{Scan, ScriptScan, Shape, Target};
 use super::expr::WILD;
+use super::flat::Flat;
 use super::paper::{Document, Float};
 use super::paths::{self, Index};
 use super::{
     Context, Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Grid, Link, Producer, ProjectMap,
     Script, SourceFile,
 };
+use crate::pipeline::analyzers::replication::MAIN_SCRIPTS;
 use std::collections::{BTreeMap, HashMap, HashSet};
-
-/// Main scripts, by file name: the one a replication package is run from.
-const MAIN_SCRIPTS: &[&str] = &[
-    "main.do",
-    "master.do",
-    "run_all.do",
-    "runall.do",
-    "0_master.do",
-    "00_master.do",
-    "_master.do",
-    "main.r",
-    "master.r",
-    "run_all.r",
-    "run.r",
-    "00_run.r",
-    "main.py",
-    "run_all.py",
-    "master.py",
-    "run.py",
-    "main.m",
-    "master.m",
-    "run_all.m",
-    "main.jl",
-    "run.jl",
-];
 
 const EXHIBIT_EXTENSIONS: &[&str] = &["tex", "pdf", "png", "jpg", "jpeg", "eps", "svg"];
 const DATA_EXTENSIONS: &[&str] = &[
@@ -314,7 +291,10 @@ pub(super) fn exhibits(
                 section: float.section.clone(),
                 discussed_in: float.discussed.clone(),
                 files,
-                state: Freshness::default(),
+                state: Freshness {
+                    state: if float.unread { "unknown" } else { "" }.into(),
+                    ..Freshness::default()
+                },
             }
         })
         .collect()
@@ -465,6 +445,10 @@ pub(super) fn scripts(scan: &Scan, index: &Index<'_>) -> Vec<Script> {
             language: script.language.to_owned(),
             writes: links(&script.writes, script, index),
             reads: links(&script.reads, script, index),
+            reads_unlisted: script.reads.iter().any(|target| match &target.shape {
+                Shape::Pattern { name, .. } => index.matching(name).is_empty(),
+                shape => resolved(shape, &script.path, index).is_none(),
+            }),
             calls: links(&script.calls, script, index)
                 .into_iter()
                 .map(|link| link.path)
@@ -534,20 +518,51 @@ pub(super) fn main_script(scripts: &[Script]) -> Option<usize> {
     })
 }
 
-/// Tables and figures that sit with the paper's exhibits but are in no float.
-pub(super) fn unused_outputs(map: &ProjectMap, folder: &Folder<'_>) -> Vec<String> {
+/// Whether `text` names a file `stem` in a path: `figures/event.pdf`,
+/// `{event}` or `"event.png"`. Both are in lower case.
+fn names_file(text: &str, stem: &str) -> bool {
+    let bytes = text.as_bytes();
+    text.match_indices(stem).any(|(at, _)| {
+        let before = at.checked_sub(1).map(|before| bytes[before]);
+        let after = bytes.get(at + stem.len()).copied();
+        matches!(before, Some(b'/' | b'{' | b'(' | b'"' | b'\''))
+            && matches!(after, Some(b'.' | b'}' | b')' | b'"' | b'\''))
+    })
+}
+
+/// A path in lower case, without its extension when it is a graphic: a script
+/// that writes `event.pdf` and `event.png` writes one figure.
+fn output(path: &str) -> String {
+    let path = path.to_ascii_lowercase();
+    match path.rsplit_once('.') {
+        Some((stem, "pdf" | "png" | "jpg" | "jpeg" | "eps" | "svg")) => stem.to_owned(),
+        _ => path,
+    }
+}
+
+/// Tables and figures a script writes beside the paper's exhibits that
+/// nothing in the folder shows. `flat` is the paper's text.
+pub(super) fn unused_outputs(map: &ProjectMap, flat: &Flat, folder: &Folder<'_>) -> Vec<String> {
     let Some(paper) = &map.paper else {
         return Vec::new();
     };
-    let used: HashSet<String> = map
+    let mut used: HashSet<String> = map
         .exhibits
         .iter()
         .flat_map(|exhibit| exhibit.files.iter())
-        .map(|file| file.path.to_ascii_lowercase())
+        .map(|file| output(&file.path))
         .collect();
     if used.is_empty() {
         return Vec::new();
     }
+    used.extend(flat.includes.iter().map(|include| output(&include.path)));
+    let written: HashSet<&str> = map
+        .scripts
+        .iter()
+        .flat_map(|script| script.writes.iter())
+        .map(|link| link.path.as_str())
+        .collect();
+    let text = flat.text.to_ascii_lowercase();
     let sources: HashSet<&str> = paper.files.iter().map(|path| paths::folder(path)).collect();
     // Folders that hold exhibits and no source of the paper: output folders.
     let folders: HashSet<String> = map
@@ -580,18 +595,20 @@ pub(super) fn unused_outputs(map: &ProjectMap, folder: &Folder<'_>) -> Vec<Strin
         .filter(|file| {
             EXHIBIT_EXTENSIONS.contains(&paths::extension(&file.path).as_str())
                 && folders.contains(&paths::folder(&file.path).to_ascii_lowercase())
-                && !used.contains(&file.path.to_ascii_lowercase())
+                && written.contains(file.path.as_str())
         })
         .filter(|file| {
             let name = paths::file_name(&file.path).to_ascii_lowercase();
             let stem = name
                 .rsplit_once('.')
                 .map_or(name.as_str(), |(stem, _)| stem);
-            !elsewhere.contains(stem)
+            !elsewhere.contains(stem) && !names_file(&text, stem)
         })
         .map(|file| file.path.clone())
         .collect();
     unused.sort();
+    // One name for each output, however many formats it is written in.
+    unused.retain(|path| used.insert(output(path)));
     unused.truncate(100);
     unused
 }

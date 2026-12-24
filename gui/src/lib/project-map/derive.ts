@@ -271,13 +271,17 @@ export function sectionRows(
   changes: Record<string, { who: string; when: string }> = {},
 ): SectionRow[] {
   const top = map.sections.filter((section) => section.level === 1);
-  // A reference or marker is located by file and line, a section by where it starts.
-  const owner = (path: string, line: number): string | null => {
-    let found: MapSection | null = null;
-    for (const section of top)
-      if (section.path === path && section.line <= line) found = section;
-    return found?.id ?? null;
-  };
+  // A reference is located by file and line. The file may be one the section
+  // includes, which only the extents say; an older reading has none.
+  const owner = (path: string, line: number): string | undefined =>
+    map.extents
+      ? map.extents.find(
+          (extent) =>
+            extent.path === path && extent.from <= line && line <= extent.to,
+        )?.section
+      : top
+          .filter((section) => section.path === path && section.line <= line)
+          .at(-1)?.id;
   return top.map((section) => {
     const items: SectionItem[] = [];
     const exhibits = map.exhibits.filter(
@@ -409,8 +413,14 @@ export function stateSentence(exhibit: MapExhibit, now: number): string {
       : "The figure is in the paper, with no file in the folder behind it";
   if (copy === "named")
     return "The picture is named for its file, but stored at another size or in another format, so the two cannot be compared";
+  if (because && becauseMs)
+    return `${fileName(because)} was committed ${clock(becauseMs, now)}, after this file; commit dates can’t show whether it was run again`;
   if (chunk)
     return "The paper has not been rendered, or its output was not found";
+  if (!exhibit.files.length)
+    return "Pipeline couldn’t tell which file the paper shows here";
+  if (!producerOf(exhibit))
+    return "Not all of the folder’s code was read, and no script that was read names this file";
   return "Its file and its script could not be compared";
 }
 

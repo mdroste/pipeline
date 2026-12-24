@@ -29,6 +29,7 @@ import {
   FILE_LANGUAGES,
   fileLanguage,
   texCompletions,
+  REFERENCE_BEING_TYPED,
 } from "../../lib/fileLanguages";
 import { editorHighlight } from "./editorHighlight";
 import Checkbox from "../../ui/Checkbox";
@@ -90,6 +91,10 @@ export function styleNonce() {
   const style = document.querySelector<HTMLStyleElement>("style[nonce]");
   return style?.nonce || style?.getAttribute("nonce") || "";
 }
+/** Text with the file's own line endings. CodeMirror splits inserted text only
+ * on those, so any other ending would stay inside a line. */
+const ownLineBreaks = (text: string, state: EditorState) =>
+  text.replace(/\r\n|\r|\n/g, state.lineBreak);
 /** Marks text the owner handed in, which `onChange` must not report back. */
 const fromOwner = Annotation.define<boolean>();
 const surrogate = (code: number, low: boolean) =>
@@ -204,7 +209,9 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       insertText: (text) => {
         const editor = view.current;
         if (!editor || current.current.readOnly) return;
-        editor.dispatch(editor.state.replaceSelection(text));
+        editor.dispatch(
+          editor.state.replaceSelection(ownLineBreaks(text, editor.state)),
+        );
         editor.focus();
       },
       goToLine: (line) => goToLine(line),
@@ -228,6 +235,8 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
                 value.match(/\r\n|\r|\n/)?.[0] ?? "\n",
               ),
             ),
+            // Pasted and dropped text keeps the endings of where it came from.
+            EditorView.clipboardInputFilter.of(ownLineBreaks),
             keymap.of([
               indentWithTab,
               {
@@ -408,9 +417,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
     // rebuild the completion source on every keystroke.
     useEffect(() => {
       const complete = (context: CompletionContext) => {
-        const prefix = context.matchBefore(
-          /\\(?:cite\w*|ref|eqref|autoref)\{[^}]*$/,
-        );
+        const prefix = context.matchBefore(REFERENCE_BEING_TYPED);
         if (!prefix) return null;
         const options = texCompletions([
           context.state.doc.toString(),

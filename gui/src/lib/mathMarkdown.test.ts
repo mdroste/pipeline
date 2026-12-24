@@ -1,5 +1,6 @@
 import katex from "katex";
 import { describe, expect, it } from "vitest";
+import inlineDollars from "../../tests/fixtures/math/inline-dollars.json";
 import {
   mathOnlyMarkdown,
   escapeTablePipes,
@@ -354,6 +355,17 @@ describe("a currency sign after a word or number", () => {
   it("still opens math when math follows it", () => {
     for (const text of ["Smith$^{1}$ wrote", "0.05$^{*}$", "Author$ ^{*} $"])
       expect(normalizeMathDelimiters(text)).toBe(text);
+  });
+});
+
+describe("the cases shared with exports", () => {
+  it.each(inlineDollars)("finds the math in $text", ({ text, math }) => {
+    const found: string[] = [];
+    replaceMathSpans(text, (expression) => {
+      found.push(expression);
+      return "";
+    });
+    expect(found).toEqual(math);
   });
 });
 

@@ -177,7 +177,7 @@ describe("ReviewRunView", () => {
 
 it("offers saved outputs and resumes the failed review without creating a fresh one", async () => {
   const props = renderView({
-    run: queuedRun("draft", "failed", { runId: "saved" }),
+    run: queuedRun("draft", "failed", { runId: "saved", resumable: true }),
     state: { kind: "error", message: "Connection lost" },
     onResume: vi.fn(),
     onConnections: vi.fn(),
@@ -194,7 +194,7 @@ it("offers saved outputs and resumes the failed review without creating a fresh 
 
 it("keeps one action on a failed review's header and the rest in its menu", async () => {
   const props = renderView({
-    run: queuedRun("draft", "failed", { runId: "saved" }),
+    run: queuedRun("draft", "failed", { runId: "saved", resumable: true }),
     state: { kind: "error", message: "Connection lost" },
     onResume: vi.fn(),
     onConnections: vi.fn(),
@@ -214,4 +214,21 @@ it("keeps one action on a failed review's header and the rest in its menu", asyn
   ).toEqual(["Open in Review history", "Model settings", "Start a new review"]);
   await user.click(screen.getByRole("menuitem", { name: "Model settings" }));
   expect(props.onConnections).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["before its folder exists", {}],
+  ["before its document was saved", { runId: "saved", resumable: false }],
+])("offers no Resume for a review that stopped %s", async (_when, saved) => {
+  renderView({
+    run: queuedRun("draft", "failed", saved),
+    state: { kind: "error", message: "The PDF can't be read" },
+    onResume: vi.fn(),
+  });
+  expect(
+    screen.queryByRole("button", { name: "Resume unfinished steps" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Open saved outputs" }),
+  ).not.toBeInTheDocument();
 });

@@ -106,19 +106,22 @@ pub async fn discovery_start(app: tauri::AppHandle, request: Start) -> Result<Va
             .map_err(store::err)??;
         scope.profiles.insert(id.clone(), pin);
     }
-    let paths = request.definition.input_paths.clone();
-    let input_scope = scope.clone();
+    let mut paths = Vec::new();
+    for path in &request.definition.input_paths {
+        paths.push(adapters::working_folder(&scope, json!({"path":path}), false).await?);
+    }
     let input_artifacts = c
         .db(move |s| {
             let mut inputs = BTreeMap::new();
-            for (i, path) in paths.iter().enumerate() {
-                let basename = std::path::Path::new(path)
-                    .file_name()
+            for (i, (folder, file)) in paths.into_iter().enumerate() {
+                let basename = file["path"]
+                    .as_str()
+                    .and_then(|path| std::path::Path::new(path).file_name())
                     .and_then(|p| p.to_str())
-                    .ok_or("Input file name missing")?;
+                    .ok_or("Input file name missing")?
+                    .to_owned();
                 let name = format!("input-{}-{basename}", i + 1);
-                let artifact =
-                    adapters::snapshot(&s, &input_scope, json!({"path":path}), basename)?;
+                let artifact = adapters::snapshot(&s, &folder, file, &basename)?;
                 if artifact["kind"] != "artifact" {
                     return Err("Choose individual research input files, not a folder".into());
                 }
@@ -145,6 +148,7 @@ pub async fn discovery_start(app: tauri::AppHandle, request: Start) -> Result<Va
         reason: "Identifying the field and appropriate research standards".into(),
         phase: Phase::Orient,
         orientation: None,
+        specialists: Vec::new(),
         literature: Vec::new(),
         idea_seeds: Vec::new(),
         deep_candidates: Vec::new(),
@@ -155,6 +159,7 @@ pub async fn discovery_start(app: tauri::AppHandle, request: Start) -> Result<Va
         actions_reserved: 0,
         active_seconds: 0,
         active_child: None,
+        retry_at: None,
         active_scope: None,
         replacements: 0,
         repairs: 0,
@@ -274,19 +279,10 @@ pub async fn discovery_control(
             p.run.state = "paused".into();
             p.run.reason = "Paused; active work will settle and be retained".into();
             if let Some(id) = p.run.active_child.clone() {
-                c.db(move |s| {
-                    let mut r = s.get(&id)?;
-                    if r.state == "queued"
-                        && !r.progress.receipts.values().any(|r| r.state == "running")
-                    {
-                        r.state = "paused".into();
-                        r.due_at = None;
-                        s.save(&mut r, "paused", "Owning automation paused")?;
-                    }
-                    Ok(())
-                })
-                .await?;
+                c.db(move |s| super::super::missions::pause_child(&s, &id))
+                    .await?;
             }
+            p.run.retry_at = None;
             p.run.due_at = None;
         }
         "resume" if p.run.state == "paused" => {
@@ -313,6 +309,14 @@ pub async fn discovery_control(
                 })
                 .await?;
             }
+        }
+        "tryNow" if p.run.state == "running" && p.run.retry_at.is_some() => {
+            let id = p.run.active_child.clone().ok_or("No action to try again")?;
+            p.run.reason = c
+                .db(move |s| super::super::missions::hurry_child(&s, &id))
+                .await?;
+            p.run.retry_at = None;
+            p.run.due_at = Some(now() + 60);
         }
         "retry" if p.run.state == "attention" => adopted = retry(&c, &mut p).await?,
         "stop" if !p.run.terminal() => {

@@ -8,7 +8,7 @@ const LARGE_FILE: u64 = 100 * 1024 * 1024;
 const MAX_LARGE_FILES: usize = 50;
 /// Bounds the size checks of one refresh, over all new folders together.
 const MAX_SIZED_FILES: usize = 5000;
-const MAX_REMOTE_BRANCHES: &str = "--count=300";
+const MAX_REMOTE_BRANCHES: usize = 300;
 /// Bytes of folder names per `ls-files` call, well under Windows' 32,767.
 const MAX_FOLDER_ARGUMENTS: usize = 16 * 1024;
 
@@ -32,6 +32,9 @@ pub struct ChangedFile {
     pub nested_repository: bool,
     /// How the two sides of a conflict differ, such as `both modified`.
     pub conflict: Option<String>,
+    /// Bytes on the disk, for a file that is there. The page knows a file renamed
+    /// elsewhere by it.
+    pub size: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -147,6 +150,7 @@ pub(super) fn parse_changes(output: &str, prefix: &str) -> Changes {
             staged: !conflicted && status != "untracked" && bytes[0] != b'.',
             unstaged: !conflicted && (status == "untracked" || bytes[1] != b'.'),
             conflict: conflicted.then(|| conflict_label(xy).to_string()),
+            size: None,
         });
     }
     // Stable: Git's order is kept within conflicts and within the rest.
@@ -320,7 +324,8 @@ pub(super) fn branches(git: &Git) -> Vec<BranchInfo> {
     let Ok(mut output) = list(&["refs/heads"]) else {
         return Vec::new();
     };
-    if let Ok(remote) = list(&[MAX_REMOTE_BRANCHES, "refs/remotes"]) {
+    let some = format!("--count={MAX_REMOTE_BRANCHES}");
+    if let Ok(remote) = list(&[&some, "refs/remotes"]) {
         if !output.is_empty() && !output.ends_with('\n') {
             output.push('\n');
         }
@@ -350,17 +355,30 @@ fn parse_branches(output: &str) -> Vec<BranchInfo> {
             }
         }
     }
-    let mut seen: BTreeSet<String> = local.iter().map(|branch| branch.name.clone()).collect();
-    for short in remote {
-        if let Some((_, name)) = short.split_once('/') {
-            if seen.insert(name.to_string()) {
-                local.push(BranchInfo {
-                    name: name.to_string(),
-                    current: false,
-                    upstream: None,
-                    remote_ref: Some(short),
-                });
-            }
+    let seen: BTreeSet<String> = local.iter().map(|branch| branch.name.clone()).collect();
+    let mut holders: HashMap<&str, usize> = HashMap::new();
+    for (_, name) in remote.iter().filter_map(|short| short.split_once('/')) {
+        *holders.entry(name).or_default() += 1;
+    }
+    // A name on several remotes is one branch on each, so each is listed with its
+    // remote. So is every one when the list was cut short and may hide another.
+    let cut_short = remote.len() >= MAX_REMOTE_BRANCHES;
+    for short in &remote {
+        let Some((_, name)) = short.split_once('/') else {
+            continue;
+        };
+        if seen.contains(name) {
+            continue;
+        }
+        let alone = !cut_short && holders[name] == 1;
+        let shown = if alone { name } else { short.as_str() };
+        if !local.iter().any(|branch| branch.name == shown) {
+            local.push(BranchInfo {
+                name: shown.to_string(),
+                current: false,
+                upstream: None,
+                remote_ref: Some(short.clone()),
+            });
         }
     }
     local

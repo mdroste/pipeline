@@ -544,6 +544,10 @@ function ShortcutsBody() {
           ["Search everything", SHORTCUT_KEYS.search],
           ["New conversation", SHORTCUT_KEYS.newConversation],
           ["Settings", SHORTCUT_KEYS.settings],
+          [
+            "Close the open tab, or the window when no tab is open",
+            SHORTCUT_KEYS.closeTab,
+          ],
           ["Keyboard shortcuts", SHORTCUT_KEYS.shortcuts],
           ["Collapse or expand the sidebar", SHORTCUT_KEYS.toggleSidebar],
           ["Back", SHORTCUT_KEYS.back],

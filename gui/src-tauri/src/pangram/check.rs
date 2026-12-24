@@ -8,7 +8,7 @@ use super::client::{self, Answer, Collected, Submitted};
 use super::place::{self, Piece};
 use super::receipt::{Receipt, Receipts, State};
 use super::text::{self, Selection};
-use super::{cost, MIN_WORDS};
+use super::{cost, layout, MIN_WORDS};
 use crate::models::{
     PangramLabel, PangramParagraph, PangramPiece, PangramPlacement, PangramReport, PangramSection,
     PangramSegment,
@@ -39,8 +39,8 @@ pub(super) struct Options {
 pub(super) struct Request<'a> {
     pub options: Options,
     pub source: &'a str,
-    /// The text came from the PDF's own text layer.
-    pub layout: bool,
+    /// How the document was read.
+    pub method: &'a str,
     /// The review this check belongs to.
     pub run: &'a str,
     pub key: &'a str,
@@ -68,17 +68,31 @@ fn number(words: usize) -> String {
 type Saved<'a> = &'a (dyn Fn(&str) -> Option<Value> + Sync);
 
 pub(super) async fn run(request: Request<'_>, saved: Saved<'_>) -> Result<Value, String> {
-    let selection = text::select(request.source, request.layout, request.options.appendices);
+    let hash_of =
+        |selection: &Selection| format!("{:x}", Sha256::digest(selection.text.as_bytes()));
+    let receipts = request.receipts;
+    let approval = &request.options.approval;
+    let receipt = receipts.find(approval)?;
+    let source = layout::document(request.source);
+    let mut selection = text::select(source, request.method, request.options.appendices);
+    if let Some(receipt) = receipt.as_ref().filter(|r| r.text != hash_of(&selection)) {
+        // Earlier versions sent a Word file's text with its table cells, and
+        // read every document with Pipeline's description above it. The text
+        // that was sent is the one the labels are for.
+        let earlier = [request.method, ""]
+            .map(|method| text::select(request.source, method, request.options.appendices))
+            .into_iter()
+            .find(|earlier| receipt.text == hash_of(earlier));
+        selection = earlier.unwrap_or(selection);
+    }
     let words = selection.words();
     if words < MIN_WORDS {
         return Err(format!(
             "Pangram needs at least {MIN_WORDS} words, and Pipeline found {words} it could send. Tables, figures, equations, and references are left out."
         ));
     }
-    let hash = format!("{:x}", Sha256::digest(selection.text.as_bytes()));
-    let receipts = request.receipts;
-    let approval = &request.options.approval;
-    let task = match receipts.find(approval)? {
+    let hash = hash_of(&selection);
+    let task = match receipt {
         Some(receipt) => {
             // An approval was given for one text. A resumed review reads its
             // saved copy, so a difference means something else changed.
@@ -105,6 +119,9 @@ pub(super) async fn run(request: Request<'_>, saved: Saved<'_>) -> Result<Value,
             }
         }
         None => {
+            if super::mixes_columns(source, request.method) {
+                return Err(super::two_columns());
+            }
             if words > request.options.max_words {
                 return Err(format!(
                     "This paper has {} words to check, more than the {} New review counted, so nothing was sent. Start the review again with a different PDF reading method, or as LaTeX or Word.",

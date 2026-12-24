@@ -91,7 +91,12 @@ fn generation_config(
     schema: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let mut config = serde_json::json!({"maxOutputTokens": max_output_tokens});
-    if let Some(thinking) = crate::connections::thinking::google_config(model, effort.trim())? {
+    // A level chosen for another model must not end the step.
+    let listed = crate::connections::thinking::google_efforts(model);
+    let effort =
+        crate::connections::thinking::nearest(listed.iter().map(String::as_str), effort.trim())
+            .unwrap_or_default();
+    if let Some(thinking) = crate::connections::thinking::google_config(model, effort)? {
         config["thinkingConfig"] = thinking;
     }
     if let Some(schema) = schema {
@@ -416,7 +421,13 @@ mod tests {
                 conversation["generationConfig"]["thinkingConfig"]
             );
         }
-        assert!(generation_config("gemini-3-pro-preview", "max", 16384, None).is_err());
+        let sent = |model| generation_config(model, "medium", 16384, None).unwrap();
+        // A level chosen for another model: the nearest one below, or none.
+        assert_eq!(
+            sent("gemini-3-pro-preview")["thinkingConfig"]["thinkingLevel"],
+            "low"
+        );
+        assert!(sent("gemini-9-new").get("thinkingConfig").is_none());
     }
 
     #[test]

@@ -233,14 +233,17 @@ describe("SettingsPage navigation", () => {
     expect(
       selectValue(screen.getByRole("combobox", { name: "Step time limit" })),
     ).toBe("1800");
+    // One save or two: typing slowly lets the first change save on its own.
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith("save_settings", {
-        expectedLocalBaseUrl: makeSettings().local_base_url,
-        settings: {
-          step_timeout_secs: 1800,
-          local_api_key: "test-token",
-        },
-      }),
+      expect(
+        Object.assign(
+          {},
+          ...vi
+            .mocked(invoke)
+            .mock.calls.filter(([command]) => command === "save_settings")
+            .map(([, args]) => (args as { settings: object }).settings),
+        ),
+      ).toEqual({ step_timeout_secs: 1800, local_api_key: "test-token" }),
     );
   });
 

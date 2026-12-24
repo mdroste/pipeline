@@ -7,9 +7,12 @@
 //! before launch, so a change in between still stops the run.
 
 use super::file_identity::{hash_regular_file, FileProblem, SNAPSHOT_BUDGET};
+use super::get_execution;
 use super::launch::launch_manifest;
 use super::profiles::get_execution_profile;
-use super::types::{ExecutionProfile, HostExecutionPreview};
+use super::types::{
+    AuthorizePlannedExecutionRequest, ExecutionProfile, HostExecutionPreview, PlannedInput,
+};
 use crate::workbench::research::{hash_bytes, now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
@@ -87,13 +90,25 @@ pub fn preview_host_execution(
     preview_for_profile(store, &get_execution_profile(store, profile_id)?)
 }
 
+/// The preview of one step in a plan of runs. An input that an earlier step
+/// writes may still be missing: the preview says so, and only
+/// `authorize_planned_execution` can authorize the step once the file is there.
+pub fn preview_planned_execution(
+    store: &Store,
+    profile_id: &str,
+    written_first: &[String],
+) -> WorkbenchResult<HostExecutionPreview> {
+    let profile = get_execution_profile(store, profile_id)?;
+    preview_with_inputs(store, &profile, None, written_first)
+}
+
 /// Previews the profile revision the caller already holds, so a run can be
 /// checked against the authorization for exactly the revision it launches.
 pub(crate) fn preview_for_profile(
     store: &Store,
     profile: &ExecutionProfile,
 ) -> WorkbenchResult<HostExecutionPreview> {
-    preview_with_inputs(store, profile, None)
+    preview_with_inputs(store, profile, None, &[])
 }
 
 /// Input hashes an authorization just computed, keyed by store and profile.
@@ -122,7 +137,7 @@ pub(crate) fn authorized_preview(
         handoff.remove(&key)
     };
     if let Some((fingerprint, _, inputs)) = handed {
-        let preview = preview_with_inputs(store, profile, Some(inputs))?;
+        let preview = preview_with_inputs(store, profile, Some(inputs), &[])?;
         if preview.authorized && preview.fingerprint == fingerprint {
             return Ok(preview);
         }
@@ -134,6 +149,7 @@ fn preview_with_inputs(
     store: &Store,
     profile: &ExecutionProfile,
     known_inputs: Option<Value>,
+    written_first: &[String],
 ) -> WorkbenchResult<HostExecutionPreview> {
     let profile = profile.clone();
     let root = store
@@ -155,7 +171,18 @@ fn preview_with_inputs(
         Some(inputs) => inputs,
         None => input_manifest(&profile)?.0,
     };
-    if inputs["complete"] != true {
+    let expected = |file: &Value| {
+        file["missing"] == true
+            && written_first
+                .iter()
+                .any(|path| file["path"].as_str() == Some(path.as_str()))
+    };
+    let usable = inputs["files"].as_array().is_some_and(|files| {
+        files
+            .iter()
+            .all(|file| file["contentHash"].is_string() || expected(file))
+    });
+    if inputs["complete"] != true && !usable {
         return Err(WorkbenchError::invalid(input_problems(&inputs)));
     }
     let launch = launch_manifest(&profile)?;
@@ -191,13 +218,116 @@ pub fn authorize_host_execution(
     profile_id: &str,
     fingerprint: &str,
 ) -> WorkbenchResult<HostExecutionPreview> {
-    let mut preview = preview_host_execution(store, profile_id)?;
+    let preview = preview_host_execution(store, profile_id)?;
     if preview.fingerprint != fingerprint {
         return Err(WorkbenchError::conflict(
             "The command or its inputs changed during review; preview it again",
         ));
     }
-    open_connection(store)?.execute("INSERT INTO execution_authorizations(profile_id,fingerprint,authorized_at) VALUES(?1,?2,?3) ON CONFLICT(profile_id) DO UPDATE SET fingerprint=excluded.fingerprint,authorized_at=excluded.authorized_at",params![profile_id,fingerprint,now()]).map_err(|e|WorkbenchError::storage("Failed to authorize host execution",e))?;
+    record_authorization(store, preview)
+}
+
+/// Authorizes one step of a plan of runs just before it starts. Its inputs may
+/// differ from what the researcher reviewed only where a finished step of the
+/// same plan wrote them; everything else must be exactly what they reviewed.
+pub fn authorize_planned_execution(
+    store: &Store,
+    request: AuthorizePlannedExecutionRequest,
+) -> WorkbenchResult<HostExecutionPreview> {
+    let changed = || {
+        WorkbenchError::conflict("Its command or files changed after you reviewed this plan. Close it and open it again to review them.")
+    };
+    let profile = get_execution_profile(store, &request.profile_id)?;
+    // The reviewed inputs give the reviewed fingerprint again only if the
+    // command, folder, program and environment are all as they were.
+    let paths: Vec<_> = request
+        .written_first
+        .iter()
+        .map(|input| input.path.clone())
+        .collect();
+    let reviewed = preview_with_inputs(store, &profile, Some(request.inputs), &paths)?;
+    if reviewed.fingerprint != request.fingerprint {
+        return Err(changed());
+    }
+    let now = preview_for_profile(store, &profile)?;
+    let (before, after) = match (
+        reviewed.inputs["files"].as_array(),
+        now.inputs["files"].as_array(),
+    ) {
+        (Some(before), Some(after)) if before.len() == after.len() => (before, after),
+        _ => return Err(changed()),
+    };
+    for (_, file) in before.iter().zip(after).filter(|(old, new)| old != new) {
+        let writers = request
+            .written_first
+            .iter()
+            .find(|input| file["path"].as_str() == Some(input.path.as_str()));
+        match writers {
+            Some(input) if written_by_plan(store, &profile, input, file)? => {}
+            _ => return Err(changed()),
+        }
+    }
+    record_authorization(store, now)
+}
+
+/// Whether one of the plan's finished runs left the file as it is now. A run's
+/// receipt has the hash of every output its setup lists. A file that only the
+/// script's code names must have been written while that script ran.
+fn written_by_plan(
+    store: &Store,
+    profile: &ExecutionProfile,
+    input: &PlannedInput,
+    file: &Value,
+) -> WorkbenchResult<bool> {
+    let path = Path::new(&profile.cwd).join(&input.path);
+    let Ok(target) = fs::canonicalize(&path) else {
+        return Ok(false);
+    };
+    let modified = fs::metadata(&target)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .map(chrono::DateTime::<chrono::Utc>::from);
+    for id in &input.written_by {
+        let run = get_execution(store, id)?;
+        if run.outcome != "completed" {
+            continue;
+        }
+        let receipt = ["artifacts", "notRetained"]
+            .iter()
+            .filter_map(|kind| run.output_manifest[kind].as_array())
+            .flatten()
+            .find(|output| {
+                output["path"].as_str().is_some_and(|output| {
+                    fs::canonicalize(Path::new(&run.cwd).join(output))
+                        .is_ok_and(|output| output == target)
+                })
+            });
+        let wrote = match receipt.and_then(|output| output["contentHash"].as_str()) {
+            Some(hash) => file["contentHash"].as_str() == Some(hash),
+            None => {
+                let time = |value: &Option<String>| {
+                    chrono::DateTime::parse_from_rfc3339(value.as_deref()?).ok()
+                };
+                // Some volumes round a file's time down to two seconds.
+                let rounding = chrono::Duration::seconds(2);
+                matches!(
+                    (modified, time(&run.started_at), time(&run.ended_at)),
+                    (Some(at), Some(start), Some(end)) if at >= start - rounding && at <= end
+                )
+            }
+        };
+        if wrote {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn record_authorization(
+    store: &Store,
+    mut preview: HostExecutionPreview,
+) -> WorkbenchResult<HostExecutionPreview> {
+    open_connection(store)?.execute("INSERT INTO execution_authorizations(profile_id,fingerprint,authorized_at) VALUES(?1,?2,?3) ON CONFLICT(profile_id) DO UPDATE SET fingerprint=excluded.fingerprint,authorized_at=excluded.authorized_at",params![preview.profile_id,preview.fingerprint,now()]).map_err(|e|WorkbenchError::storage("Failed to authorize host execution",e))?;
     // The preview just computed is the one now authorized; hashing every
     // input again here would only repeat it.
     preview.authorized = true;

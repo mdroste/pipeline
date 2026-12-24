@@ -17,6 +17,50 @@ fn non_conforming_merge_falls_back_to_first_unit_output() {
     assert_eq!(merged[0].agent, "claude");
     assert!(merged[0].calls.iter().any(|c| c.role == "failed_merge"));
     assert!(merged[0].calls.iter().all(|c| c.role != "merge"));
+    // The second model's report reaches the next steps too, as its own output.
+    assert_eq!(merged.len(), 2);
+    assert_eq!(merged[0].step_id, "s/claude");
+    assert_eq!(merged[1].step_id, "s/codex");
+    assert_eq!(merged[1].raw_text, "{\"issues\": [1]}");
+    assert!(merged[1].calls.iter().all(|c| c.role != "failed_merge"));
+    assert!(merged[0]
+        .coverage_note
+        .as_deref()
+        .unwrap()
+        .contains("could not be combined, so each one was used"));
+}
+
+#[test]
+fn a_step_that_accounts_for_findings_gets_one_list_of_them() {
+    let findings = serde_json::json!({"type": "object", "required": ["findings"]});
+    let mut review = make_step("s", Phase::Parallel);
+    review.output_schema = Some(findings.clone());
+    let mut check = make_step("check", Phase::Sequential);
+    check.output_schema = Some(findings);
+    check.output_schema.as_mut().unwrap()[crate::pipeline::structured::PRESERVE_FINDINGS_KEY] =
+        "s".into();
+    let units = vec![
+        schema_unit("claude", r#"{"findings":[{"id":"a"}]}"#),
+        schema_unit("codex", r#"{"findings":[{"id":"a"},{"id":"b"}]}"#),
+    ];
+    let mut merged = vec![merge_output("Not JSON")];
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    enforce_merge_output_schemas(&bus, &[&review, &check], &units, &[], &mut merged);
+    // Two lists would leave the check to answer for one it can't tell apart.
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].step_id, "s");
+    assert_eq!(merged[0].raw_text, units[0].raw_text);
+    let kept = preserved_finding_ids("check", check.output_schema.as_ref(), &merged)
+        .unwrap()
+        .unwrap();
+    assert_eq!(kept.len(), 1);
+
+    // A note about the step's items joins the one about its reports.
+    let notes = vec![("s".to_string(), "Read 2 of 9 files.".to_string())];
+    super::super::run::record_coverage_notes(&mut merged, notes);
+    let note = merged[0].coverage_note.as_deref().unwrap();
+    assert!(note.contains("only the first one was used"), "{note}");
+    assert!(note.contains("Read 2 of 9 files."), "{note}");
 }
 
 #[test]
@@ -232,6 +276,14 @@ fn successful_fallback_merge_is_retained_and_lineage_is_enforced() {
         let rejected = enforce_merge_output_schemas(&bus, &[&step], &units, &upstream, &mut merged);
         assert_eq!(merged[0].raw_text, units[0].raw_text);
         assert!(merged[0].calls.iter().any(|c| c.role == "failed_merge"));
+        // Findings it was given need one verdict each.
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].step_id, "s");
+        assert!(merged[0]
+            .coverage_note
+            .as_deref()
+            .unwrap()
+            .contains("only the first one was used"));
         // The merge response's journal entry is closed as rejected, not accepted.
         assert_eq!(rejected.keys().collect::<Vec<_>>(), ["s"]);
         assert!(!rejected["s"].is_empty());

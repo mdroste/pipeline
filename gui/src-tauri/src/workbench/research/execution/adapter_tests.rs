@@ -1,8 +1,8 @@
 //! Adapter argv shapes, Stata logs and receipt environment identity.
 
 use super::adapters::{
-    launch_script, parse_adapter, shell_words, stata_mode, validate_adapter_argv,
-    waits_for_stata_launcher, StataMode,
+    launch_script, parse_adapter, program_arguments, shell_words, stata_mode,
+    validate_adapter_argv, waits_for_stata_launcher, StataMode,
 };
 use super::outputs::{failure_reasons, stata_log_errors};
 use super::{validate_execution_outputs, ExecutionProfile};
@@ -222,6 +222,52 @@ fn stata_must_use_the_stata_adapter() {
         &["git", "commit", "-m", "stata fixes"],
         &[],
         false,
+    );
+}
+
+#[test]
+fn stata_gets_its_own_quotes_around_names_with_spaces() {
+    let profile = |adapter: &str, values: &[&str]| ExecutionProfile {
+        is_build: false,
+        entrypoint: None,
+        id: "profile".into(),
+        workspace_id: "workspace".into(),
+        name: "Profile".into(),
+        adapter: adapter.into(),
+        argv: argv(values),
+        cwd: ".".into(),
+        environment: serde_json::json!({}),
+        inputs: vec![],
+        timeout_seconds: 60,
+        outputs: vec![],
+        tested_at: None,
+        test_status: None,
+        revision: 1,
+    };
+    let spaced = ["stata-mp", "-b", "do", "code/my analysis.do", "2020"];
+    let name = if cfg!(windows) {
+        "code/my analysis.do"
+    } else {
+        "\"code/my analysis.do\""
+    };
+    assert_eq!(
+        program_arguments(&profile("stata", &spaced)),
+        ["-b", "do", name, "2020"]
+    );
+    // A launcher's command goes to the shell as written, with both quotes.
+    let launcher = r#"stata -q -b do '"code/my analysis.do"'"#;
+    let launcher = ["/bin/zsh", "-lic", launcher];
+    assert_eq!(
+        program_arguments(&profile("stata", &launcher)),
+        launcher[1..]
+    );
+    let shape = parse_adapter("stata", &argv(&launcher), false).unwrap();
+    assert_eq!(shape.script.as_deref(), Some("code/my analysis.do"));
+    assert_eq!(shape.stata_log.as_deref(), Some("my analysis.log"));
+    let python = ["python3", "my analysis.py"];
+    assert_eq!(
+        program_arguments(&profile("python", &python)),
+        ["my analysis.py"]
     );
 }
 

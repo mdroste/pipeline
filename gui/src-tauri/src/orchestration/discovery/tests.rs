@@ -44,6 +44,7 @@ pub(super) fn fixture(mode: Mode, count: usize) -> Portfolio {
             reason: String::new(),
             phase: Phase::Orient,
             orientation: None,
+            specialists: Vec::new(),
             literature: Vec::new(),
             idea_seeds: Vec::new(),
             deep_candidates: Vec::new(),
@@ -54,6 +55,7 @@ pub(super) fn fixture(mode: Mode, count: usize) -> Portfolio {
             actions_reserved: 0,
             active_seconds: 0,
             active_child: None,
+            retry_at: None,
             active_scope: None,
             replacements: 0,
             repairs: 0,
@@ -134,6 +136,27 @@ fn field_orientation_accepts_cross_disciplinary_standards_but_not_unknown_roles(
             validate::orientation(&serde_json::from_value::<Orientation>(value).unwrap()).is_err()
         );
     }
+}
+#[test]
+fn chosen_specialists_keep_their_text_when_the_catalog_changes() {
+    let mut p = fixture(Mode::Unsupervised, 50);
+    let mut value = response(&p);
+    let chosen = &crate::auto_review::catalog().disciplines[0].roles[0];
+    value["subjectIds"] = json!([chosen.id]);
+    engine::consume(
+        &mut p,
+        &json!({"text":value.to_string()}),
+        BTreeMap::new(),
+        BTreeMap::new(),
+    )
+    .unwrap();
+    assert_eq!(p.run.specialists[0]["description"], chosen.description);
+    // As a run saved by an app with other reviewer text would be.
+    p.run.catalog_revision = "sha256:earlier".into();
+    p.run.specialists[0]["description"] = json!("The description this run began with");
+    let prompt = prompts::prompt(&p).unwrap();
+    assert!(prompt.contains("The description this run began with"));
+    assert!(!prompt.contains(chosen.description));
 }
 #[test]
 fn supervised_selection_is_revision_bound_idempotent_and_never_automatic() {

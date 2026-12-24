@@ -63,6 +63,8 @@ pub(super) fn create_run_workspace(
         .set_pending_meta(pending_meta)
         .map_err(|error| format!("Could not initialize the durable run manifest: {error}"))?;
 
+    crate::run_scope::current().set_run_id(Some(writer.run_id().to_string()));
+
     super::orchestration::mark_run(writer.dir())?;
     match adopt_run_log(&writer.dir().join("logs"), preprocessing_log) {
         Ok(file) => crate::pipeline::logging::set_log_sink(Some(file)),
@@ -75,11 +77,9 @@ pub(super) fn create_run_workspace(
                     )
                 })
                 .unwrap_or_default();
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!("WARNING: could not open run log file: {error}.{kept}")
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("WARNING: could not open run log file: {error}.{kept}"),
             );
         }
     }
@@ -93,6 +93,28 @@ pub(super) fn create_run_workspace(
     );
     crate::pipeline::api_common::reset_write_budget();
     Ok((Some(writer), artifact_dir))
+}
+
+/// Run one review. When it stops without a report, close the record of its
+/// folder: why it stopped, how long it took, its log, and its finished steps.
+pub(super) async fn closing_stopped_run(
+    review: impl std::future::Future<Output = Result<serde_json::Value, String>>,
+) -> Result<serde_json::Value, String> {
+    let start = std::time::Instant::now();
+    let result = Box::pin(review).await;
+    if let Err(error) = &result {
+        if let Some(run_id) = crate::run_scope::current().run_id() {
+            let reason = error.clone();
+            let elapsed = start.elapsed();
+            let closed = crate::run_scope::blocking(move || {
+                crate::runs::close_stopped_run(&run_id, &reason, elapsed)
+            });
+            if let Err(error) = closed.await {
+                eprintln!("The stopped review's record needs attention: {error}");
+            }
+        }
+    }
+    result
 }
 
 /// Open the run's `logs/run.log`, starting it with the preprocessing log.
@@ -281,13 +303,9 @@ pub(super) fn finalize_run(
     }
     let preserved_responses = w.register_unlisted("artifacts/agent-responses", "agent_response");
     if preserved_responses > 0 {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({
-                "line": format!(
-                    "Registered {preserved_responses} preserved agent response(s)"
-                )
-            }),
+        crate::pipeline::logging::emit(
+            app,
+            format!("Registered {preserved_responses} preserved agent response(s)"),
         );
     }
     // Listed apart from accepted files, which an export may share.
@@ -297,31 +315,25 @@ pub(super) fn finalize_run(
     );
     let extra_files = w.register_unlisted("artifacts", "files");
     if extra_files > 0 {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({
-                "line": format!("Registered {extra_files} model-written supporting files")
-            }),
+        crate::pipeline::logging::emit(
+            app,
+            format!("Registered {extra_files} model-written supporting files"),
         );
     }
     match w.compact_page_artifacts() {
         Ok(count) if count > 0 => {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!("Compacted {count} page records into one lazy artifact index")
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("Compacted {count} page records into one lazy artifact index"),
             );
         }
         Ok(_) => {}
         Err(error) => {
             // Keep the ordinary per-page manifest entries as a compatible
             // fallback if an imported or legacy filename is irregular.
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!("WARNING: could not compact page artifact index: {error}")
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("WARNING: could not compact page artifact index: {error}"),
             );
         }
     }
@@ -343,11 +355,9 @@ pub(super) fn enforce_retention(app: &crate::emit::EventBus, keep: usize, max_by
     }
     match crate::runs::purge_runs_with_limits(keep, max_bytes) {
         Ok(n) if n > 0 => {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!("Moved {n} old run(s) to Trash to satisfy history retention limits")
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("Moved {n} old run(s) to Trash to satisfy history retention limits"),
             );
         }
         Ok(_) => {}
@@ -364,14 +374,12 @@ pub(super) fn enforce_retention(app: &crate::emit::EventBus, keep: usize, max_by
 fn empty_expired_trash(app: &crate::emit::EventBus) {
     match crate::runs::empty_expired_trash() {
         Ok(n) if n > 0 => {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({
-                    "line": format!(
-                        "Permanently deleted {n} report(s) that were in Trash for {} days",
-                        crate::runs::TRASH_RETENTION_DAYS
-                    )
-                }),
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "Permanently deleted {n} report(s) that were in Trash for {} days",
+                    crate::runs::TRASH_RETENTION_DAYS
+                ),
             );
         }
         Ok(_) => {}

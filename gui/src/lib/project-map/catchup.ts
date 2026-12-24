@@ -80,11 +80,14 @@ export interface CatchUp {
   title: string;
   groups: CatchUpGroup[];
   items: CatchUpItem[];
+  /** Changes beyond those in `items`. */
+  more: number;
   incoming: {
     upstream: string;
     authors: string[];
     commits: number;
     items: CatchUpItem[];
+    more: number;
   } | null;
   /** Who changed each section, by section id. */
   sections: Record<string, SectionChange>;
@@ -93,6 +96,7 @@ export interface CatchUp {
 }
 
 const YOU = "You";
+/** The most changes listed one by one; the rest are counted. */
 const MAX_ITEMS = 30;
 /** Files that change on every build or run and say nothing on their own. */
 const ROUTINE =
@@ -263,7 +267,7 @@ function exhibitDetail(exhibits: MapExhibit[], read: Reading): string {
     : `${plural(moved.length, "number")} in the text no longer match it.`;
 }
 
-/** The section each changed line of a TeX file belongs to. */
+/** The section each changed line of the paper's file belongs to. */
 function sectionsOf(change: HistoryChange, read: Reading) {
   const extents = (read.map?.extents ?? []).filter(
     (extent) => extent.path === change.path,
@@ -385,15 +389,19 @@ function items(
   );
   const rank = (item: CatchUpItem) =>
     item.section ? (sectionOrder.get(item.section) ?? -1) : 0;
-  return found
-    .sort(
-      (a, b) =>
-        order[a.kind] - order[b.kind] ||
-        rank(a) - rank(b) ||
-        a.path.localeCompare(b.path),
-    )
-    .slice(0, MAX_ITEMS);
+  return found.sort(
+    (a, b) =>
+      order[a.kind] - order[b.kind] ||
+      rank(a) - rank(b) ||
+      a.path.localeCompare(b.path),
+  );
 }
+
+/** The changes shown one by one, and how many are left. */
+const firstItems = (list: CatchUpItem[]) => ({
+  items: list.slice(0, MAX_ITEMS),
+  more: Math.max(0, list.length - MAX_ITEMS),
+});
 
 /** `5 Mechanisms and 05_event_study.R, which writes Figures 2 and 3`. */
 function touched(list: CatchUpItem[], read: Reading): string {
@@ -688,7 +696,7 @@ export function catchUp(input: CatchUpInput): CatchUp {
       upstream: history.upstream,
       authors,
       commits: history.incoming.length,
-      items: waiting,
+      ...firstItems(waiting),
     };
     const what = touched(waiting, read);
     groups.unshift({
@@ -739,7 +747,7 @@ export function catchUp(input: CatchUpInput): CatchUp {
   return {
     title: sinceTitle(since, now),
     groups,
-    items: list,
+    ...firstItems(list),
     incoming,
     sections,
     source: git ? "git" : "folder",
@@ -749,14 +757,15 @@ export function catchUp(input: CatchUpInput): CatchUp {
 
 /** A question for the assistant, drafted from the changes; never sent unasked. */
 export function catchUpPrompt(catchUp: CatchUp): string {
+  const shown = catchUp.items.slice(0, 15);
+  const more = catchUp.items.length + catchUp.more - shown.length;
   const lines = [
     ...catchUp.groups.map((group) => `- ${group.name}: ${group.text}`),
-    ...catchUp.items
-      .slice(0, 15)
-      .map(
-        (item) =>
-          `- ${item.title}${item.lines ? ` (${item.lines})` : ""}${item.detail ? `: ${item.detail}` : ""}`,
-      ),
+    ...shown.map(
+      (item) =>
+        `- ${item.title}${item.lines ? ` (${item.lines})` : ""}${item.detail ? `: ${item.detail}` : ""}`,
+    ),
+    ...(more ? [`- ${plural(more, "more change")}, not listed here`] : []),
   ];
   return `${catchUp.title}, this changed in the project:\n${lines.join("\n")}\n\nSummarize what happened in one paragraph for the paper, citing each file or commit you rely on. Read the diffs before you describe a change, and say what you did not read.`;
 }

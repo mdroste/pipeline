@@ -7,8 +7,10 @@ import {
 } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { currentCompletions } from "@codemirror/autocomplete";
-import { beforeAll, expect, it, vi } from "vitest";
-import { scriptClient } from "../../lib/scriptClient";
+import { useContext } from "react";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { scriptClient, type ScriptResult } from "../../lib/scriptClient";
+import { ScriptContext } from "./scriptContext";
 import SourceEditor from "../file-workspace/SourceEditor";
 import ScriptWorkbench from "./ScriptWorkbench";
 import Figures, { figures } from "./Figures";
@@ -18,6 +20,7 @@ vi.mock("../../lib/scriptClient", () => ({
     status: vi.fn(async () => null),
     submit: vi.fn(),
     stop: vi.fn(),
+    automaticPython: async () => "/conda/bin/python3",
     preview: vi.fn(),
     export: vi.fn(),
   },
@@ -25,6 +28,7 @@ vi.mock("../../lib/scriptClient", () => ({
 vi.mock("../../lib/workbench/executionClient", () => ({
   executionClient: { detectToolchains: async () => ({ tools: [] }) },
 }));
+beforeEach(() => vi.clearAllMocks());
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
@@ -67,6 +71,9 @@ it("reviews the first cell, continues only in the returned session, and resets i
     shiftKey: true,
   });
   expect(scriptClient.submit).not.toHaveBeenCalled();
+  expect(
+    await screen.findByText("Automatic Python 3 (/conda/bin/python3)"),
+  ).toBeInTheDocument();
   fireEvent.click(
     await screen.findByRole("button", { name: "Start session and run" }),
   );
@@ -239,3 +246,69 @@ it("shows the results bar only after a command runs, and Start fresh ends the se
     expect(scriptClient.stop).toHaveBeenCalledWith("ws", "python-b"),
   );
 });
+
+it.each([
+  ["python", "a.py", "x = 1", "Stop"],
+  ["stata", "a.do", "sysuse auto", "Stop session"],
+])(
+  "stops a %s command and shows what is left of its session",
+  async (language, path, code, label) => {
+    const session = {
+      language,
+      id: "live",
+      interpreter: language,
+      busy: true,
+      stopping: false,
+    };
+    let finish: (result: ScriptResult) => void = () => {};
+    vi.mocked(scriptClient.status).mockResolvedValue(null);
+    vi.mocked(scriptClient.submit).mockImplementation(() => {
+      vi.mocked(scriptClient.status).mockResolvedValue(session);
+      return new Promise((done) => {
+        finish = done;
+      });
+    });
+    const kept = language === "python" ? { ...session, busy: false } : null;
+    vi.mocked(scriptClient.stop).mockImplementation(async () => {
+      vi.mocked(scriptClient.status).mockResolvedValue(kept);
+      finish({
+        session: kept,
+        success: false,
+        output: "KeyboardInterrupt",
+        plots: [],
+        truncated: false,
+      });
+    });
+    let canPlay: (() => boolean) | undefined;
+    function Play() {
+      canPlay = useContext(ScriptContext)?.beforeProfile;
+      return null;
+    }
+    render(
+      <ScriptWorkbench
+        workspaceId="ws"
+        paths={[path]}
+        root="/project"
+        showProfile={false}
+        onRun={() => {}}
+      >
+        <Play />
+        <SourceEditor path={`ws/${path}`} scriptPath={path} value={code} />
+      </ScriptWorkbench>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run cell" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Start session and run" }),
+    );
+    const stop = await screen.findByRole("button", { name: label });
+    await waitFor(() => expect(stop).toBeEnabled());
+    expect(canPlay?.()).toBe(false);
+    fireEvent.click(stop);
+    await screen.findByText(
+      kept ? "Python · Variables kept from the last run" : "Session ended",
+    );
+    // A session that waits holds nothing back, so Play goes ahead beside it.
+    expect(canPlay?.()).toBe(true);
+    expect(scriptClient.stop).toHaveBeenCalledTimes(1);
+  },
+);

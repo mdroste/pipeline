@@ -44,6 +44,11 @@ export default function GetStartedHost({
   const [pendingSettings, setPendingSettings] = useState(
     () => !!readGetStarted()?.pendingSettings,
   );
+  // Quitting before the first Next must not end the offer.
+  const [offered] = useState(view === "setup");
+  useEffect(() => {
+    if (offered) saveGetStarted({ offered: true });
+  }, [offered]);
   const setStep = (value: number) => {
     setStepState(value);
     saveGetStarted({ step: value });

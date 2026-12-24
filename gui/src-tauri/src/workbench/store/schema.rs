@@ -230,6 +230,14 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/047_project_folders.sql"),
         "Failed to let projects have several folders",
     ),
+    (
+        include_str!("../migrations/048_file_lock_changes.sql"),
+        "Failed to date assistant file locks",
+    ),
+    (
+        include_str!("../migrations/049_edit_authors.sql"),
+        "Failed to record who made each edit",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

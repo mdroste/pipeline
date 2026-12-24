@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
-import type { RunModelOverrides } from "../lib/reviewModelTypes";
+import type { ModelCatalog, RunModelOverrides } from "../lib/reviewModelTypes";
 import {
   adoptWorkflowModels,
   COMBINE,
@@ -18,6 +18,7 @@ import {
   primaryReview,
   withoutCombiningOverride,
 } from "../lib/reviewTeam";
+import { followsSeed } from "../lib/reviewDraft";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { Icon } from "../ui/icons";
 import ReviewModels from "./review-setup/ReviewModels";
@@ -47,15 +48,10 @@ interface Props {
 }
 
 /** The starting models for `settings`, as the seed compares them. */
-const startingSeed = (settings: Settings) =>
-  JSON.stringify(primaryReview(settings, null));
-
-/** True while `value` is still the untouched copy of Settings in `seed`. */
-function followsSeed(value: RunModelOverrides | null, seed: string | null) {
-  if (!value || seed === null) return false;
-  const { extraction_method: _method, pangram: _pangram, ...models } = value;
-  return JSON.stringify(models) === seed;
-}
+const startingSeed = (
+  settings: Settings,
+  catalogs: Record<string, ModelCatalog>,
+) => JSON.stringify(primaryReview(settings, null, catalogs));
 
 /** New review's Settings card: the workflow, the review's models, and the
  *  limits. The models start as a copy of the ones in Settings. */
@@ -80,6 +76,7 @@ export default function RunModelChoice({
     settings,
     config,
     catalogs,
+    catalogsLoading,
     providers,
     catalogErrors,
     roster,
@@ -88,23 +85,33 @@ export default function RunModelChoice({
     retry,
   } = useReviewModelSetup(value, refreshKey, localLlmActive);
   // An empty choice becomes a copy of the models in Settings. Until the user
-  // edits it, that copy follows what Settings saves. A choice for a step
-  // goes when the workflow no longer has that step.
+  // edits it, that copy follows what Settings saves, and it is copied again
+  // when the model lists say what each model offers. A choice for a step goes
+  // when the workflow no longer has that step.
   useEffect(() => {
     if (!settings || !config) return;
     const next = withoutCombiningOverride(value);
-    const fresh = startingSeed(settings);
+    const fresh = startingSeed(settings, catalogs);
     if (
       needsReviewTeam(next) ||
-      (onSeed && followsSeed(next, seed) && seed !== fresh)
+      (onSeed && !catalogsLoading && followsSeed(next, seed) && seed !== fresh)
     ) {
       onSeed?.(fresh);
-      onChange(primaryReview(settings, next));
+      onChange(primaryReview(settings, next, catalogs));
       return;
     }
     const fitted = fitWorkflow(next!, gridStages(config, next!));
     if (fitted !== value) onChange(fitted);
-  }, [settings, config, value, seed, onChange, onSeed]);
+  }, [
+    settings,
+    config,
+    catalogs,
+    catalogsLoading,
+    value,
+    seed,
+    onChange,
+    onSeed,
+  ]);
   // A workflow of Pipeline checks has no model to choose or connect.
   const modelFree = !!config && !callsModel(config);
   const noModelsConnected =
@@ -161,7 +168,7 @@ export default function RunModelChoice({
       </section>
     );
 
-  const starting = primaryReview(settings, value);
+  const starting = primaryReview(settings, value, catalogs);
   const selection = needsReviewTeam(value)
     ? starting
     : withoutCombiningOverride(value)!;

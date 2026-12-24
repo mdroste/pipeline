@@ -210,7 +210,11 @@ function MoreMenu({
           </MenuItem>
         )}
         <MenuItem onSelect={onRemote}>
-          {remote ? "Change remote…" : "Connect remote…"}
+          {remote
+            ? "Change remote…"
+            : view.status.destinationNeeded
+              ? "Add remote…"
+              : "Connect remote…"}
         </MenuItem>
         {view.canUndoCommit && <MenuSeparator />}
         {view.canUndoCommit && (
@@ -230,6 +234,7 @@ function SyncButton({
   onAct,
   onCancel,
   onConnect,
+  onChoose,
 }: {
   view: RepositoryView;
   running: NetworkKind | null;
@@ -237,6 +242,8 @@ function SyncButton({
   onAct: (action: VersionControlAction) => Promise<boolean>;
   onCancel: () => void;
   onConnect: () => void;
+  /** Opens the choice of where this branch goes. */
+  onChoose: () => void;
 }) {
   const { status } = view;
   if (running)
@@ -246,6 +253,18 @@ function SyncButton({
         <Button onClick={onCancel}>Stop</Button>
       </>
     );
+  // Pipeline never picks one of several remotes: it could be the public one.
+  if (status.destinationNeeded)
+    return (
+      <>
+        {!status.branch && (
+          <span className="vc-checked">Switch to a branch first</span>
+        )}
+        <Button variant="primary" disabled={!status.branch} onClick={onChoose}>
+          Choose destination
+        </Button>
+      </>
+    );
   if (!status.remote)
     return (
       <Button variant="primary" onClick={onConnect}>
@@ -253,35 +272,50 @@ function SyncButton({
       </Button>
     );
   const blocked = busy || view.operation !== null;
+  const why = view.operation
+    ? `Finish the ${view.operation} first`
+    : !status.branch
+      ? "Switch to a branch first"
+      : null;
+  const reason = why && <span className="vc-checked">{why}</span>;
   if (status.upstream === null)
     return (
-      <Button
-        variant="primary"
-        disabled={blocked || !status.head || !status.branch}
-        onClick={() => void onAct({ kind: "push" })}
-      >
-        Publish branch
-      </Button>
+      <>
+        {reason}
+        <Button
+          variant="primary"
+          disabled={blocked || !status.head || !status.branch}
+          onClick={() => void onAct({ kind: "push" })}
+        >
+          Publish branch
+        </Button>
+      </>
     );
   if (status.behind)
     return (
-      <Button
-        variant="primary"
-        disabled={blocked}
-        onClick={() => void onAct({ kind: "pull" })}
-      >
-        Pull {status.behind}
-      </Button>
+      <>
+        {reason}
+        <Button
+          variant="primary"
+          disabled={blocked}
+          onClick={() => void onAct({ kind: "pull" })}
+        >
+          Pull {status.behind}
+        </Button>
+      </>
     );
   if (status.ahead)
     return (
-      <Button
-        variant="primary"
-        disabled={blocked}
-        onClick={() => void onAct({ kind: "push" })}
-      >
-        Push {status.ahead}
-      </Button>
+      <>
+        {reason}
+        <Button
+          variant="primary"
+          disabled={blocked}
+          onClick={() => void onAct({ kind: "push" })}
+        >
+          Push {status.ahead}
+        </Button>
+      </>
     );
   return (
     <Button disabled={busy} onClick={() => void onAct({ kind: "fetch" })}>
@@ -305,7 +339,7 @@ function OperationBanner({
   const conflicts = listed + view.outsideConflicts;
   const abort = async () => {
     const confirmed = await confirmDialog(
-      `Stop this ${view.operation}? Your files return to how they were before it started, including any conflicts you resolved.`,
+      `Stop this ${view.operation}? Your files return to how they were before it started. Conflicts you resolved and changes you staged since then are undone.`,
       {
         title: `Abort ${view.operation}`,
         confirmLabel: "Abort",
@@ -371,6 +405,7 @@ export default function VersionControl({
     [onViewChange],
   );
   const [connecting, setConnecting] = useState(false);
+  const [destinationsOpen, setDestinationsOpen] = useState(false);
   const setMessage = useCallback(
     (next: { summary: string; description: string }) =>
       update({ message: next }),
@@ -558,7 +593,12 @@ export default function VersionControl({
             }
           >
             {remoteSummary(remote)}
+            {status.pushRemote &&
+              `, pushes to ${status.pushRemote.host ? remoteSummary(status.pushRemote) : "another address"}`}
           </span>
+        )}
+        {status.destinationNeeded && (
+          <span className="vc-remote">No destination chosen</span>
         )}
         <span className="flex-1" />
         {remote && status.upstream && !running && (
@@ -578,6 +618,7 @@ export default function VersionControl({
           onAct={act}
           onCancel={() => void versionControlClient.cancel(workspaceId)}
           onConnect={() => setConnecting(true)}
+          onChoose={() => setDestinationsOpen(true)}
         />
         <MoreMenu
           view={state}
@@ -591,10 +632,13 @@ export default function VersionControl({
         <OperationBanner view={state} busy={busy} onAct={act} />
       )}
       <RemoteDestinations
-        key={remote?.name ?? "local"}
+        // Each branch has its own destination, so its form starts over.
+        key={`${branch ?? ""}/${remote?.name ?? "local"}`}
         workspaceId={workspaceId}
         view={state}
         busy={busy}
+        open={destinationsOpen}
+        onOpen={setDestinationsOpen}
         onAct={act}
         onAdd={() => setConnecting(true)}
       />
@@ -655,11 +699,18 @@ export default function VersionControl({
       <Sheet
         open={connecting}
         onClose={() => setConnecting(false)}
-        title={remote ? "Change remote" : "Connect remote"}
+        title={
+          remote
+            ? "Change remote"
+            : status.destinationNeeded
+              ? "Add remote"
+              : "Connect remote"
+        }
         width={420}
       >
         <ConnectRemote
           remote={remote}
+          another={status.destinationNeeded}
           busy={busy}
           onAct={act}
           onDone={() => setConnecting(false)}

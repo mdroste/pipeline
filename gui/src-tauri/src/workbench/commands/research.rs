@@ -40,7 +40,10 @@ pub async fn workbench_get_workspace_config(
 pub async fn workbench_save_workspace_config(
     request: crate::workbench::research::SaveWorkspaceConfigRequest,
 ) -> WorkbenchResult<crate::workbench::research::WorkspaceConfig> {
-    run_store(move |store| crate::workbench::research::save_config(&store, request)).await
+    let saved =
+        run_store(move |store| crate::workbench::research::save_config(&store, request)).await?;
+    crate::workbench::conversation_tools::file_changes::access_saved();
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -139,6 +142,14 @@ pub async fn workbench_save_execution_profile(
     request: crate::workbench::research::SaveExecutionProfileRequest,
 ) -> WorkbenchResult<crate::workbench::research::ExecutionProfile> {
     run_store(move |store| crate::workbench::research::save_execution_profile(&store, request))
+        .await
+}
+
+#[tauri::command]
+pub async fn workbench_delete_execution_profile(
+    request: crate::workbench::research::DeleteExecutionProfileRequest,
+) -> WorkbenchResult<()> {
+    run_store(move |store| crate::workbench::research::delete_execution_profile(&store, request))
         .await
 }
 

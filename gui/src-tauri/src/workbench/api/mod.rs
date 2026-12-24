@@ -124,12 +124,13 @@ impl Turn {
         }
     }
 
-    fn reply_event(&self, round: usize, reply: &wire::Reply) -> NormalizedEvent {
+    /// `cut_off` says the turn had to answer here because it reached a limit.
+    fn reply_event(&self, round: usize, reply: &wire::Reply, cut_off: bool) -> NormalizedEvent {
         self.item_event(
             &format!("assistant-{round}"),
             "agentMessage",
             &reply.text,
-            Some(if reply.truncated {
+            Some(if reply.truncated || cut_off {
                 "incomplete"
             } else if reply.calls.is_empty() {
                 "final_answer"

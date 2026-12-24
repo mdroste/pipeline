@@ -160,3 +160,25 @@ fn a_result_is_read_with_the_messages_around_it() {
         "the asking conversation"
     );
 }
+
+#[test]
+fn accented_capitals_and_scripts_without_spaces_are_found() {
+    let found = |query: &str, text: &str| Words::new(query).find(text).map(|(_, text)| text);
+    for (query, text) in [
+        ("Übergang", "Der Übergang zur Steuer."),
+        ("übergang", "ÜBERGANG zur Steuer"),
+        ("économétrie", "Économétrie appliquée"),
+        ("Μεταρρύθμιση", "Η Μεταρρύθμιση του 2010"),
+        ("聚类标准误", "我们决定按县聚类标准误。"),
+        ("標準誤差", "郡ごとに標準誤差をクラスターした"),
+    ] {
+        assert_eq!(found(query, text).as_deref(), Some(text), "{query}");
+    }
+    // Elsewhere a word still counts only from its start.
+    assert!(found("gang", "Der Übergang").is_none());
+    // Letters that change length in lower case leave the excerpt in place.
+    let text = format!("{}County clusters", "İ".repeat(200));
+    let excerpt = found("clusters", &text).unwrap();
+    assert!(excerpt.ends_with("County clusters"), "{excerpt}");
+    assert!(excerpt.starts_with("… İ"));
+}

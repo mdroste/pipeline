@@ -34,7 +34,9 @@ pub use contracts::{ExecutionRequest, ExecutionSources};
 pub(crate) use parallel::UNIT_STOP_GRACE;
 pub(crate) use paths::step_slug;
 pub use run::{execute_steps, ExecutionResult};
-pub use schedule::{dependents_of, execution_plan, input_processing_label, ExecutionPlanStage};
+pub use schedule::{
+    bookkeeping, dependents_of, execution_plan, input_processing_label, ExecutionPlanStage,
+};
 pub(crate) use units::ITEM_TEXT_KEY;
 
 #[cfg(test)]

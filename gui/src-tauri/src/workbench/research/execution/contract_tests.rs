@@ -1,11 +1,12 @@
 //! Disposable process-boundary and finalization contracts before owner extraction.
 
 use super::{
-    authorize_host_execution, cancel_execution, cancelled_executions, finalize_execution,
-    get_execution, get_execution_profile, prepare_execution, preview_host_execution,
-    save_execution_profile, start_execution, wait_execution, CancelExecutionRequest,
-    ExecutionOutput, PreparedExecution, PreparedOrExisting, RunExecutionRequest,
-    SaveExecutionProfileRequest,
+    authorize_host_execution, authorize_planned_execution, cancel_execution, cancelled_executions,
+    delete_execution_profile, finalize_execution, get_execution, get_execution_profile,
+    list_execution_profiles, prepare_execution, preview_host_execution, preview_planned_execution,
+    save_execution_profile, start_execution, wait_execution, AuthorizePlannedExecutionRequest,
+    CancelExecutionRequest, DeleteExecutionProfileRequest, ExecutionOutput, PlannedInput,
+    PreparedExecution, PreparedOrExisting, RunExecutionRequest, SaveExecutionProfileRequest,
 };
 use crate::workbench::store::{CreateWorkspaceRequest, Store};
 use serde_json::{json, Value};
@@ -550,4 +551,179 @@ fn preview_is_scoped_to_the_run_and_uses_only_verified_saved_bytes() {
         .unwrap();
     fs::write(file, b"corrupt").unwrap();
     assert!(read(&f.workspace_id, id).is_err());
+}
+
+#[test]
+fn a_planned_run_shows_a_missing_input_and_waits_for_it_before_approval() {
+    let f = fixture();
+    fs::write(f.root.join("table.sh"), "true").unwrap();
+    let profile = save_execution_profile(
+        &f.store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: f.workspace_id.clone(),
+            name: "Table".into(),
+            adapter: "command".into(),
+            argv: vec!["/bin/sh".into(), "table.sh".into()],
+            cwd: f.root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec!["table.sh".into(), "clean.dta".into()],
+            timeout_seconds: 30,
+            outputs: vec![],
+            expected_revision: None,
+            operation_id: "save-table".into(),
+        },
+    )
+    .unwrap();
+    assert!(preview_host_execution(&f.store, &profile.id).is_err());
+    let other = ["other.dta".to_string()];
+    assert!(preview_planned_execution(&f.store, &profile.id, &other).is_err());
+    let written = ["clean.dta".to_string()];
+    let planned = preview_planned_execution(&f.store, &profile.id, &written).unwrap();
+    assert!(!planned.authorized);
+    assert_eq!(planned.inputs["files"][1]["missing"], true);
+    assert!(authorize_host_execution(&f.store, &profile.id, &planned.fingerprint).is_err());
+    fs::write(f.root.join("clean.dta"), "rows").unwrap();
+    let ready = preview_host_execution(&f.store, &profile.id).unwrap();
+    assert_ne!(ready.fingerprint, planned.fingerprint);
+    assert_eq!(ready.launch, planned.launch);
+}
+
+#[test]
+fn a_plan_authorizes_only_the_input_changes_its_own_runs_made() {
+    let f = fixture();
+    fs::write(f.root.join("table.sh"), "true").unwrap();
+    for file in ["clean.dta", "code.dta", "other.dta"] {
+        fs::write(f.root.join(file), "old").unwrap();
+    }
+    let request =
+        |outputs: &[&str], revision: Option<i64>, operation: &str| SaveExecutionProfileRequest {
+            profile_id: revision.map(|_| "execprofile_table".into()),
+            workspace_id: f.workspace_id.clone(),
+            name: "Table".into(),
+            adapter: "command".into(),
+            argv: vec!["/bin/sh".into(), "table.sh".into()],
+            cwd: f.root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: ["table.sh", "clean.dta", "code.dta", "other.dta"]
+                .map(String::from)
+                .into(),
+            timeout_seconds: 30,
+            outputs: outputs.iter().map(|path| (*path).into()).collect(),
+            expected_revision: revision,
+            operation_id: operation.into(),
+        };
+    let profile = save_execution_profile(&f.store, request(&[], Some(0), "save-table")).unwrap();
+    let written = ["clean.dta".to_string(), "code.dta".to_string()];
+    let reviewed = preview_planned_execution(&f.store, &profile.id, &written).unwrap();
+    // The plan's first run lists one of the two files it writes.
+    let first = prepare(&f, "true", &["clean.dta"]);
+    let run = first.execution_id.clone();
+    f.store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE research_executions SET started_at=?1 WHERE id=?2",
+            [&chrono::Utc::now().to_rfc3339(), &run],
+        )
+        .unwrap();
+    for file in ["clean.dta", "code.dta"] {
+        fs::write(f.root.join(file), "new").unwrap();
+    }
+    let authorize = |runs: &[&str]| {
+        let written_first = written
+            .iter()
+            .map(|path| PlannedInput {
+                path: path.clone(),
+                written_by: runs.iter().map(|run| (*run).into()).collect(),
+            })
+            .collect();
+        authorize_planned_execution(
+            &f.store,
+            AuthorizePlannedExecutionRequest {
+                profile_id: profile.id.clone(),
+                fingerprint: reviewed.fingerprint.clone(),
+                inputs: reviewed.inputs.clone(),
+                written_first,
+            },
+        )
+    };
+    // It has not finished, so nothing says who changed the files.
+    assert!(authorize(&[&run]).is_err());
+    finalize_execution(&f.store, first, completed_output()).unwrap();
+    assert!(authorize(&[]).is_err());
+    let authorized = authorize(&[&run]).unwrap();
+    assert!(authorized.authorized);
+    assert_ne!(authorized.fingerprint, reviewed.fingerprint);
+    assert!(
+        preview_host_execution(&f.store, &profile.id)
+            .unwrap()
+            .authorized
+    );
+
+    // The same name with content the run did not write.
+    fs::write(f.root.join("clean.dta"), "edited").unwrap();
+    assert!(authorize(&[&run]).is_err());
+    fs::write(f.root.join("clean.dta"), "new").unwrap();
+    authorize(&[&run]).unwrap();
+    // A file only its code names, changed after it ended.
+    let code = f.root.join("code.dta");
+    let written_at = fs::metadata(&code).unwrap().modified().unwrap();
+    let modify = |at| {
+        let file = fs::File::options().write(true).open(&code).unwrap();
+        file.set_modified(at).unwrap();
+    };
+    modify(written_at + std::time::Duration::from_secs(60));
+    assert!(authorize(&[&run]).is_err());
+    modify(written_at);
+    // An input no step writes, then the script.
+    for (file, text, restored) in [
+        ("other.dta", "edited", "old"),
+        ("table.sh", "false", "true"),
+    ] {
+        fs::write(f.root.join(file), text).unwrap();
+        assert!(authorize(&[&run]).is_err(), "{file}");
+        fs::write(f.root.join(file), restored).unwrap();
+        authorize(&[&run]).unwrap();
+    }
+    save_execution_profile(&f.store, request(&["new.tex"], Some(1), "save-again")).unwrap();
+    assert!(authorize(&[&run]).is_err());
+}
+
+#[test]
+fn deleting_a_profile_keeps_its_runs_and_waits_for_one_that_is_active() {
+    let f = fixture();
+    let prepared = prepare(&f, "true", &[]);
+    let run = prepared.execution_id.clone();
+    let id = list_execution_profiles(&f.store, &f.workspace_id).unwrap()[0]
+        .id
+        .clone();
+    let delete = |operation: &str| {
+        delete_execution_profile(
+            &f.store,
+            DeleteExecutionProfileRequest {
+                workspace_id: f.workspace_id.clone(),
+                profile_id: id.clone(),
+                operation_id: operation.into(),
+            },
+        )
+    };
+    assert!(delete("delete-active").is_err());
+    finalize_execution(&f.store, prepared, completed_output()).unwrap();
+    delete("delete-profile").unwrap();
+    assert!(list_execution_profiles(&f.store, &f.workspace_id)
+        .unwrap()
+        .is_empty());
+    let kept = get_execution(&f.store, &run).unwrap();
+    assert_eq!(kept.profile_id, None);
+    assert_eq!(kept.command, ["/bin/sh", "-c", "true"]);
+    let approvals: i64 = f
+        .store
+        .connection()
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM execution_authorizations", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(approvals, 0);
 }

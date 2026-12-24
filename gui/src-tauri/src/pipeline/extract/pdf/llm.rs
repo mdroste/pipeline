@@ -223,12 +223,14 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
         None,
     )
     .await??;
-    let mut effort = settings
-        .model_effort(&settings.preferred_provider)
-        .to_string();
-    if !resolution.supported_efforts.is_empty() && !resolution.supported_efforts.contains(&effort) {
-        effort.clear();
-    }
+    let effort = crate::pipeline::call::thinking_for(
+        &request.app,
+        &request.log_label,
+        &resolution,
+        settings
+            .model_effort(&settings.preferred_provider)
+            .to_string(),
+    );
     request.agent = Some(provider.clone());
     request.command_model = resolution.command_model.clone();
     request.display_model = Some(resolution.resolved_model.clone());

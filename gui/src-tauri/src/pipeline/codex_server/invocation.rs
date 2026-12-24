@@ -20,6 +20,7 @@ use super::connection::{connect, Connection};
 use super::shared;
 use super::threads::{fork_thread, start_thread, with_tool_guidance};
 use super::tools::HostTools;
+use crate::agent_runtime::codex::chatgpt;
 use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
 use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
@@ -83,8 +84,10 @@ async fn run(
     roots: &[&str],
     overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
+    let account = chatgpt::connect().await?;
+    let (connection, _held) = account.connect_when_free(connect()).await?;
     run_connected(
-        connect().await?,
+        connection,
         app,
         prompt,
         allowed_tools,

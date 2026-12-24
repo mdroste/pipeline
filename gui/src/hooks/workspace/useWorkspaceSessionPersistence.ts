@@ -94,14 +94,17 @@ export function useWorkspaceSessionPersistence({
   );
 
   const editDraft = (text: string) => {
-    draftEditRevision.current += 1;
+    // A message box left meanwhile can still finish an edit, which must not
+    // reach the conversation now on screen.
+    const here = sessionRef.current === sessionId;
+    if (here) draftEditRevision.current += 1;
     if (sessionId)
       try {
         localStorage.setItem(`pipeline.pendingDraft.${sessionId}`, text);
       } catch {
         /* Server debounce remains available. */
       }
-    setDraft(text);
+    if (here) setDraft(text);
   };
   useEffect(
     () => () => {

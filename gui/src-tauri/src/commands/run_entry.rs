@@ -374,7 +374,10 @@ pub async fn run_headless_batch_item(
         None => prepare_headless_run(&options).await?,
     };
     require_snapshot_dependencies(&dependencies)?;
-    let guard = acquire_run_slot()?;
+    let guard = match batch {
+        Some(_) => crate::run_scope::scoped(run.scope().clone(), wait_for_run_slot(&bus)).await?,
+        None => acquire_run_slot()?,
+    };
     PipelineTask::spawn(
         run.scope().clone(),
         guard,

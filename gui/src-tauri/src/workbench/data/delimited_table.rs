@@ -193,6 +193,31 @@ enum Stop {
     ScanLimit,
 }
 
+/// How much of a file is read to find its separator.
+const HEADER_BYTES: u64 = 64 * 1024;
+
+/// What separates the columns of a file that starts with `start`: tabs in a
+/// `.tsv`, and otherwise commas, unless the header has none and has semicolons
+/// or tabs. Excel saves a CSV with semicolons where the comma marks decimals.
+pub(super) fn separator(extension: &str, start: &[u8]) -> u8 {
+    if extension == "tsv" {
+        return b'\t';
+    }
+    let mut quoted = false;
+    let mut found = b',';
+    let start = start.strip_prefix(BOM).unwrap_or(start);
+    for &byte in start {
+        match byte {
+            b'"' => quoted = !quoted,
+            b'\n' | b'\r' if !quoted => break,
+            b',' if !quoted => return b',',
+            b';' | b'\t' if !quoted && found == b',' => found = byte,
+            _ => {}
+        }
+    }
+    found
+}
+
 /// The first page, or the page that `resume` points to, with `start` numbering
 /// its rows. Only a resumed page has no `columns`: the first page has them.
 pub fn delimited_table(
@@ -208,9 +233,16 @@ pub fn delimited_table(
         return Err(error);
     }
     let offset = resume.map_or(0, |resume| resume.offset);
+    let mut header = Vec::new();
+    reader.seek(SeekFrom::Start(0)).map_err(super::err)?;
+    reader
+        .by_ref()
+        .take(HEADER_BYTES)
+        .read_to_end(&mut header)
+        .map_err(super::err)?;
     reader.seek(SeekFrom::Start(offset)).map_err(super::err)?;
     let mut scanner = Scanner {
-        separator: if extension == "tsv" { b'\t' } else { b',' },
+        separator: separator(extension, &header),
         ..Scanner::default()
     };
     let mut page = Page {
@@ -462,6 +494,21 @@ mod tests {
         let table = read(b"a\tb\n1,5\t\"x\ty\"\n", "tsv");
         assert_eq!(table.columns, ["a", "b"]);
         assert_eq!(cells(&table), [["1,5", "x\ty"]]);
+    }
+
+    #[test]
+    fn a_csv_with_semicolons_or_tabs_is_split_on_them() {
+        let table = read(b"\"a,1\";b\n1,5;2,5\n", "csv");
+        assert_eq!(table.columns, ["a,1", "b"]);
+        assert_eq!(cells(&table), [["1,5", "2,5"]]);
+        assert_eq!(read(b"a\tb\n1\t2\n", "csv").columns, ["a", "b"]);
+        // A comma in the header settles it.
+        assert_eq!(read(b"a,b;c\n1,2\n", "csv").columns, ["a", "b;c"]);
+        // Later pages are split like the first.
+        let long = "x".repeat(MAX_SCAN_BYTES as usize - 64);
+        let bytes = format!("id;value\n1;{long}\n2;b\n3;{long}\n4;d\n").into_bytes();
+        let first = read(&bytes, "csv");
+        assert_eq!(resume(&bytes, &first).rows[1][1].as_deref(), Some("d"));
     }
 
     #[test]

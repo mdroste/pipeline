@@ -204,7 +204,7 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
         })?;
     if calls_this_turn >= 64 {
         return Err(WorkbenchError::invalid(
-            "This turn exhausted its 64-call Workspace tool budget",
+            "This message has used all 64 paper and project record requests it may make. Work with what you have, and say what you did and what remains, so the researcher can ask you to continue.",
         ));
     }
     let receipt_id = new_id("tool")?;
@@ -383,43 +383,6 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                     WorkbenchError::storage("Failed to encode note proposal", error)
                 })?)
             }
-            "workbench_claim_propose" => {
-                let claim = propose_claim(
-                    store,
-                    ProposeClaimRequest {
-                        workspace_id: workspace_id.clone(),
-                        paper_id: None,
-                        claim: required_argument(&arguments, "claim")?.to_string(),
-                        kind: required_argument(&arguments, "kind")?.to_string(),
-                        origin: format!("model:{session_id}:{turn_id}"),
-                        operation_id: format!("tool-claim-{receipt_id}"),
-                    },
-                    true,
-                )?;
-                Ok(serde_json::to_value(claim).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode claim proposal", error)
-                })?)
-            }
-            "workbench_evidence_propose" => {
-                let evidence = propose_evidence(
-                    store,
-                    ProposeEvidenceRequest {
-                        workspace_id: workspace_id.clone(),
-                        claim_version_id: required_argument(&arguments, "claimVersionId")?
-                            .to_string(),
-                        target_type: required_argument(&arguments, "targetType")?.to_string(),
-                        target_id: required_argument(&arguments, "targetId")?.to_string(),
-                        locator: arguments.get("locator").cloned(),
-                        relation: required_argument(&arguments, "relation")?.to_string(),
-                        assessor: format!("model:{session_id}:{turn_id}"),
-                        operation_id: format!("tool-evidence-{receipt_id}"),
-                    },
-                    true,
-                )?;
-                Ok(serde_json::to_value(evidence).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode evidence proposal", error)
-                })?)
-            }
             "workbench_source_propose" => {
                 let title = required_argument(&arguments, "title")?;
                 let body = format!(
@@ -467,18 +430,19 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                 }
             }
             "workbench_research_run" => {
-                if !crate::workbench::project::agent_locks::list(store, &workspace_id)?.is_empty() {
-                    return Err(WorkbenchError::invalid("This project has locked files. Only the researcher can launch a host execution profile."));
+                // A command can reach every folder of the project.
+                for folder in store.project_folders(&workspace_id)? {
+                    if !crate::workbench::project::agent_locks::list(store, &folder.id)?.is_empty()
+                    {
+                        return Err(WorkbenchError::invalid("This project has locked files. Only the researcher can run its commands."));
+                    }
                 }
-                let profile_id = required_argument(&arguments, "profileId")?.to_string();
-                let profile = execution::get_execution_profile(store, &profile_id)?;
-                if profile.workspace_id != workspace_id
-                    || profile.test_status.as_deref() != Some("passed")
-                {
-                    return Err(WorkbenchError::invalid(
-                        "The execution profile is not tested and enabled in this workspace",
-                    ));
-                }
+                let profile_id = execution::tested_command(
+                    store,
+                    &workspace_id,
+                    required_argument(&arguments, "command")?,
+                )?
+                .id;
                 // The queue checks again once the job's receipt exists; this
                 // only skips hashing inputs for a turn that already stopped.
                 if execution::turn_stopped(thread_id, turn_id) {
@@ -497,7 +461,13 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
                     },
                     "turn",
                     Some((&binding_id, turn_id, call_id)),
-                )?;
+                )
+                .map_err(|mut error| {
+                    if error.message == execution::NOT_APPROVED {
+                        error.message = "This command did not run: the command, its script or one of its input files changed since the researcher approved it. Ask the researcher to approve it in Project settings, on the Commands tab, and then run it again.".into();
+                    }
+                    error
+                })?;
                 execution::tool_summary(&execution)
             }
             _ => Err(WorkbenchError::invalid("Unknown dynamic research tool")),

@@ -23,6 +23,12 @@ pub(super) fn extract_pdf_native(
              Technical findings should be verified against the original PDF."
             .to_string()];
         quality_notes.extend(scan_math_quality(&text));
+        if crate::pipeline::analyzers::prose::layout::has_columns(&text) {
+            quality_notes.push(format!(
+                "{} Read it with the Full Parser.",
+                crate::pipeline::analyzers::prose::layout::COLUMNS
+            ));
+        }
         return Ok(ExtractionResult {
             text,
             method: "pdftotext".to_string(),
@@ -163,8 +169,8 @@ pub(super) fn find_docx_in_dir(dir: &Path) -> Option<PathBuf> {
 }
 
 pub(super) fn extract_docx(path: &Path) -> Result<ExtractionResult, String> {
-    let text = crate::document_bundle::extract_docx_text(path)?;
-    let hash = content_hash(text.as_bytes());
+    let (text, identity) = crate::document_bundle::docx_text_and_identity(path)?;
+    let hash = content_hash(identity.as_bytes());
     Ok(ExtractionResult {
         text,
         method: "docx".to_string(),

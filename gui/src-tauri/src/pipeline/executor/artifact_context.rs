@@ -569,13 +569,11 @@ pub(super) fn prepare_selected_shared_context(
         return None;
     }
     let degrade = |error: &str| {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({
-                "line": format!(
-                    "WARNING: shared input context unavailable ({error}); running without context reuse"
-                )
-            }),
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "WARNING: shared input context unavailable ({error}); running without context reuse"
+            ),
         );
         None
     };

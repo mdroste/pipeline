@@ -73,6 +73,10 @@ describe("ChatGPT account state", () => {
     expect(
       chatgptConnectionState(account("chatgpt", { error: "Codex stopped" })),
     ).toBe("problem");
+    // A sign-in that failed leaves the account in use as it was.
+    expect(
+      chatgptConnectionState(account("chatgpt", { signInError: "Declined" })),
+    ).toBe("connected");
     expect(chatgptConnectionState(account("chatgpt"), "codex not found")).toBe(
       "problem",
     );

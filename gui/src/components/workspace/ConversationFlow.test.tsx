@@ -157,12 +157,12 @@ it("keeps Retry to the newest response and the report link to unknown causes", (
     view({
       snapshot: snapshot(
         [
-          turn({ id: "new", state: "completed" }),
           turn({
             id: "old",
             state: "failed",
             error: "Context window exceeded",
           }),
+          turn({ id: "new", state: "completed" }),
         ],
         [first, second],
       ),
@@ -248,35 +248,39 @@ it("announces when a reply starts and ends, with the start of what it says", asy
   }
 });
 
-it("queues the draft on Enter while a response runs and sends it when the response completes", async () => {
-  const queued = {
-    id: "f1",
-    position: 1,
-    revision: 1,
-    request: { text: "Then cluster by state" },
-    state: "queued",
-    fingerprint: "hash",
-    result: null,
-  };
-  queue.mockImplementation(
-    async (_session: string, action: { action: string }) =>
-      action.action === "enqueue"
-        ? [queued]
-        : action.action === "run"
-          ? []
-          : [],
-  );
+/** A waiting message as the host lists it. */
+const waiting = (over: Record<string, unknown> = {}) => ({
+  id: "f1",
+  position: 1,
+  revision: 1,
+  request: { text: "Then cluster by state" },
+  state: "queued",
+  fingerprint: "hash",
+  result: null,
+  submissionId: "followup-1",
+  automatic: false,
+  held: false,
+  ...over,
+});
+const queueOptions = () => ({
+  model: "",
+  effort: "",
+  revision: 0,
+  onRefresh: vi.fn().mockResolvedValue(undefined),
+  onError: vi.fn(),
+});
+
+it("queues the draft on Enter and leaves sending it to the host", async () => {
+  let rows: unknown[] = [];
+  queue.mockImplementation(async (_s: string, action: { action: string }) => {
+    if (action.action === "enqueue") rows = [waiting({ automatic: true })];
+    return rows;
+  });
   const onDraft = vi.fn();
-  const options = {
-    model: "",
-    effort: "",
-    onDispatch: vi.fn(),
-    onRefresh: vi.fn().mockResolvedValue(undefined),
-    onError: vi.fn(),
-  };
-  const running = turn({ state: "inProgress", terminalAt: null });
+  const options = queueOptions();
+  const first = item("q1", "userMessage", "First", "t1");
   const props = {
-    snapshot: snapshot([running]),
+    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
     active: true,
     disabled: true,
     canEditDraft: true,
@@ -297,20 +301,66 @@ it("queues the draft on Enter while a response runs and sends it when the respon
     expect.objectContaining({
       action: "enqueue",
       text: "Then cluster by state",
+      whenDone: true,
     }),
   );
   const list = screen.getByRole("list", { name: "Queued messages" });
   expect(list).toHaveTextContent("Queued, sends when ChatGPT finishes");
-  // The response completes: the queued message goes out once, by itself.
+
+  // The host sent it. It stays in view until the transcript has it.
+  rows = [waiting({ state: "running" })];
+  const next = turn({
+    id: "t2",
+    clientSubmissionId: "followup-1",
+    state: "inProgress",
+    terminalAt: null,
+  });
+  const sending = {
+    ...props,
+    draft: "",
+    snapshot: snapshot([turn(), next], [first]),
+    queue: { ...options, revision: 1 },
+  };
+  page.rerender(view(sending));
+  expect(await screen.findByText("Sent to ChatGPT")).toBeVisible();
+  const asked = item("q2", "userMessage", "Then cluster by state", "t2");
+  page.rerender(
+    view({ ...sending, snapshot: snapshot([turn(), next], [first, asked]) }),
+  );
+  expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull();
+  // The page never sends one by itself, so nothing goes out twice.
+  expect(queue).not.toHaveBeenCalledWith(
+    "s",
+    expect.objectContaining({ action: "run" }),
+  );
+});
+
+it("holds a queued message when the response is stopped", async () => {
+  queue.mockResolvedValue([waiting({ automatic: true })]);
+  const options = queueOptions();
+  const props = {
+    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
+    active: true,
+    disabled: true,
+    canEditDraft: true,
+    queue: options,
+  };
+  const page = render(view(props));
+  await screen.findByText("Queued, sends when ChatGPT finishes");
+  queue.mockResolvedValue([waiting({ held: true })]);
   page.rerender(
     view({
       ...props,
       active: false,
       disabled: false,
-      draft: "",
-      snapshot: snapshot([turn()]),
+      snapshot: snapshot([turn({ state: "interrupted" })]),
+      queue: { ...options, revision: 1 },
     }),
   );
+  expect(
+    await screen.findByText("Queued. Not sent because the response stopped."),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
   await waitFor(() =>
     expect(queue).toHaveBeenCalledWith("s", {
       action: "run",
@@ -318,65 +368,150 @@ it("queues the draft on Enter while a response runs and sends it when the respon
       fingerprint: "hash",
     }),
   );
-  expect(options.onDispatch).toHaveBeenCalledWith(true);
   await waitFor(() => expect(options.onRefresh).toHaveBeenCalled());
 });
 
-it("holds a queued message when the response is stopped", async () => {
-  const queued = {
-    id: "f1",
-    position: 1,
-    revision: 1,
-    request: { text: "Next" },
-    state: "queued",
-    fingerprint: "hash",
+it("shows waiting messages whenever their conversation opens, with why one was refused", async () => {
+  queue.mockImplementation(async (session: string) =>
+    session === "s"
+      ? [
+          waiting({
+            result: {
+              lastAttempt: {
+                notSent: true,
+                error: { message: "The folder Code isn't set up here." },
+              },
+            },
+          }),
+        ]
+      : [],
+  );
+  const props = { snapshot: snapshot([turn()]), queue: queueOptions() };
+  const page = render(view(props));
+  expect(
+    await screen.findByText(
+      "Queued. Not sent: The folder Code isn't set up here.",
+    ),
+  ).toBeVisible();
+  const other = {
+    ...snapshot([turn()]),
+    session: { id: "other", workspaceId: null, overrides: {} },
+  } as unknown as ConversationSnapshot;
+  page.rerender(view({ ...props, snapshot: other }));
+  await waitFor(() =>
+    expect(screen.queryByRole("list", { name: "Queued messages" })).toBeNull(),
+  );
+  page.rerender(view(props));
+  expect(
+    await screen.findByRole("list", { name: "Queued messages" }),
+  ).toHaveTextContent("Then cluster by state");
+});
+
+it("offers no Stop and no Dismiss while the host sends a waiting message", async () => {
+  const waiting = {
+    id: "q",
+    revision: 2,
+    state: "dispatching",
+    automatic: true,
+    held: false,
+    request: { text: "Then cluster" },
     result: null,
   };
-  queue.mockImplementation(async (_s: string, action: { action: string }) =>
-    action.action === "list" ? [] : [queued],
-  );
-  const options = {
-    model: "",
-    effort: "",
-    onDispatch: vi.fn(),
-    onRefresh: vi.fn(),
-    onError: vi.fn(),
-  };
+  queue.mockResolvedValue([waiting]);
+  const onStop = vi.fn();
   const props = {
-    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
-    active: true,
-    disabled: true,
-    canEditDraft: true,
-    draft: "Next",
-    queue: options,
+    onStop,
+    snapshot: snapshot([turn()]),
+    queue: { model: "", effort: "", onRefresh: vi.fn(), onError: vi.fn() },
   };
-  const page = render(view(props));
-  fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), {
-    key: "Enter",
-  });
-  await screen.findByRole("list", { name: "Queued messages" });
-  page.rerender(
-    view({
-      ...props,
-      active: false,
-      disabled: false,
-      snapshot: snapshot([turn({ state: "interrupted" })]),
+  // The claim is a moment ahead of the turn, so nothing looks busy yet.
+  const { rerender } = render(view(props));
+  expect(await screen.findByText("Sending…")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  rerender(view({ ...props, active: true, starting: true }));
+  expect(screen.getByRole("button", { name: "Sending…" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Stop response" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+  expect(onStop).not.toHaveBeenCalled();
+});
+
+it("keeps what is typed while a message is being queued", async () => {
+  let saved!: (rows: unknown) => void;
+  queue.mockImplementation((_session: string, action: { action: string }) =>
+    action.action === "enqueue"
+      ? new Promise((resolve) => (saved = resolve))
+      : Promise.resolve([]),
+  );
+  const onDraft = vi.fn();
+  const props = {
+    onDraft,
+    active: true,
+    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
+    queue: { model: "", effort: "", onRefresh: vi.fn(), onError: vi.fn() },
+  };
+  const { rerender } = render(view({ ...props, draft: "Cluster by state" }));
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  await waitFor(() => expect(saved).toBeDefined());
+  rerender(view({ ...props, draft: "Cluster by state and by year" }));
+  await act(async () =>
+    saved([
+      { id: "q", revision: 1, state: "queued", request: { text: "Cluster" } },
+    ]),
+  );
+  expect(onDraft).toHaveBeenCalledExactlyOnceWith("and by year");
+});
+
+it("lets a message whose sending was cut off be dismissed", async () => {
+  queue.mockImplementation(async (_s: string, action: { action: string }) =>
+    action.action === "reconcile"
+      ? [waiting({ state: "attention", revision: 2 })]
+      : action.action === "control"
+        ? []
+        : [waiting({ state: "dispatching" })],
+  );
+  render(view({ snapshot: snapshot([turn()]), queue: queueOptions() }));
+  await screen.findByText(
+    "Not confirmed. Check the conversation before sending it again.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await waitFor(() =>
+    expect(queue).toHaveBeenCalledWith("s", {
+      action: "control",
+      id: "f1",
+      revision: 2,
+      control: "dismiss",
     }),
   );
-  expect(
-    await screen.findByText("Queued. Not sent because the response stopped."),
-  ).toBeVisible();
-  expect(queue).not.toHaveBeenCalledWith(
-    "s",
-    expect.objectContaining({ action: "run" }),
+});
+
+it("offers Retry on the newest failed response of a longer conversation", () => {
+  const onRetry = vi.fn();
+  const items = [
+    item("q1", "userMessage", "First", "t1"),
+    item("a1", "agentMessage", "Answer", "t1"),
+    item("q2", "userMessage", "Rerun table 2", "t2"),
+  ];
+  render(
+    view({
+      snapshot: snapshot(
+        [
+          turn(),
+          turn({
+            id: "t2",
+            state: "failed",
+            createdAt: "2026-12-18T10:01:00Z",
+            error: { message: "You've hit your usage limit." },
+          }),
+        ],
+        items,
+      ),
+      renderedItems: items,
+      onRetry,
+    }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Send now" }));
-  await waitFor(() =>
-    expect(queue).toHaveBeenCalledWith(
-      "s",
-      expect.objectContaining({ action: "run", id: "f1" }),
-    ),
-  );
+  const row = screen.getByRole("group", { name: "Response failed" });
+  fireEvent.click(within(row).getByRole("button", { name: "Retry" }));
+  expect(onRetry).toHaveBeenCalledWith("Rerun table 2");
 });
 
 it("adds a queued message to the running response, where the connection can take one", async () => {
@@ -397,7 +532,6 @@ it("adds a queued message to the running response, where the connection can take
   const options = {
     model: "",
     effort: "",
-    onDispatch: vi.fn(),
     onRefresh: vi.fn(),
     onError: vi.fn(),
   };
@@ -422,7 +556,6 @@ it("adds a queued message to the running response, where the connection can take
     fingerprint: "hash",
   });
   // It joined the response: nothing starts, now or when the response ends.
-  expect(options.onDispatch).not.toHaveBeenCalled();
   page.rerender(
     view({
       ...running,
@@ -467,7 +600,6 @@ it("keeps an added message in the queue when the response had already ended", as
         joinable: true,
         model: "",
         effort: "",
-        onDispatch: vi.fn(),
         onRefresh: vi.fn(),
         onError,
       },
@@ -588,28 +720,17 @@ it("names the streaming answer by family and model, as the saved one will be", (
   expect(live).toHaveTextContent("Claude· Opus");
 });
 
-it("reads the message queue only once a response runs", () => {
-  const options = {
-    model: "",
-    effort: "",
-    onDispatch: vi.fn(),
-    onRefresh: vi.fn(),
-    onError: vi.fn(),
-  };
-  const page = render(view({ snapshot: snapshot(), queue: options }));
-  expect(queue).not.toHaveBeenCalled();
-  page.rerender(
-    view({
-      snapshot: snapshot(),
-      queue: options,
-      active: true,
-      disabled: true,
-    }),
-  );
-  return waitFor(() =>
-    expect(queue).toHaveBeenCalledWith("s", {
-      action: "list",
-      historyOffset: 0,
-    }),
-  );
+it("says what to do with a pasted picture, and lets text through", () => {
+  render(view({ snapshot: snapshot(), canEditDraft: true }));
+  const field = screen.getByRole("textbox", { name: "Message" });
+  const files = [new File(["x"], "image.png", { type: "image/png" })];
+  // A table copied from a spreadsheet carries a picture of itself.
+  fireEvent.paste(field, {
+    clipboardData: { files, getData: () => "a\tb" },
+  });
+  expect(screen.queryByText(/Pictures can't be pasted/)).toBeNull();
+  fireEvent.paste(field, { clipboardData: { files, getData: () => "" } });
+  expect(screen.getByText(/Pictures can't be pasted/)).toBeVisible();
+  fireEvent.change(field, { target: { value: "Look at figure 2" } });
+  expect(screen.queryByText(/Pictures can't be pasted/)).toBeNull();
 });

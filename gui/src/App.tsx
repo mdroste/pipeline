@@ -88,6 +88,7 @@ function AppShell() {
     appearance,
     projects,
     reviewView,
+    currentWork,
     closePipeline,
     openActivityReview,
   } = useAppController();
@@ -117,6 +118,7 @@ function AppShell() {
     newAutomation,
     taskEntryRequest,
     setTasksDirty,
+    setDashboardDirty,
     setWorkflowDirty,
     openPaddleInstallSettings,
     helpInitialSection,
@@ -184,6 +186,7 @@ function AppShell() {
     handleWorkspaceReviewHandoff,
     openRun,
     rerunReview,
+    setUpAgain,
   } = reviewLaunch;
   const {
     tasksAttention,
@@ -252,6 +255,16 @@ function AppShell() {
     )
       setReturnSection(null);
   }, [page, route]);
+  // A review's address in the queue ends when Pipeline quits; its saved run
+  // is what a restart can reopen.
+  const shownRunId =
+    page === "main"
+      ? (selectedRun?.runId ?? (state.kind === "done" ? state.runId : null))
+      : null;
+  useEffect(() => {
+    if (shownRunId)
+      router.rememberForRestart({ page: "history", runId: shownRunId });
+  }, [shownRunId, route]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchKind, setSearchKind] = useState("All types");
   useEffect(
@@ -462,11 +475,12 @@ function AppShell() {
       {/* Invisible window-wide drag strip along the very top edge (macOS).
           Only 6px tall, so it clears the controls in top bars and banners;
           those bars' backgrounds drag the window as well ("deep" regions,
-          where buttons and other controls still take their own clicks). */}
+          where buttons and other controls still take their own clicks). It
+          lies over dialogs, which cover those bars. */}
       {isMac && (
         <div
           data-tauri-drag-region
-          className="fixed inset-x-0 top-0 z-30 h-1.5"
+          className="fixed inset-x-0 top-0 z-ui-window h-1.5"
         />
       )}
       {isWindows && <WindowControls />}
@@ -549,21 +563,9 @@ function AppShell() {
             onDismissCloseProtection={() =>
               setCloseProtectionUnavailable(false)
             }
-            confirmRestart={() => {
-              const unsaved = navigation.unsavedRef.current;
-              return confirmUpdateRestart(
-                {
-                  unsavedChanges:
-                    unsaved.workflowDirty ||
-                    unsaved.settingsDirty ||
-                    unsaved.projectsDirty ||
-                    unsaved.tasksDirty,
-                  reviews: isRunning,
-                  conversations: workspaceActive,
-                },
-                confirmDialog,
-              );
-            }}
+            confirmRestart={() =>
+              confirmUpdateRestart(currentWork(), confirmDialog)
+            }
             // The Workspace page shows its own notice and the approval itself.
             waitingConversation={
               page !== "workspace" && workspaceAttention
@@ -581,6 +583,8 @@ function AppShell() {
                 : void openWorkspace("chat")
             }
             providerLimitNotices={page === "main" ? providerLimitNotices : []}
+            onSetUpReview={setUpAgain}
+            onOpenHistoryRun={(id) => openHistoryRun(id, null)}
           />
           <ConsoleWorkspace
             console={
@@ -641,7 +645,10 @@ function AppShell() {
                     onExampleProject={() => openGetStarted("project-example")}
                   />
                 ) : page === "dashboard" ? (
-                  <DashboardPage onConversation={openConversation} />
+                  <DashboardPage
+                    onConversation={openConversation}
+                    onDirtyChange={setDashboardDirty}
+                  />
                 ) : page === "project-index" ? (
                   <ProjectIndexPage
                     onOpenProject={openWorkspaceProject}

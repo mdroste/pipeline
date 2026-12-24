@@ -3,15 +3,20 @@
 //! An exhibit is behind when the script that writes it, or data that script
 //! reads, changed after the exhibit's file was written. Times are compared,
 //! never contents, so this says what to look at, not that a result is wrong.
+//! When the times cannot say, the state is `unknown`: never current, and never
+//! behind.
 //! A file matched only by a looped file-name pattern is `unknown`: the pattern
 //! cannot say which run wrote it, or whether a run still does.
 
+use super::lineage::Lineage;
 use super::{Changed, Context, Freshness, ProjectMap, Script};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// File systems and Git round times differently. Two changes this close
 /// together are treated as one.
 const SLACK_MS: u64 = 2_000;
+/// The files one checkout writes have times within this of each other.
+const ONE_CHECKOUT_MS: u64 = 2 * 60 * 1_000;
 /// Scripts of one run finish within this of each other.
 const ONE_RUN_MS: u64 = 6 * 60 * 60 * 1_000;
 
@@ -28,24 +33,173 @@ fn severity(state: &str) -> u8 {
     }
 }
 
-/// When `cause` changed, if that was after `result` was written.
-///
-/// A cause that is committed and unchanged is compared by content time on
-/// both sides, because a checkout gives every file the same modified time.
-/// A cause being edited is compared by the clock alone: a result rewritten
-/// after the edit is current even when its bytes, and so its commit, did not
-/// change.
-fn later(cause: Changed, result: Changed) -> Option<u64> {
-    let (cause, result) = match cause.commit_ms {
-        Some(_) => (cause.content_ms(), result.content_ms()),
-        None => (cause.file_ms, result.file_ms),
-    };
-    (cause > result.saturating_add(SLACK_MS)).then_some(cause)
+/// How a result stands to one thing it is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Order {
+    /// The result is as new.
+    Current,
+    /// The other changed later.
+    Behind,
+    /// The files' times say nothing, and the result was not committed on top
+    /// of the other's last change. A result made again with the same bytes
+    /// gets no new commit, so whether it was made again is not known.
+    Unknown,
 }
 
-fn basis(cause: Changed, result: Changed) -> &'static str {
-    let from_commit = |time: Changed| time.commit_ms.is_some_and(|commit| commit <= time.file_ms);
-    if cause.commit_ms.is_some() && (from_commit(cause) || from_commit(result)) {
+/// Two change times on one clock, in milliseconds.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Compared {
+    pub order: Order,
+    pub cause_ms: u64,
+    pub result_ms: u64,
+    /// Commit times were compared, not the files' own.
+    pub git: bool,
+}
+
+/// Whether `result` was written after `cause` last changed.
+///
+/// The computer's clock decides, since it says when each file changed here. A
+/// result written again after an edit is current even when its bytes, and so
+/// its commit, stayed the same; and a script that was pulled after a result
+/// was written leaves the result behind, however old the script's commit is.
+///
+/// The clock says nothing of a script Git wrote: a clone, a switch of branches
+/// and back, or a discarded edit dates it anew. A result committed on top of
+/// the script as it is now is current, whatever their times. When it was not,
+/// and one checkout wrote both, nothing says whether it was made again.
+pub(super) fn compare(cause: Changed, result: Changed, lineage: &Lineage) -> Compared {
+    if let (Some(cause_ms), Some(commit_ms)) = (cause.checked_out(), result.commit_ms) {
+        let one_checkout = result.checked_out().is_some()
+            && cause.file_ms.abs_diff(result.file_ms) <= ONE_CHECKOUT_MS;
+        let order = if cause.undated && result.undated {
+            one_checkout.then_some(Order::Unknown)
+        } else {
+            match lineage.holds(result.commit, cause.commit) {
+                // A script pulled between a run and its commit was not in the
+                // run, though the commit holds it.
+                Some(true) if result.checked_out().is_some() || cause.file_ms > commit_ms => {
+                    Some(Order::Current)
+                }
+                // Two repositories have only their dates in common.
+                None if one_checkout && cause_ms <= commit_ms.saturating_add(SLACK_MS) => {
+                    Some(Order::Current)
+                }
+                _ => one_checkout.then_some(Order::Unknown),
+            }
+        };
+        if let Some(order) = order {
+            return Compared {
+                order,
+                cause_ms,
+                result_ms: result.content_ms(),
+                git: true,
+            };
+        }
+    }
+    // An archive gives every file one time, in whole seconds, and says nothing.
+    let one_time = cause.file_ms == result.file_ms
+        && cause.file_ms.is_multiple_of(1_000)
+        && cause.commit_ms.is_none()
+        && result.commit_ms.is_none();
+    let later = cause.file_ms > result.file_ms.saturating_add(SLACK_MS);
+    Compared {
+        order: match (one_time, later) {
+            (true, _) => Order::Unknown,
+            (_, true) => Order::Behind,
+            _ => Order::Current,
+        },
+        cause_ms: cause.file_ms,
+        result_ms: result.file_ms,
+        git: false,
+    }
+}
+
+/// What comparing one file with each thing it is made from has found so far.
+struct Verdict<'a> {
+    result: Changed,
+    lineage: &'a Lineage,
+    compared: bool,
+    from_git: bool,
+    /// The file is current only by the computer's clock: something it is made
+    /// from changed after its commit.
+    by_clock: bool,
+    /// The first comparison commit dates could not settle.
+    unknown: Option<Freshness>,
+}
+
+impl<'a> Verdict<'a> {
+    fn new(result: Changed, lineage: &'a Lineage) -> Self {
+        Self {
+            result,
+            lineage,
+            compared: false,
+            from_git: false,
+            by_clock: false,
+            unknown: None,
+        }
+    }
+
+    /// Hold the file to `because`, which changed at `cause`. Returns the
+    /// state that settles the matter: that the file is behind.
+    fn against(&mut self, state: &str, because: &str, cause: Changed) -> Option<Freshness> {
+        let found = compare(cause, self.result, self.lineage);
+        self.from_git |= found.git;
+        self.by_clock |= !found.git && found.cause_ms > self.result.content_ms();
+        self.settle(state, because, found, found.result_ms)
+    }
+
+    fn settle(
+        &mut self,
+        state: &str,
+        because: &str,
+        found: Compared,
+        written_ms: u64,
+    ) -> Option<Freshness> {
+        let freshness = |state: &str| Freshness {
+            state: state.into(),
+            because: Some(because.to_owned()),
+            because_ms: Some(found.cause_ms),
+            upstream: BTreeMap::new(),
+            written_ms: Some(written_ms),
+            basis: Some(basis(found.git).into()),
+        };
+        match found.order {
+            Order::Current => None,
+            Order::Behind => Some(freshness(state)),
+            Order::Unknown => {
+                self.unknown.get_or_insert_with(|| {
+                    if found.cause_ms > found.result_ms.max(written_ms) {
+                        return freshness("unknown");
+                    }
+                    // Nothing was committed after this file: a shallow clone
+                    // dates neither, or the data it is made from is in doubt.
+                    Freshness {
+                        state: "unknown".into(),
+                        ..Freshness::default()
+                    }
+                });
+                None
+            }
+        }
+    }
+
+    /// The state when nothing showed the file to be behind.
+    fn state(self) -> Freshness {
+        self.unknown.unwrap_or_else(|| Freshness {
+            state: if self.compared { "current" } else { "unknown" }.into(),
+            written_ms: Some(if self.by_clock {
+                self.result.file_ms
+            } else {
+                self.result.content_ms()
+            }),
+            basis: Some(basis(self.from_git).into()),
+            ..Freshness::default()
+        })
+    }
+}
+
+fn basis(git: bool) -> &'static str {
+    if git {
         "git"
     } else {
         "file_times"
@@ -54,6 +208,7 @@ fn basis(cause: Changed, result: Changed) -> &'static str {
 
 struct Times<'a> {
     context: &'a Context,
+    files_unlisted: bool,
     scripts: HashMap<&'a str, &'a Script>,
     /// The scripts that write each file.
     writers: HashMap<&'a str, Vec<&'a Script>>,
@@ -64,24 +219,6 @@ impl Times<'_> {
         self.context.changed.get(path).copied()
     }
 
-    fn behind(
-        &self,
-        state: &str,
-        because: &str,
-        cause: Changed,
-        result: Changed,
-    ) -> Option<Freshness> {
-        let because_ms = later(cause, result)?;
-        Some(Freshness {
-            state: state.into(),
-            because: Some(because.to_owned()),
-            because_ms: Some(because_ms),
-            upstream: BTreeMap::new(),
-            written_ms: Some(result.content_ms()),
-            basis: Some(basis(cause, result).into()),
-        })
-    }
-
     /// One file of an exhibit, given the scripts that write it.
     fn file(&self, path: &str, producers: &[&str]) -> Freshness {
         let Some(written) = self.at(path) else {
@@ -90,8 +227,7 @@ impl Times<'_> {
                 ..Freshness::default()
             };
         };
-        let mut compared = false;
-        let mut from_git = false;
+        let mut verdict = Verdict::new(written, &self.context.lineage);
         let mut pending = producers.to_vec();
         let mut visited = HashSet::new();
         while let Some(producer) = pending.pop() {
@@ -102,18 +238,24 @@ impl Times<'_> {
                 continue;
             };
             if let Some(time) = self.at(&script.path) {
-                compared = true;
-                from_git |= basis(time, written) == "git";
-                if let Some(state) = self.behind("behind_script", &script.path, time, written) {
+                verdict.compared = true;
+                if let Some(state) = verdict.against("behind_script", &script.path, time) {
                     return state;
                 }
+            }
+            if self.files_unlisted && script.reads_unlisted {
+                // Its data may be there and newer.
+                verdict.unknown.get_or_insert_with(|| Freshness {
+                    state: "unknown".into(),
+                    ..Freshness::default()
+                });
             }
             // Code the script runs is part of it.
             for helper in &script.calls {
                 pending.push(helper.as_str());
                 let state = self
                     .at(helper)
-                    .and_then(|time| self.behind("behind_script", helper, time, written));
+                    .and_then(|time| verdict.against("behind_script", helper, time));
                 if let Some(state) = state {
                     return state;
                 }
@@ -127,19 +269,17 @@ impl Times<'_> {
                     continue;
                 };
                 let writers = self.writers.get(input.path.as_str());
-                if let Some(state) = self.behind("behind_data", &input.path, time, written) {
-                    // A later step of the same run may touch the data again
-                    // after this script has read it.
-                    let later_step = writers.is_some_and(|writers| {
-                        writers.iter().any(|writer| {
-                            matches!((writer.order, script.order), (Some(a), Some(b)) if a > b)
-                        })
-                    });
-                    let gap = state
-                        .because_ms
-                        .unwrap_or(0)
-                        .saturating_sub(written.content_ms());
-                    if !(later_step && gap < ONE_RUN_MS) {
+                // A later step of the same run may touch the data again
+                // after this script has read it.
+                let later_step = writers.is_some_and(|writers| {
+                    writers.iter().any(|writer| {
+                        matches!((writer.order, script.order), (Some(a), Some(b)) if a > b)
+                    })
+                });
+                let found = compare(time, written, &self.context.lineage);
+                let one_run = found.cause_ms.saturating_sub(found.result_ms) < ONE_RUN_MS;
+                if !(later_step && found.order != Order::Current && one_run) {
+                    if let Some(state) = verdict.against("behind_data", &input.path, time) {
                         return state;
                     }
                 }
@@ -151,25 +291,20 @@ impl Times<'_> {
                     let Some(changed) = self.at(&writer.path) else {
                         continue;
                     };
-                    if let Some(when) = later(changed, time) {
-                        return Freshness {
-                            state: "behind_data".into(),
-                            because: Some(writer.path.clone()),
-                            because_ms: Some(when),
-                            upstream: BTreeMap::new(),
-                            written_ms: Some(written.content_ms()),
-                            basis: Some(basis(changed, time).into()),
-                        };
+                    let found = compare(changed, time, &self.context.lineage);
+                    let shown = if found.git {
+                        written.content_ms()
+                    } else {
+                        written.file_ms
+                    };
+                    let state = verdict.settle("behind_data", &writer.path, found, shown);
+                    if let Some(state) = state {
+                        return state;
                     }
                 }
             }
         }
-        Freshness {
-            state: if compared { "current" } else { "unknown" }.into(),
-            written_ms: Some(written.content_ms()),
-            basis: Some(if from_git { "git" } else { "file_times" }.into()),
-            ..Freshness::default()
-        }
+        verdict.state()
     }
 }
 
@@ -222,9 +357,12 @@ fn stale_intermediates<'a>(times: &Times<'a>) -> HashMap<&'a str, Vec<&'a Script
 /// Set every exhibit's state, and the change time of each file shown.
 pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
     let mut states = Vec::with_capacity(map.exhibits.len());
+    // When each compared file was written, by the clock it was compared on.
+    let mut written = HashMap::new();
     {
         let mut times = Times {
             context,
+            files_unlisted: map.coverage.files_unlisted,
             scripts: map
                 .scripts
                 .iter()
@@ -305,8 +443,14 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                         },
                     }
                 } else if file.producers.is_empty() {
+                    // The script may be among those that were not read.
+                    let state = if map.coverage.code_unread {
+                        "unknown"
+                    } else {
+                        "not_in_code"
+                    };
                     Freshness {
-                        state: "not_in_code".into(),
+                        state: state.into(),
                         written_ms: times.at(&file.path).map(|time| time.content_ms()),
                         ..Freshness::default()
                     }
@@ -322,7 +466,9 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                         .iter()
                         .map(|producer| producer.script.as_str())
                         .collect();
-                    times.file(&file.path, &producers)
+                    let state = times.file(&file.path, &producers);
+                    written.extend(state.written_ms.map(|ms| (file.path.clone(), ms)));
+                    state
                 };
                 // A picture Word stored in another form may be an older copy:
                 // the file being current says nothing of the copy.
@@ -375,6 +521,7 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
                     worst.state = "behind_data".into();
                     worst.because = Some(script.clone());
                     worst.because_ms = times.at(script).map(|time| time.content_ms());
+                    worst.basis = Some(basis(false).into());
                 }
             }
             states.push(worst);
@@ -384,7 +531,10 @@ pub(super) fn assess(map: &mut ProjectMap, context: &Context) {
     for (exhibit, state) in map.exhibits.iter_mut().zip(states) {
         exhibit.state = state;
         for file in &mut exhibit.files {
-            file.changed_ms = shown(&file.path);
+            file.changed_ms = written
+                .get(&file.path)
+                .copied()
+                .or_else(|| shown(&file.path));
         }
     }
     for script in &mut map.scripts {

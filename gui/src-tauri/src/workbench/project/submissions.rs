@@ -41,7 +41,7 @@ fn retain(
 
 pub fn capture(store: &Store, ws: &str, request: SubmissionRequest) -> WorkbenchResult<DeskRecord> {
     scope(store, ws)?;
-    let _guard = lock(store, ws)?;
+    let _guard = lock_waiting(store, ws)?;
     let request_hash = hash(serde_json::to_string(&request).map_err(err)?.as_bytes());
     if let Some(old) = desk::operation_record(store, ws, &request.operation_id)? {
         if old.kind == "submission" && old.body["requestHash"] == request_hash {

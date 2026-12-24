@@ -246,12 +246,22 @@ export function useOverviewData(props: OverviewProps) {
     [data, signals, visit, thin],
   );
   // What changed since the last visit, in the paper's terms and by who did it.
+  // A fetch or a commit changes the history and not the files.
+  const repository = signals.repository;
+  const sinceStamp = [
+    mapStamp,
+    repository?.head,
+    repository?.upstream,
+    repository?.ahead,
+    repository?.behind,
+    repository?.fetchedAt,
+  ].join("\n");
   const history = useProjectSince({
     workspaceId,
     root: workspace?.root ?? null,
     since: visit.since,
     enabled: active && !thin,
-    stamp: mapStamp,
+    stamp: sinceStamp,
   });
   const caught = useMemo(() => {
     if (thin) return null;

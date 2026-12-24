@@ -63,6 +63,17 @@ fn read_bounded(path: &str, max: u64) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
+/// How the document was read, which decides how its text is laid out.
+fn extraction_method(context: &AnalyzerContext<'_>) -> String {
+    read_bounded(
+        context.document_bundle_path,
+        crate::document_bundle::MAX_DOCUMENT_BUNDLE_BYTES as u64,
+    )
+    .and_then(|bytes| serde_json::from_slice::<crate::document_bundle::DocumentBundle>(&bytes).ok())
+    .map(|bundle| bundle.extraction.method)
+    .unwrap_or_default()
+}
+
 /// Runs one analyzer step and returns its JSON product.
 pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<Value, String> {
     let info = registry::find(&spec.id, spec.version)
@@ -124,6 +135,9 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
             let source = read_bounded(context.paper_text_path, limit)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
                 .ok_or("The document’s readable text isn’t available")?;
+            let document = prose::layout::document(&source);
+            let source =
+                prose::layout::by_method(document, &extraction_method(context)).unwrap_or(source);
             let upstream = context.upstream.to_vec();
             let fan_out = context.fan_out_limit;
             let options = spec.options.clone();
@@ -150,16 +164,7 @@ pub async fn run(spec: &AnalyzerSpec, context: &AnalyzerContext<'_>) -> Result<V
             let source = read_bounded(context.paper_text_path, limit)
                 .and_then(|bytes| String::from_utf8(bytes).ok())
                 .ok_or("The document’s readable text isn’t available")?;
-            // How the document was read decides how its text is laid out.
-            let method = read_bounded(
-                context.document_bundle_path,
-                crate::document_bundle::MAX_DOCUMENT_BUNDLE_BYTES as u64,
-            )
-            .and_then(|bytes| {
-                serde_json::from_slice::<crate::document_bundle::DocumentBundle>(&bytes).ok()
-            })
-            .map(|bundle| bundle.extraction.method)
-            .unwrap_or_default();
+            let method = extraction_method(context);
             crate::pangram::run_check(&spec.options, &source, &method, context.run).await
         }
         other => Err(format!("Analyzer '{other}' has no implementation")),

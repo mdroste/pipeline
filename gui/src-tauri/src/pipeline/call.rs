@@ -444,6 +444,42 @@ fn timeout_outcome(
     }
 }
 
+/// The thinking level to send a model for the one chosen. A level that came
+/// with another model, such as the default one, must not end the step.
+pub(crate) fn thinking_for(
+    app: &crate::emit::EventBus,
+    label: &str,
+    resolution: &crate::model_catalog::ResolvedModel,
+    chosen: String,
+) -> String {
+    let wanted = chosen.trim();
+    // A Gemini request carries only a level this build knows for the model, so
+    // that decides here too, and what is recorded is what was sent.
+    let gemini = resolution.connection == Some(crate::connections::ConnectionId::GeminiApi);
+    let listed = if gemini {
+        crate::connections::thinking::google_efforts(&resolution.resolved_model)
+    } else {
+        resolution.supported_efforts.clone()
+    };
+    if wanted.is_empty()
+        || (listed.is_empty() && !gemini)
+        || listed.iter().any(|level| level == wanted)
+    {
+        return chosen;
+    }
+    let sent = crate::connections::thinking::nearest(listed.iter().map(String::as_str), wanted)
+        .unwrap_or_default();
+    super::logging::emit(
+        app,
+        format!(
+            "{label}: {} doesn't list {wanted} thinking; using {}",
+            resolution.resolved_model,
+            if sent.is_empty() { "its default" } else { sent }
+        ),
+    );
+    sent.to_string()
+}
+
 fn emit_usage_limit_event(
     request: &OwnedRequest,
     provider: &str,
@@ -452,9 +488,15 @@ fn emit_usage_limit_event(
     fallback_provider: Option<&str>,
     fallback_model: Option<&str>,
 ) {
+    // An API key and a plan from the same provider run out separately.
+    let connection = |provider: &str| {
+        crate::connections::ConnectionId::for_review(provider, &request.settings).ok()
+    };
     let _ = request.app.emit_event(
         "pipeline:provider-limit",
         serde_json::json!({
+            "connection": connection(provider),
+            "fallback_connection": fallback_provider.and_then(connection),
             "pass_key": request.pass_key,
             "label": request.log_label,
             "provider": provider,
@@ -680,9 +722,14 @@ async fn execute_inner(request: OwnedRequest) -> Result {
                 };
             }
         };
-        let effort = request
-            .settings
-            .usage_limit_fallback_effort(fallback_provider);
+        let effort = thinking_for(
+            &request.app,
+            &request.log_label,
+            &resolution,
+            request
+                .settings
+                .usage_limit_fallback_effort(fallback_provider),
+        );
         let model_policy = resolution.selection.label();
         // Never surface the CLI Automatic placeholder: name the expected model
         // and who picks it.
@@ -819,6 +866,67 @@ mod tests {
         let values = events.0.lock().unwrap();
         assert_eq!(values.len(), 1);
         assert_eq!(values[0]["status"], "fallback_blocked");
+        assert_eq!(values[0]["connection"], "claude");
+        assert_eq!(values[0]["fallback_connection"], "openai-api");
+    }
+
+    #[test]
+    fn a_stage_model_gets_a_thinking_level_it_lists() {
+        let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+        let mut resolution: crate::model_catalog::ResolvedModel =
+            serde_json::from_value(serde_json::json!({
+                "selection": {"mode": "pinned", "model": "mini"},
+                "command_model": "mini", "resolved_model": "mini",
+                "transport": "cli", "source": "test", "catalog_updated_at": "",
+                "supported_efforts": ["low", "medium", "high"],
+            }))
+            .unwrap();
+        let sent = |resolution: &_, chosen: &str| {
+            thinking_for(&app, "Follow-up", resolution, chosen.to_string())
+        };
+        // The default model's Max, inherited by a stage on a smaller model.
+        assert_eq!(sent(&resolution, "max"), "high");
+        assert_eq!(sent(&resolution, "low"), "low");
+        assert_eq!(sent(&resolution, ""), "");
+        resolution.supported_efforts.clear();
+        assert_eq!(sent(&resolution, "max"), "max", "unknown levels are kept");
+    }
+
+    #[test]
+    fn a_level_changed_for_a_model_is_named_in_the_run_log() {
+        #[derive(Default)]
+        struct Events(std::sync::Mutex<Vec<String>>);
+        impl crate::emit::Events for Events {
+            fn emit_event(
+                &self,
+                _: &str,
+                payload: serde_json::Value,
+            ) -> std::result::Result<(), crate::emit::EmitError> {
+                self.0.lock().unwrap().push(payload.to_string());
+                Ok(())
+            }
+        }
+        let events = Arc::new(Events::default());
+        let app: crate::emit::EventBus = events.clone();
+        let sent = |model: &str, chosen: &str| {
+            let resolution: crate::model_catalog::ResolvedModel =
+                serde_json::from_value(serde_json::json!({
+                    "connection": "google-api",
+                    "selection": {"mode": "pinned", "model": model},
+                    "command_model": model, "resolved_model": model,
+                    "transport": "api", "source": "test", "catalog_updated_at": "",
+                    "supported_efforts": [],
+                }))
+                .unwrap();
+            thinking_for(&app, "Referee", &resolution, chosen.to_string())
+        };
+        assert_eq!(sent("gemini-3-pro-preview", "low"), "low");
+        assert!(events.0.lock().unwrap().is_empty());
+        assert_eq!(sent("gemini-3-pro-preview", "medium"), "low");
+        assert!(events.0.lock().unwrap()[0].contains("using low"));
+        // The request leaves the level out for a model this build doesn't know.
+        assert_eq!(sent("gemini-9-new", "medium"), "");
+        assert!(events.0.lock().unwrap()[1].contains("using its default"));
     }
 
     fn empty_result() -> Result {

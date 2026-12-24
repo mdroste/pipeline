@@ -2,7 +2,7 @@ use super::*;
 
 const PAPER: &str = "\\section{Introduction}\\label{sec:intro}\n\nSmall schools are a central feature of rural life. They teach 84\\% of pupils in the region, up from 60\\% a decade ago \\citep{lee-2020,park-2021}.\\footnote{Small schools enroll fewer than 100 pupils. We drop private schools.} Yet little is known about them.\n\n% Results\nFunding fell by \\Result{drop}\\% after the reform, as Figure \\ref{fig:main} shows.\nTeachers---most of them \\emph{part time}---left first. In what one principal called ``a real shock,'' scores fell too.\nThe effect is $\\beta = -0.4$ in the largest towns.\n";
 
-fn change(original: &str, replacement: &str) -> AcceptedChange {
+pub(super) fn change(original: &str, replacement: &str) -> AcceptedChange {
     AcceptedChange {
         edit: "e".into(),
         original: original.into(),

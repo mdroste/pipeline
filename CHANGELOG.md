@@ -3,7 +3,7 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
-## Unreleased
+## 1.8.5 — 2026-12-23
 
 - Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares
   page images the way the model expects and no longer fails a page over one
@@ -99,6 +99,174 @@ public release was not tracked as a stable release series.
   before its findings. **Revision Response Check** put its table of referee
   comments last, and HTML folded it away. Word also lists findings from most to
   least serious without repeating category headings.
+- Ask before Pipeline's own tools edit, create, or download a project file when
+  **Access** is **Ask before changes** and **File changes** is **Direct edits**.
+  The request shows the change, and nothing is written until you choose **Allow
+  once**. A message you queue now follows the same **Access** as one you send.
+- See everything sent with a message in **What the assistant sees**: your
+  background, conventions, and writing, and only the tools that are on.
+- Get asked before quitting stops running reviews, conversations, automations, or
+  local jobs, or discards a review you're setting up. ⌘Q on a Mac used to skip
+  the question even with unsaved changes.
+- Close the open file or conversation tab with ⌘W, or Ctrl+W on Windows and
+  Linux. With no tab open, Pipeline hides its window or asks before it quits.
+- Find reviews that were waiting when Pipeline closed listed at the next start,
+  with **Set up again** for each.
+- Stop F5 and Ctrl+R from reloading Pipeline on Windows and Linux, which lost
+  whatever a page had not saved.
+- Stop **Pull**, branch switches, and **Abort** before they write over files Git
+  isn't tracking. Pipeline names the files so you can move them first. **Abort**
+  also stops before it deletes new files you staged, or edits made during a
+  rebase.
+- Keep each branch's remote destination to that branch. A draft could be
+  published to a remote you had chosen for another branch. With more than one
+  remote, Pipeline asks where a new branch should go.
+- List a branch once for each remote that has it, and follow the one you choose.
+- Keep files you unchecked for a commit, and your unsent commit message, after
+  Pipeline restarts. An unchecked file also stays out when it is renamed or
+  moved outside Pipeline.
+- Fix a save, commit, or connection sometimes being refused because another
+  operation was in progress when none was.
+- Save a draft as a new file when the file you were editing was moved or deleted.
+  Every button offered there used to fail.
+- Fix a new review finding taking over an unrelated earlier one on the **Revision
+  list**, with its decision and note. Lists already mixed this way are separated
+  when the match is clear.
+- Fix research backups stopping at a file name Windows can't use, or at an edit
+  accepted only in part. Pipeline leaves such files out and names them.
+- Leave a cut out of **Apply to LaTeX** when the sentence's citation or index entry
+  would pass to the sentence before it, and never change a similar sentence when
+  the right one is gone.
+- Keep wording typed under **Write my own** when you change the filter, decide
+  another mark, or leave the review.
+- Send queued messages when the response completes, even if you've opened another
+  conversation or page. Several go out one at a time, what you're typing stays as
+  it is, and a message that couldn't be sent says why.
+- Keep the other conversation's draft when you queue a message and switch away
+  before it is saved.
+- Hold queued messages whenever you choose **Stop**, even if the response finishes
+  at the same moment.
+- Stop an automation for you when a step's answer was cut off by a limit, instead
+  of passing it on as finished.
+- Show the assistant your folder as it is now. An Edit conversation used to keep
+  reading the project as it was when its review copy was made.
+- Accept an edit one file at a time. The other files stay ready to accept.
+- Keep working when a project holds links, online-only files, or files over
+  32 MB. The review copy leaves them out, and **Assistant edits** lists them.
+- Keep automations set to **Review copy** out of your project folder. Each
+  scheduled run keeps its edits in a copy of its own for you to review, and
+  accepting or discarding edits no longer stops the automations that use the
+  conversation.
+- List your own saves under **Your saves** in **Assistant edits**, with **Undo**,
+  instead of as assistant edits in **Journal**, Overview, and **Action items**.
+- Offer **Retry**, **Change model**, and **Open model settings** after a failed
+  Claude Code or API response, and in conversations with more than one response.
+- Show the new version of an open file in **Artifacts** when the assistant changes
+  it, and open links to files in a project's other folders.
+- End a long response with a summary of what remains instead of failing at a
+  limit.
+- Let the assistant run a command you have tested by its script's path, and say
+  when a changed script needs your approval.
+- Say when a conversation's folder isn't on this computer instead of working in an
+  empty one.
+- Keep a file's own line endings in assistant edits and in text you paste.
+- Stop marking a table behind its script for good after you commit a script that
+  gave the same result, and mark it behind when you pull a coauthor's change to
+  the script. When times can't tell, such as in a new clone, the project map says
+  **Not compared**.
+- Read papers that use `subfiles`, tables shown through a macro, `restatable`
+  statements, and numbers written as mathematics in the project map.
+- Compare a changed number with its own panel's cell in a table with panels.
+- Recognize more ways to write a table or figure in Stata, R, and Python, and list
+  only files a script writes under “Outputs the paper does not show.”
+- Stop taking a response letter or an old draft as the paper.
+- Stop reporting references in commented-out text, labels with an option, and
+  Quarto panel references as undefined.
+- Check citations in Quarto and Markdown papers, and keep checking when one entry
+  in a `.bib` file is flawed.
+- Count every changed file in “Since your last visit,” and leave out older
+  uncommitted work after **Mark seen**.
+- Show Stata dates as dates, and open CSV files separated by semicolons or tabs in
+  columns.
+- Refuse a paid Pangram Check when a two-column PDF's columns were mixed together.
+  Word footnotes are now sent on their own, and text in table cells is left out.
+- Typeset formulas from Full Parser documents in exported PDFs, and keep their
+  backslashes in Word and web exports.
+- Accept a correct quotation that runs over a page break.
+- Recognize headings in Word documents made in other languages, list each Word
+  table once, and list figures and tables of papers with multi-line equations.
+- Find phrases that cross a line when you search a document.
+- Prepare a review of a project document that is a LaTeX folder. It always failed.
+- Keep comments with a file you rename, and list comments made on an earlier PDF
+  after a new build.
+- Keep a review's finished steps when you resume it after an update, except
+  Pipeline checks that changed and the steps after them. Pipeline names any steps
+  it must run again and asks first.
+- Offer **Resume unfinished steps** and **Open saved outputs** as soon as a review
+  fails or is stopped, and still say why it failed after a restart.
+- Use both reports when two models' reports can't be combined, and say so.
+- Wait out a brief rate limit while a review is planned, and leave paused PDF
+  parsing out of a review's time limit.
+- Count every file a LaTeX project includes in a review's estimate, and warn when
+  a review may need more requests than your model-call limit.
+- Compare a report only with an earlier draft reviewed by the same workflow, and
+  find it for project documents too.
+- Keep every document of the latest batch on **Batch reviews**, failed ones too.
+- Make `pipeline-cli batch` wait while a review runs in the app.
+- Send each review step a thinking level its model offers instead of failing.
+- Keep permission for automations when you sign in to ChatGPT again. Reviews and
+  automations wait for a sign-in left open in the browser.
+- Name the reason a LaTeX build failed, including errors in the bibliography or a
+  package, and settle citations in one build with XeLaTeX and LuaLaTeX.
+- Build papers with EPS figures. TeX may run only its own short list of
+  converters.
+- Keep a Files session's variables when you choose **Stop** in Python. Stata can't
+  do this, so its button says **Stop session**.
+- Run do-files that contain `macro drop _all` or `log close _all`, or have a space
+  in their name.
+- Run the whole command with **Run selection / line**, including lines continued
+  with `///`, and work inside loops and functions.
+- Import modules beside a Python script in Files, and show output as it is
+  printed.
+- Open a script's saved command with **Run…** instead of adding a second one, and
+  delete commands you no longer need.
+- Continue **Bring N up to date** when one script writes the next one's input, and
+  stop if anything else changes a file after you review the plan.
+- Notice changes for “When files change” schedules on any page and with the
+  window closed.
+- Save, accept edits, and commit while Pipeline checks the project folder. These
+  could be refused for a moment.
+- Stop downloading online-only Dropbox, iCloud, or OneDrive files when a project's
+  folder is checked.
+- Send a follow-up set for later on time, even if you used the conversation
+  meanwhile or added a note.
+- Try an automation's step again by itself when ChatGPT couldn't be reached.
+- List automations waiting for your answer under **Needs you**, and keep
+  investigations and discoveries paused when you pause them.
+- Run the first items of **For each item** up to its maximum and say how many were
+  left out.
+- Ask for the inputs an imported automation's prompts use, and ask before you
+  leave a schedule with unsaved changes.
+- Sync file locks between your computers. Settings lists the research that stays
+  on one computer.
+- Stop syncing with **Stop syncing on this computer…**, for a changed Dropbox
+  account or a deleted sync folder, and join again later.
+- Keep projects and conversations usable while a large library syncs.
+- Remove a folder from a project on every computer once the edits waiting there
+  are settled, and keep both computers working when they added the same folder.
+- Choose **Delete here too** when a conversation was deleted on another computer.
+- Keep your Dashboard when you move the research data folder.
+- Leave papers dated in the future out of **New papers** and **Citations**.
+  **Citations** follows your 400 most cited works instead of your 50 newest.
+- Include all of a project's folders in **Code runs**, **Commits**, **Weekly
+  review**, and **Needs attention**.
+- Keep search fast with tens of thousands of project files.
+- Add references imported from Zotero to the end of your `.bib` file, skipping
+  ones already there.
+- Show the newer text of a note changed elsewhere before you replace it.
+- Keep the minimize, maximize, and close buttons working on Windows while a dialog
+  is open, and bring back the open window when you start Pipeline again on Windows
+  or Linux.
 
 ## 1.8.4 — 2026-12-22
 

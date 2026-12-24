@@ -21,6 +21,7 @@ fn event_schedule(id: &str, on: EventMatch) -> Schedule {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        waiting_since: None,
         after_failure: Default::default(),
     }
 }
@@ -563,4 +564,138 @@ fn an_earlier_run_s_last_writes_do_not_start_the_schedule_again() {
     );
     s.fire_schedules(t + 300).unwrap();
     assert_eq!(runs_of(&s, "outputs").len(), 2);
+}
+
+#[test]
+fn only_projects_with_an_enabled_file_schedule_are_watched() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open(temp.path()).unwrap();
+    let files = || EventMatch::Files {
+        pattern: "output/**".into(),
+    };
+    let add = |id: &str, project: &str, on, enabled| {
+        let mut schedule = event_schedule(id, on);
+        schedule.scope.workspace_id = Some(project.into());
+        schedule.enabled = enabled;
+        s.save_schedule(schedule, None).unwrap();
+    };
+    add("a", "ws-files", files(), true);
+    add("b", "ws-files", files(), true);
+    add("c", "ws-paused", files(), false);
+    add("d", "ws-builds", any_build(), true);
+    assert_eq!(s.watched_projects().unwrap(), ["ws-files"]);
+}
+
+#[test]
+fn files_saved_before_a_schedule_began_to_wait_do_not_start_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut s = Store::open(temp.path()).unwrap();
+    s.opened_ms = 0;
+    let mut schedule = event_schedule(
+        "outputs",
+        EventMatch::Files {
+            pattern: "output/**".into(),
+        },
+    );
+    // Resumed at second 1,000, long after the folder was last read.
+    schedule.enabled = false;
+    commands::update_schedule_timing(&mut schedule, true, None, 1_000).unwrap();
+    s.save_schedule(schedule, None).unwrap();
+    let changed = |scanned: u64, at: u64| ProjectNotice {
+        paths: vec!["output/a.tex".into()],
+        modified_ms: [("output/a.tex".to_string(), at)].into(),
+        scan_from_ms: Some(scanned),
+        ..notice(EventKind::Files, "", 1_100)
+    };
+    assert_eq!(
+        s.take_project_event(&changed(5_000, 900_000), 1_100)
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        s.take_project_event(&changed(5_000, 1_050_000), 1_100)
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn a_paused_run_is_at_work_until_its_step_ends() {
+    let temp = tempfile::tempdir().unwrap();
+    let s = Store::open(temp.path()).unwrap();
+    let files = EventMatch::Files {
+        pattern: "output/**".into(),
+    };
+    s.save_schedule(event_schedule("outputs", files), None)
+        .unwrap();
+    let written = |path: &str, ms: u64| ProjectNotice {
+        paths: vec![path.into()],
+        modified_ms: BTreeMap::from([(path.to_string(), ms)]),
+        ..notice(EventKind::Files, "", 1_100)
+    };
+    s.take_project_event(&written("output/a.tex", 900_000), 900)
+        .unwrap();
+    s.fire_schedules(1_000).unwrap();
+    let mut run = runs_of(&s, "outputs").remove(0);
+    let Advance::Ready(ready) = state::advance(&run.chain, &mut run.progress, &run.inputs) else {
+        panic!()
+    };
+    done(&mut run.progress, &ready[0], json!({}));
+    let step = ready[0].address.clone();
+    run.progress.receipts.get_mut(&step).unwrap().state = "running".into();
+    run.state = "paused".into();
+    s.save(&mut run, "pause", "Paused").unwrap();
+    let ended_at = |at: i64| {
+        s.connection()
+            .unwrap()
+            .execute(
+                "UPDATE runs SET updated_at=?2 WHERE id=?1",
+                rusqlite::params![run.id, at],
+            )
+            .unwrap();
+    };
+    ended_at(1_010);
+    // Written after Pause, by the step that is still going.
+    let late = written("output/b.tex", 1_050_000);
+    assert_eq!(s.take_project_event(&late, 1_100).unwrap(), 0);
+    let mut run = s.get(&run.id).unwrap();
+    run.progress.receipts.get_mut(&step).unwrap().state = "completed".into();
+    s.save(&mut run, "stepCompleted", "Done").unwrap();
+    ended_at(1_060);
+    assert_eq!(s.take_project_event(&late, 1_100).unwrap(), 0);
+    let later = written("output/c.tex", 1_070_000);
+    assert_eq!(s.take_project_event(&later, 1_100).unwrap(), 1);
+}
+
+#[test]
+fn a_run_s_own_file_that_only_a_later_check_could_read_does_not_start_it_again() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut s = Store::open(temp.path()).unwrap();
+    s.opened_ms = 0;
+    let files = EventMatch::Files {
+        pattern: "output/**".into(),
+    };
+    s.save_schedule(event_schedule("outputs", files), None)
+        .unwrap();
+    // The run wrote it at 1,005, and the check at 1,100 could not read it.
+    let written = |ms: u64| ProjectNotice {
+        paths: vec!["output/a.tex".into()],
+        modified_ms: BTreeMap::from([("output/a.tex".to_string(), ms)]),
+        scan_from_ms: Some(1_100_000),
+        ..notice(EventKind::Files, "", 1_130)
+    };
+    s.take_project_event(&written(900_000), 900).unwrap();
+    s.fire_schedules(1_000).unwrap();
+    let mut run = runs_of(&s, "outputs").remove(0);
+    run.state = "finished".into();
+    s.save(&mut run, "finished", "Done").unwrap();
+    s.connection()
+        .unwrap()
+        .execute(
+            "UPDATE runs SET updated_at=1010,body=json_set(body,'$.createdAt',1000) WHERE id=?1",
+            [&run.id],
+        )
+        .unwrap();
+    assert_eq!(s.take_project_event(&written(1_005_000), 1_130).unwrap(), 0);
+    assert_eq!(s.take_project_event(&written(1_050_000), 1_130).unwrap(), 1);
 }

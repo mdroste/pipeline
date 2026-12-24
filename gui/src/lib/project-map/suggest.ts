@@ -302,7 +302,7 @@ function exhibitContext(
       ? `written by ${producer.script}, line ${producer.line} (${producer.statement})`
       : "no script in the folder writes it",
     quoted.length
-      ? `the text quotes it at ${quoted.map((note) => `${note.path}:${note.line} (“${note.value}”${note.status === "changed" ? `, now ${note.now}` : ""})`).join(", ")}`
+      ? `the text quotes it at ${quoted.map((note) => `${note.path}:${note.line} (“${note.value}”${note.status === "changed" ? `, now ${note.now ?? "different"}` : ""})`).join(", ")}`
       : null,
   ].filter(Boolean);
   const textFile =

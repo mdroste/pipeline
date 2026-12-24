@@ -89,7 +89,7 @@ USAGE:
                      [--model <PROVIDER[:MODEL[:THINKING]]>] [--model-everywhere]
 
 OPTIONS:
-  -i, --input-dir <DIR>       Folder containing PDF, TeX, or DOCX inputs.
+  -i, --input-dir <DIR>       Folder containing PDF, TeX, DOCX, or PPTX inputs.
   -p, --profile <ID>          Workflow for this batch. Does not change the
                               desktop app's active workflow.
   -w, --workflow <FILE|->     Portable workflow JSON file, or '-' for stdin.

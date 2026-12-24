@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
+  findOnPages,
   mapPdfPassage,
   reviewClient,
   type MappedPassage,
@@ -109,7 +110,14 @@ export default function PdfPassageReview({
               }))
           }
           onReveal={(a) => {
-            if ("page" in a) onReveal(a);
+            if (!("page" in a)) return;
+            if (a.region) onReveal(a);
+            else
+              void findOnPages(a, pdf.numPages, async (page) =>
+                (await (await pdf.getPage(page)).getTextContent()).items
+                  .map((item) => ("str" in item ? item.str : ""))
+                  .join(" "),
+              ).then(onReveal);
           }}
           findSource={async (a) => {
             const receipt = await lookup();

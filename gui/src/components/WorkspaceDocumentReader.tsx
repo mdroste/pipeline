@@ -38,6 +38,9 @@ import TextField from "../ui/TextField";
 /** A whole page number of at least 1; anything else reads as page 1. */
 const pageNumber = (value: unknown) =>
   Math.max(1, Math.floor(Number(value)) || 1);
+/** Matches one search lists. */
+const SEARCH_LIMIT = 20;
+
 /**
  * Highlighted source reaches the page through the HTML parser, which turns each
  * CRLF into LF. The saved text keeps the pair, so a position on screen falls
@@ -142,9 +145,11 @@ export default function WorkspaceDocumentReader({
     opened?.quote || opened?.region ? opened : null,
   );
   const [search, setSearch] = useState("");
-  const [hits, setHits] = useState<Array<{ start: number; excerpt: string }>>(
-    [],
-  );
+  // Null until a search answers.
+  const [hits, setHits] = useState<Array<{
+    start: number;
+    excerpt: string;
+  }> | null>(null);
   const [busy, setBusy] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const source = useRef<HTMLPreElement>(null);
@@ -311,7 +316,7 @@ export default function WorkspaceDocumentReader({
           onSubmit={(event) => {
             event.preventDefault();
             void researchClient
-              .paperSearch(workspaceId, revisionId, search, 20)
+              .paperSearch(workspaceId, revisionId, search, SEARCH_LIMIT)
               .then(setHits)
               .catch((e) => onError(workbenchErrorMessage(e)));
           }}
@@ -322,7 +327,10 @@ export default function WorkspaceDocumentReader({
             hideLabel
             placeholder="Search this document"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setHits(null);
+            }}
             className="min-w-0 flex-1"
           />
           <Button type="submit" size="sm" disabled={!search.trim()}>
@@ -384,8 +392,15 @@ export default function WorkspaceDocumentReader({
             </>
           )}
         </form>
-        {hits.length > 0 && (
+        {hits && (
           <div className="max-h-32 shrink-0 overflow-auto border-b border-line p-2">
+            {(hits.length === 0 || hits.length >= SEARCH_LIMIT) && (
+              <p role="status" className="p-1 text-ui-label text-ink-muted">
+                {hits.length === 0
+                  ? "No matches."
+                  : `First ${hits.length} matches`}
+              </p>
+            )}
             {hits.map((hit) => (
               <button
                 key={hit.start}

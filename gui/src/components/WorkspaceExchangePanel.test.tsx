@@ -13,8 +13,6 @@ import { appEvents } from "../lib/appEvents";
 const mocks = vi.hoisted(() => ({
   listExchangeConflicts: vi.fn(),
   listRecipeRuns: vi.fn(),
-  listPapers: vi.fn(),
-  listExecutions: vi.fn(),
   previewProjectExchange: vi.fn(),
   exportProjectExchange: vi.fn(),
   inspectProjectExchange: vi.fn(),
@@ -32,13 +30,15 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   confirmDialog: vi.fn(),
   navigate: vi.fn(),
+  syncs: vi.fn(),
 }));
-vi.mock("../lib/workbench/researchClient", () => ({ researchClient: mocks }));
-vi.mock("../lib/workbench/executionClient", () => ({ executionClient: mocks }));
 vi.mock("../lib/workbench/recipeClient", () => ({ recipeClient: mocks }));
 vi.mock("../lib/workbench/releaseClient", () => ({ releaseClient: mocks }));
 vi.mock("../lib/projectClient", () => ({
   projectClient: { home: mocks.home },
+}));
+vi.mock("../hooks/useDropboxSync", () => ({
+  useDropboxSync: () => ({ status: { config: { enabled: mocks.syncs() } } }),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -66,8 +66,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.listExchangeConflicts.mockResolvedValue([]);
   mocks.listRecipeRuns.mockResolvedValue([]);
-  mocks.listPapers.mockResolvedValue([{ paper: { id: "p1" }, revision: null }]);
-  mocks.listExecutions.mockResolvedValue([]);
   mocks.home.mockResolvedValue({
     tasks: [
       { id: "t1", body: { objective: "Done task", status: "completed" } },
@@ -94,7 +92,7 @@ it("previews a package with the selected kinds and all papers, never conversatio
   const [, selection] = mocks.previewProjectExchange.mock.calls[0];
   expect(selection.recordKinds).toContain("application");
   expect(selection.recordKinds).toContain("task");
-  expect(selection.paperIds).toEqual(["p1"]);
+  expect(selection).toMatchObject({ allPapers: true, allCompletedRuns: false });
   expect(selection.includeNotes).toBe(true);
   expect(Object.keys(selection)).not.toContain("sessionIds");
   await screen.findByText("Tasks: 1");
@@ -122,6 +120,20 @@ function mockPackage(importedInto: string[] = []) {
     importedInto,
   });
 }
+
+it("says to import a new project on one computer when Dropbox sync is on", async () => {
+  mockPackage();
+  const once = /as a new project on one computer only/;
+  render(<WorkspaceExchangePanel {...props()} />);
+  fireEvent.click(await screen.findByText("Inspect package…"));
+  await screen.findByText("Preview import");
+  expect(screen.queryByText(once)).toBeNull();
+  cleanup();
+  mocks.syncs.mockReturnValue(true);
+  render(<WorkspaceExchangePanel {...props()} />);
+  fireEvent.click(await screen.findByText("Inspect package…"));
+  expect(await screen.findByText(once)).toBeInTheDocument();
+});
 
 it("defaults an import to a new separate project and records conflicts for review", async () => {
   mockPackage();

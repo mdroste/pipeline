@@ -20,9 +20,11 @@ mod code;
 mod docx;
 mod expr;
 mod flat;
+mod floats;
 mod fresh;
 mod inspect;
 mod join;
+mod lineage;
 mod markdown;
 mod numbers;
 mod outline;
@@ -92,6 +94,8 @@ pub struct Context {
     /// ever asked for, and Word documents, the likeliest paper among several
     /// being the one changed last.
     pub changed: HashMap<String, Changed>,
+    /// The commits `changed` names, and what each was made on top of.
+    pub lineage: lineage::Lineage,
     /// Earlier readings of generated tables, newest first.
     pub earlier_tables: HashMap<String, Vec<Grid>>,
     /// Number notes the user dismissed, by `NumberNote::key`.
@@ -104,17 +108,28 @@ pub struct Changed {
     /// The file's modified time.
     pub file_ms: u64,
     /// Its last commit, when it is committed and unchanged since. A checkout
-    /// resets modified times, so between two committed files this is the
-    /// better evidence.
+    /// resets modified times, so between two files one checkout wrote this is
+    /// the better evidence.
     pub commit_ms: Option<u64>,
+    /// That commit, by its place in `Context::lineage`.
+    pub commit: Option<usize>,
+    /// The commit is only the oldest one a shallow clone holds: the file
+    /// changed then or at any time before.
+    pub undated: bool,
 }
 
 impl Changed {
+    /// Its commit, when the file was written after it: by a clone, a pull or
+    /// a switch of branches, or here with the same bytes. A file committed
+    /// after it was written was written here.
+    fn checked_out(&self) -> Option<u64> {
+        self.commit_ms.filter(|commit| *commit <= self.file_ms)
+    }
+
     /// When the content last changed: a committed file is no newer than its
     /// commit, and no newer than the file itself.
     pub fn content_ms(&self) -> u64 {
-        self.commit_ms
-            .map_or(self.file_ms, |commit| commit.min(self.file_ms))
+        self.checked_out().unwrap_or(self.file_ms)
     }
 }
 
@@ -325,7 +340,8 @@ pub struct Freshness {
     /// `older_copy` (a Word paper holds an earlier copy of the file),
     /// `in_paper` (typed or pasted into the paper, with no file) or `unknown`.
     pub state: String,
-    /// The file that changed after the exhibit was written.
+    /// The file that changed after the exhibit was written. With `unknown`,
+    /// the file committed after it, when commit dates are all there is.
     pub because: Option<String>,
     pub because_ms: Option<u64>,
     /// Stale intermediate outputs keyed by the script that must rebuild them.
@@ -346,6 +362,9 @@ pub struct Script {
     pub writes: Vec<Link>,
     /// Project files this script reads.
     pub reads: Vec<Link>,
+    /// It names a file to read that is not among those listed.
+    #[serde(skip)]
+    pub reads_unlisted: bool,
     /// Scripts this one runs.
     pub calls: Vec<String>,
     /// Its place in the main script's run order, from 0.
@@ -457,6 +476,14 @@ pub struct Coverage {
     pub code_files: usize,
     /// False when a limit stopped the reading early.
     pub complete: bool,
+    /// Some of the folder's code was not read, so a file no script names may
+    /// still be written by one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code_unread: bool,
+    /// The folder's listing left files out, so what a script reads may be in
+    /// the folder though no listed file is it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files_unlisted: bool,
     pub skipped: Vec<Skipped>,
     /// Plain statements of what this reading does not follow.
     pub notes: Vec<String>,
@@ -488,6 +515,7 @@ impl Coverage {
         self.tex_files += other.tex_files;
         self.code_files += other.code_files;
         self.complete &= other.complete;
+        self.code_unread |= other.code_unread;
         self.skipped.extend(other.skipped);
         self.skipped.truncate(MAX_SKIPPED);
         self.notes.extend(other.notes);
@@ -570,6 +598,7 @@ fn read_outputs(
         (scan, document)
     });
     let mut grids = HashMap::new();
+    let mut text = flat::Flat::default();
     match document {
         Some(document) => {
             map.state = "ready".into();
@@ -577,17 +606,19 @@ fn read_outputs(
             map.sections = document.sections.clone();
             map.extents = document.extents();
             map.references = document.references.clone();
-            if document.format == paper::Format::Tex {
-                map.reference_coverage = if document.flat.unresolved > 0 {
-                    Some("missing_source".into())
-                } else if document.flat.text.contains("\\externaldocument") {
-                    Some("external_labels".into())
-                } else {
-                    None
-                };
-                if map.reference_coverage.is_some() {
-                    map.coverage.complete = false;
-                }
+            map.reference_coverage = if document.flat.unresolved > 0 {
+                Some("missing_source".into())
+            } else if document.flat.unfollowed {
+                Some("unfollowed_labels".into())
+            } else if document.format == paper::Format::Tex
+                && document.flat.text.contains("\\externaldocument")
+            {
+                Some("external_labels".into())
+            } else {
+                None
+            };
+            if map.reference_coverage.is_some() {
+                map.coverage.complete = false;
             }
             map.markers = document.markers.clone();
             map.exhibits = join::exhibits(&document, &scan, &index, context);
@@ -609,6 +640,7 @@ fn read_outputs(
                 slides.retain(|path| Some(path) == context.root.as_ref());
             }
             map.decks = slides::decks(folder, &index, &slides, &mut map.coverage);
+            text = document.flat;
         }
         None => {
             map.state = "no_paper".into();
@@ -623,9 +655,9 @@ fn read_outputs(
     }
     map.markers.extend(scan.markers.iter().cloned());
     map.scripts = join::scripts(&scan, &index);
-    fresh::assess(&mut map, context);
+    assess(&mut map, context);
     join::roles(&mut map, folder.files);
-    map.unused_outputs = join::unused_outputs(&map, folder);
+    map.unused_outputs = join::unused_outputs(&map, &text, folder);
     let notes = notes(&map);
     map.coverage.notes.extend(notes);
     (map, grids)
@@ -659,9 +691,21 @@ pub fn timed_paths(map: &ProjectMap) -> Vec<String> {
     paths.into_iter().map(str::to_owned).collect()
 }
 
-/// Set every exhibit's state again from `context.changed`.
+/// Set every exhibit's state from `context.changed`. One without a file is
+/// typed in the paper, unless the paper's reader could not tell what it shows:
+/// that one stays `unknown`.
 pub fn assess(map: &mut ProjectMap, context: &Context) {
+    let unread: Vec<bool> = map
+        .exhibits
+        .iter()
+        .map(|exhibit| exhibit.files.is_empty() && exhibit.state.state == "unknown")
+        .collect();
     fresh::assess(map, context);
+    for (exhibit, unread) in map.exhibits.iter_mut().zip(unread) {
+        if unread {
+            exhibit.state.state = "unknown".into();
+        }
+    }
 }
 
 fn notes(map: &ProjectMap) -> Vec<String> {

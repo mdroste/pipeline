@@ -48,13 +48,14 @@ export function accessOptions(
       level: "ask",
       label: "Ask before changes",
       short: "Ask",
-      description: "Asks before editing files or running commands.",
+      description:
+        "Asks before changing project files or running commands you haven’t tested. Edits to a review copy aren’t asked about, because you review them afterwards.",
     },
     {
       level: "review",
       label: "Automatic review",
       short: "Review",
-      description: `${assistant} reviews each request and allows the ones it judges safe.`,
+      description: `Edits files without asking. ${assistant} reviews requests to run commands and allows the ones it judges safe.`,
     },
     free,
   ];

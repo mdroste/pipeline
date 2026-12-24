@@ -21,6 +21,18 @@ export interface NotesError {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** `notes` with one entry replaced. An entry that says nothing goes, so a
+ *  report nobody decided anything on is not kept from automatic cleanup. */
+function withNote(
+  notes: Annotations,
+  id: string,
+  entry: Annotation,
+): Annotations {
+  const next = { ...notes, [id]: entry };
+  if (!Object.values(entry).some(Boolean)) delete next[id];
+  return next;
+}
+
 export default function useFindingNotes(runId: string | null) {
   const [annotations, setAnnotations] = useState<Annotations>({});
   const [loaded, setLoaded] = useState(!runId);
@@ -138,10 +150,13 @@ export default function useFindingNotes(runId: string | null) {
 
   const setNote = useCallback(
     (id: string, note: string) =>
-      change((prev) => ({
-        ...prev,
-        [id]: { ...prev[id], status: prev[id]?.status ?? "", note },
-      })),
+      change((prev) =>
+        withNote(prev, id, {
+          ...prev[id],
+          status: prev[id]?.status ?? "",
+          note,
+        }),
+      ),
     [change],
   );
 
@@ -149,9 +164,9 @@ export default function useFindingNotes(runId: string | null) {
   const setVerdicts = useCallback(
     (verdicts: ReadonlyMap<string, Verdict>) =>
       change((prev) => {
-        const next = { ...prev };
+        let next = prev;
         for (const [id, status] of verdicts)
-          next[id] = { status, note: prev[id]?.note ?? "" };
+          next = withNote(next, id, { status, note: prev[id]?.note ?? "" });
         return next;
       }),
     [change],
@@ -160,10 +175,9 @@ export default function useFindingNotes(runId: string | null) {
   /** Record what the author put in one edit's place. */
   const setChoice = useCallback(
     (id: string, choice: Omit<Annotation, "note">) =>
-      change((prev) => ({
-        ...prev,
-        [id]: { ...choice, note: prev[id]?.note ?? "" },
-      })),
+      change((prev) =>
+        withNote(prev, id, { ...choice, note: prev[id]?.note ?? "" }),
+      ),
     [change],
   );
 

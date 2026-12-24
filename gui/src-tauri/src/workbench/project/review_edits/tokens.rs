@@ -76,7 +76,7 @@ pub(super) const TEXT: &[&str] = &[
 ];
 
 /// Commands that print nothing and take nothing.
-const QUIET: &[&str] = &[
+pub(super) const QUIET: &[&str] = &[
     "noindent",
     "indent",
     "par",
@@ -133,6 +133,14 @@ const QUIET: &[&str] = &[
     "hline",
     "unskip",
     "ignorespaces",
+    "nobreak",
+    "allowbreak",
+    "leavevmode",
+    "null",
+    "strut",
+    "thinspace",
+    "negthinspace",
+    "enspace",
 ];
 
 const MATH: &[&str] = &[
@@ -170,7 +178,25 @@ struct Reader<'a> {
 }
 
 fn folded(text: impl Iterator<Item = char>) -> impl Iterator<Item = char> {
-    text.nfkd().filter(|c| !is_combining_mark(*c))
+    text.nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(|c| {
+            // LaTeX has commands for these, such as `\o`, read as plain letters.
+            let (first, second) = match c {
+                'ø' => ('o', None),
+                'Ø' => ('O', None),
+                'ł' => ('l', None),
+                'Ł' => ('L', None),
+                'ı' => ('i', None),
+                'ß' => ('s', Some('s')),
+                'æ' => ('a', Some('e')),
+                'Æ' => ('A', Some('E')),
+                'œ' => ('o', Some('e')),
+                'Œ' => ('O', Some('E')),
+                other => (other, None),
+            };
+            std::iter::once(first).chain(second)
+        })
 }
 
 /// A formula without the spacing and grouping that two writings of it differ
@@ -412,10 +438,21 @@ impl<'a> Reader<'a> {
         if name == "begin" {
             return self.environment(at, after, to);
         }
-        if matches!(name, "footnote" | "footnotetext" | "thanks") {
+        if matches!(
+            name,
+            "footnote"
+                | "footnotetext"
+                | "endnote"
+                | "endnotetext"
+                | "tablefootnote"
+                | "sidenote"
+                | "marginpar"
+                | "marginnote"
+                | "thanks"
+        ) {
             let after = bracketed(text, after).map_or(after, |(_, end)| end);
             if let Some((_, end)) = braced(text, after) {
-                if name == "footnote" {
+                if !name.ends_with("text") {
                     self.push(Kind::Note, "note", at, end);
                 }
                 self.notes
@@ -424,7 +461,7 @@ impl<'a> Reader<'a> {
             }
             return after;
         }
-        if name == "footnotemark" {
+        if matches!(name, "footnotemark" | "endnotemark") {
             let end = self.arguments(after);
             self.push(Kind::Note, "note", at, end);
             return end;
@@ -483,7 +520,7 @@ impl<'a> Reader<'a> {
         if matches!(name, "c" | "v" | "u" | "H" | "k" | "r") {
             return after;
         }
-        if silent(name) {
+        if silent(name) || name == "index" {
             self.end_word();
             if matches!(name, "input" | "include" | "subfile" | "import" | "end") {
                 self.push(Kind::Break, "", at, after);

@@ -71,6 +71,25 @@ fn listed(dir: &Path) -> Vec<String> {
 }
 
 #[test]
+fn pages_are_counted_without_pdfinfo_even_when_they_hold_no_text() {
+    if find_command("pdftotext").is_none() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let pdf = write_pdf(root.path(), 3);
+    assert_eq!(pdftotext_page_count(&pdf), Ok(3));
+    // A scan has pages and no text.
+    let blank = String::from_utf8(fs::read(&pdf).unwrap())
+        .unwrap()
+        .replace(") Tj", ") T*");
+    fs::write(&pdf, blank).unwrap();
+    assert!(extract_pdftotext(&pdf).is_err());
+    assert_eq!(pdftotext_page_count(&pdf), Ok(3));
+    fs::write(&pdf, "not a PDF").unwrap();
+    assert!(pdftotext_page_count(&pdf).is_err());
+}
+
+#[test]
 fn a_single_page_preview_renders_only_that_page_and_reads_the_count() {
     if !poppler_available() {
         return;

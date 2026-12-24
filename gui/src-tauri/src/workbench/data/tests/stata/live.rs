@@ -184,7 +184,9 @@ fn stata_rows_carry_their_labels_missing_codes_and_strl_markers() {
         ]
     );
     // Labels for the values this page shows; a long string is marked, not read.
-    assert_eq!(page.value_labels.len(), 1);
+    assert_eq!(page.value_labels.len(), 2);
+    // A date shows as one, and the row keeps the number Stata stores.
+    assert_eq!(page.value_labels[&4]["21915"], "01jan2020");
     assert_eq!(
         page.value_labels[&2],
         [("1", "Male"), ("2", "Female")]
@@ -300,5 +302,6 @@ fn damaged_stata_files_are_refused_and_unreadable_labels_are_noted() {
         .any(|n| n.starts_with("The value labels could not be read")));
     let page = rows(&labels, None).unwrap();
     assert_eq!(page.rows.len(), 4);
-    assert!(page.value_labels.is_empty());
+    // The dates need no labels.
+    assert_eq!(page.value_labels.keys().collect::<Vec<_>>(), [&4]);
 }

@@ -442,7 +442,15 @@ fn generated_program_inputs_stay_out_of_the_file_tools() {
     ] {
         assert!(files::relative(&alias).is_err(), "{alias}");
         assert!(
-            assistant_files::create_file(&f.store, &f.ws, None, &alias, b"changed").is_err(),
+            assistant_files::create_file(
+                &f.store,
+                &f.ws,
+                None,
+                &alias,
+                b"changed",
+                tasks::Author::Researcher
+            )
+            .is_err(),
             "{alias}"
         );
     }

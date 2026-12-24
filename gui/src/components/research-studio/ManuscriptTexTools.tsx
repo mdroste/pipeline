@@ -81,6 +81,14 @@ export default function ManuscriptTexTools({
           ? `${config.engine} detected · ${matching.find((t) => t.path === config.executable)?.version ?? "Ready"}`
           : status}
       </p>
+      {tools.length > 0 &&
+        config.engine !== "latexmk" &&
+        !tools.some((t) => engineName(t.path) === "latexmk") && (
+          <p className="text-xs text-ink-muted">
+            latexmk isn’t installed, so a build runs {config.engine} once and
+            leaves citations as “?”.
+          </p>
+        )}
       <Fold title="TeX installation">
         {matching.map((tool) => (
           <Button

@@ -7,6 +7,7 @@
 //! `scan`, in the parent module, stays the one pass that hashes a capture and
 //! counts its missing values. This reader counts nothing, because a count would
 //! mean reading every row.
+use super::dates::date_text;
 use super::{
     bad, code_name, header, label_table, missing, text, uint, value_text, Input, Kind, Meta, EMPTY,
     MAX_LABEL_TABLE,
@@ -367,6 +368,20 @@ impl<R: Read + Seek> Live<R> {
                 }
             }
         });
+        // A date is shown the way a label is: the row keeps the stored number.
+        for (column, var) in shown.iter().enumerate() {
+            if value_labels.contains_key(&column) {
+                continue;
+            }
+            let dates: BTreeMap<String, String> = rows
+                .iter()
+                .filter_map(|row| row[column].as_ref())
+                .filter_map(|stored| Some((stored.clone(), date_text(&var.format, stored)?)))
+                .collect();
+            if !dates.is_empty() {
+                value_labels.insert(column, dates);
+            }
+        }
         let next = start + rows.len() as u64;
         Ok(FileTable {
             columns: shown.iter().map(|var| var.name.clone()).collect(),

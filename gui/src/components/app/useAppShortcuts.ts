@@ -1,6 +1,7 @@
 // Window-wide commands from the keyboard and the macOS menu bar: Search,
-// New conversation, Settings, Keyboard shortcuts in Help, and (outside macOS,
-// where the View menu has it) the sidebar toggle. Keys come from shortcuts.ts so that every hint matches.
+// New conversation, Settings, Keyboard shortcuts in Help, closing the tab in
+// use, and (outside macOS, where the View menu has it) the sidebar toggle.
+// Keys come from shortcuts.ts so that every hint matches.
 // A key another handler already took, or one pressed while a dialog is open,
 // does nothing here; Search alone may close its own dialog. On macOS the menu
 // item fires too unless the page took the key, so a menu event right after a
@@ -9,10 +10,16 @@
 import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isMac } from "../../lib/platform";
+import { closeTabOrWindow, watchPresses } from "./closeTab";
 import { MENU_ECHO_MS, dialogOpen } from "./historyNavigation";
 
 export type AppCommand =
-  "search" | "newConversation" | "settings" | "toggleSidebar" | "shortcuts";
+  | "search"
+  | "newConversation"
+  | "settings"
+  | "toggleSidebar"
+  | "shortcuts"
+  | "closeTab";
 
 type KeyFields = Pick<
   KeyboardEvent,
@@ -53,6 +60,7 @@ export function commandForKey(
   if (!mod) return null;
   if (key === "n") return "newConversation";
   if (key === ",") return "settings";
+  if (key === "w") return "closeTab";
   return null;
 }
 
@@ -81,11 +89,17 @@ export function useAppShortcuts(handlers: AppShortcutHandlers) {
       else if (command === "newConversation") actions.newConversation();
       else if (command === "settings") actions.openSettings();
       else if (command === "shortcuts") actions.openShortcuts();
+      else if (command === "closeTab") closeTabOrWindow();
       else actions.toggleSidebar();
     };
     const onKey = (event: KeyboardEvent) => {
       const command = commandForKey(event);
       if (!command || event.defaultPrevented) return;
+      // Holding the key down must not go on to close every tab and the window.
+      if (command === "closeTab" && event.repeat) {
+        event.preventDefault();
+        return;
+      }
       // Another modal owns its keyboard; Search may close itself.
       if (dialogOpen() && !(command === "search" && current.current.searchOpen))
         return;
@@ -94,19 +108,25 @@ export function useAppShortcuts(handlers: AppShortcutHandlers) {
       run(command);
     };
     const fromMenu = (command: AppCommand) => () => {
-      if (Date.now() - (lastKey[command] ?? 0) < MENU_ECHO_MS || dialogOpen())
-        return;
+      const echo = Date.now() - (lastKey[command] ?? 0) < MENU_ECHO_MS;
+      // On a layout without Latin letters the page doesn't know the key, so
+      // the menu answers it, again and again while it is held.
+      lastKey[command] = Date.now();
+      if (echo || dialogOpen()) return;
       run(command);
     };
     window.addEventListener("keydown", onKey);
+    const stopWatching = watchPresses();
     const menu = isMac
       ? [
           listen("menu:new-conversation", fromMenu("newConversation")),
           listen("menu:open-settings", fromMenu("settings")),
+          listen("menu:close-tab", fromMenu("closeTab")),
         ].map((registration) => registration.catch(() => undefined))
       : [];
     return () => {
       window.removeEventListener("keydown", onKey);
+      stopWatching();
       for (const registration of menu)
         void registration.then((unlisten) => unlisten?.());
     };

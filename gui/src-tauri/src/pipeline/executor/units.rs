@@ -86,11 +86,13 @@ pub(super) fn build_units(
         // empty source root; fan_out_root("") would resolve to the process
         // cwd, so treat this as zero matches instead of scanning it.
         if source_path.is_empty() {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
-                    "WARNING: fan-out step '{}' has no source root to scan; treating glob '{}' as matching no files", step.label, fe.glob
-                )}),
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "WARNING: fan-out step '{}' has no source root to scan; treating glob '{}' as matching no files",
+                    step.label,
+                    fe.glob
+                ),
             );
             return Ok(UnitPlan::default());
         }
@@ -109,20 +111,24 @@ pub(super) fn build_units(
                     )
                 });
             }
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
-                    "Fan-out step '{}' was bounded by {reason} at {} files (glob '{}')", step.label, items.len(), fe.glob
-                )}),
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "Fan-out step '{}' was bounded by {reason} at {} files (glob '{}')",
+                    step.label,
+                    items.len(),
+                    fe.glob
+                ),
             );
             note = coverage_note(&step.label, items.len(), total_matches, "matching files");
         }
         if items.is_empty() {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
-                    "WARNING: fan-out step '{}' matched no files for glob '{}'", step.label, fe.glob
-                )}),
+            crate::pipeline::logging::emit(
+                app,
+                format!(
+                    "WARNING: fan-out step '{}' matched no files for glob '{}'",
+                    step.label, fe.glob
+                ),
             );
             return Ok(UnitPlan::default());
         }
@@ -280,12 +286,13 @@ pub(super) fn artifact_fan_out_elements(
     app: &crate::emit::EventBus,
 ) -> Result<(Vec<serde_json::Value>, usize), String> {
     if artifact_source.is_empty() {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "WARNING: fan-out step '{}' has no artifact from step '{}'; treating it as zero items",
-                step.label, source.step
-            )}),
+                step.label,
+                source.step
+            ),
         );
         return Ok((Vec::new(), 0));
     };
@@ -324,13 +331,12 @@ pub(super) fn artifact_fan_out_elements(
         );
     }
     if total > max {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "Fan-out step '{}' was bounded by its item cap at {max} of {} elements",
-                step.label,
-                total
-            )}),
+                step.label, total
+            ),
         );
     }
     Ok((picked, total))

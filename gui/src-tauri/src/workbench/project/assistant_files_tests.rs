@@ -61,6 +61,56 @@ fn new_working_copy_files_wait_for_acceptance() {
 }
 
 #[test]
+fn a_draft_whose_file_went_can_become_a_new_file_but_never_replaces_one() {
+    let f = fixture();
+    let working = f.root.clone();
+    let cp = copy(&f, &[]);
+    let edit_copy = PathBuf::from(cp.body["taskRoot"].as_str().unwrap());
+    for (checkpoint, root) in [(None, &working), (Some(cp.id.as_str()), &edit_copy)] {
+        fs::write(root.join("draft.tex"), "saved").unwrap();
+        let opened = editor_file(&f.store, &f.ws, checkpoint, "draft.tex").unwrap();
+        fs::remove_file(root.join("draft.tex")).unwrap();
+        let save = |operation: &str| {
+            studio_mutate(
+                &f.store,
+                StudioMutation {
+                    workspace_id: f.ws.clone(),
+                    operation_id: format!("{operation}-{}", checkpoint.is_some()),
+                    action: StudioAction::SaveText {
+                        checkpoint_id: checkpoint.map(str::to_owned),
+                        path: "draft.tex".into(),
+                        expected_hash: opened.hash.clone(),
+                        content: "my draft".into(),
+                    },
+                },
+            )
+        };
+        // Both editors tell this apart from every other failure by its code.
+        assert_eq!(save("save").unwrap_err().code, "file_missing");
+        let missing = editor_file(&f.store, &f.ws, checkpoint, "draft.tex").unwrap_err();
+        assert_eq!(missing.code, "file_missing");
+        let operation = |name: &str| format!("{name}-{}", checkpoint.is_some());
+        create(
+            &f,
+            checkpoint,
+            "draft.tex",
+            b"my draft",
+            &operation("create"),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("draft.tex")).unwrap(),
+            "my draft"
+        );
+        assert!(create(&f, checkpoint, "draft.tex", b"other", &operation("again")).is_err());
+        assert_eq!(
+            fs::read_to_string(root.join("draft.tex")).unwrap(),
+            "my draft"
+        );
+    }
+}
+
+#[test]
 fn creates_reject_traversal_metadata_and_linked_parents() {
     let f = fixture();
     for path in ["../escape", "/tmp/escape", ".git/config"] {
@@ -95,7 +145,9 @@ fn a_taken_path_is_named_for_a_person_and_explained_to_an_assistant() {
             session_id: session.id.clone(),
             expected_revision: session.revision,
             operation_id: "edit".into(),
-            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            overrides: Some(
+                json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
+            ),
             draft: None,
             title: None,
             archived: None,
@@ -249,7 +301,9 @@ fn agent_locks_block_file_tools_but_keep_other_project_files_editable() {
             session_id: session.id.clone(),
             expected_revision: session.revision,
             operation_id: "edit".into(),
-            overrides: Some(json!({"mode":"edit","runtime":"openai-api","model":"fixture"})),
+            overrides: Some(
+                json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
+            ),
             draft: None,
             title: None,
             archived: None,

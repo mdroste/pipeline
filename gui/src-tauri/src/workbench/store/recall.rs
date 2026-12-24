@@ -7,7 +7,7 @@
 //! the same messages under the same kind of limit, and says when it stopped
 //! early. The asking conversation is left out: it has its own history, and an
 //! independent answer must not find the first one.
-use super::history::message_page_query;
+use super::history::searched_page_query;
 use super::message_search::{searchable, MessageSpeaker};
 use super::*;
 use std::collections::VecDeque;
@@ -41,7 +41,7 @@ impl Words {
     pub(crate) fn new(query: &str) -> Self {
         let mut stems: Vec<String> = Vec::new();
         for word in query.split(|c: char| !c.is_alphanumeric()) {
-            let word = word.to_lowercase();
+            let word: String = word.chars().flat_map(char::to_lowercase).collect();
             if word.chars().count() < 2 || COMMON.contains(&word.as_str()) {
                 continue;
             }
@@ -65,23 +65,24 @@ impl Words {
     /// How many of the words `text` holds, and the part of it that holds most.
     /// `None` when it holds fewer than half of them.
     pub(crate) fn find(&self, text: &str) -> Option<(usize, String)> {
-        // Lowering ASCII keeps every byte where it was.
-        let lower = text.to_ascii_lowercase();
+        let lower = Lowered::new(text);
         let mut found: Vec<(usize, usize)> = Vec::new();
         let mut held = 0;
         for (word, stem) in self.0.iter().enumerate() {
             let before = found.len();
             found.extend(
                 lower
+                    .text
                     .match_indices(stem.as_str())
                     .filter(|(at, _)| {
-                        !lower[..*at]
-                            .chars()
-                            .next_back()
-                            .is_some_and(char::is_alphanumeric)
+                        stem.starts_with(unspaced)
+                            || !lower.text[..*at]
+                                .chars()
+                                .next_back()
+                                .is_some_and(char::is_alphanumeric)
                     })
                     .take(50)
-                    .map(|(at, _)| (at, word)),
+                    .map(|(at, _)| (lower.original(at), word)),
             );
             held += usize::from(found.len() > before);
         }
@@ -104,6 +105,52 @@ impl Words {
             .map(|(at, _)| *at)
             .max_by_key(|at| (near(*at), std::cmp::Reverse(*at)))?;
         Some((held, clip(text, best, EXCERPT_BEFORE, EXCERPT_AFTER)))
+    }
+}
+
+/// A character of a script written without spaces, where a word can start
+/// anywhere: Chinese, Japanese, Thai, Lao, Burmese and Khmer.
+fn unspaced(c: char) -> bool {
+    matches!(u32::from(c),
+        0x0E00..=0x0EFF | 0x1000..=0x109F | 0x1780..=0x17FF | 0x2E80..=0x9FFF
+        | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
+}
+
+/// A text in lower case that knows where each part of it was written. A few
+/// letters take up more or fewer bytes in lower case.
+struct Lowered {
+    text: String,
+    /// Where lowered and written positions part ways: each pair holds from its
+    /// lowered position on.
+    shifts: Vec<(usize, usize)>,
+}
+
+impl Lowered {
+    fn new(written: &str) -> Self {
+        if written.is_ascii() {
+            return Self {
+                text: written.to_ascii_lowercase(),
+                shifts: Vec::new(),
+            };
+        }
+        let mut text = String::with_capacity(written.len());
+        let mut shifts: Vec<(usize, usize)> = Vec::new();
+        for (at, c) in written.char_indices() {
+            let (from, to) = shifts.last().copied().unwrap_or_default();
+            if to + (text.len() - from) != at {
+                shifts.push((text.len(), at));
+            }
+            text.extend(c.to_lowercase());
+        }
+        Self { text, shifts }
+    }
+
+    fn original(&self, at: usize) -> usize {
+        let before = self.shifts.partition_point(|(from, _)| *from <= at);
+        let (from, to) = before
+            .checked_sub(1)
+            .map_or((0, 0), |last| self.shifts[last]);
+        to + (at - from)
     }
 }
 
@@ -186,10 +233,10 @@ impl Store {
             .map_err(failed)?;
         let mut complete = conversations.len() as i64 <= MAX_CONVERSATIONS;
         let mut newest = snapshot
-            .prepare(&message_page_query(false))
+            .prepare(&searched_page_query(false))
             .map_err(failed)?;
         let mut older = snapshot
-            .prepare(&message_page_query(true))
+            .prepare(&searched_page_query(true))
             .map_err(failed)?;
         let mut hits: Vec<SaidBefore> = Vec::new();
         let mut spent = 0;
@@ -278,10 +325,10 @@ impl Store {
             .map_err(failed)?
             .ok_or_else(unavailable)?;
         let mut newest = snapshot
-            .prepare(&message_page_query(false))
+            .prepare(&searched_page_query(false))
             .map_err(failed)?;
         let mut older = snapshot
-            .prepare(&message_page_query(true))
+            .prepare(&searched_page_query(true))
             .map_err(failed)?;
         // Read from the newest back, keeping the few that follow the message.
         let mut window: VecDeque<Value> = VecDeque::new();

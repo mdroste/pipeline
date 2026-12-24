@@ -503,7 +503,12 @@ impl Store {
                 session_id: session.into(),
                 operation_id: format!("discovery-role-delete-{session}"),
             },
-            &["DELETE FROM discovery_roles WHERE session_id = ?1"],
+            &[
+                // Another computer that has this conversation from an earlier
+                // version keeps it: it is no deletion to review there.
+                "UPDATE sync_applied SET value_json = 'null', value_hash = NULL WHERE (kind = 'sessions' AND entity_id = ?1) OR (kind = 'turns' AND entity_id IN (SELECT t.id FROM turns t JOIN session_bindings b ON b.id = t.binding_id WHERE b.session_id = ?1)) OR (kind = 'transcript_items' AND entity_id IN (SELECT i.id FROM transcript_items i JOIN session_bindings b ON b.id = i.binding_id WHERE b.session_id = ?1))",
+                "DELETE FROM discovery_roles WHERE session_id = ?1",
+            ],
         )
     }
 

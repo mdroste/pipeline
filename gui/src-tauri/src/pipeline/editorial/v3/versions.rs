@@ -46,6 +46,24 @@ fn lacks(needed: Vec<String>, mut given: Vec<String>) -> bool {
         })
 }
 
+/// Whether a note's mark follows `sentence` anywhere the document has it. The
+/// passages leave out a mark that comes after the stop, so a sentence can't
+/// show its own note, and deleting it would leave the note to the one before.
+fn has_note(source: &str, folded: &Folded, sentence: &str) -> bool {
+    static NOTE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        // On the same line or the next: a paragraph that opens with a mark is
+        // a footnote's own text.
+        regex::Regex::new(
+            r"^[ \t~}]*(?:\r?\n[ \t]*)?(?:\$\s*\^[^$]{1,12}\$|\\(?:footnote|endnote|thanks))",
+        )
+        .expect("valid note pattern")
+    });
+    folded
+        .find(source, sentence)
+        .iter()
+        .any(|at| NOTE.is_match(&source[at.end..]))
+}
+
 /// "we" or "I", when the document uses one and hardly ever the other.
 pub(super) fn person(source: &str) -> Option<&'static str> {
     let (singular, plural) = (says_i(source), says_we(source));
@@ -191,6 +209,7 @@ pub(super) fn screen(
 ) -> Result<Marked, String> {
     let mut marked = marked(upstream)?;
     let passages = passages::read(source);
+    let folded = Folded::new(source);
     let person = person(source);
     let mut dropped = 0;
     let reports = reports::<Written>(upstream);
@@ -250,6 +269,7 @@ pub(super) fn screen(
             if habits::EMPTY.contains(&mark.pattern.as_str())
                 && versions.iter().all(|version| !version.text.is_empty())
                 && !holds_a_fact(&mark.original)
+                && !has_note(source, &folded, &mark.original)
             {
                 versions.truncate(MAX_VERSIONS - 1);
                 versions.push(Version {

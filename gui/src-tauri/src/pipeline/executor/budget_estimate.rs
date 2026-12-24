@@ -31,6 +31,9 @@ pub struct UsageEstimate {
     pub document_tokens: u64,
     pub calls_low: u64,
     pub calls_high: u64,
+    /// Requests a call limit counts, at most. A connection without its own
+    /// agent sends one for each round trip of a turn.
+    pub requests_high: u64,
     pub input_tokens_low: u64,
     pub input_tokens_high: u64,
     /// The part of the input that repeats earlier round trips of an agent
@@ -115,6 +118,15 @@ impl Calls {
             output_low: low * low_call.output_low,
             output_high: high * high_call.output_high,
         }
+    }
+}
+
+impl Calls {
+    /// Round trips of one call at the high end. Each sends the same input
+    /// again, so the share that repeats says how many there are.
+    fn rounds_high(&self) -> u64 {
+        let once = self.input_high.saturating_sub(self.cached_high);
+        self.input_high.checked_div(once).unwrap_or(1).max(1)
     }
 }
 
@@ -268,6 +280,10 @@ pub fn estimate_usage(
                        selection: Option<ModelSelection>,
                        mut calls: Calls,
                        estimate: &mut UsageEstimate| {
+        // Counted before the note, which would change the repeated share.
+        let direct = crate::connections::ConnectionId::for_review(provider, settings)
+            .is_ok_and(|connection| connection.api().is_some());
+        estimate.requests_high += calls.high * if direct { calls.rounds_high() } else { 1 };
         calls.input_low += note_tokens * calls.low;
         calls.input_high += note_tokens * calls.high;
         estimate.calls_low += calls.low;
@@ -465,12 +481,13 @@ pub fn estimate_usage(
     );
     estimate.exceeds_call_limit = budget
         .max_calls
-        .is_some_and(|limit| estimate.calls_high > u64::from(limit));
+        .is_some_and(|limit| estimate.requests_high > u64::from(limit));
     estimate
 }
 
 /// Rough token count of a run's primary input before extraction. PDFs use
-/// their page count; text formats their size; DOCX its compressed size.
+/// their page count; a LaTeX project the files it includes; other text formats
+/// their size; DOCX its compressed size.
 pub fn document_token_estimate(path: &str, pdf_pages: Option<u32>) -> u64 {
     let lower = path.to_ascii_lowercase();
     if lower.ends_with(".pdf") {
@@ -478,7 +495,8 @@ pub fn document_token_estimate(path: &str, pdf_pages: Option<u32>) -> u64 {
             return u64::from(pages) * 700;
         }
     }
-    let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    let bytes = crate::pipeline::extract::source_text_bytes(std::path::Path::new(path))
+        .unwrap_or_else(|| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0));
     if lower.ends_with(".docx") {
         bytes / 5
     } else if lower.ends_with(".pdf") {
@@ -486,25 +504,6 @@ pub fn document_token_estimate(path: &str, pdf_pages: Option<u32>) -> u64 {
     } else {
         bytes / 4
     }
-}
-
-/// Page count reported by Poppler's `pdfinfo`, if available. Blocking.
-pub fn pdf_page_count(path: &str) -> Option<u32> {
-    let bin = crate::deps::resolve_command("pdfinfo")?;
-    let mut command = bin.command([std::ffi::OsStr::new(path)]);
-    command.env("LC_ALL", "C");
-    let output =
-        crate::process::run_bounded(&mut command, std::time::Duration::from_secs(5), 16 * 1024)
-            .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .find_map(|line| {
-            line.strip_prefix("Pages:")
-                .and_then(|count| count.trim().parse::<u32>().ok())
-        })
 }
 
 /// Preflight estimate for the Review preview. Each provider's default model
@@ -522,7 +521,7 @@ pub async fn preview_estimate(
                 let pages = owned
                     .to_ascii_lowercase()
                     .ends_with(".pdf")
-                    .then(|| pdf_page_count(&owned))
+                    .then(|| crate::pipeline::extract::pdf_page_count(owned.as_ref()))
                     .flatten();
                 document_token_estimate(&owned, pages)
             })

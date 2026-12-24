@@ -1,6 +1,6 @@
 import type { ClaimRecord } from "./claimRecord";
 import { invoke } from "@tauri-apps/api/core";
-import { allowAutomations } from "./chatgptNotes";
+import { allowAutomations, allowBefore } from "./chatgptNotes";
 import {
   withPlainDetails,
   withPlainReason,
@@ -194,6 +194,8 @@ export interface DiscoveryRun {
   activeSeconds: number;
   deadlineAt: number;
   activeChild: string | null;
+  /** When the current action tries again, while it waits to. */
+  retryAt?: number | null;
   workspaceId: string;
   sourceSessionId: string;
   papers: PaperSummary[];
@@ -300,12 +302,17 @@ export const discoveryClient = {
       candidateIds,
       operationId,
     }),
-  control: (run: DiscoveryRun, action: "pause" | "resume" | "stop" | "retry") =>
-    invoke<DiscoveryRun>("discovery_control", {
-      id: run.id,
-      revision: run.revision,
-      action,
-    }),
+  control: (
+    run: DiscoveryRun,
+    action: "pause" | "resume" | "stop" | "retry" | "tryNow",
+  ) =>
+    allowBefore(action).then(() =>
+      invoke<DiscoveryRun>("discovery_control", {
+        id: run.id,
+        revision: run.revision,
+        action,
+      }),
+    ),
   export: (id: string, format: "markdown" | "zip") =>
     invoke<string | null>("discovery_export", { id, format }),
   events: (id: string, after = 0) =>

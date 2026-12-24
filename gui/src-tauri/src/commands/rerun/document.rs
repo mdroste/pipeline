@@ -104,11 +104,9 @@ pub(super) fn restore_document_context(
         bundle.enrich_from_orientation(orientation_value);
     }
     if let Err(error) = bundle.validate() {
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({
-                "line": format!("WARNING: document bundle validation failed: {error}")
-            }),
+        crate::pipeline::logging::emit(
+            app,
+            format!("WARNING: document bundle validation failed: {error}"),
         );
     } else {
         rerun_document_text = bundle.to_markdown_with_text(document_text);
@@ -135,13 +133,9 @@ pub(super) fn restore_document_context(
                 report_bundle = Some(bundle);
             }
             Err(error) => {
-                let _ = app.emit_event(
-                    "pipeline:log",
-                    serde_json::json!({
-                        "line": format!(
-                            "WARNING: structured document context was omitted: {error}"
-                        )
-                    }),
+                crate::pipeline::logging::emit(
+                    app,
+                    format!("WARNING: structured document context was omitted: {error}"),
                 );
             }
         }

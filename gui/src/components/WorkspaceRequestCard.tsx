@@ -18,6 +18,7 @@ import Radio from "../ui/Radio";
 import Tooltip from "../ui/Tooltip";
 import { Icon, type IconName } from "../ui/icons";
 import { input } from "../ui/classes";
+import { formatBytes } from "./artifact-explorer/format";
 import {
   describeAccess,
   describeAccessText,
@@ -51,8 +52,30 @@ interface FileChange {
   path: string;
   action: string;
   diff: string | null;
+  /** Said under the file: where a download came from, and what the diff can't
+   * show. */
+  notes?: string[];
 }
-function fileChanges(item: unknown): FileChange[] | null {
+function fileChanges(
+  approval: Approval | null,
+  item: unknown,
+): FileChange[] | null {
+  if (approval?.changes)
+    return approval.changes.map(
+      ({ path, created, diff, notes, source, bytes }) => ({
+        path,
+        action: created ? "Create" : "Edit",
+        diff: text(diff),
+        notes: [
+          ...(source
+            ? [
+                `Downloaded from ${source}${bytes === null ? "" : ` (${formatBytes(bytes)})`}`,
+              ]
+            : []),
+          ...notes,
+        ],
+      }),
+    );
   const changes =
     item && typeof item === "object"
       ? (item as Record<string, unknown>).changes
@@ -158,7 +181,7 @@ function ApprovalDetails({
   const permissions = approval?.extraPermissions ?? null;
   const rules = approval?.suggestedNetworkRules ?? [];
   const isFileChange = approval?.type === "fileChange";
-  const changes = isFileChange ? fileChanges(item) : null;
+  const changes = isFileChange ? fileChanges(approval, item) : null;
   if (
     !reason &&
     !command &&
@@ -217,6 +240,14 @@ function ApprovalDetails({
               {changes.slice(0, FILE_LIST_LIMIT).map((change, index) => (
                 <li key={`${change.path}-${index}`} className="break-all">
                   {change.action}: <code>{change.path}</code>
+                  {change.notes?.map((note) => (
+                    <p
+                      key={note}
+                      className="text-ink-muted [overflow-wrap:anywhere] [word-break:normal]"
+                    >
+                      {note}
+                    </p>
+                  ))}
                 </li>
               ))}
             </ul>
@@ -288,13 +319,17 @@ export function requestTitle(event: WorkbenchEvent, item?: unknown): string {
     case "item/commandExecution/requestApproval":
     case "claude/bash/requestApproval":
       return "Run a command?";
-    case "item/fileChange/requestApproval": {
-      const count = fileChanges(item)?.length ?? 0;
-      return count === 1
-        ? "Edit 1 file?"
-        : count
-          ? `Edit ${count} files?`
-          : "Edit files?";
+    case "item/fileChange/requestApproval":
+    case "pipeline/fileChange/requestApproval": {
+      const approval = details?.type === "fileChange" ? details : null;
+      const changes = fileChanges(approval, item) ?? [];
+      if (!changes.length) return "Edit files?";
+      const verb = changes.every((change) => change.action === "Create")
+        ? "Create"
+        : "Edit";
+      return changes.length === 1
+        ? `${verb} 1 file?`
+        : `${verb} ${changes.length} files?`;
     }
     default:
       return "Allow this request?";
@@ -309,6 +344,7 @@ function requestIcon(event: WorkbenchEvent): IconName {
     case "item/permissions/requestApproval":
       return "lock";
     case "item/fileChange/requestApproval":
+    case "pipeline/fileChange/requestApproval":
       return "file";
     case "item/commandExecution/requestApproval":
     case "claude/bash/requestApproval":

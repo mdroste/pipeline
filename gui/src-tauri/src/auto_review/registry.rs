@@ -278,3 +278,24 @@ impl RegistrySession {
             "expansions":self.calls,"selected_modules":selected})
     }
 }
+
+/// A saved snapshot for a run that resumes with this app: the lookups as they
+/// were, and the instructions its reviewers now get. A reviewer whose text
+/// changed since runs again; the plan that chose it stays.
+pub fn with_current_modules(saved: String) -> String {
+    let Ok(mut snapshot) = serde_json::from_str::<Value>(&saved) else {
+        return saved;
+    };
+    if snapshot["catalog_revision"] == catalog_revision() {
+        return saved;
+    }
+    let current: Option<Vec<_>> = snapshot["selected_modules"].as_array().map(|modules| {
+        modules
+            .iter()
+            .filter_map(|module| super::copyable_specialist_step(module["id"].as_str()?))
+            .collect()
+    });
+    snapshot["catalog_revision"] = json!(catalog_revision());
+    snapshot["selected_modules"] = json!(current.unwrap_or_default());
+    serde_json::to_string_pretty(&snapshot).unwrap_or(saved)
+}

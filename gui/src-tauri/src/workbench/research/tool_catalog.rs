@@ -26,15 +26,10 @@ pub(super) fn dynamic_tools(modules: &[String]) -> Vec<Value> {
         tools.push(dynamic_tool("workbench_paper_page", "Render one page from an immutable PDF revision and return its stable artifact locator and image.", json!({"revisionId":{"type":"string"},"page":{"type":"integer","minimum":1,"maximum":crate::pipeline::extract::MAX_RENDERED_PDF_PAGES}}), &["revisionId","page"]));
         tools.push(dynamic_tool("workbench_source_read", "Read a bounded span from a captured source version with access provenance.", json!({"sourceVersionId":{"type":"string"},"start":{"type":"integer","minimum":0},"length":{"type":"integer","minimum":1,"maximum":65536}}), &["sourceVersionId"]));
     }
+    // Only what the project's Notes can show for review. Claims and evidence
+    // have no such view, so the assistant can't propose them.
     if modules.iter().any(|module| module == "research_ledger") {
         tools.push(dynamic_tool("workbench_note_propose", "Propose a research note. This never creates a user-accepted decision.", json!({"kind":{"type":"string","enum":["question","assumption","decision","next_step","notation","handoff"]},"body":{"type":"string"}}), &["kind","body"]));
-        tools.push(dynamic_tool(
-            "workbench_claim_propose",
-            "Propose a research claim with model provenance.",
-            json!({"claim":{"type":"string"},"kind":{"type":"string"}}),
-            &["claim", "kind"],
-        ));
-        tools.push(dynamic_tool("workbench_evidence_propose", "Propose an evidence link. The host validates the target and records model assessment only.", json!({"claimVersionId":{"type":"string"},"targetType":{"type":"string"},"targetId":{"type":"string"},"relation":{"type":"string","enum":["supports","contradicts","qualifies"]},"locator":{"type":"object","description":"Where in the target the evidence is, such as a page, passage or byte span."}}), &["claimVersionId","targetType","targetId","relation"]));
         tools.push(dynamic_tool("workbench_source_propose", "Propose a source for user review without registering or merging it.", json!({"title":{"type":"string"},"citationKey":{"type":"string"},"locator":{"type":"string"}}), &["title"]));
     }
     if modules.iter().any(|module| module == "research_execution") {
@@ -46,9 +41,9 @@ pub(super) fn dynamic_tools(modules: &[String]) -> Vec<Value> {
         ));
         tools.push(dynamic_tool(
             "workbench_research_run",
-            "Run one locally configured execution profile. Arbitrary executables are not accepted.",
-            json!({"profileId":{"type":"string"}}),
-            &["profileId"],
+            "Run one of this project's tested commands. Give the path of its script, such as analysis/main.do, or its name. If nothing matches, the reply lists the commands there are. Only the researcher can add, test or approve one, and a command whose script changed since its approval needs approval again.",
+            json!({"command":{"type":"string"}}),
+            &["command"],
         ));
     }
     tools
@@ -112,6 +107,14 @@ mod tests {
             let missing: Vec<_> = read.difference(schema).collect();
             assert!(missing.is_empty(), "{tool} reads undeclared {missing:?}");
         }
-        assert!(declared["workbench_evidence_propose"].contains("locator"));
+        assert!(declared["workbench_source_propose"].contains("locator"));
+        let proposals: Vec<_> = declared
+            .keys()
+            .filter(|tool| tool.ends_with("_propose") && *tool != "workbench_task_propose")
+            .collect();
+        assert_eq!(
+            proposals,
+            ["workbench_note_propose", "workbench_source_propose"]
+        );
     }
 }

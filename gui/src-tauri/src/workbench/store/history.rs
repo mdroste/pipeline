@@ -123,6 +123,18 @@ pub(super) fn message_page_query(has_cursor: bool) -> String {
     )
 }
 
+/// `message_page_query` for a search. When both models answer a question, the
+/// second one's turn saves it again. The transcript hides that copy, so a
+/// search must not lead to it.
+pub(super) fn searched_page_query(has_cursor: bool) -> String {
+    select_page(
+        "i.id,i.created_at,i.item_kind,CASE WHEN lower(i.item_kind) LIKE '%message%' AND i.is_final=1 AND NOT (lower(i.item_kind) LIKE '%user%' AND EXISTS(SELECT 1 FROM turns t WHERE t.id=i.turn_id AND t.client_submission_id GLOB 'second-independent-*')) THEN i.payload_json END",
+        "<",
+        "DESC",
+        has_cursor,
+    )
+}
+
 fn select_page(columns: &str, comparison: &str, direction: &str, has_cursor: bool) -> String {
     let cursor = if has_cursor {
         format!("AND (i.created_at,i.id) {comparison} (?2,?3)")

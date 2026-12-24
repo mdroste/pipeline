@@ -33,6 +33,8 @@ pub(super) struct Options {
     pub label: Option<String>,
     pub fig_cap: Option<String>,
     pub tbl_cap: Option<String>,
+    /// It makes several panels, so Quarto labels each: `fig-plots-1`.
+    pub panels: bool,
     /// Child documents knitr reads in place of the chunk.
     pub children: Vec<String>,
     /// `eval` is off, so the chunk's code never runs.
@@ -71,6 +73,9 @@ impl Options {
             "label" => self.label = text().or_else(|| Some(value.trim().to_owned())),
             "fig.cap" | "fig-cap" => self.fig_cap = text(),
             "tbl-cap" | "tbl.cap" | "tab.cap" => self.tbl_cap = text(),
+            "fig-subcap" | "tbl-subcap" | "layout-ncol" | "layout-nrow" | "layout" => {
+                self.panels = true;
+            }
             "child" => {
                 self.children = strings(value);
                 if self.children.is_empty() && bare && !value.trim().is_empty() {

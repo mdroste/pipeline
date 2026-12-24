@@ -102,6 +102,18 @@ describe("estimate summaries", () => {
     ).toBe("ChatGPT gpt-5.2 (high)");
   });
 
+  it("says how many requests an API reviewer may send against a call limit", () => {
+    const over = { ...estimate, exceedsCallLimit: true, maxCalls: 40 };
+    const reasons = (requestsHigh: number) =>
+      confirmationReasons([plan({ usageEstimate: { ...over, requestsHigh } })]);
+    expect(reasons(600)).toHaveLength(2);
+    expect(reasons(600)[1]).toContain(
+      "limit of 40 model calls. This review may send up to 600.",
+    );
+    // A subscription sends no more than the calls already shown.
+    expect(reasons(estimate.callsHigh)).toHaveLength(1);
+  });
+
   it("asks for confirmation only for limits, unpriced calls, and left-out files", () => {
     expect(confirmationReasons([plan({})])).toEqual([]);
     expect(

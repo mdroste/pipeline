@@ -92,7 +92,7 @@ pub(super) mod actions_outcome {
         trash: &dyn Fn(&Path) -> WorkbenchResult<()>,
     ) -> WorkbenchResult<Seen> {
         let git = Git::open(root).expect("git is installed");
-        let outcome = run(&git, action, &AtomicBool::new(false), trash)?;
+        let outcome = run(&git, action, &AtomicBool::new(false), trash, &mut None)?;
         Ok(Seen {
             notice: outcome.notice,
         })
@@ -451,9 +451,13 @@ fn a_rejected_push_asks_for_a_pull_and_undo_returns_the_message() {
     );
 
     let git = Git::open(&c.mine).unwrap();
-    let outcome = run(&git, Action::UndoCommit, &AtomicBool::new(false), &|_| {
-        Ok(())
-    })
+    let outcome = run(
+        &git,
+        Action::UndoCommit,
+        &AtomicBool::new(false),
+        &|_| Ok(()),
+        &mut None,
+    )
     .unwrap();
     assert_eq!(outcome.undone_message.as_deref(), Some("Mine"));
     assert!(ready(&c.mine).files.iter().any(|f| f.path == "mine.txt"));

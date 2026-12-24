@@ -126,12 +126,12 @@ pub async fn start_batch(
     }
     let bus = crate::emit::from_app(app);
     let run_bus = crate::emit::background(&bus);
-    let _ = bus.emit_event(
-        "pipeline:log",
-        serde_json::json!({"line": format!(
+    crate::pipeline::logging::emit(
+        &bus,
+        format!(
             "Batch snapshot: profile '{}' ({})",
             batch_profile_id, batch_snapshot_id
-        )}),
+        ),
     );
     emit_batch(&bus);
 

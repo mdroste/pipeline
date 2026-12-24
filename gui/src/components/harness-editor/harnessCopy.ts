@@ -14,12 +14,12 @@ const displayCopy: Readonly<Record<string, string>> = {
   "Draft, edit, and revise the manuscript and referee responses.":
     "Draft, edit, and revise manuscripts and referee responses. Uses your style notes and writing samples when About you is enabled and you have added them.",
   "Task chains": "Automations",
-  "Research ledger": "Notes, claims & evidence",
+  "Research ledger": "Notes & sources",
+  "Suggests notes, claims, and evidence for you to review.":
+    "Suggest notes and sources for you to review.",
   "Research execution": "Local analysis",
   "Runs only locally configured and tested execution profiles.":
     "Run commands you have configured and tested on this computer.",
-  "Results inspector": "Results",
-  "Evidence inspector": "Evidence",
   "Native web-search control is unavailable in the pinned App Server protocol; it remains disabled.":
     "Web search is unavailable with this version of the connection.",
   "Research execution is disabled until an execution profile passes its test action.":

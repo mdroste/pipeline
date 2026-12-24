@@ -22,6 +22,15 @@ pub(crate) enum TurnProject {
     Known(Option<String>),
 }
 
+/// How a turn ended, for the messages that wait for it (`queued`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Ending {
+    /// Its runtime reported it completed. Any other ending leaves this false.
+    pub(crate) completed: bool,
+    /// The first half of a message to both models: the second half comes next.
+    pub(crate) first_half: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct ActiveTurnState {
     pub(crate) setup_in_progress: bool,
@@ -38,6 +47,10 @@ pub(crate) struct ActiveTurnState {
     pub(crate) owner: Option<TurnOwner>,
     /// The conversation's second model is answering, not its own.
     pub(crate) second: bool,
+    /// How the turn ends, as far as its runtime has said.
+    pub(crate) ending: Ending,
+    /// The researcher chose Stop, so nothing that waits for this turn follows.
+    pub(crate) stopping: bool,
     pub(crate) project: TurnProject,
     /// The project's further folder the turn works in, if not the main one.
     pub(crate) folder: Option<String>,
@@ -59,6 +72,8 @@ impl ActiveTurnState {
             .is_some_and(|(thread, turn)| {
                 self.completion_during_setup.as_ref() == Some(&(thread.clone(), turn.clone()))
             });
+        // An ending recorded during setup can be the turn before this one's.
+        self.ending.completed &= completed;
         (failed && self.turn_id.is_none()) || self.connection_closed_during_setup || completed
     }
 
@@ -79,6 +94,8 @@ pub(crate) struct Turns {
     app_hold: bool,
     project_holds: HashSet<String>,
     conversation_holds: HashSet<String>,
+    /// How each conversation's latest turn ended since the app opened.
+    endings: HashMap<String, Ending>,
     admitted: u64,
 }
 
@@ -136,15 +153,24 @@ impl Turns {
         self.slots.remove(session_id)
     }
 
+    /// Frees the conversation whose turn just ended, and keeps how it ended.
+    pub(crate) fn end(&mut self, session_id: &str) -> Option<ActiveTurnState> {
+        let state = self.slots.remove(session_id)?;
+        self.endings.insert(session_id.to_owned(), state.ending);
+        Some(state)
+    }
+
+    pub(crate) fn ending(&self, session_id: &str) -> Ending {
+        self.endings.get(session_id).copied().unwrap_or_default()
+    }
+
     /// Ends a conversation's setup and frees it when nothing is left running.
-    pub(crate) fn finish_setup(&mut self, session_id: &str, failed: bool) {
-        if self
-            .slots
+    /// True when it was freed.
+    pub(crate) fn finish_setup(&mut self, session_id: &str, failed: bool) -> bool {
+        self.slots
             .get_mut(session_id)
             .is_some_and(|state| state.finish_setup(failed))
-        {
-            self.slots.remove(session_id);
-        }
+            && self.end(session_id).is_some()
     }
 }
 
@@ -188,14 +214,24 @@ impl Drop for TurnAdmission {
         if self.begun {
             return;
         }
+        release_unused(&self.session_id, self.admitted);
+    }
+}
+
+/// Frees a conversation held without a turn of its own. How its latest turn
+/// ended still stands, so a message that found it busy meanwhile goes out now.
+pub(crate) fn release_unused(session_id: &str, admitted: u64) {
+    {
         let mut turns = turns();
         if turns
-            .get(&self.session_id)
-            .is_some_and(|state| state.admitted == self.admitted)
+            .get(session_id)
+            .is_none_or(|state| state.admitted != admitted)
         {
-            turns.release(&self.session_id);
+            return;
         }
+        turns.release(session_id);
     }
+    super::queued::settle(session_id);
 }
 
 /// Takes the conversation's slot, or refuses at once. This writes nothing and

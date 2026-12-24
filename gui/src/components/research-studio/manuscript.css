@@ -142,6 +142,8 @@ button.manuscript-file:hover:not(:disabled) {
 }
 .manuscript-messages li {
   padding: var(--ui-space-1-5) 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
   border-top: 1px solid var(--ui-border);
 }
 .manuscript-messages strong {

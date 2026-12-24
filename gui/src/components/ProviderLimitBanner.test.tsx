@@ -55,3 +55,33 @@ it("drags the macOS window from the banner row without capturing its button", ()
   const button = screen.getByRole("button", { name: "Fallback settings" });
   expect(button).not.toHaveAttribute("data-tauri-drag-region");
 });
+
+it.each([
+  ["codex", "openai-api", "OpenAI API"],
+  ["antigravity", "google-api", "Gemini API"],
+  ["antigravity", undefined, "Gemini"],
+] as const)(
+  "names the account that ran out (%s, %s)",
+  (provider, connection, name) => {
+    render(
+      <ProviderLimitBanner
+        notices={[
+          {
+            pass_key: "review",
+            label: "Review",
+            provider,
+            connection,
+            message: "usage limit",
+            status: "exhausted",
+            fallback_provider: null,
+            fallback_model: null,
+          },
+        ]}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `${name} reached its account usage limit`,
+    );
+  },
+);

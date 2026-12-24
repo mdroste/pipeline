@@ -48,15 +48,7 @@ pub(crate) fn research_team_permit(
 
 impl Drop for ResearchTeamPermit {
     fn drop(&mut self) {
-        {
-            let mut turns = turns();
-            let ours = turns
-                .get(&self.session_id)
-                .is_some_and(|state| state.admitted == self.admitted);
-            if ours {
-                turns.release(&self.session_id);
-            }
-        }
+        release_unused(&self.session_id, self.admitted);
         if let Some(app) = &self.app {
             announce_active_turn(app, None);
         }
@@ -64,7 +56,8 @@ impl Drop for ResearchTeamPermit {
 }
 
 pub(crate) use super::turns::{
-    admit_turn, bind_turn_project, turns, with_turn, TurnAdmission, TurnProject, Turns,
+    admit_turn, bind_turn_project, release_unused, turns, with_turn, TurnAdmission, TurnProject,
+    Turns,
 };
 #[cfg(test)]
 use super::{submit_turn, SendTurnRequest, DATABASE_GATE};
@@ -109,13 +102,47 @@ pub(crate) fn complete_active_turn(epoch: u64, thread_id: &str, turn_id: &str) {
             state.completion_during_setup = Some((thread_id.to_string(), turn_id.to_string()));
             None
         } else if state.turn_id.as_deref() == Some(turn_id) {
-            turns.release(&session)
+            turns.end(&session).map(|_| session)
         } else {
             None
         }
     };
-    if released.is_some() {
+    if let Some(session) = released {
         cancel_turn_jobs(thread_id, turn_id);
+        super::queued::settle(&session);
+    }
+}
+
+/// Records that a turn's runtime reported it completed, before its conversation
+/// is freed. A turn that ends any other way sends nothing that waits for it.
+pub(crate) fn record_ending(thread_id: &str, turn_id: &str, status: &str) {
+    let mut turns = turns();
+    let Some(session) = turns.session_for_thread(thread_id).map(str::to_owned) else {
+        return;
+    };
+    if let Some(state) = turns.get_mut(&session).filter(|state| {
+        state
+            .turn_id
+            .as_deref()
+            .is_none_or(|running| running == turn_id)
+    }) {
+        state.ending.completed = status == "completed" && !state.stopping;
+    }
+}
+
+/// Records that the researcher chose Stop. The runtime can still report the
+/// turn completed, and nothing that waits for it may go out by itself then.
+pub(crate) fn record_stop(thread_id: &str, turn_id: &str) {
+    let mut turns = turns();
+    let Some(session) = turns.session_for_thread(thread_id).map(str::to_owned) else {
+        return;
+    };
+    if let Some(state) = turns
+        .get_mut(&session)
+        .filter(|state| state.turn_id.as_deref() == Some(turn_id))
+    {
+        state.stopping = true;
+        state.ending.completed = false;
     }
 }
 
@@ -135,7 +162,10 @@ pub(crate) fn finish_local_turn(epoch: u64, thread: &str, turn: &str) {
 /// before a turn was acknowledged, its connection closed, or the turn already
 /// completed; otherwise the turn keeps the slot until its terminal event.
 pub(crate) fn finish_turn_setup(session_id: &str, failed: bool) {
-    turns().finish_setup(session_id, failed);
+    let freed = turns().finish_setup(session_id, failed);
+    if freed {
+        super::queued::settle(session_id);
+    }
 }
 
 /// Whether this native turn still holds its conversation's slot. Nothing does
@@ -190,6 +220,7 @@ pub(crate) async fn stop_connection_tools(epoch: u64) {
 /// on other connections are left alone.
 pub(crate) fn close_active_connection(epoch: u64) {
     let mut ended = Vec::new();
+    let mut freed = Vec::new();
     {
         let mut turns = turns();
         for session in turns.sessions_on(epoch) {
@@ -202,12 +233,16 @@ pub(crate) fn close_active_connection(epoch: u64) {
             if state.setup_in_progress {
                 state.connection_closed_during_setup = true;
             } else {
-                turns.release(&session);
+                turns.end(&session);
+                freed.push(session);
             }
         }
     }
     for (thread, turn) in ended {
         cancel_turn_jobs(&thread, &turn);
+    }
+    for session in freed {
+        super::queued::settle(&session);
     }
 }
 
@@ -217,19 +252,20 @@ pub(crate) fn close_active_connection(epoch: u64) {
 pub(crate) enum TurnOrigin {
     /// The composer: its text stays the session draft until acknowledged.
     Composer,
-    /// A queued follow-up: no draft, and its conversation stops it.
+    /// A queued message, or a request Pipeline wrote for the researcher: no
+    /// draft, and its conversation stops it.
     FollowUp,
     /// An Automation: no draft, and the Automations page stops it.
     Automation,
 }
 
 impl TurnOrigin {
-    /// Only the coordinator passes a stop signal; a queued follow-up has none.
-    pub(crate) fn of(task_bound: bool, coordinated: bool) -> Self {
-        match (task_bound, coordinated) {
-            (false, _) => Self::Composer,
-            (true, false) => Self::FollowUp,
-            (true, true) => Self::Automation,
+    /// `keeps_draft` says the turn's text never was the composer's draft.
+    pub(crate) fn of(automated: bool, keeps_draft: bool) -> Self {
+        match (automated, keeps_draft) {
+            (true, _) => Self::Automation,
+            (false, true) => Self::FollowUp,
+            (false, false) => Self::Composer,
         }
     }
 }
@@ -397,6 +433,26 @@ pub(crate) fn with_session(event: NormalizedEvent) -> PendingRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message queued to follow another is the researcher's own, so it keeps
+    /// the access they chose. Only an automation's turn gives it up.
+    #[test]
+    fn a_queued_message_keeps_the_saved_approvals_and_an_automation_does_not() {
+        use super::super::submission::{codex_approval_mode, kept_approval_mode};
+        use crate::workbench::chat_approval::Mode;
+        for saved in [Mode::Ask, Mode::Auto, Mode::Sandbox] {
+            for origin in [TurnOrigin::Composer, TurnOrigin::FollowUp] {
+                assert_eq!(kept_approval_mode(origin, Some(saved)), Some(saved));
+                let automation = origin == TurnOrigin::Automation;
+                assert_eq!(codex_approval_mode(Some(saved), automation, false), saved);
+            }
+            assert_eq!(
+                kept_approval_mode(TurnOrigin::Automation, Some(saved)),
+                None
+            );
+        }
+        assert_eq!(TurnOrigin::of(false, true), TurnOrigin::FollowUp);
+    }
     use crate::orchestration::tests::{disposable_workspace, exclusive_turn_state};
     use crate::workbench::store::{CreateSessionRequest, Store};
     use std::time::Duration;
@@ -435,6 +491,7 @@ mod tests {
             effort: None,
             expected_primary: None,
             second: None,
+            queued: None,
         }
     }
 
@@ -450,6 +507,8 @@ mod tests {
             permission_profile: None,
             preset_id: None,
             access: None,
+            reach: None,
+            follows: false,
         }
     }
 
@@ -752,6 +811,143 @@ mod tests {
         assert_eq!(active_turn(&busy).await, None);
     }
 
+    /// Which turns have someone to ask is read from this origin, so it must be
+    /// what the send itself records.
+    #[tokio::test]
+    async fn a_queued_message_is_admitted_as_the_researchers_own_and_a_step_is_not() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let session = conversation(&store, "Queued origin", "");
+        for (automated, expected) in [
+            (false, TurnOrigin::FollowUp),
+            (true, TurnOrigin::Automation),
+        ] {
+            let (_stop, stopped) = tokio::sync::watch::channel(false);
+            let mut request = send(&session, &format!("submission-queued-{automated}"), "Next");
+            request.queued = (!automated).then(|| super::super::QueuedTurn {
+                runtime: "codex".into(),
+                workspace_id: None,
+            });
+            let binding =
+                automated.then(|| crate::workbench::tasks::binding(&store, &session).unwrap());
+            let sending = tokio::spawn(Box::pin(submit_turn(
+                None,
+                request,
+                binding,
+                crate::workbench::submission::Control(automated.then_some(stopped)),
+            )));
+            let mut origin = None;
+            while origin.is_none() && !sending.is_finished() {
+                origin = with_turn(&session, |state| {
+                    state.owner.as_ref().map(|owner| owner.origin)
+                })
+                .flatten();
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(origin, Some(expected));
+            let unsent = sending.await.unwrap().unwrap_err();
+            assert!(unsent.message.contains("desktop runtime"), "{unsent:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_command_can_be_remembered_whenever_the_researcher_is_there_to_ask() {
+        let _turn = exclusive_turn_state().await;
+        for (origin, expected) in [
+            (TurnOrigin::Composer, true),
+            (TurnOrigin::FollowUp, true),
+            (TurnOrigin::Automation, false),
+        ] {
+            let permit = admit_turn("remembered").unwrap();
+            begin_turn_setup("remembered".into(), origin, permit);
+            with_turn("remembered", |state| {
+                state.epoch = Some(3);
+                state.thread_id = Some("remembered-thread".into());
+            });
+            let request = NormalizedEvent::ServerRequest {
+                epoch: 3,
+                request_id: json!(5),
+                method: "item/commandExecution/requestApproval".into(),
+                params: json!({"threadId":"remembered-thread","turnId":"turn","itemId":"item",
+                    "command":"make tables","cwd":"/project"}),
+            };
+            let shown = serde_json::to_value(with_session(request)).unwrap();
+            assert_eq!(shown["canRemember"], expected, "{origin:?}");
+            finish_turn_setup("remembered", true);
+        }
+    }
+
+    /// Sync brings a project's further folder without its place on this
+    /// computer. Nothing may run in another folder instead.
+    #[tokio::test]
+    async fn a_send_names_the_working_folder_that_is_not_on_this_computer() {
+        let _turn = exclusive_turn_state().await;
+        let store = disposable_workspace();
+        let temp = tempfile::tempdir().unwrap();
+        let (paper, code) = (temp.path().join("paper"), temp.path().join("code"));
+        std::fs::create_dir(&paper).unwrap();
+        std::fs::create_dir(&code).unwrap();
+        let project = store
+            .create_workspace(crate::workbench::store::CreateWorkspaceRequest {
+                name: "Away".into(),
+                root: Some(paper.to_string_lossy().into_owned()),
+                operation_id: "away-project".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let folder = store
+            .add_project_folder(crate::workbench::store::AddFolderRequest {
+                workspace_id: project.clone(),
+                root: code.to_string_lossy().into_owned(),
+                name: Some("Code".into()),
+                operation_id: "away-folder".into(),
+            })
+            .unwrap()
+            .id;
+        let session = store
+            .create_session(CreateSessionRequest {
+                workspace_id: Some(project),
+                title: "Works in Code".into(),
+                operation_id: "away-conversation".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        crate::workbench::project::conversation_copy::work_in(&store, &session, Some(&folder))
+            .unwrap();
+        let refused = |label: &'static str| {
+            Box::pin(submit_turn(
+                None,
+                send(&session, label, "Question"),
+                None,
+                Default::default(),
+            ))
+        };
+        std::fs::remove_dir(&code).unwrap();
+        let away = refused("submission-away").await.unwrap_err();
+        assert_eq!(away.code, "turn_not_sent");
+        assert!(away.message.contains("Code can't be found"), "{away:?}");
+        store
+            .connection()
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET root=NULL,root_identity=NULL WHERE id=?1",
+                [&folder],
+            )
+            .unwrap();
+        let unset = refused("submission-unset").await.unwrap_err();
+        assert_eq!(unset.code, "turn_not_sent");
+        assert!(unset.message.contains("Code isn't set up"), "{unset:?}");
+        assert!(store
+            .session_snapshot(&session)
+            .unwrap()
+            .session
+            .draft
+            .is_empty());
+        assert_eq!(active_turn(&session).await, None);
+    }
+
     #[tokio::test]
     async fn the_primary_connection_and_revision_are_checked_before_touching_the_draft() {
         let _turn = exclusive_turn_state().await;
@@ -854,9 +1050,10 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_belongs_to_the_automation_page_only_when_the_coordinator_can_stop_it() {
+    fn a_turn_belongs_to_the_automation_page_only_when_an_automation_sent_it() {
         assert_eq!(TurnOrigin::of(false, false), TurnOrigin::Composer);
-        assert_eq!(TurnOrigin::of(true, false), TurnOrigin::FollowUp);
+        assert_eq!(TurnOrigin::of(false, true), TurnOrigin::FollowUp);
+        assert_eq!(TurnOrigin::of(true, false), TurnOrigin::Automation);
         assert_eq!(TurnOrigin::of(true, true), TurnOrigin::Automation);
     }
 

@@ -22,6 +22,8 @@ export interface ChangedFile {
   isSubmodule: boolean;
   nestedRepository: boolean;
   conflict: string | null;
+  /** Bytes on the disk, for a file that is there. */
+  size?: number | null;
 }
 export interface LargeFile {
   path: string;

@@ -4,23 +4,6 @@ use crate::output::{extract_report_envelope, normalize_math_delimiters};
 use crate::pipeline::correction::{Correction, CorrectionSlot};
 use crate::pipeline::unit_files;
 use std::sync::Arc;
-use std::time::Duration;
-
-/// Waits before each retry of a throttled call. Provider rate windows last
-/// about a minute, outlasting a CLI's own retries, so an immediate retry only
-/// spends the attempt. The step keeps its worker slot, which also eases the
-/// pressure that caused the throttling.
-const THROTTLE_RETRY_WAIT_SECS: [u64; 2] = [60, 120];
-
-fn throttle_retry_wait(error: &str, attempt: u32, max_retries: u32) -> Option<Duration> {
-    if attempt >= max_retries
-        || !crate::pipeline::provider_error::Failure::from_legacy(error).is_throttled()
-    {
-        return None;
-    }
-    let index = (attempt as usize).min(THROTTLE_RETRY_WAIT_SECS.len() - 1);
-    Some(Duration::from_secs(THROTTLE_RETRY_WAIT_SECS[index]))
-}
 
 pub(super) fn is_cancellation_error(error: &str) -> bool {
     crate::pipeline::provider_error::Failure::from_legacy(error).is_cancelled()
@@ -291,12 +274,12 @@ async fn run_step_call_attempts(
             return Err(error);
         }
         if attempt > 0 {
-            let _ = request.app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                request.app,
+                format!(
                     "{}: retry {attempt}/{max_retries} after failure: {last_error}",
                     request.log_label,
-                )}),
+                ),
             );
             let _ = request.app.emit_event(
                 "pipeline:pass",
@@ -455,12 +438,12 @@ async fn run_step_call_attempts(
                             });
                             match file_artifact {
                                 Ok(canonical) => {
-                                    let _ = request.app.emit_event(
-                                        "pipeline:log",
-                                        serde_json::json!({ "line": format!(
+                                    crate::pipeline::logging::emit(
+                                        request.app,
+                                        format!(
                                             "{}: terminal response did not satisfy the output schema; accepted a validated compatibility artifact file",
-                                            request.log_label,
-                                        )}),
+                                            request.log_label
+                                        ),
                                     );
                                     (canonical, file_capture.take())
                                 }
@@ -516,12 +499,12 @@ async fn run_step_call_attempts(
                         });
                         match file_artifact {
                             Ok(artifact) => {
-                                let _ = request.app.emit_event(
-                                    "pipeline:log",
-                                    serde_json::json!({ "line": format!(
+                                crate::pipeline::logging::emit(
+                                    request.app,
+                                    format!(
                                         "{}: call reported an error but wrote a complete validated compatibility report; using it. ({error})",
-                                        request.log_label,
-                                    )}),
+                                        request.log_label
+                                    ),
                                 );
                                 (artifact, file_capture.take())
                             }
@@ -541,21 +524,15 @@ async fn run_step_call_attempts(
                         }
                     }
                 } else {
-                    if let Some(wait) = throttle_retry_wait(&error, attempt, max_retries) {
-                        let _ = request.app.emit_event(
-                            "pipeline:log",
-                            serde_json::json!({ "line": format!(
-                                "{}: provider is limiting requests; waiting {}s before retrying",
-                                request.log_label,
-                                wait.as_secs(),
-                            )}),
-                        );
-                        crate::cancellation::await_or_cancel(
-                            tokio::time::sleep(wait),
-                            Some(request.pass_key),
-                        )
-                        .await?;
-                    }
+                    crate::pipeline::provider_error::wait_out_throttling(
+                        request.app,
+                        request.log_label,
+                        Some(request.pass_key),
+                        &error,
+                        attempt,
+                        max_retries,
+                    )
+                    .await?;
                     last_error = error;
                     continue;
                 }

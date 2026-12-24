@@ -1,5 +1,7 @@
 //! Device-local Dashboard links, separate from exported settings and projects.
-//! Each research folder has its own encrypted file. Only the session links are
+//! Each research library has its own encrypted file, found by the identity kept
+//! in its data folder, so it survives a move of that folder. One saved under the
+//! folder's path, as before, is adopted once, by the first library opened there. Only the session links are
 //! kept in the process mutex, which also serializes read/modify/write. Apply
 //! changes to a copy so a failed save never silently becomes session-only.
 use super::auth::{self, Grant, Provider, Selection};
@@ -79,8 +81,8 @@ pub(crate) enum Change {
     },
 }
 
-fn location(local: &Path, active: &Path) -> PathBuf {
-    let scope = Sha256::digest(active.as_os_str().as_encoded_bytes());
+fn location(local: &Path, scope: &[u8]) -> PathBuf {
+    let scope = Sha256::digest(scope);
     local
         .join("providers")
         .join(format!("dashboard-v1-{scope:x}.enc"))
@@ -103,13 +105,35 @@ impl Drop for Writer {
 
 impl Store {
     fn current() -> Result<Self, String> {
-        Ok(Self {
-            path: location(
-                &crate::storage::local_root()?,
-                &crate::storage::data_root()?,
-            ),
+        let local = crate::storage::local_root()?;
+        let folder = crate::storage::data_root()?;
+        let library = super::library().map_err(|_| READ_ERROR)?;
+        let at = |scope: &[u8]| Self {
+            path: location(&local, scope),
             key: settings::load_or_create_key,
-        })
+        };
+        let store = at(format!("library:{library}").as_bytes());
+        store.adopt(&at(folder.as_os_str().as_encoded_bytes()))?;
+        Ok(store)
+    }
+
+    /// Takes on the connections saved under the folder's path. The old file
+    /// stays, so an earlier version still finds it, but only the first library
+    /// takes it: another one opened later in that folder has its own.
+    fn adopt(&self, earlier: &Self) -> Result<(), String> {
+        let missing = |path: &Path| {
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        };
+        let taken = earlier.path.with_extension("adopted");
+        if !missing(&self.path) || missing(&earlier.path) || !missing(&taken) {
+            return Ok(());
+        }
+        let _writer = self.writer()?;
+        if missing(&self.path) {
+            self.write(&earlier.read()?)?;
+            settings::atomic_write(&taken, "").map_err(|_| SAVE_ERROR)?;
+        }
+        Ok(())
     }
 
     // Bind ciphertext to this use and folder, even if someone copies a file.

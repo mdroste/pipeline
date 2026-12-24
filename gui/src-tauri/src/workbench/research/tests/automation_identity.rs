@@ -67,7 +67,21 @@ fn a_first_edit_turn_in_the_source_conversation_does_not_end_a_discovery_run() {
     let refreshed = refresh_source_scope(&fixture.store, &scope, &authority).unwrap();
     assert_eq!(refreshed.runtime_root, scope.runtime_root);
     readopt_scope(&fixture.store, &scope, &authority, false).unwrap();
-    assert!(readopt_scope(&fixture.store, &scope, &authority, true).is_err());
+    readopt_scope(&fixture.store, &scope, &authority, true).unwrap();
+    // Nor does settling that copy, before or after the next message.
+    fixture
+        .store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE project_records SET revision=revision+1,body_json=json_set(body_json,'$.state','accepted') WHERE kind='checkpoint'",
+            [],
+        )
+        .unwrap();
+    refresh_source_scope(&fixture.store, &scope, &authority).unwrap();
+    crate::workbench::project::conversation_copy::prepare(&fixture.store, &fixture.session_id)
+        .unwrap();
+    refresh_source_scope(&fixture.store, &scope, &authority).unwrap();
 
     assert!(refresh_source_scope(&fixture.store, &scope, "source-v1:other").is_err());
 }

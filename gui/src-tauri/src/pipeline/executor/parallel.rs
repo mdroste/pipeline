@@ -377,6 +377,12 @@ pub(super) async fn run_parallel_wave(
                 .map_err(failed)?
                 .map_err(failed)?;
                 let model_policy = resolution.selection.label();
+                let effort_override = crate::pipeline::call::thinking_for(
+                    &app_handle,
+                    &log_label,
+                    &resolution,
+                    effort_override,
+                );
                 let call = execute_metered_step_call(StepCallRequest {
                     editorial_inputs,
                     author_note: author_note.as_deref(),
@@ -551,17 +557,18 @@ pub(super) async fn run_parallel_wave(
 
     if !failures.is_empty() {
         for f in &failures {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!("WARNING: step failed: {}: {}", f.step_label, f.error) }),
+            crate::pipeline::logging::emit(
+                app,
+                format!("WARNING: step failed: {}: {}", f.step_label, f.error),
             );
         }
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "WARNING: {}/{} parallel steps succeeded. Downstream steps will receive incomplete inputs.",
-                results.len(), results.len() + failures.len()
-            )}),
+                results.len(),
+                results.len() + failures.len()
+            ),
         );
     }
 

@@ -62,11 +62,11 @@ pub use recipes::{
     clone_recipe, list_recipes, update_recipe, CloneRecipeRequest, ResearchRecipe,
     UpdateRecipeRequest,
 };
-pub(crate) use review_handoff::validate_handoff_inputs;
 pub use review_handoff::{
     link_review_handoff, prepare_review_handoff, project_review_links, review_project,
     LinkReviewHandoffRequest, PrepareReviewHandoffRequest, ProjectReviewLink, ReviewHandoff,
 };
+pub(crate) use review_handoff::{paper_handoffs, validate_handoff_inputs};
 
 mod archive;
 mod exchange;

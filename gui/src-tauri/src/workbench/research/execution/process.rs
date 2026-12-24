@@ -44,15 +44,96 @@ fn drain_capped<R: Read>(mut reader: R, limit: usize, job: &str, stream: &str) -
 /// ask for UTF-8 stdio. Only stdio changes: a script's own `open()` calls keep
 /// the system default, as in the researcher's terminal. A profile that sets
 /// the variable itself keeps its value; `-E`/`-I` in its argv ignore both.
-pub(super) fn python_stdio_default(
+///
+/// Everywhere, Python also holds back what it prints to a pipe until 8 KB have
+/// collected, so a run would show nothing for minutes and lose it when stopped.
+pub(super) fn python_stdio_defaults(
     environment: &Value,
     windows: bool,
-) -> Option<(&'static str, &'static str)> {
-    const KEY: &str = "PYTHONIOENCODING";
+) -> Vec<(&'static str, &'static str)> {
+    let mut defaults = vec![("PYTHONUNBUFFERED", "1")];
+    if windows {
+        defaults.push(("PYTHONIOENCODING", "utf-8"));
+    }
+    defaults.retain(|(name, _)| {
+        !environment
+            .as_object()
+            .is_some_and(|values| values.keys().any(|key| key.eq_ignore_ascii_case(name)))
+    });
+    defaults
+}
+
+/// The programs TeX Live lets its restricted mode run.
+const TEX_CONVERTERS: &str = "bibtex,bibtex8,extractbb,gregorio,kpsewhich,l3sys-query,latexminted,makeindex,memoize-extract.pl,memoize-extract.py,repstopdf,r-mpost,texosquery-jre8";
+
+/// TeX reads that list from its settings, which a `texmf.cnf` in the project
+/// can replace when TEXMFCNF has a relative folder, and an environment variable
+/// (also one ending in the engine's name) replaces those. Setting the variable
+/// here keeps the list the one that was approved.
+fn pin_tex_converters(command: &mut Command, environment: &Value) {
+    const NAME: &str = "shell_escape_commands";
+    let inherited = std::env::vars_os().filter_map(|(name, _)| name.into_string().ok());
     let configured = environment
         .as_object()
-        .is_some_and(|values| values.keys().any(|key| key.eq_ignore_ascii_case(KEY)));
-    (windows && !configured).then_some((KEY, "utf-8"))
+        .into_iter()
+        .flat_map(|values| values.keys().cloned());
+    for name in inherited.chain(configured) {
+        if name.to_ascii_lowercase().starts_with(NAME) {
+            command.env_remove(name);
+        }
+    }
+    command.env(NAME, TEX_CONVERTERS);
+}
+
+/// Interpreters asked to stop the command they are running and stay open.
+#[cfg(unix)]
+fn interrupts() -> &'static Mutex<HashSet<String>> {
+    static REQUESTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    REQUESTED.get_or_init(Mutex::default)
+}
+/// The thread that owns the process sends the signal, so it cannot reach
+/// another process that reused the ID.
+#[cfg(unix)]
+pub(super) fn request_interrupt(execution_id: &str) {
+    interrupts()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(execution_id.into());
+}
+
+/// Batch Stata ends as soon as it is interrupted, and its launcher then returns
+/// by itself and can restore what it changed. Only Stata gets the signal: a
+/// launcher that has no trap would end before restoring anything.
+#[cfg(unix)]
+fn interrupt_stata(group: u32) {
+    let Ok(group) = i32::try_from(group) else {
+        return;
+    };
+    let Ok(listing) = Command::new("ps")
+        .args(["-axo", "pid=,pgid=,comm="])
+        .stdin(Stdio::null())
+        .output()
+    else {
+        return;
+    };
+    for row in String::from_utf8_lossy(&listing.stdout).lines() {
+        let mut fields = row.trim_start().splitn(2, ' ');
+        let pid = fields.next().and_then(|pid| pid.parse::<i32>().ok());
+        let mut fields = fields.next().unwrap_or("").trim_start().splitn(2, ' ');
+        let member = fields.next().and_then(|id| id.parse().ok()) == Some(group);
+        let program = fields.next().unwrap_or("").trim();
+        if let Some(pid) = pid.filter(|_| {
+            member && adapters::is_stata_program(&adapters::program_stem(program, false))
+        }) {
+            // SAFETY: both calls take plain process IDs, and the group's leader
+            // is a child this module has not reaped, so the group is still ours.
+            unsafe {
+                if libc::getpgid(pid) == group {
+                    libc::kill(pid, libc::SIGINT);
+                }
+            }
+        }
+    }
 }
 
 pub(crate) fn run_profile_process(
@@ -92,7 +173,7 @@ pub(crate) fn run_profile_process(
         command.arg0(&profile.argv[0]);
     }
     command
-        .args(&profile.argv[1..])
+        .args(adapters::program_arguments(profile))
         // The saved cwd is canonical, which on Windows is a `\\?\C:\…` path.
         // cmd.exe refuses that as a working folder and runs in C:\Windows, so
         // latexmk, Stata `shell`, and Python `shell=True` would all start in
@@ -103,15 +184,20 @@ pub(crate) fn run_profile_process(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some((key, value)) = python_stdio_default(&profile.environment, cfg!(windows)) {
-        command.env(key, value);
+    if profile.adapter == "latex" {
+        // TeX cuts its messages, and the file names in them, at 79 characters.
+        command.env("max_print_line", "1000");
     }
+    command.envs(python_stdio_defaults(&profile.environment, cfg!(windows)));
     if let Some(environment) = profile.environment.as_object() {
         for (key, value) in environment {
             if let Some(value) = value.as_str() {
                 command.env(key, value);
             }
         }
+    }
+    if profile.adapter == "latex" {
+        pin_tex_converters(&mut command, &profile.environment);
     }
     // `launch["path"]` is the PATH's identity; the child gets the PATH itself.
     command.env("PATH", &path);
@@ -182,7 +268,19 @@ pub(crate) fn run_profile_process(
     let mut wait_error = None;
     let mut stop_requested: Option<(Instant, &str)> = None;
     let mut wrapper_completed_after_stop = false;
+    #[cfg(unix)]
+    let mut stata_interrupted: Option<Instant> = None;
     let (mut outcome, status) = loop {
+        #[cfg(unix)]
+        if interrupts()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .remove(execution_id)
+        {
+            // The whole group, as Control-C does in a terminal.
+            // SAFETY: the group's leader is a child that is not reaped yet.
+            unsafe { libc::kill(-(pid as i32), libc::SIGINT) };
+        }
         if cancelled_executions()
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -191,6 +289,15 @@ pub(crate) fn run_profile_process(
             stop_requested.get_or_insert((Instant::now(), "interrupted"));
         } else if started.elapsed() >= Duration::from_secs(profile.timeout_seconds) {
             stop_requested.get_or_insert((Instant::now(), "timed_out"));
+        }
+        // Again each second, because the launcher may not have started it yet.
+        #[cfg(unix)]
+        if waits_for_launcher
+            && stop_requested.is_some()
+            && stata_interrupted.is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
+        {
+            interrupt_stata(pid);
+            stata_interrupted = Some(Instant::now());
         }
         if let Some((requested_at, reason)) = stop_requested {
             // A Stata custom launcher may restore machine state only on a normal
@@ -290,30 +397,82 @@ mod tests {
     use super::super::types::ExecutionProfile;
     use std::time::{Duration, Instant};
 
-    #[test]
-    fn a_finished_launcher_has_its_leftover_commands_stopped_before_it_is_reaped() {
-        let temp = tempfile::tempdir().unwrap();
-        let profile = ExecutionProfile {
+    fn profile(
+        id: &str,
+        folder: &std::path::Path,
+        adapter: &str,
+        script: &str,
+    ) -> ExecutionProfile {
+        ExecutionProfile {
             is_build: false,
             entrypoint: None,
-            id: "leftover-profile".into(),
-            workspace_id: "leftover-workspace".into(),
-            name: "Leftover".into(),
-            adapter: "command".into(),
-            argv: vec![
-                "/bin/sh".into(),
-                "-c".into(),
-                "sleep 30 & printf '%s\\n' \"$!\"; exit 0".into(),
-            ],
-            cwd: temp.path().canonicalize().unwrap().display().to_string(),
+            id: id.into(),
+            workspace_id: "process-workspace".into(),
+            name: "Process test".into(),
+            adapter: adapter.into(),
+            argv: vec!["/bin/bash".into(), "-c".into(), script.into()],
+            cwd: folder.canonicalize().unwrap().display().to_string(),
             environment: serde_json::json!({}),
             inputs: vec![],
-            timeout_seconds: 20,
+            timeout_seconds: 60,
             outputs: vec![],
             tested_at: None,
             test_status: None,
             revision: 1,
-        };
+        }
+    }
+
+    #[test]
+    fn a_tex_run_keeps_its_list_of_converters_whatever_the_setup_says() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut profile = profile(
+            "tex-converters",
+            temp.path(),
+            "latex",
+            "env | grep -i ^shell_escape",
+        );
+        profile.environment = serde_json::json!({
+            "shell_escape_commands": "python3",
+            "shell_escape_commands_pdflatex": "python3",
+            "shell_escape_commands.xelatex": "python3",
+        });
+        let launch = super::launch_manifest(&profile).unwrap();
+        let output = super::run_profile_process("tex-converters-run", &profile, &launch).unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            format!("shell_escape_commands={}", super::TEX_CONVERTERS)
+        );
+    }
+
+    #[test]
+    fn stopping_a_stata_launcher_ends_stata_and_lets_the_launcher_finish() {
+        let temp = tempfile::tempdir().unwrap();
+        let stata = temp.path().join("stata-mp");
+        std::os::unix::fs::symlink("/bin/sleep", &stata).unwrap();
+        let script = format!("'{}' 60; echo restored", stata.display());
+        let profile = profile("stata-launcher", temp.path(), "stata", &script);
+        let launch = super::launch_manifest(&profile).unwrap();
+        let started = Instant::now();
+        let run = std::thread::spawn(move || {
+            super::run_profile_process("stata-launcher-run", &profile, &launch).unwrap()
+        });
+        std::thread::sleep(Duration::from_secs(1));
+        super::cancelled_executions()
+            .lock()
+            .unwrap()
+            .insert("stata-launcher-run".into());
+        let output = run.join().unwrap();
+        assert_eq!(output.outcome, "interrupted");
+        assert!(output.wrapper_completed_after_stop);
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "restored");
+        assert!(started.elapsed() < Duration::from_secs(25));
+    }
+
+    #[test]
+    fn a_finished_launcher_has_its_leftover_commands_stopped_before_it_is_reaped() {
+        let temp = tempfile::tempdir().unwrap();
+        let script = "sleep 30 & printf '%s\\n' \"$!\"; exit 0";
+        let profile = profile("leftover-profile", temp.path(), "command", script);
         let launch = super::launch_manifest(&profile).unwrap();
         let started = Instant::now();
         let output = super::run_profile_process("leftover-run", &profile, &launch).unwrap();

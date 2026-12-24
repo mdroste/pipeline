@@ -3,6 +3,12 @@
 //! catching up during a large sync in `Status::progress`; only the first asks
 //! for the researcher's attention.
 //!
+//! One sync is four steps. `export_files` copies this computer's files into the
+//! folder, `Incoming` holds what the others sent once their files are here,
+//! `pass` combines the records, and `publish` writes what is new, a batch at a
+//! time. Only the pass holds the database and every conversation. The caller,
+//! `commands::sync`, runs one sync at a time.
+//!
 //! `gui/src/hooks/useDropboxSync.ts` decides when a pass runs, and
 //! `commands::sync_before_exit` runs the last one. `merge` combines changes to
 //! different fields of one record; `devices` tells how current each computer is.
@@ -19,18 +25,25 @@ mod devices_tests;
 mod engine;
 mod history;
 mod identity;
+mod locks;
 mod merge;
 #[cfg(test)]
 mod merge_tests;
+mod outbox;
 mod protocol;
 mod records;
 #[cfg(test)]
 mod reliability_tests;
 #[cfg(test)]
+mod sharing_tests;
+#[cfg(test)]
 mod tests;
 mod transcripts;
 mod transport;
-pub use engine::{cycle, last_pass, ResolveRequest};
+pub use engine::{copy_files, pass, receive, Incoming, ResolveRequest};
+#[cfg(test)]
+pub use engine::{cycle, gather, last_pass};
+pub use outbox::{publish, Published};
 
 fn err(error: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Dropbox sync", error)
@@ -124,6 +137,17 @@ pub struct Status {
 pub fn config(connection: &Connection) -> WorkbenchResult<Option<Config>> {
     connection.query_row("SELECT folder,device_id,device_name,enabled,last_sync_at FROM sync_config WHERE singleton=1",[],|r|Ok(Config{folder:r.get(0)?,device_id:r.get(1)?,device_name:r.get(2)?,enabled:r.get(3)?,last_sync_at:r.get(4)?})).optional().map_err(err)
 }
+/// The settings of a computer that syncs, or why it doesn't.
+fn active(connection: &Connection) -> WorkbenchResult<Config> {
+    let config =
+        config(connection)?.ok_or_else(|| WorkbenchError::invalid("Set up Dropbox sync first."))?;
+    if !config.enabled {
+        return Err(WorkbenchError::invalid(
+            "Dropbox sync is paused. Resume it before syncing.",
+        ));
+    }
+    Ok(config)
+}
 /// Whether sync is set up on this computer and not paused.
 pub fn enabled(store: &Store) -> WorkbenchResult<bool> {
     Ok(config(&store.connection()?)?.is_some_and(|config| config.enabled))
@@ -151,10 +175,18 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
             .map(|c| c.folder.clone())
             .ok_or_else(|| WorkbenchError::invalid("Choose a Dropbox sync folder first."))?
     };
-    let device = previous
-        .as_ref()
-        .map(|c| c.device_id.clone())
-        .unwrap_or(crate::workbench::store::operation_suffix()?);
+    // One that stopped syncing comes back as the same computer: `stop` leaves
+    // its own report as the only one.
+    let device = match &previous {
+        Some(config) => config.device_id.clone(),
+        None => connection
+            .query_row("SELECT device_id FROM sync_devices LIMIT 1", [], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(err)?
+            .map_or_else(crate::workbench::store::operation_suffix, Ok)?,
+    };
     let bound = identity::bound(&connection)?;
     let library_id = if choosing {
         let root = Path::new(&folder);
@@ -170,6 +202,33 @@ pub fn configure(store: &Store, request: ConfigureRequest) -> WorkbenchResult<St
     };
     connection.execute("INSERT INTO sync_config(singleton,folder,device_id,device_name,enabled,library_id) VALUES(1,?1,?2,?3,?4,?5) ON CONFLICT(singleton) DO UPDATE SET folder=excluded.folder,device_name=excluded.device_name,enabled=excluded.enabled,library_id=excluded.library_id",params![folder,device,name,request.enabled,library_id]).map_err(err)?;
     connection.commit().map_err(err)?;
+    status(store)
+}
+/// Forgets the sync library on this computer. Its research and the folder both
+/// stay, so setting up sync again is a first connection: records that are still
+/// the same as the library's combine, and only the others ask for a review.
+pub fn stop(store: &Store) -> WorkbenchResult<Status> {
+    let mut connection = store.connection()?;
+    let tx = connection.transaction().map_err(err)?;
+    tx.execute_batch(
+        "DELETE FROM sync_devices WHERE device_id NOT IN (SELECT device_id FROM sync_config);
+         DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned;",
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)?;
+    status(store)
+}
+/// Takes another computer off the list of computers that sync.
+pub fn forget_computer(store: &Store, device: &str) -> WorkbenchResult<Status> {
+    let connection = store.connection()?;
+    let config = active(&connection)?;
+    if device == config.device_id {
+        return Err(WorkbenchError::invalid(
+            "To take this computer off the list, choose Stop syncing on this computer.",
+        ));
+    }
+    let root = identity::verified_root(&connection, Path::new(&config.folder))?;
+    devices::forget(&connection, &root, device)?;
     status(store)
 }
 /// Every stored revision with its value. Tests only: cycles use the index.

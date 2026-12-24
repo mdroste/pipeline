@@ -384,6 +384,10 @@ pub struct Run {
     pub reason: String,
     pub phase: Phase,
     pub orientation: Option<Orientation>,
+    /// The chosen specialists as the catalog described them then, so an app
+    /// update doesn't change them during a long run. Empty in earlier runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specialists: Vec<Value>,
     pub literature: Vec<Value>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub idea_seeds: Vec<String>,
@@ -395,6 +399,9 @@ pub struct Run {
     pub actions_reserved: u32,
     pub active_seconds: u64,
     pub active_child: Option<String>,
+    /// When the current action tries again, while it waits to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<i64>,
     pub active_scope: Option<Scope>,
     pub replacements: usize,
     pub repairs: usize,

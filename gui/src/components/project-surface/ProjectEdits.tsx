@@ -8,6 +8,7 @@ import HighlightedCode from "../file-workspace/HighlightedCode";
 import { fileLanguage } from "../../lib/fileLanguages";
 import ResearchTablePreview from "../ResearchTablePreview";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { withAcceptedFiles } from "../../lib/projectSelection";
 import {
   changedPaths,
   projectClient,
@@ -44,8 +45,23 @@ const FILE_STATES: Record<string, string> = {
   applied: "Copied to your folder",
   restored: "Original restored",
 };
+const ownSave = ({ origin, state }: Application) =>
+  state !== "imported" && (origin === "researcher" || origin === "unknown");
 const fileState = (state: string) =>
   FILE_STATES[state] ?? state.replaceAll("_", " ");
+
+/** Why a file is not in an edit's copy. */
+const LEFT_OUT = {
+  link: "a link",
+  large: "over 32 MB",
+  space: "the copy is full",
+  online: "online only",
+  unreadable: "couldn't be read",
+};
+const fileList = (files: string[]) =>
+  files.length > 20
+    ? `${files.slice(0, 20).join(", ")}, and ${files.length - 20} more`
+    : files.join(", ");
 
 interface Props extends SurfaceApi {
   selectedCheckpointId?: string;
@@ -234,6 +250,59 @@ function AcceptanceHistory({
         </div>
       ))}
     </section>
+  );
+}
+
+/** Files saved in Files or Editor, or before Pipeline recorded who saved them. */
+function OwnSaves({
+  saves,
+  act,
+}: {
+  saves: ProjectRecord<Application>[];
+  act: SurfaceApi["act"];
+}) {
+  if (!saves.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold">
+        Your saves
+      </summary>
+      <ul className="mt-2 divide-y divide-line text-xs">
+        {saves.map((save) => (
+          <li
+            key={save.id}
+            className="flex items-center justify-between gap-3 py-2"
+          >
+            <span className="min-w-0">
+              <span className="block truncate">
+                {save.body.files.map((file) => file.path).join(", ")}
+              </span>
+              <span className="text-ink-muted">
+                {save.body.state === "applied"
+                  ? save.body.origin === "unknown"
+                    ? "Saved by you or an assistant"
+                    : "Saved"
+                  : save.body.state === "undone"
+                    ? "Undone"
+                    : "Original file restored"}{" "}
+                · {dateTimeLabel(save.updatedAt)}
+              </span>
+            </span>
+            {save.body.state === "applied" && (
+              <Button
+                size="sm"
+                aria-label={`Undo the save of ${save.body.files[0]?.path}`}
+                onClick={() =>
+                  void act({ action: "undo", applicationId: save.id })
+                }
+              >
+                Undo
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -521,8 +590,12 @@ export default function ProjectEdits(props: Props) {
   }, [props.selectedCheckpointId, props.selectedCheckpointRequest]);
   const [creating, setCreating] = useState(false);
   const further = Boolean(props.workspace?.parentId);
-  const selected =
+  const chosen =
     data.changes.find((c) => c.id === selectedId) ?? data.changes[0];
+  const selected = useMemo(
+    () => chosen && withAcceptedFiles(chosen, data.applications),
+    [chosen, data.applications],
+  );
   const paths = useMemo(
     () => (selected ? changedPaths(selected.body) : []),
     [selected],
@@ -563,6 +636,9 @@ export default function ProjectEdits(props: Props) {
     setFinished(sameEdit ? preview : "");
     setPreview("");
   }, [selected?.id, selected?.revision]);
+  const settled = data.applications.filter(
+    (a) => !["applying", "recovery_required"].includes(a.body.state),
+  );
   const active = selected
     ? ["isolated", "review"].includes(selected.body.state)
     : false;
@@ -639,6 +715,17 @@ export default function ProjectEdits(props: Props) {
                     ? "Separate Git working copy"
                     : "A separate copy of the files you selected."}
                 </p>
+                {Boolean(selected.body.leftOut?.length) && (
+                  <p className={`mt-2 ${muted}`}>
+                    Not in this copy:{" "}
+                    {fileList(
+                      selected.body.leftOut!.map(
+                        (file) => `${file.path} (${LEFT_OUT[file.reason]})`,
+                      ),
+                    )}
+                    .
+                  </p>
+                )}
               </details>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
@@ -711,9 +798,12 @@ export default function ProjectEdits(props: Props) {
                     Discard this edit
                   </MenuItem>
                   {!selected.body.copyDiscarded &&
-                    ["accepted", "rejected", "undone"].includes(
-                      selected.body.state,
-                    ) && (
+                    [
+                      "accepted",
+                      "partially_accepted",
+                      "rejected",
+                      "undone",
+                    ].includes(selected.body.state) && (
                       <MenuItem
                         danger
                         onSelect={() =>
@@ -879,6 +969,12 @@ export default function ProjectEdits(props: Props) {
                     After accepting the files, rebuild the manuscript or rerun
                     the analysis to check the results.
                   </p>
+                  {Boolean(selected.body.newerInFolder?.length) && (
+                    <p className={`mt-2 ${muted}`}>
+                      Also changed in your folder since:{" "}
+                      {fileList(selected.body.newerInFolder!)}.
+                    </p>
+                  )}
                   {selected.body.limitations.map((limit, i) => (
                     <p key={i} className={`mt-2 ${muted}`}>
                       {limit}
@@ -891,11 +987,10 @@ export default function ProjectEdits(props: Props) {
         )}
       </Card>
       <AcceptanceHistory
-        applications={data.applications.filter(
-          (a) => !["applying", "recovery_required"].includes(a.body.state),
-        )}
+        applications={settled.filter((a) => !ownSave(a.body))}
         act={act}
       />
+      <OwnSaves saves={settled.filter((a) => ownSave(a.body))} act={act} />
     </div>
   );
 }

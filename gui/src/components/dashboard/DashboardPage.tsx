@@ -20,6 +20,7 @@ import { confirmDialog } from "../DialogService";
 import WorkspaceMenu from "../WorkspaceMenu";
 import { MenuItem, MenuSeparator } from "../../ui/Menu";
 import useProjectIndex from "../../hooks/useProjectIndex";
+import useToday from "../../hooks/useToday";
 import { router } from "../../lib/router";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import {
@@ -45,24 +46,12 @@ import ViewTabs from "./ViewTabs";
 import "./dashboard.css";
 import "./customize.css";
 
-type Navigation = { onConversation: (id: string) => void };
+type Navigation = {
+  onConversation: (id: string) => void;
+  /** Whether a layout being arranged has changes that aren't saved. */
+  onDirtyChange?: (dirty: boolean) => void;
+};
 
-const today = () =>
-  new Date().toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
-/** The local date. It rolls over at midnight; an unchanged date leaves the
- * page alone. */
-function useToday() {
-  const [date, setDate] = useState(today);
-  useEffect(() => {
-    const timer = setInterval(() => setDate(today()), 30000);
-    return () => clearInterval(timer);
-  }, []);
-  return date;
-}
 export default function DashboardPage(props: Navigation) {
   const [attempt, retry] = useState(0);
   const source = useSource("dashboard-location", attempt, dashboardKey);
@@ -106,6 +95,7 @@ function blankView(views: View[]): View {
 function Dashboard({
   storageKey,
   onConversation,
+  onDirtyChange,
 }: Navigation & { storageKey: string }) {
   const index = useProjectIndex();
   const { projects } = index;
@@ -136,6 +126,12 @@ function Dashboard({
     wasEditing.current = editing;
   }, [editing]);
   const date = useToday();
+  const dirty =
+    editing && JSON.stringify(draft) !== JSON.stringify(layout ?? null);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   function write(next: Layout) {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
@@ -246,7 +242,6 @@ function Dashboard({
         v.name.trim().toLowerCase() === view.name.trim().toLowerCase(),
     );
   const invalid = views.some(taken);
-  const dirty = editing && JSON.stringify(draft) !== JSON.stringify(layout);
   const choose = (id: string) =>
     draft
       ? setDraft({ ...draft, active: id })

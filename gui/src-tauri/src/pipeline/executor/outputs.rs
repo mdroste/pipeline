@@ -148,22 +148,26 @@ pub(super) fn step_output(
 
 /// A merge report replaces schema-validated unit outputs, so it must satisfy
 /// the producing step's `output_schema` too. A non-conforming merge falls back
-/// to the first unit's already-valid output — never the concatenation banner,
-/// which would also break JSON consumers. The fallback keeps every unit call
-/// record, retains the merge call as `failed_merge` (matching the merge-failure
-/// convention) so its spend stays visible, and takes the retained text's
-/// provider/model provenance from the first unit. Returns why each rejected
-/// merge report was replaced, by merge group, so its journal entry says so.
+/// to every unit's own already-valid output, as a workflow without merging
+/// keeps them — never the concatenation banner, which would also break JSON
+/// consumers. Only the first unit's output stays where the workflow needs one
+/// answer: a step that judges findings it was given returns one verdict for
+/// each, and a step whose findings another must account for (`steps` is every
+/// enabled step) has one list of them. Either way the report
+/// gets a note, and the merge call stays as `failed_merge` with the first unit
+/// so its spend is visible. Returns why each rejected merge report was
+/// replaced, by merge group, so its journal entry says so.
 pub(super) fn enforce_merge_output_schemas(
     app: &crate::emit::EventBus,
     steps: &[&StepConfig],
     unit_outputs: &[StepOutput],
     upstream_outputs: &[StepOutput],
-    merged: &mut [StepOutput],
+    merged: &mut Vec<StepOutput>,
 ) -> std::collections::HashMap<String, String> {
     let mut rejected = std::collections::HashMap::new();
+    let mut kept_apart = Vec::new();
     let mut fan_out_elements = std::collections::HashMap::new();
-    for output in merged {
+    for (index, output) in merged.iter_mut().enumerate() {
         // A group replacement (synthesized merge or merge-failure banner
         // fallback) carries the merge group as its step_id — the step id, or
         // `{id}/{item}` for a fan-out item. Pass-through unit outputs never
@@ -199,11 +203,11 @@ pub(super) fn enforce_merge_output_schemas(
                 super::findings::preserved_finding_ids(&step.id, Some(&schema), upstream_outputs)
             }
         };
+        let one_answer = !matches!(lineage, Ok(None)) || findings_are_accounted_for(steps, step);
         let reason = if output
             .calls
             .iter()
             .any(|call| matches!(call.role.as_str(), "merge" | "usage_limit_fallback_merge"))
-            && !output.calls.iter().any(|call| call.role == "failed_merge")
         {
             let checked = lineage.and_then(|expected| match expected {
                 Some(expected) => {
@@ -227,29 +231,114 @@ pub(super) fn enforce_merge_output_schemas(
             // never schema-shaped, so replace it without validating.
             "the merge failed and its concatenation fallback is not schema-shaped".to_string()
         };
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
-                "WARNING: merged output for step '{}' did not satisfy the step's output schema ({reason}); keeping the first agent's validated output.",
-                output.step_label
-            )}),
+        crate::pipeline::logging::emit(
+            app,
+            format!(
+                "WARNING: merged output for step '{}' did not satisfy the step's output schema ({reason}); keeping the {} validated output.",
+                output.step_label,
+                if one_answer { "first agent's" } else { "agents' own" },
+            ),
         );
-        output.raw_text = first_unit.raw_text.clone();
-        output.structured_json = first_unit.structured_json;
-        output.agent = first_unit.agent.clone();
-        output.provider = first_unit.provider.clone();
-        output.model = first_unit.model.clone();
-        output.model_transport = first_unit.model_transport.clone();
-        output.model_policy = first_unit.model_policy.clone();
-        output.model_source = first_unit.model_source.clone();
-        output.model_catalog_updated_at = first_unit.model_catalog_updated_at.clone();
         for call in &mut output.calls {
             if matches!(call.role.as_str(), "merge" | "usage_limit_fallback_merge") {
                 call.role = "failed_merge".to_string();
             }
         }
+        let budget_stop = output
+            .coverage_note
+            .take()
+            .filter(|note| note.starts_with(super::budget::BUDGET_STOP_PREFIX));
+        if one_answer {
+            output.raw_text = first_unit.raw_text.clone();
+            output.structured_json = first_unit.structured_json;
+            output.agent = first_unit.agent.clone();
+            output.provider = first_unit.provider.clone();
+            output.model = first_unit.model.clone();
+            output.model_transport = first_unit.model_transport.clone();
+            output.model_policy = first_unit.model_policy.clone();
+            output.model_source = first_unit.model_source.clone();
+            output.model_catalog_updated_at = first_unit.model_catalog_updated_at.clone();
+            output.coverage_note = budget_stop.or_else(|| {
+                Some(format!(
+                    "The models' separate reports for '{}' could not be combined, so only the first one was used.",
+                    output.step_label
+                ))
+            });
+            continue;
+        }
+        let mut units: Vec<StepOutput> = unit_outputs
+            .iter()
+            .filter(|unit| unit.merge_group == output.step_id)
+            .cloned()
+            .collect();
+        for unit in &mut units {
+            unit.merge_group.clear();
+        }
+        let first = &mut units[0];
+        add_note(
+            first,
+            budget_stop
+                .unwrap_or_else(|| crate::pipeline::merge::kept_apart_note(&output.step_label)),
+        );
+        first.calls = crate::pipeline::provenance::call_records_for_output(first);
+        for call in &output.calls {
+            if !matches!(
+                call.role.as_str(),
+                "failed_merge" | "failed_fallback_merge" | "usage_limit_primary_merge"
+            ) {
+                continue;
+            }
+            first.duration_secs = first.duration_secs.saturating_add(call.duration_secs);
+            first.input_tokens = first.input_tokens.saturating_add(call.input_tokens);
+            first.output_tokens = first.output_tokens.saturating_add(call.output_tokens);
+            first.cached_input_tokens = first
+                .cached_input_tokens
+                .saturating_add(call.cached_input_tokens);
+            first.cache_write_input_tokens = first
+                .cache_write_input_tokens
+                .saturating_add(call.cache_write_input_tokens);
+            first.model_round_trips = first
+                .model_round_trips
+                .saturating_add(call.model_round_trips);
+            first.tool_calls.add_counts(call.tool_calls);
+            first.attempt_count = first.attempt_count.saturating_add(call.attempt_count);
+            first.calls.push(call.clone());
+        }
+        kept_apart.push((index, units));
+    }
+    for (index, units) in kept_apart.into_iter().rev() {
+        merged.splice(index..=index, units);
     }
     rejected
+}
+
+/// Whether another step must keep or answer each finding `producer` returned.
+fn findings_are_accounted_for(steps: &[&StepConfig], producer: &StepConfig) -> bool {
+    steps.iter().any(|step| {
+        step.output_schema
+            .as_ref()
+            .and_then(|schema| schema.get(crate::pipeline::structured::PRESERVE_FINDINGS_KEY))
+            .and_then(serde_json::Value::as_str)
+            == Some(producer.id.as_str())
+    })
+}
+
+pub(super) fn add_note(output: &mut StepOutput, note: String) {
+    output.coverage_note = Some(match output.coverage_note.take() {
+        Some(earlier) => format!("{note} {earlier}"),
+        None => note,
+    });
+}
+
+/// Says in the report that each group of agents' reports was used uncombined.
+pub(super) fn note_kept_apart(outputs: &mut [StepOutput]) {
+    let mut noted = std::collections::HashSet::new();
+    for output in outputs {
+        if !output.merge_group.is_empty() && noted.insert(output.merge_group.clone()) {
+            let note = crate::pipeline::merge::kept_apart_note(&output.step_label);
+            add_note(output, note);
+        }
+    }
 }
 
 /// A step's dispatch-time output schema, with any live `x-pipeline-schema`

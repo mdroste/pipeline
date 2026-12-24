@@ -23,7 +23,8 @@ export interface Annotation {
   text?: string;
   /** The project's LaTeX that `text` was written from. */
   source?: string;
-  /** What they wrote for a paragraph and haven't used, whatever they decided. */
+  /** What they wrote and haven't used, whatever they decided. It decides
+   *  nothing: only the edit's own card reads it. */
   draft?: Draft;
 }
 /** The author's own wording, with the LaTeX it was written from, if any. */
@@ -129,22 +130,22 @@ export async function editDecisions(runId: string, set: EditSet) {
   const settled = notOffered(set, saved);
   const notes = inForce(set, saved);
   const having = (status: Verdict) =>
-    set.edits
-      .filter((edit) => (notes[edit.id]?.status ?? "") === status)
-      .filter((edit) => status || !settled.has(edit.id))
-      .filter(
-        (edit) =>
-          !edit.versions || edit.versions.length > 0 || notes[edit.id]?.text,
-      )
-      .map((edit): EditChoice => {
-        const { version, text, source } = notes[edit.id] ?? {};
-        return {
+    set.edits.flatMap((edit): EditChoice[] => {
+      const note = notes[edit.id];
+      if ((note?.status ?? "") !== status) return [];
+      if (!status && settled.has(edit.id)) return [];
+      // Only an accepted edit has a version or wording to use.
+      const { version, text, source } = (status === "accept" && note) || {};
+      if (edit.versions?.length === 0 && !text) return [];
+      return [
+        {
           edit: edit.id,
           ...(version ? { version } : {}),
           ...(text ? { text } : {}),
           ...(source ? { source } : {}),
-        };
-      });
+        },
+      ];
+    });
   return { accepted: having("accept"), undecided: having("") };
 }
 

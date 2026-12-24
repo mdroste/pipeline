@@ -1,7 +1,66 @@
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { EditorState } from "@codemirror/state";
+import type { EditorState, Line, Text } from "@codemirror/state";
 import type { Diagnostic } from "@codemirror/lint";
 import type { Issue } from "../project-surface/scriptContext";
+/** For each line of a do-file: whether its command goes on below it, and
+ * whether `;` ends commands from there on. */
+function stataLines(doc: Text) {
+  let semicolon = false;
+  let comment = false;
+  let unfinished = false;
+  return [...doc.iterLines()].map((text) => {
+    const delimiter = comment ? null : text.match(/^\s*#d\w*\s*(;|cr\b)/);
+    if (delimiter) {
+      semicolon = delimiter[1] === ";";
+      unfinished = false;
+      return { semicolon, continues: false };
+    }
+    let code = "";
+    let joined = false;
+    for (let i = 0; i < text.length; i++) {
+      if (comment) {
+        const end = text.indexOf("*/", i);
+        if (end < 0) break;
+        comment = false;
+        i = end + 1;
+      } else if (text.startsWith("/*", i)) {
+        comment = true;
+        i++;
+      } else if (text.startsWith("//", i) && !/\S/.test(text[i - 1] ?? "")) {
+        joined = text[i + 2] === "/";
+        break;
+      } else {
+        const string = text[i] === '"' ? text.indexOf('"', i + 1) : -1;
+        const end = string < 0 ? i : string;
+        code += text.slice(i, end + 1);
+        i = end;
+      }
+    }
+    if (semicolon && code.trim()) unfinished = !/;\s*$/.test(code);
+    return {
+      semicolon,
+      continues: comment || (semicolon ? unfinished : joined),
+    };
+  });
+}
+
+/** The lines of the Python statement at `line`, or the line alone. */
+function pythonStatement(state: EditorState, line: Line): [number, number] {
+  const { doc } = state;
+  if (/^\s*(?:#|$)/.test(line.text)) return [line.number, line.number];
+  const at = line.from + line.text.search(/\S/);
+  let node = ensureSyntaxTree(state, doc.length, 200)?.resolveInner(at, 1);
+  while (node && !/Statement$|Definition$/.test(node.name))
+    node = node.parent ?? undefined;
+  if (node?.parent?.name === "DecoratedStatement") node = node.parent;
+  if (!node) return [line.number, line.number];
+  const text = doc.sliceString(node.from, node.to).trimEnd();
+  return [
+    doc.lineAt(node.from).number,
+    doc.lineAt(node.from + text.length).number,
+  ];
+}
+
 export function blockAt(
   state: EditorState,
   path: string,
@@ -11,21 +70,42 @@ export function blockAt(
     doc,
     selection: { main },
   } = state;
+  const python = /\.py$/i.test(path);
+  const rows = python ? [] : stataLines(doc);
+  const block = (from: number, to: number) => {
+    const first = doc.lineAt(from);
+    // Python needs the indentation the selection started after.
+    const start = /\S/.test(doc.sliceString(first.from, from))
+      ? from
+      : first.from;
+    const code = doc.sliceString(start, to);
+    if (!code.trim() || !rows[first.number - 2]?.semicolon)
+      return { path, line: first.number, code };
+    // Taken out of its file, the block no longer has the line that set the
+    // delimiter, and a selection may stop short of the last one.
+    const open =
+      rows[doc.lineAt(to).number - 1]?.semicolon && !/;\s*$/.test(code);
+    return {
+      path,
+      line: first.number - 1,
+      code: "#delimit ;\n" + code + (open ? "\n;" : ""),
+    };
+  };
+  if (mode === "line" && !main.empty) return block(main.from, main.to);
   const current = doc.lineAt(main.head);
   let start = current.number,
     end = current.number;
-  if (mode === "line" && !main.empty)
-    return {
-      path,
-      line: doc.lineAt(main.from).number,
-      code: doc.sliceString(main.from, main.to),
-    };
+  if (mode === "line") {
+    if (python) [start, end] = pythonStatement(state, current);
+    while (rows[start - 2]?.continues) start--;
+    while (end < doc.lines && rows[end - 1]?.continues) end++;
+  }
   if (mode === "all") {
     start = 1;
     end = doc.lines;
   }
   if (mode === "cell") {
-    const marker = /\.py$/i.test(path) ? /^\s*#\s*%%/ : /^\s*(?:\*|\/\/)\s*%%/;
+    const marker = python ? /^\s*#\s*%%/ : /^\s*(?:\*|\/\/)\s*%%/;
     const boundary = (line: number) => marker.test(doc.line(line).text);
     while (start > 1 && !boundary(start)) start--;
     if (boundary(start)) start++;
@@ -34,11 +114,7 @@ export function blockAt(
       return { path, code: "", line: start };
     while (end < doc.lines && !boundary(end + 1)) end++;
   }
-  return {
-    path,
-    line: start,
-    code: doc.sliceString(doc.line(start).from, doc.line(end).to),
-  };
+  return block(doc.line(start).from, doc.line(end).to);
 }
 export function symbols(text: string, stata: boolean) {
   const pattern = stata

@@ -1,8 +1,9 @@
 //! When a step that failed runs again on its own.
 //!
 //! Only a failure that provably did nothing is repeated: a step that only
-//! reads, such as an arXiv search, or an assistant turn that ended in a
-//! recorded failure before the assistant used a tool or changed a file. A turn
+//! reads, such as an arXiv search, an assistant turn that ended in a recorded
+//! failure before the assistant used a tool or changed a file, or a message
+//! that never left Pipeline because ChatGPT couldn't be reached. A turn
 //! whose outcome is unknown is never sent again, and neither is anything whose
 //! failure would only recur, such as a missing sign-in.
 //!
@@ -11,8 +12,9 @@
 //! and the step is dispatched as a new action. It did nothing, so it doesn't
 //! count against an action limit.
 use super::adapters::{self, contract::Kind};
+use super::scheduler::TIME_LIMIT_REACHED;
 use super::state::{self, Progress, Ready, Receipt};
-use super::store::{now, Result, TaskRun};
+use super::store::{now, Result, Store, TaskRun};
 use crate::connections::ConnectionId;
 use crate::workbench::{runtime, tasks};
 use serde_json::Value;
@@ -36,7 +38,13 @@ pub(super) enum Cause {
 }
 
 /// Why a step's failure may be repeated; None when it needs the researcher.
-pub(super) async fn cause(run: &TaskRun, ready: &Ready, result: &Result<Value>) -> Option<Cause> {
+pub(super) async fn cause(
+    store: &Store,
+    run: &TaskRun,
+    ready: &Ready,
+    operation: &str,
+    result: &Result<Value>,
+) -> Option<Cause> {
     match (Kind::of(&ready.step.action), result) {
         (Kind::PaperSearch | Kind::Digest, Err(error)) => {
             (!error.starts_with("task_busy:")).then_some(Cause::Unavailable)
@@ -44,6 +52,9 @@ pub(super) async fn cause(run: &TaskRun, ready: &Ready, result: &Result<Value>) 
         // A failed lookup is a saved record, so it comes back as a result.
         (Kind::LiteratureLookup, Ok(value)) => {
             adapters::terminal_failure(value).then_some(Cause::Unavailable)
+        }
+        (Kind::Workspace, Err(error)) if error != TIME_LIMIT_REACHED => {
+            adapters::contract::unreachable(store, operation).then_some(Cause::Unavailable)
         }
         (Kind::Workspace, Ok(value)) if value["state"] == "failed" => {
             let connection = run.scope.connection_id?;
@@ -176,6 +187,15 @@ fn when(at: i64, now: chrono::DateTime<chrono::Local>) -> String {
 }
 
 impl TaskRun {
+    /// When this run tries a failed step again, while it only waits for that.
+    pub(super) fn retry_wait(&self) -> Option<i64> {
+        let receipts = self.progress.receipts.values();
+        receipts
+            .filter(|r| self.state == "waiting" && r.state == RETRYING)
+            .filter_map(|r| r.wake_at)
+            .min()
+    }
+
     /// Holds a failed step until it runs again, and returns what the run says
     /// meanwhile. None when it has to ask the researcher instead.
     pub(super) fn wait_to_retry(

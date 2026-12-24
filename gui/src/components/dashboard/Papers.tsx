@@ -2,10 +2,10 @@
  * own papers, from a connected OpenAlex source, with a quiet New tag for
  * ones not seen before; the seen IDs are public OpenAlex references kept on
  * this computer. New papers searches arXiv, and OpenAlex when connected, for
- * the section's search terms; results stay in memory for an hour so a
+ * the section's search terms; complete results stay in memory for an hour so a
  * refresh never repeats a search sooner. A weekly Automation can rank them
- * against the project. */
-import { useEffect } from "react";
+ * against the project, for as long as it keeps running. */
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-shell";
 import Tag from "../../ui/Tag";
 import { notify } from "../DialogService";
@@ -15,6 +15,7 @@ import {
   type Work,
 } from "../../lib/dashboardClient";
 import { taskClient } from "../../lib/taskClient";
+import { relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import type { Connections } from "./feeds";
 import { List, Row, type Props } from "./Rows";
@@ -25,6 +26,8 @@ import { rankChain, ranking, setUp, weekly } from "./assistant";
 
 const SEEN = "pipeline.dashboard.citations.seen";
 const HOUR = 3_600_000;
+/** A weekly ranking older than this belongs to an Automation that stopped. */
+const RANKING_DAYS = 10;
 const link = (url: string | null) =>
   url && void open(url).catch(() => notify("Couldn't open this paper."));
 const day = (value: string) => {
@@ -83,12 +86,17 @@ export function Citations({
     .sort((a, b) => b.date.localeCompare(a.date))
     .filter((w, i, all) => all.findIndex((o) => o.id === w.id) === i);
   const known = seen();
-  const key = works.map((w) => w.id).join();
+  const [shown, setShown] = useState(0);
+  const key = works
+    .slice(0, shown)
+    .map((w) => w.id)
+    .join();
   useEffect(() => {
+    if (!key) return;
     // Shown long enough to notice, then remembered as seen.
     const timer = setTimeout(() => {
       const next = seen();
-      for (const w of works) next.add(w.id);
+      for (const w of works.slice(0, shown)) next.add(w.id);
       try {
         localStorage.setItem(SEEN, JSON.stringify([...next].slice(-2000)));
       } catch {
@@ -107,6 +115,7 @@ export function Citations({
       )}
       projects={projects}
       limit={limitOf(tile)}
+      onShown={setShown}
       empty={
         feeds.some((f) => f.resource !== "Paper searches only")
           ? "No new citations in the last 90 days."
@@ -124,7 +133,8 @@ async function search(query: string) {
   const hit = cache.get(query);
   if (hit && Date.now() - hit.at < HOUR) return hit.papers;
   const papers = await dashboardClient.papers(query);
-  cache.set(query, { at: Date.now(), papers });
+  // One that a service failed to answer is asked again on the next refresh.
+  if (!papers.problems.length) cache.set(query, { at: Date.now(), papers });
   return papers;
 }
 
@@ -138,10 +148,13 @@ async function ranked(schedule: string) {
   const works = (
     (found?.output as { works?: Work[] } | null)?.works ?? []
   ).filter((w) => typeof w?.id === "string");
-  return ranking(order?.output).flatMap(({ id, reason }) => {
-    const work = works.find((w) => w.id === id);
-    return work ? [{ work, reason }] : [];
-  });
+  return {
+    at: (order?.updatedAt ?? 0) * 1000,
+    rows: ranking(order?.output).flatMap(({ id, reason }) => {
+      const work = works.find((w) => w.id === id);
+      return work ? [{ work, reason }] : [];
+    }),
+  };
 }
 
 export function NewPapers({
@@ -157,26 +170,35 @@ export function NewPapers({
     query ? search(query) : Promise.resolve(null),
   );
   const rank = useSource("rank:" + (tile.automation ?? ""), autoRevision, () =>
-    tile.automation ? ranked(tile.automation) : Promise.resolve([]),
+    tile.automation ? ranked(tile.automation) : Promise.resolve(null),
   );
   const papers = data.data;
-  if (rank.data?.length)
+  const rankErrors = rank.error ? [{ id: "rank", message: rank.error }] : [];
+  if (
+    rank.data?.rows.length &&
+    Date.now() - rank.data.at < RANKING_DAYS * 24 * HOUR
+  )
     return (
-      <List
-        pending={false}
-        projects={projects}
-        limit={limitOf(tile)}
-        empty=""
-        rows={rank.data.map(({ work, reason }) => (
-          <WorkRow key={work.id} work={work} reason={reason} />
-        ))}
-      />
+      <>
+        <List
+          pending={false}
+          errors={rankErrors}
+          projects={projects}
+          limit={limitOf(tile)}
+          empty=""
+          rows={rank.data.rows.map(({ work, reason }) => (
+            <WorkRow key={work.id} work={work} reason={reason} />
+          ))}
+        />
+        <p className="dash-meta">Ranked {relativeTime(rank.data.at)}</p>
+      </>
     );
   return (
     <>
       <List
         pending={data.pending}
         errors={[
+          ...rankErrors,
           ...(data.error ? [{ id: "papers", message: data.error }] : []),
           ...(papers?.problems ?? []).map((message, i) => ({
             id: "p" + i,

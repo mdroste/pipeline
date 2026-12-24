@@ -639,6 +639,7 @@ async fn retention_leaves_managed_actions_schedules_and_a_seen_result_run() {
         created_at: 0,
         tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
         pending_event: None,
+        waiting_since: None,
         after_failure: Default::default(),
     };
     m.store.save_schedule(schedule, None).unwrap();
@@ -927,4 +928,59 @@ async fn a_run_set_for_a_time_that_starts_late_gets_its_whole_deadline() {
         assert_eq!(run.reason.as_deref(), Some("Task deadline reached"));
         assert_eq!(run.deadline_at, planned + hours);
     }
+}
+
+#[tokio::test]
+async fn one_question_is_announced_once_while_other_branches_go_on() {
+    let (_temp, m) = coordinator_fixture();
+    // No window is listening, so each notice is kept to be counted.
+    m.listening.store(false, Ordering::Release);
+    let wait = |id: &str| step(id, Action::Delay { seconds: 0 });
+    let ask = step(
+        "ask",
+        Action::Input {
+            prompt: "Which sample?".into(),
+            timeout_seconds: None,
+        },
+    );
+    let both = chain(vec![step(
+        "both",
+        Action::Parallel {
+            branches: vec![vec![ask], vec![wait("a"), wait("b"), wait("c")]],
+        },
+    )]);
+    let run = m
+        .store
+        .create("both", both, Scope::default(), json!({}), now(), true)
+        .unwrap();
+    for _ in 0..6 {
+        m.tick().await.unwrap();
+    }
+    let run = m.store.get(&run.id).unwrap();
+    assert_eq!(run.progress.receipts["both/1/c"].state, "completed");
+    assert_eq!(run.progress.receipts["both/0/ask"].state, "input");
+    assert_eq!(m.release_notices().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_step_limit_is_named_and_retry_allows_as_many_again() {
+    let (_temp, m) = coordinator_fixture();
+    let mut two = chain(vec![
+        step("a", Action::Delay { seconds: 0 }),
+        step("b", Action::Delay { seconds: 0 }),
+    ]);
+    two.limits.max_actions = 1;
+    let run = m
+        .store
+        .create("two", two, Scope::default(), json!({}), now(), true)
+        .unwrap();
+    let run = drive(&m, &run.id, "attention").await;
+    let reason = run.reason.as_deref().unwrap();
+    assert!(reason.contains("maximum of 1 assistant steps"), "{reason}");
+    let run = commands::control(&m, run.id.clone(), run.revision, "retry".into())
+        .await
+        .unwrap();
+    assert_eq!(run.progress.extra_actions, 1);
+    let run = drive(&m, &run.id, "finished").await;
+    assert_eq!(run.progress.actions, 2);
 }

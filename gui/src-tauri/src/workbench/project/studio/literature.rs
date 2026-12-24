@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::btree_map::Entry;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BibEntry {
@@ -53,135 +54,94 @@ fn split_top_level(text: &str, delimiter: u8) -> WorkbenchResult<Vec<&str>> {
     parts.push(&text[start..]);
     Ok(parts)
 }
+/// A bibliography file as far as it could be read.
+pub struct Bibliography {
+    pub entries: Vec<BibEntry>,
+    /// For each entry left out, its line and key, and why.
+    pub skipped: Vec<String>,
+}
+
+const MAX_BIBLIOGRAPHY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_ENTRIES: usize = 10_000;
+/// Finding where a broken entry ends reads the rest of the file.
+const MAX_SKIPPED: usize = 200;
+
+/// Every entry of a file in which each can be read.
 pub fn parse_bibtex(text: &str) -> WorkbenchResult<Vec<BibEntry>> {
-    if text.len() > 2 * 1024 * 1024 {
-        return Err(WorkbenchError::invalid("Bibliography exceeds 2 MiB"));
+    let read = read_bibtex(text)?;
+    match read.skipped.into_iter().next() {
+        Some(problem) => Err(WorkbenchError::invalid(problem)),
+        None => Ok(read.entries),
+    }
+}
+
+/// Read a bibliography. A flawed entry is left out and named, as BibTeX does,
+/// and never keeps the others from being read. Text between entries, an
+/// e-mail address among it, is passed over.
+pub fn read_bibtex(text: &str) -> WorkbenchResult<Bibliography> {
+    if text.len() > MAX_BIBLIOGRAPHY_BYTES {
+        return Err(WorkbenchError::invalid("Bibliography exceeds 4 MiB"));
     }
     let bytes = text.as_bytes();
     let mut cursor = 0;
     let mut entries = Vec::new();
+    let mut skipped = Vec::new();
     let mut keys = BTreeSet::new();
     while cursor < bytes.len() {
         if bytes[cursor] == b'%' {
             cursor += text[cursor..].find('\n').unwrap_or(bytes.len() - cursor);
-            if cursor < bytes.len() {
-                cursor += 1;
-            }
             continue;
         }
-        if bytes[cursor] != b'@' {
+        let Some((kind, body_start)) = entry_opening(text, cursor) else {
             cursor += 1;
             continue;
-        }
+        };
         let start = cursor;
-        cursor += 1;
-        let kind_start = cursor;
-        while cursor < bytes.len() && bytes[cursor].is_ascii_alphabetic() {
-            cursor += 1;
-        }
-        let kind = text[kind_start..cursor].to_ascii_lowercase();
-        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= bytes.len() || !matches!(bytes[cursor], b'{' | b'(') {
-            return Err(WorkbenchError::invalid(
-                "BibTeX entry needs an opening brace or parenthesis",
-            ));
-        }
-        let open = bytes[cursor];
-        let close = if open == b'{' { b'}' } else { b')' };
-        cursor += 1;
-        let body_start = cursor;
-        let mut depth = 0i32;
-        let mut quote = false;
-        let mut escaped = false;
-        while cursor < bytes.len() {
-            let b = bytes[cursor];
-            if escaped {
-                escaped = false;
-                cursor += 1;
-                continue;
-            }
-            if b == b'\\' {
-                escaped = true;
-                cursor += 1;
-                continue;
-            }
-            if b == b'"' && depth == 0 {
-                quote = !quote;
-                cursor += 1;
-                continue;
-            }
-            if !quote {
-                if b == close && depth == 0 {
-                    break;
-                }
-                if b == b'{' {
-                    depth += 1;
-                } else if b == b'}' {
-                    depth -= 1;
-                }
-            }
-            cursor += 1;
-        }
-        if cursor >= bytes.len() {
-            return Err(WorkbenchError::invalid("Unterminated BibTeX entry"));
-        }
-        let body = &text[body_start..cursor];
-        cursor += 1;
-        let raw = text[start..cursor].to_string();
-        if matches!(kind.as_str(), "comment" | "preamble" | "string") {
+        // A close after the next entry has started is not this one's: with it,
+        // every entry in between would be lost without a word.
+        let comment = matches!(kind.as_str(), "comment" | "preamble" | "string");
+        let end = entry_end(bytes, body_start)
+            .filter(|end| comment || next_entry(&text[..*end], body_start).is_none());
+        let body = &text[body_start..end.unwrap_or(bytes.len())];
+        if end.is_some() && comment {
+            cursor = body_start + body.len() + 1;
             continue;
         }
-        let parts = split_top_level(body, b',')?;
-        let key = parts[0].trim().to_string();
-        bounded(&key, 300)?;
-        let mut fields = BTreeMap::new();
-        let mut warnings = Vec::new();
-        if !keys.insert(key.clone()) {
-            warnings.push("Duplicate citation key; entries remain distinct".into());
-        }
-        for field in parts.iter().skip(1).filter(|s| !s.trim().is_empty()) {
-            let (name, value) = field
-                .split_once('=')
-                .ok_or_else(|| WorkbenchError::invalid("BibTeX field lacks '='"))?;
-            let name = name.trim().to_ascii_lowercase();
-            bounded(&name, 100)?;
-            let value = value.trim();
-            if value == "\"" {
-                return Err(WorkbenchError::invalid(format!(
-                    "BibTeX field {name} in {key} has an unclosed quote"
-                )));
-            }
-            let operands = split_top_level(value, b'#')?;
-            let mut joined = String::new();
-            let mut literal = true;
-            for operand in operands {
-                let operand = operand.trim();
-                if operand.len() >= 2
-                    && ((operand.starts_with('{') && operand.ends_with('}'))
-                        || (operand.starts_with('"') && operand.ends_with('"')))
-                {
-                    joined.push_str(&operand[1..operand.len() - 1]);
-                } else {
-                    literal = false;
-                    break;
-                }
-            }
-            let value = if literal {
-                joined
-            } else {
-                warnings.push(format!(
-                    "{name}: bare value or macro retained without expansion"
+        let read = match end {
+            Some(_) => read_entry(body),
+            None => Err("its closing brace is missing".to_owned()),
+        };
+        let (key, fields, mut warnings) = match read {
+            Ok(entry) => entry,
+            Err(problem) => {
+                let line = text[..start].matches('\n').count() + 1;
+                let key: String = body.split([',', '\n']).next().unwrap_or("").trim().into();
+                let named = match key.is_empty() {
+                    true => format!("the @{kind} entry"),
+                    false => key.chars().take(80).collect(),
+                };
+                skipped.push(format!(
+                    "Line {line}: {named} was left out, because {problem}."
                 ));
-                value.to_string()
-            };
-            if fields.insert(name.clone(), value).is_some() {
-                return Err(WorkbenchError::invalid(format!(
-                    "Duplicate field {name}; original bibliography remains unchanged"
-                )));
+                if skipped.len() >= MAX_SKIPPED {
+                    return Err(WorkbenchError::invalid(format!(
+                        "{MAX_SKIPPED} entries of the bibliography could not be read. {}",
+                        skipped[0]
+                    )));
+                }
+                // An entry without its close may have run into the next ones.
+                cursor = match end {
+                    Some(end) => end + 1,
+                    None => next_entry(text, body_start).unwrap_or(bytes.len()),
+                };
+                continue;
             }
+        };
+        cursor = body_start + body.len() + 1;
+        if !keys.insert(key.clone()) {
+            warnings.insert(0, "Duplicate citation key; entries remain distinct".into());
         }
+        let raw = text[start..cursor].to_string();
         entries.push(BibEntry {
             id: hash(raw.as_bytes()),
             key,
@@ -192,21 +152,158 @@ pub fn parse_bibtex(text: &str) -> WorkbenchResult<Vec<BibEntry>> {
             end: cursor,
             warnings,
         });
-        if entries.len() > 2000 {
-            return Err(WorkbenchError::invalid("Bibliography exceeds 2000 entries"));
+        if entries.len() > MAX_ENTRIES {
+            return Err(WorkbenchError::invalid(
+                "Bibliography exceeds 10,000 entries",
+            ));
         }
     }
-    Ok(entries)
+    Ok(Bibliography { entries, skipped })
+}
+
+/// `@article{` at `at`: the kind of entry, and where its body starts.
+fn entry_opening(text: &str, at: usize) -> Option<(String, usize)> {
+    let rest = text.get(at..)?.strip_prefix('@')?;
+    let name = rest.len()
+        - rest
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+            .len();
+    let open = rest[name..].trim_start();
+    if name == 0 || !open.starts_with(['{', '(']) {
+        return None;
+    }
+    let body = at + 1 + rest.len() - open.len() + 1;
+    Some((rest[..name].to_ascii_lowercase(), body))
+}
+
+/// The next entry that starts a line after `from`.
+fn next_entry(text: &str, from: usize) -> Option<usize> {
+    let mut at = from;
+    while let Some(line) = text[at..].find('\n').map(|i| at + i + 1) {
+        let start = line + text[line..].len() - text[line..].trim_start_matches([' ', '\t']).len();
+        if entry_opening(text, start).is_some() {
+            return Some(start);
+        }
+        at = line;
+    }
+    None
+}
+
+/// Where the entry whose body starts at `from` closes.
+fn entry_end(bytes: &[u8], from: usize) -> Option<usize> {
+    let close = if bytes[from - 1] == b'{' { b'}' } else { b')' };
+    let mut depth = 0i32;
+    let mut quote = false;
+    let mut escaped = false;
+    for (at, &b) in bytes.iter().enumerate().skip(from) {
+        if escaped {
+            escaped = false;
+        } else if b == b'\\' {
+            escaped = true;
+        } else if b == b'"' && depth == 0 {
+            quote = !quote;
+        } else if !quote {
+            if b == close && depth == 0 {
+                return Some(at);
+            }
+            match b {
+                b'{' => depth += 1,
+                b'}' => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+type EntryBody = (String, BTreeMap<String, String>, Vec<String>);
+
+/// An entry's key and fields, with a warning for each field that is not as
+/// written, or why the entry could not be read.
+fn read_entry(body: &str) -> Result<EntryBody, String> {
+    let parts = split_top_level(body, b',')
+        .map_err(|_| "its braces or quotation marks do not pair up".to_owned())?;
+    let key = parts[0].trim().to_string();
+    if key.is_empty() {
+        return Err("it has no citation key".into());
+    }
+    bounded(&key, 300).map_err(|_| "its citation key is too long".to_owned())?;
+    let mut fields = BTreeMap::new();
+    let mut warnings = Vec::new();
+    for field in parts.iter().skip(1).filter(|s| !s.trim().is_empty()) {
+        let named = field
+            .split_once('=')
+            .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim()))
+            .filter(|(name, _)| bounded(name, 100).is_ok());
+        let Some((name, value)) = named else {
+            let text: String = field.trim().chars().take(60).collect();
+            warnings.push(format!("“{text}” is not a field and was left out"));
+            continue;
+        };
+        let operands = match split_top_level(value, b'#') {
+            Ok(operands) if value != "\"" => operands,
+            _ => {
+                warnings.push(format!(
+                    "{name}: its quotation marks or braces do not pair up"
+                ));
+                continue;
+            }
+        };
+        let mut joined = String::new();
+        let mut literal = true;
+        for operand in operands {
+            let operand = operand.trim();
+            if operand.len() >= 2
+                && ((operand.starts_with('{') && operand.ends_with('}'))
+                    || (operand.starts_with('"') && operand.ends_with('"')))
+            {
+                joined.push_str(&operand[1..operand.len() - 1]);
+            } else if plain_value(operand) {
+                joined.push_str(operand);
+            } else {
+                literal = false;
+                break;
+            }
+        }
+        let value = if literal {
+            joined
+        } else {
+            warnings.push(format!(
+                "{name}: bare value or macro retained without expansion"
+            ));
+            value.to_string()
+        };
+        match fields.entry(name) {
+            Entry::Vacant(place) => {
+                place.insert(value);
+            }
+            Entry::Occupied(place) => {
+                warnings.push(format!("{} is given twice; the first is used", place.key()));
+            }
+        }
+    }
+    Ok((key, fields, warnings))
+}
+
+/// A number, or a month as every BibTeX style defines it: neither needs
+/// braces.
+fn plain_value(operand: &str) -> bool {
+    (!operand.is_empty() && operand.bytes().all(|b| b.is_ascii_digit()))
+        || [
+            "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+        ]
+        .iter()
+        .any(|month| operand.eq_ignore_ascii_case(month))
 }
 pub fn preview_bibliography(store: &Store, ws: &str, revision: &str) -> WorkbenchResult<Value> {
-    let entries = parse_bibtex(&exact_text(store, ws, revision)?)?;
+    let Bibliography { entries, skipped } = read_bibtex(&exact_text(store, ws, revision)?)?;
     let keys = entries.iter().map(|e| e.key.as_str()).collect::<Vec<_>>();
     let duplicates = records_with_values(store, ws, "bibliography", "$.entry.key", &keys)?
         .iter()
         .filter_map(|r| r.body["entry"]["key"].as_str().map(str::to_string))
         .collect::<BTreeSet<_>>();
     Ok(
-        json!({"revisionId":revision,"entries":entries,"existingKeys":duplicates,"limitations":"Original directives, unknown fields and macro expressions are retained in the immutable bibliography. Macro expansion is not performed."}),
+        json!({"revisionId":revision,"entries":entries,"skipped":skipped,"existingKeys":duplicates,"limitations":"Original directives, unknown fields and macro expressions are retained in the immutable bibliography. Macro expansion is not performed."}),
     )
 }
 pub(super) fn import_bibliography(
@@ -215,7 +312,7 @@ pub(super) fn import_bibliography(
     revision: &str,
     selected: &[String],
 ) -> WorkbenchResult<Value> {
-    let entries = parse_bibtex(&exact_text(store, ws, revision)?)?;
+    let entries = read_bibtex(&exact_text(store, ws, revision)?)?.entries;
     if selected.is_empty() || selected.iter().any(|s| !entries.iter().any(|e| &e.id == s)) {
         return Err(WorkbenchError::invalid(
             "Select entries from the bibliography preview",
@@ -474,12 +571,12 @@ fn zotero_collection(collection: &Option<String>) -> WorkbenchResult<()> {
     Ok(())
 }
 /// One read of the Zotero desktop app's local API: a fixed loopback
-/// endpoint, GET only, at most 100 items and 4 MiB, no credentials or
-/// redirects. Returns the database identity and the items.
-async fn zotero_get(
+/// endpoint, GET only, at most 4 MiB, no credentials or redirects. Returns the
+/// database identity and the answer.
+async fn zotero_read(
     path: String,
     expected_server: Option<String>,
-) -> WorkbenchResult<(Option<String>, Vec<Value>)> {
+) -> WorkbenchResult<(Option<String>, Vec<u8>)> {
     let client = crate::http_client::builder()
         .timeout(Duration::from_secs(5))
         .no_proxy()
@@ -527,6 +624,14 @@ async fn zotero_get(
         }
         bytes.extend_from_slice(&chunk);
     }
+    Ok((server_id, bytes))
+}
+/// A read that lists at most 100 items.
+async fn zotero_get(
+    path: String,
+    expected_server: Option<String>,
+) -> WorkbenchResult<(Option<String>, Vec<Value>)> {
+    let (server_id, bytes) = zotero_read(path, expected_server).await?;
     let items: Vec<Value> = serde_json::from_slice(&bytes).map_err(err)?;
     if items.len() > 100 {
         return Err(WorkbenchError::invalid(
@@ -534,6 +639,36 @@ async fn zotero_get(
         ));
     }
     Ok((server_id, items))
+}
+/// The chosen items as BibTeX, written by Zotero itself.
+pub async fn zotero_bibtex(server: Option<String>, items: &[String]) -> WorkbenchResult<String> {
+    if items.is_empty() || items.len() > 100 {
+        return Err(WorkbenchError::invalid(
+            "Choose between 1 and 100 references",
+        ));
+    }
+    for item in items {
+        zotero_collection(&Some(item.clone()))?;
+    }
+    let mut text = String::new();
+    // Zotero takes at most 50 keys at a time.
+    for keys in items.chunks(50) {
+        let path = format!(
+            "users/0/items?itemKey={}&format=bibtex&limit=100",
+            keys.join(",")
+        );
+        let (_, bytes) = zotero_read(path, server.clone()).await?;
+        let found = String::from_utf8(bytes).map_err(err)?;
+        // A version that ignores the keys would send the whole library.
+        if parse_bibtex(&found)?.len() > keys.len() {
+            return Err(WorkbenchError::invalid(
+                "Zotero sent more references than you chose, so none were added. Update Zotero and try again.",
+            ));
+        }
+        text.push_str(&found);
+        text.push('\n');
+    }
+    Ok(text)
 }
 pub async fn zotero_preview(
     collection: Option<String>,
@@ -656,84 +791,63 @@ fn zotero_items_keep_only_what_the_queue_shows() {
     assert!(!serde_json::to_string(&slim).unwrap().contains("PRIVATE"));
     assert!(zotero_item(&json!({"key":"N","data":{"itemType":"note"}})).is_none());
 }
-pub fn import_zotero(
-    store: &Store,
-    ws: &str,
-    preview: ZoteroPreview,
-    selected: &[String],
-) -> WorkbenchResult<Value> {
-    scope(store, ws)?;
-    let _guard = lock(store, ws)?;
-    if preview.collection.is_empty()
-        || preview.items.len() > 100
-        || serde_json::to_vec(&preview).map_err(err)?.len() > 4 * 1024 * 1024
-    {
-        return Err(WorkbenchError::invalid(
-            "Select a bounded collection preview",
-        ));
-    }
-    let mut result = Vec::new();
-    for item in preview.items.iter().filter(|i| {
-        i["key"]
-            .as_str()
-            .is_some_and(|k| selected.iter().any(|s| s == k))
-    }) {
-        let key = item["key"]
-            .as_str()
-            .ok_or_else(|| WorkbenchError::invalid("Zotero item lacks a key"))?;
-        let version = item["version"]
-            .as_u64()
-            .ok_or_else(|| WorkbenchError::invalid("Zotero item lacks a version"))?;
-        let fingerprint = format!(
-            "{}\0{}\0{key}\0{version}\0{}",
-            preview.server_id.as_deref().unwrap_or("legacy-local"),
-            item["library"],
-            hash(&serde_json::to_vec(item).map_err(err)?)
-        );
-        let (object_id, old) = scoped_record(store, ws, "zotero", "bibliography", &fingerprint);
-        if let Some(old) = old {
-            result.push(old);
-            continue;
-        }
-        let source = research::import_source(
-            store,
-            research::ImportSourceRequest {
-                workspace_id: ws.into(),
-                title: item["data"]["title"]
-                    .as_str()
-                    .filter(|title| !title.trim().is_empty())
-                    .unwrap_or(key)
-                    .into(),
-                citation_key: None,
-                identifiers: json!({"zoteroKey":key,"zoteroVersion":version,"serverId":preview.server_id,"library":item["library"],"doi":item["data"]["DOI"]}),
-                version_label: Some(format!("Zotero item version {version}")),
-                path: None,
-                locator: None,
-                access_state: "metadata".into(),
-                acquired_via: "manual".into(),
-                operation_id: id("zotero_source")?,
-            },
-        )?;
-        result.push(put(store,ws,&object_id,"bibliography",0,&json!({"origin":"zotero_local_preview","item":item,"serverId":preview.server_id,"collection":preview.collection,"source":source.source,"access":"metadata","attachmentAcquisition":"not_requested"}))?);
-    }
-    Ok(json!(result))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_lone_quote_as_a_field_value_is_refused_by_name() {
-        let error = parse_bibtex("@article{k, \"=\"}").unwrap_err();
-        assert!(
-            error.message.contains("unclosed quote"),
-            "{}",
-            error.message
-        );
-        assert!(error.message.contains('k'), "{}", error.message);
+    fn a_lone_quote_as_a_field_value_leaves_out_that_field() {
+        let entries = parse_bibtex("@article{k, note={x}, \"=\", title={T}}").unwrap();
+        assert_eq!(entries[0].fields["title"], "T");
+        assert_eq!(entries[0].warnings.len(), 1, "{:?}", entries[0].warnings);
+        let entries = parse_bibtex("@article{k, \"=\"}").unwrap();
+        assert!(entries[0].fields.is_empty());
+        assert!(entries[0].warnings[0].contains("do not pair up"));
         let entries = parse_bibtex("@article{k, title=\"\"}").unwrap();
         assert_eq!(entries[0].fields["title"], "");
+    }
+
+    #[test]
+    fn an_entry_left_open_never_takes_the_next_ones_with_it() {
+        let keys = |text: &str| {
+            let read = read_bibtex(text).unwrap();
+            let keys: Vec<String> = read.entries.into_iter().map(|entry| entry.key).collect();
+            (keys.join(" "), read.skipped)
+        };
+        // A stray brace further down would close the first entry there.
+        let (read, skipped) = keys(
+            "@article{a, title={A}, year={2001}\n\n@article{b, title={B}}\n@book{c, title={C}}}\n@book{d, title={D}}\n",
+        );
+        assert_eq!(read, "b c d");
+        assert_eq!(
+            skipped,
+            ["Line 1: a was left out, because its closing brace is missing."]
+        );
+        // So would a quotation mark.
+        let (read, skipped) = keys(
+            "@article{a, title=\"A, year=2001}\n@article{b, title={the \"odd}}\n@book{c, title={C}}\n",
+        );
+        assert_eq!((read.as_str(), skipped.len()), ("b c", 1));
+        // Entries inside a comment are commented out.
+        let (read, skipped) =
+            keys("@comment{\n@article{a, title={A}}\n}\n@string{x = {X}}\n@book{b, title={B}}\n");
+        assert_eq!((read.as_str(), skipped.len()), ("b", 0));
+    }
+
+    #[test]
+    fn thousands_of_entries_with_flaws_among_them_are_read_quickly() {
+        let mut text = String::new();
+        for n in 0..9_000 {
+            let close = if n % 60 == 0 { "" } else { "}" };
+            text.push_str(&format!(
+                "@article{{k{n},\n  title = {{A {{T}}itle {{{{of}}}} {n}}},\n  abstract = {{Some words. {}}},\n  year = 2001\n{close}\n",
+                "More of them. ".repeat(20)
+            ));
+        }
+        let from = std::time::Instant::now();
+        let read = read_bibtex(&text).unwrap();
+        assert_eq!((read.entries.len(), read.skipped.len()), (8_850, 150));
+        assert!(from.elapsed().as_secs() < 30, "{:?}", from.elapsed());
     }
 }
 

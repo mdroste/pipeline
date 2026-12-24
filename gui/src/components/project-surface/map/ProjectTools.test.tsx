@@ -175,9 +175,11 @@ it("brings stale exhibits up to date only after the plan is reviewed", async () 
     "p:code/05_event_study.R",
     "p:code/06_leave_one_out.do",
   ]);
-  expect(invoke).toHaveBeenCalledWith("workbench_authorize_host_execution", {
-    profileId: "p:code/05_event_study.R",
-    fingerprint: "f:p:code/05_event_study.R",
+  expect(invoke).toHaveBeenCalledWith("workbench_authorize_planned_execution", {
+    request: expect.objectContaining({
+      profileId: "p:code/05_event_study.R",
+      fingerprint: "f:p:code/05_event_study.R",
+    }),
   });
   expect(within(dialog).getAllByText("Finished")).toHaveLength(2);
 });

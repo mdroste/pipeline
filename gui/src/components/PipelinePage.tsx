@@ -36,7 +36,7 @@ import { selectedStepId } from "../lib/workflowOverview";
 
 interface Props {
   onClose: () => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean, workflow?: string) => void;
   onOpenGallery?: () => void;
   onProfileChange?: (config?: PipelineConfig) => void;
   showBack?: boolean;

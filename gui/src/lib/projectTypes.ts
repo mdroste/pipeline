@@ -86,6 +86,13 @@ export interface Checkpoint {
   instruction: string;
   git: Record<string, unknown> | null;
   limitations: string[];
+  /** Project files this copy doesn't hold. */
+  leftOut?: Array<{
+    path: string;
+    reason: "link" | "large" | "space" | "online" | "unreadable";
+  }>;
+  /** Files this edit changed that have since changed in the project folder. */
+  newerInFolder?: string[];
   checkedExecutionIds: string[];
   capturedAt: string;
 }
@@ -112,6 +119,9 @@ export interface AppliedFile {
   state: string;
 }
 export interface Application {
+  /** Whose edit was accepted. "unknown" is a file saved directly, before
+   * Pipeline recorded whether you or an assistant saved it. */
+  origin?: "researcher" | "assistant" | "unknown";
   checkpointId: string;
   rootIdentity: string;
   state: string;

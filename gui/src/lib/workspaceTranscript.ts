@@ -54,9 +54,22 @@ export function fromResearcher(item: TranscriptItem) {
 }
 
 /**
+ * The message in which a failed Claude Code or API turn saved its reason. The
+ * host names it after its turn, so its text is never what identifies it.
+ */
+export function savedFailure(item: TranscriptItem) {
+  return (
+    !fromResearcher(item) &&
+    isMessage(item) &&
+    item.providerItemId.endsWith("-error")
+  );
+}
+
+/**
  * The messages a transcript shows. A request for a second opinion is a button
  * press, and an independent answer repeats a message already on screen, so
- * neither turn's saved request is shown as something the researcher wrote.
+ * neither turn's saved request is shown as something the researcher wrote. A
+ * failed turn's saved reason is shown as its failure line, with what to do next.
  * Tool steps are not messages; workspaceActivity folds them into each answer.
  */
 export function shownMessages(
@@ -64,8 +77,15 @@ export function shownMessages(
   turns: readonly ConversationTurn[],
 ): TranscriptItem[] {
   const kinds = secondTurns(turns);
+  const failed = new Set(
+    turns
+      .filter((turn) => turn.error && turn.terminalAt)
+      .map((turn) => turn.id),
+  );
   return items.filter((item) => {
     if (!isMessage(item)) return false;
+    if (item.turnId && failed.has(item.turnId) && savedFailure(item))
+      return false;
     if (!fromResearcher(item)) return true;
     const kind: SecondKind | undefined = item.turnId
       ? kinds.get(item.turnId)

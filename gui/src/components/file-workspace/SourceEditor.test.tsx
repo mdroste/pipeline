@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, expect, it, vi } from "vitest";
+import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { createRef } from "react";
 import SourceEditor, { type SourceEditorHandle } from "./SourceEditor";
@@ -307,6 +308,47 @@ it("gives each line of a file with mixed line endings its own editor line", () =
     "0 first\r\nsecond\r\nthird\r\nfourth\r\nfifth",
   );
 });
+it.each([
+  ["p1\np2\n", "one\r\ntwo\r\n", "\r\n"],
+  ["p1\r\np2\r\n", "one\ntwo\n", "\n"],
+])(
+  "gives pasted and inserted text the file's own line endings (%j into %j)",
+  (pasted, file, ending) => {
+    const change = vi.fn();
+    const ref = createRef<SourceEditorHandle>();
+    render(
+      <SourceEditor
+        ref={ref}
+        path="paper.tex"
+        value={file}
+        onChange={change}
+      />,
+    );
+    const element = screen.getByRole("textbox", { name: "Source editor" });
+    const view = EditorView.findFromDOM(element)!;
+    const paste = Object.assign(
+      new Event("paste", { bubbles: true, cancelable: true }),
+      {
+        clipboardData: {
+          getData: (type: string) => (type === "text/plain" ? pasted : ""),
+          types: ["text/plain"],
+        },
+      },
+    );
+    act(() => void element.dispatchEvent(paste));
+    expect(change).toHaveBeenLastCalledWith(
+      ["p1", "p2", "one", "two", ""].join(ending),
+    );
+    act(() => void undo(view));
+    expect(change).toHaveBeenLastCalledWith(file);
+    act(() => void redo(view));
+    act(() => ref.current!.insertText(pasted));
+    expect(change).toHaveBeenLastCalledWith(
+      ["p1", "p2", "p1", "p2", "one", "two", ""].join(ending),
+    );
+    expect(view.state.doc.lines).toBe(7);
+  },
+);
 it("gives CodeMirror the page's style nonce so the packaged app's CSP admits its layout", () => {
   // Tauri adds its per-load nonce to style-src only. A style-src-elem directive
   // would block CodeMirror's runtime styles and leave the text below the gutter.

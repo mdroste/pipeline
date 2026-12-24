@@ -18,6 +18,8 @@ import {
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
 
+const SHOW_EVERY_MS = 150;
+
 /** Bounded, read-only discovery. Keystrokes filter the loaded records locally. */
 export default function useResearchSearch(
   projects: Workspace[],
@@ -70,6 +72,21 @@ export default function useResearchSearch(
       roots: {},
       documents: [],
     });
+    // Each update rebuilds the search's index, so projects that load together
+    // are shown together.
+    let shown = 0;
+    const show = (loading: boolean) => {
+      shown = performance.now();
+      setContent({
+        ...next,
+        entries: [...next.entries],
+        notices: [...next.notices],
+        links: { ...next.links },
+        roots: { ...next.roots },
+        documents: [...next.documents],
+        loading,
+      });
+    };
     const worker = async () => {
       while (live && pending.length) {
         const project = pending.shift()!;
@@ -134,27 +151,11 @@ export default function useResearchSearch(
           next.notices.push(
             `${project.name}: review links unavailable; project review matches may be incomplete.`,
           );
-        setContent({
-          ...next,
-          entries: [...next.entries],
-          notices: [...next.notices],
-          links: { ...next.links },
-          roots: { ...next.roots },
-          documents: [...next.documents],
-        });
+        if (performance.now() - shown >= SHOW_EVERY_MS) show(true);
       }
     };
     void Promise.all([worker(), worker(), worker()]).then(() => {
-      if (live)
-        setContent({
-          ...next,
-          entries: [...next.entries],
-          notices: [...next.notices],
-          links: { ...next.links },
-          roots: { ...next.roots },
-          documents: [...next.documents],
-          loading: false,
-        });
+      if (live) show(false);
     });
     return () => {
       live = false;

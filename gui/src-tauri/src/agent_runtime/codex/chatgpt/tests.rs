@@ -105,6 +105,16 @@ fn client() -> (AppServerClient, tokio::io::DuplexStream) {
     (AppServerClient::from_io(1, read, write), theirs)
 }
 
+#[test]
+fn an_outage_is_told_from_a_sign_in_that_needs_attention() {
+    use crate::agent_runtime::codex::{RequestError, CHATGPT_UNREACHABLE};
+    let code = |message: String| RequestError::account(message).code;
+    assert_eq!(code(Failure::Unavailable.to_string()), CHATGPT_UNREACHABLE);
+    for lasting in [SIGN_IN, PLAN_OFF, AUTOMATIONS_OFF] {
+        assert_eq!(code(lasting.into()), "app_server_unavailable");
+    }
+}
+
 #[tokio::test]
 async fn a_first_sign_in_registers_and_hands_out_only_the_access_token() {
     let fixture = fixture().await;
@@ -164,7 +174,11 @@ async fn an_unfinished_or_mismatched_sign_in_changes_nothing() {
         .is_none_or(|e| !e.contains("sign-in")));
 
     fixture.sign_in(Choice::Last, "error=access_denied").await;
-    assert!(fixture.status().await.error.unwrap().contains("cancelled"));
+    let failed = || async { fixture.status().await.sign_in_error.unwrap() };
+    assert!(failed().await.contains("cancelled"));
+    fixture.sign_in(Choice::Last, "error=server_error").await;
+    let error = failed().await;
+    assert!(error.contains("server_error") && !error.contains("cancelled"));
 
     // A token for another sign-in's nonce is not proof of this one.
     let (_, login) = fixture.account.begin_login(Choice::Last).await.unwrap();
@@ -175,7 +189,7 @@ async fn an_unfinished_or_mismatched_sign_in_changes_nothing() {
     fixture.settled().await;
     let status = fixture.status().await;
     assert_eq!(status.account.status, AccountStatus::SignedOut);
-    assert!(status.error.is_some());
+    assert!(status.sign_in_error.is_some());
     assert!(fixture.token().is_none());
 }
 
@@ -338,7 +352,10 @@ async fn changing_accounts_waits_for_work_then_closes_every_runtime() {
         status.account.email.as_deref(),
         Some("alice@example.invalid")
     );
-    assert!(status.error.unwrap().contains("different ChatGPT account"));
+    assert!(status
+        .sign_in_error
+        .unwrap()
+        .contains("different ChatGPT account"));
     assert!(!runtime.is_closed());
 
     fixture
@@ -372,8 +389,237 @@ async fn signing_out_removes_the_tokens_even_when_openai_cannot_confirm() {
 
     fixture.service.behavior.lock().unwrap().refuse_revocation = false;
     fixture.sign_in(Choice::Last, "code=two").await;
+    fixture.account.note_seen("welcome").unwrap();
+    fixture.account.note_seen("automations").unwrap();
     fixture.account.logout().await.unwrap();
-    assert!(fixture.account.store.read().unwrap().session.is_none());
+    let saved = fixture.account.store.read().unwrap();
+    assert!(saved.session.is_none());
+    // The way to take back what automations were allowed.
+    assert_eq!(saved.seen, ["welcome"]);
+}
+
+#[tokio::test]
+async fn signing_in_again_keeps_what_the_same_person_allowed() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    fixture.account.note_seen("automations").unwrap();
+    fixture.service.behavior.lock().unwrap().refuse_renewal = Some((400, "invalid_grant"));
+    fixture.set_expiry(5);
+    assert!(fixture.account.ready().await.is_err());
+    fixture.service.behavior.lock().unwrap().refuse_renewal = None;
+    fixture.sign_in(Choice::Last, "code=two").await;
+    assert_eq!(fixture.status().await.seen, ["automations"]);
+
+    // Someone else's account has allowed nothing.
+    fixture.service.behavior.lock().unwrap().subject = "bob".into();
+    fixture
+        .sign_in(Choice::Another, "code=three&client_id=oaiapp_2")
+        .await;
+    assert!(fixture.status().await.seen.is_empty());
+}
+
+#[tokio::test]
+async fn a_new_account_never_gets_a_token_the_old_one_was_renewing() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    fixture.set_expiry(5);
+    let (_, login) = fixture.account.begin_login(Choice::Another).await.unwrap();
+    let page = page(&login);
+    assert!(fixture.account.renewal_due());
+    fixture.service.behavior.lock().unwrap().renewal_delay = Duration::from_millis(500);
+    let account = fixture.account.clone();
+    let renewing = tokio::spawn(async move { account.renew().await });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fixture.account.serial.try_lock().is_ok() || fixture.requests("/token").len() < 2 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    {
+        let mut behavior = fixture.service.behavior.lock().unwrap();
+        behavior.subject = "bob".into();
+        behavior.nonce = Some(page["nonce"].clone());
+    }
+    fixture.browser(&page, "code=two&client_id=oaiapp_2").await;
+    fixture.settled().await;
+    renewing.await.unwrap().unwrap();
+    let bob = fixture.account.session().unwrap();
+    assert_eq!(bob.registration.subject, "bob");
+    let exchanges = fixture.requests("/token");
+    assert_eq!(exchanges[1]["grant_type"], "refresh_token");
+    assert_ne!(bob.refresh, "refresh-0");
+    assert_eq!(Some(&bob.access), fixture.token().as_ref());
+    let saved = fixture.account.store.read().unwrap().session.unwrap();
+    assert_eq!(saved.access, bob.access);
+    // Alice's newest token was ended, not the one her renewal had just spent.
+    assert_eq!(fixture.requests("/revoke").len(), 1);
+    let ended = &fixture.requests("/revoke")[0];
+    assert_eq!(ended["client_id"], "oaiapp_1");
+    assert_ne!(ended["token"], exchanges[1]["refresh_token"]);
+    assert_ne!(ended["token"], bob.refresh);
+}
+
+#[tokio::test]
+async fn a_declined_second_sign_in_says_nothing_against_the_account_in_use() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    fixture
+        .sign_in(Choice::Another, "error=access_denied")
+        .await;
+    let status = fixture.status().await;
+    assert_eq!(status.account.status, AccountStatus::Chatgpt);
+    assert!(status.sign_in_error.unwrap().contains("cancelled"));
+    assert!(locked(&fixture.account.problem).is_none());
+    fixture.set_expiry(5);
+    fixture.account.ready().await.unwrap();
+    assert!(fixture.status().await.sign_in_error.is_none());
+}
+
+#[tokio::test]
+async fn a_failed_save_still_gives_codex_the_new_token_and_is_tried_again() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    let old = fixture.token().unwrap();
+    let saved = fixture.temp.path().join("chatgpt/account.enc");
+    std::fs::remove_file(&saved).unwrap();
+    std::fs::create_dir_all(saved.join("in-the-way")).unwrap();
+    fixture.set_expiry(5);
+    fixture.account.ready().await.unwrap();
+    let new = fixture.token().unwrap();
+    assert_ne!(new, old);
+    fixture.account.keep().await;
+    assert!(*locked(&fixture.account.unsaved));
+
+    std::fs::remove_dir_all(&saved).unwrap();
+    fixture.account.keep().await;
+    assert!(!*locked(&fixture.account.unsaved));
+    let kept = fixture.account.store.read().unwrap().session.unwrap();
+    assert_eq!(kept.access, new);
+}
+
+#[tokio::test]
+async fn work_during_a_sign_in_is_told_about_it_and_a_review_waits() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    let (login, _browser) = fixture.account.begin_login(Choice::Another).await.unwrap();
+    let (runtime, _server) = client();
+    assert_eq!(
+        fixture.account.lease(&runtime).await.unwrap_err(),
+        SIGN_IN_WAITING
+    );
+    assert_eq!(fixture.account.models().await.unwrap_err(), SIGN_IN_WAITING);
+    let review = fixture.account.connect_when_free(async { Ok(()) });
+    tokio::pin!(review);
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut review)
+        .await
+        .is_err());
+    fixture
+        .account
+        .cancel_login(&login.login_id, None)
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), review)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn work_that_waited_for_a_sign_in_gets_a_runtime_that_stays_open() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    let (before, _server) = client();
+    fixture.account.attach(&before).await;
+    let (_, login) = fixture.account.begin_login(Choice::Another).await.unwrap();
+    let page = page(&login);
+    {
+        let mut behavior = fixture.service.behavior.lock().unwrap();
+        behavior.subject = "bob".into();
+        behavior.nonce = Some(page["nonce"].clone());
+    }
+    let connect = async {
+        let (runtime, server) = client();
+        fixture.account.attach(&runtime).await;
+        Ok((runtime, server))
+    };
+    let review = fixture.account.connect_when_free(connect);
+    tokio::pin!(review);
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut review)
+        .await
+        .is_err());
+    fixture.browser(&page, "code=two&client_id=oaiapp_2").await;
+    let ((runtime, _server), held) = tokio::time::timeout(Duration::from_secs(10), review)
+        .await
+        .unwrap()
+        .unwrap();
+    // The sign-in closed what ran on the other account, and only that.
+    assert!(before.is_closed());
+    assert!(!runtime.is_closed());
+    let lease = fixture.account.lease(&runtime).await.unwrap();
+    drop(held);
+    assert_eq!(
+        fixture.account.begin_login(Choice::Last).await.err(),
+        Some(BUSY.to_string())
+    );
+    drop(lease);
+}
+
+#[tokio::test]
+async fn models_already_read_stay_known_while_a_sign_in_waits() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    let known = fixture.account.models().await.unwrap();
+    let _login = fixture.account.begin_login(Choice::Another).await.unwrap();
+    assert_eq!(
+        fixture.account.models().await.unwrap().models.len(),
+        known.models.len()
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_this_computer_can_only_half_keep_leaves_the_account_in_use() {
+    let fixture = fixture().await;
+    fixture
+        .sign_in(Choice::Last, "code=one&client_id=oaiapp_1")
+        .await;
+    let access = fixture.account.store.access();
+    std::fs::remove_file(&access).unwrap();
+    std::fs::create_dir_all(access.join("in-the-way")).unwrap();
+    fixture.service.behavior.lock().unwrap().subject = "bob".into();
+    fixture
+        .sign_in(Choice::Another, "code=two&client_id=oaiapp_2")
+        .await;
+    assert!(fixture.status().await.sign_in_error.is_some());
+    let session = fixture.account.session().unwrap();
+    assert_eq!(session.registration.client_id, "oaiapp_1");
+    // The next start must not open the account whose sign-in failed.
+    let saved = fixture.account.store.read().unwrap().session.unwrap();
+    assert_eq!(saved.registration.client_id, "oaiapp_1");
+
+    std::fs::remove_dir_all(&access).unwrap();
+    fixture.account.keep().await;
+    assert_eq!(fixture.token(), Some(session.access));
+}
+
+#[test]
+fn a_command_is_told_that_the_app_may_be_the_one_using_chatgpt() {
+    assert!(in_use(true).contains("Quit the app"));
+    assert!(!in_use(false).contains("Quit the app"));
 }
 
 #[tokio::test]

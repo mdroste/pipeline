@@ -16,11 +16,13 @@
 //!
 //! Paths crossing this boundary are relative to the project folder, which may
 //! be a subfolder of the repository, and are always literal pathspecs. Files a
-//! discard or a chosen conflict side would destroy go to the system Trash first.
+//! discard or a chosen conflict side would destroy go to the system Trash first,
+//! and an action that would write over a file Git isn't tracking is refused (see
+//! `overwrites`).
 //! The command layer holds the turn permit and the project lock around any action
 //! that changes files, as it does for every other file change, and `claim_project`
 //! refuses one that could reach a local job's files.
-use super::git_process::{capture_git, capture_git_exit, GitExit, GitLimits};
+use super::git_process::{capture_git, capture_git_exit, git_path, GitExit, GitLimits};
 use super::repository::{self, RepositoryStatus};
 use super::*;
 use std::collections::HashMap;
@@ -30,6 +32,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(all(test, unix))]
 mod action_tests;
 mod actions;
+#[cfg(all(test, unix))]
+mod destination_tests;
 mod errors;
 mod guard;
 #[cfg(all(test, unix))]
@@ -37,13 +41,17 @@ mod guard_tests;
 mod inspect;
 #[cfg(all(test, unix))]
 mod listing_tests;
+#[cfg(all(test, unix))]
+mod overwrite_tests;
+mod overwrites;
 #[cfg(test)]
 mod refresh_tests;
 mod status;
 #[cfg(all(test, unix))]
 mod tests;
 
-pub use actions::{claim_project, perform, Action, ActionResult};
+pub(crate) use actions::claim_project;
+pub use actions::{perform, Action, ActionResult};
 pub(super) use errors::explain as explain_failure;
 pub(super) use guard::ReadGuard;
 
@@ -331,6 +339,10 @@ pub(super) fn view(git: &Git) -> WorkbenchResult<VersionControl> {
     let outside_conflicts = status::unmerged_count(git).saturating_sub(listed);
     let can_undo_commit = operation.is_none() && status::latest_commit_is_local(git, &status);
     let large_files = status::review_new_files(git, &mut changes.files);
+    for file in &mut changes.files {
+        let there = fs::symlink_metadata(git.root.join(&file.path)).ok();
+        file.size = there.filter(|meta| meta.is_file()).map(|meta| meta.len());
+    }
     Ok(VersionControl::Ready(Box::new(RepositoryView {
         remotes: match urls.as_deref() {
             Some(urls) => repository::remotes_from(urls),

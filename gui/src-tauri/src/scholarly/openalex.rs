@@ -85,50 +85,68 @@ pub(crate) fn authors(json: &Value) -> Vec<(String, String)> {
         })
         .collect()
 }
-/// The author's most recent works, newest first.
-pub(crate) fn author_works_url(author: &str) -> Option<Url> {
+/// Works on one page of an author's list.
+pub(crate) const AUTHOR_PAGE: usize = 200;
+/// One page of the author's works, most cited first: an author with more works
+/// than Pipeline reads loses only the ones least likely to be cited.
+pub(crate) fn author_works_url(author: &str, page: usize) -> Option<Url> {
     let id = short_id(author).filter(|id| id.starts_with('A'))?;
     let mut url = base("works");
     url.query_pairs_mut()
         .append_pair("filter", &format!("author.id:{id}"))
-        .append_pair("sort", "publication_date:desc")
-        .append_pair("per_page", "50")
+        .append_pair("sort", "cited_by_count:desc")
+        .append_pair("per_page", &AUTHOR_PAGE.to_string())
+        .append_pair("page", &page.to_string())
         .append_pair("select", "id,display_name");
     Some(url)
 }
-/// Works citing any of `works` published on or after `since`.
-pub(crate) fn citing_url(works: &[String], since: &str) -> Option<Url> {
+/// How many works one request may ask about.
+pub(crate) const CITED: usize = 50;
+/// Works on one page of a citing list.
+pub(crate) const CITING_PAGE: usize = 100;
+/// The publication dates to ask for. Journals date issues weeks ahead, so a
+/// list without an end fills with papers from the future.
+fn dates(since: &str, until: &str) -> Option<String> {
+    let day = |value| chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok();
+    (day(since) && day(until))
+        .then(|| format!("from_publication_date:{since},to_publication_date:{until}"))
+}
+/// One page of the works citing any of `works`, published from `since` to
+/// `until`, newest first.
+pub(crate) fn citing_url(works: &[String], since: &str, until: &str, page: usize) -> Option<Url> {
     let ids: Vec<&str> = works
         .iter()
         .filter(|w| short_id(w).is_some_and(|id| id.starts_with('W')))
         .map(String::as_str)
-        .take(50)
+        .take(CITED)
         .collect();
-    if ids.is_empty() || chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d").is_err() {
+    if ids.is_empty() {
         return None;
     }
+    let dates = dates(since, until)?;
+    let mut url = base("works");
+    url.query_pairs_mut()
+        .append_pair("filter", &format!("cites:{},{dates}", ids.join("|")))
+        .append_pair("sort", "publication_date:desc")
+        .append_pair("per_page", &CITING_PAGE.to_string())
+        .append_pair("page", &page.to_string())
+        .append_pair("select", WORK_FIELDS);
+    Some(url)
+}
+/// Works from `since` to `until` that best match the search words in their
+/// title or abstract. A search of the full text matches almost anything.
+pub(crate) fn search_url(query: &str, since: &str, until: &str) -> Option<Url> {
+    let words = words(query);
+    if words.is_empty() {
+        return None;
+    }
+    let dates = dates(since, until)?;
     let mut url = base("works");
     url.query_pairs_mut()
         .append_pair(
             "filter",
-            &format!("cites:{},from_publication_date:{since}", ids.join("|")),
+            &format!("title_and_abstract.search:{},{dates}", words.join(" ")),
         )
-        .append_pair("sort", "publication_date:desc")
-        .append_pair("per_page", "50")
-        .append_pair("select", WORK_FIELDS);
-    Some(url)
-}
-/// Recent works matching the search words, newest first.
-pub(crate) fn search_url(query: &str, since: &str) -> Option<Url> {
-    let words = words(query);
-    if words.is_empty() || chrono::NaiveDate::parse_from_str(since, "%Y-%m-%d").is_err() {
-        return None;
-    }
-    let mut url = base("works");
-    url.query_pairs_mut()
-        .append_pair("search", &words.join(" "))
-        .append_pair("filter", &format!("from_publication_date:{since}"))
-        .append_pair("sort", "publication_date:desc")
         .append_pair("per_page", "25")
         .append_pair("select", WORK_FIELDS);
     Some(url)
@@ -311,7 +329,7 @@ pub(crate) fn works(json: &Value) -> Vec<Work> {
         .into_iter()
         .flatten()
         .filter_map(work)
-        .take(50)
+        .take(CITING_PAGE)
         .collect()
 }
 
@@ -330,19 +348,28 @@ mod tests {
         let url = authors_url("0000-0002-1825-0097").unwrap();
         assert!(url.path().ends_with("/authors/orcid:0000-0002-1825-0097"));
         assert!(authors_url("ab").is_none());
-        assert!(author_works_url("https://openalex.org/A5023888391")
+        assert!(author_works_url("https://openalex.org/A5023888391", 1)
             .unwrap()
             .as_str()
             .contains("author.id%3AA5023888391"));
-        assert!(author_works_url("W123").is_none());
-        let citing =
-            citing_url(&["W1".into(), "W2".into(), "drop me".into()], "2026-09-01").unwrap();
-        assert!(citing
-            .as_str()
-            .contains("cites%3AW1%7CW2%2Cfrom_publication_date%3A2026-09-01"));
-        assert!(citing_url(&["W1".into()], "September").is_none());
-        let search = with_key(search_url("Minimum wage; DROP", "2026-11-20").unwrap(), "k");
-        assert!(search.as_str().contains("search=minimum+wage+drop"));
+        assert!(author_works_url("W123", 1).is_none());
+        let (since, until) = ("2026-09-01", "2026-12-23");
+        let citing = citing_url(
+            &["W1".into(), "W2".into(), "drop me".into()],
+            since,
+            until,
+            1,
+        )
+        .unwrap();
+        assert!(citing.as_str().contains(
+            "cites%3AW1%7CW2%2Cfrom_publication_date%3A2026-09-01%2Cto_publication_date%3A2026-12-23"
+        ));
+        assert!(citing_url(&["W1".into()], "September", until, 1).is_none());
+        let search = with_key(search_url("Minimum wage; DROP", since, until).unwrap(), "k");
+        assert!(search.as_str().contains(
+            "title_and_abstract.search%3Aminimum+wage+drop%2Cfrom_publication_date%3A2026-09-01%2Cto_publication_date%3A2026-12-23"
+        ));
+        assert!(search_url("wages", since, "").is_none());
         assert_eq!(search.host_str(), Some(HOST));
         assert!(search.as_str().ends_with("api_key=k"));
     }

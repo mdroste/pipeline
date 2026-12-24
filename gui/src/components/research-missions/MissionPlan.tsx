@@ -31,7 +31,7 @@ export default function MissionPlan({
         <dt>File access</dt>
         <dd>
           {m.definition.policy.allowEdits
-            ? "The investigator can edit the task’s working copy. The planner and reviewer have read-only access."
+            ? "The investigator can edit a review copy of the project. The planner and reviewer have read-only access."
             : "Inspect only."}
         </dd>
         <dt>Internet access for commands</dt>
@@ -80,8 +80,8 @@ export default function MissionPlan({
           <p className="task-muted">
             Each analysis uses a new copy of its saved inputs and runs with your
             computer’s permissions. Starting approves the listed variants. If a
-            check or plan changes, approve it again in the project's Results
-            view, then retry.
+            check changes, approve it again in Project settings → Commands, then
+            retry.
           </p>
         </details>
       )}

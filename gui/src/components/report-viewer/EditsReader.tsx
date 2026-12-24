@@ -9,6 +9,7 @@ import {
   Fragment,
   lazy,
   Suspense,
+  useCallback,
   useContext,
   useId,
   useMemo,
@@ -37,7 +38,7 @@ import useFindingNotes from "../report-workspace/useFindingNotes";
 import { InlineMathText } from "./CompactMarkdown";
 import FindBar from "./FindBar";
 import FindingHeader from "./FindingHeader";
-import MarkCard from "./MarkCard";
+import MarkCard, { type OwnBox } from "./MarkCard";
 import type { LoadSource } from "./ParagraphCard";
 import MarkOverview, { type MarkFilter } from "./MarkOverview";
 import {
@@ -411,6 +412,12 @@ function EditList({ set, runId, onOpen, notice }: Props) {
     const status = annotations[id]?.status;
     return status === "accept" || status === "reject" ? status : "";
   };
+  // Boxes for own wording, by edit. Unlike what is typed they aren't saved.
+  const [boxes, setBoxes] = useState<Record<string, OwnBox>>({});
+  const setBox = useCallback(
+    (id: string, box: OwnBox) => setBoxes((prev) => ({ ...prev, [id]: box })),
+    [],
+  );
   const { edits } = set;
   const verdicts = edits.map((edit) => verdictOf(edit.id));
   // Only reviews that mark sentences offer versions of them.
@@ -640,16 +647,11 @@ function EditList({ set, runId, onOpen, notice }: Props) {
                     number={index + 1}
                     id={`${prefix}${index + 1}`}
                     choice={annotations[edit.id]}
+                    box={boxes[edit.id]}
                     ready={notes.loaded}
-                    onOpen={
-                      onOpen &&
-                      (() =>
-                        onOpen(
-                          { page: edit.page, quote: edit.original },
-                          index + 1,
-                        ))
-                    }
-                    onDecide={(choice) => setChoice(edit.id, choice)}
+                    onOpen={onOpen}
+                    onDecide={setChoice}
+                    onBox={setBox}
                   />
                 ),
             )}

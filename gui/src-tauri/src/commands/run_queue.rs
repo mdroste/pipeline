@@ -8,18 +8,21 @@
 //! Runs are owned by the queue, not by the invoking window: closing or
 //! reloading the view never cancels them. Each entry keeps the run's planned
 //! schedule, its stages with each reviewer's status, and the reviewers it
-//! chose, so a reloaded window shows the same progress.
+//! chose, so a reloaded window shows the same progress. `waiting` keeps a list
+//! on disk of the reviews that have not started, for the next launch.
 
 use super::*;
 use std::sync::{LazyLock, Mutex};
 
-/// Finished entries kept in the list (oldest are dropped first).
+/// Finished entries and full results kept (oldest are dropped first). The
+/// latest batch keeps every entry, so its page can say how each one ended.
 const MAX_FINISHED: usize = 20;
 // Retain a lossless copy for the lifetime of each queue entry. Disk history
 // may already have been purged or damaged when the window first opens it.
 mod retained;
 use retained::Retained;
 mod progress;
+pub(crate) mod waiting;
 /// Delay before retrying a start blocked by an exclusive job or another
 /// Pipeline process.
 const BLOCKED_RETRY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -63,7 +66,10 @@ pub struct QueuedRun {
     pub queued_at: u64,
     pub started_at: Option<u64>,
     pub finished_at: Option<u64>,
+    /// The saved run: known once its folder exists, also when it then stops.
     pub run_id: Option<String>,
+    /// Stopped or failed, and Resume can continue it.
+    pub resumable: bool,
     pub error: Option<String>,
     /// Finished, but one or more steps failed.
     pub partial: bool,
@@ -130,6 +136,8 @@ struct Entry {
     /// Registered while queued or running, so cancellation reaches the run.
     run: Option<crate::run_scope::ActiveScope>,
     result: Option<std::sync::Arc<Retained>>,
+    /// The reviews started together from several documents.
+    batch: Option<String>,
 }
 
 #[derive(Default)]
@@ -209,7 +217,41 @@ fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
     }
 }
 
+/// What the next launch needs to offer the waiting reviews again. Launch
+/// options, notes, and the settings snapshot stay in memory.
+fn waiting_reviews(queue: &Queue) -> Vec<waiting::WaitingReview> {
+    queue
+        .entries
+        .iter()
+        .filter(|entry| entry.info.status == QueuedRunStatus::Queued)
+        .filter_map(|entry| {
+            let mut waiting = waiting::WaitingReview {
+                key: entry.info.key.clone(),
+                title: entry.info.label.clone(),
+                input_path: entry.info.input_path.clone(),
+                input_interpretation: None,
+                profile_id: String::new(),
+                profile_name: entry.info.profile_name.clone(),
+                queued_at: entry.info.queued_at,
+                run_id: None,
+                review_handoff_id: None,
+            };
+            match entry.launch.as_ref()? {
+                Launch::Review(review) => {
+                    let snapshot = &review.snapshot;
+                    waiting.input_interpretation = review.input_interpretation.clone();
+                    waiting.profile_id = snapshot.settings.active_profile.clone();
+                    waiting.review_handoff_id = snapshot.review_handoff_id.clone();
+                }
+                Launch::Rerun { run_id, .. } => waiting.run_id = Some(run_id.clone()),
+            }
+            Some(waiting)
+        })
+        .collect()
+}
+
 fn publish() {
+    waiting::update(|| waiting_reviews(&lock_queue()));
     // Read settings before taking the queue lock.
     let limit = concurrency_limit();
     let (bus, snapshot) = {
@@ -272,25 +314,44 @@ fn is_finished(status: &QueuedRunStatus) -> bool {
 
 /// Drop the oldest finished entries and results beyond their limits.
 fn prune(queue: &mut Queue) {
-    let mut finished: Vec<(u64, String)> = queue
+    let kept_batches: std::collections::HashSet<String> = queue
         .entries
         .iter()
-        .filter(|entry| is_finished(&entry.info.status))
-        .map(|entry| {
-            (
-                entry.info.finished_at.unwrap_or_default(),
-                entry.info.key.clone(),
-            )
-        })
+        .filter(|entry| !is_finished(&entry.info.status))
+        .chain(queue.entries.iter().rfind(|entry| entry.batch.is_some()))
+        .filter_map(|entry| entry.batch.clone())
         .collect();
-    finished.sort();
+    let mut finished: Vec<(u64, usize)> = queue
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| is_finished(&entry.info.status))
+        .map(|(index, entry)| (entry.info.finished_at.unwrap_or_default(), index))
+        .collect();
+    finished.sort_unstable();
     let excess = finished.len().saturating_sub(MAX_FINISHED);
-    let dropped: Vec<&String> = finished.iter().take(excess).map(|(_, key)| key).collect();
+    let mut dropped = std::collections::HashSet::new();
+    for (_, index) in finished.into_iter().take(excess) {
+        let entry = &mut queue.entries[index];
+        if entry
+            .batch
+            .as_ref()
+            .is_some_and(|batch| kept_batches.contains(batch))
+        {
+            // The row stays and opens its saved report; the copy here goes.
+            entry.result = None;
+            entry.info.result_available = false;
+            entry.info.result_retained = false;
+        } else {
+            dropped.insert(entry.info.key.clone());
+        }
+    }
     queue
         .entries
-        .retain(|entry| !dropped.contains(&&entry.info.key));
+        .retain(|entry| !dropped.contains(&entry.info.key));
 }
 
+/// Queue one review.
 fn enqueue(
     bus: crate::emit::EventBus,
     kind: &str,
@@ -300,6 +361,31 @@ fn enqueue(
     plan: Vec<crate::pipeline::executor::ExecutionPlanStage>,
     launch: Launch,
 ) -> QueuedRun {
+    let entry = new_entry(kind, label, input_path, profile_name, plan, launch);
+    let info = entry.info.clone();
+    enqueue_all(bus, vec![entry]);
+    info
+}
+
+/// Queue several reviews with one update to the window and to the list on disk.
+fn enqueue_all(bus: crate::emit::EventBus, entries: Vec<Entry>) {
+    {
+        let mut queue = lock_queue();
+        queue.bus = Some(bus);
+        queue.entries.extend(entries);
+    }
+    publish();
+    pump();
+}
+
+fn new_entry(
+    kind: &str,
+    label: String,
+    input_path: String,
+    profile_name: String,
+    plan: Vec<crate::pipeline::executor::ExecutionPlanStage>,
+    launch: Launch,
+) -> Entry {
     let key = next_run_key();
     let info = QueuedRun {
         key: key.clone(),
@@ -320,24 +406,19 @@ fn enqueue(
         started_at: None,
         finished_at: None,
         run_id: None,
+        resumable: false,
         error: None,
         partial: false,
         result_available: false,
         result_retained: false,
     };
-    {
-        let mut queue = lock_queue();
-        queue.bus = Some(bus);
-        queue.entries.push(Entry {
-            info: info.clone(),
-            launch: Some(launch),
-            run: Some(crate::run_scope::ActiveScope::begin(key)),
-            result: None,
-        });
+    Entry {
+        info,
+        launch: Some(launch),
+        run: Some(crate::run_scope::ActiveScope::begin(key)),
+        result: None,
+        batch: None,
     }
-    publish();
-    pump();
-    info
 }
 
 fn schedule_retry(queue: &mut Queue) {
@@ -354,6 +435,11 @@ fn schedule_retry(queue: &mut Queue) {
 /// Start queued runs while slots are free. Called after every enqueue,
 /// completion, cancellation, and concurrency change.
 pub(crate) fn pump() {
+    // The next launch offers these. A slot freed while Pipeline closes must
+    // not start one only to stop it again.
+    if waiting::closing() {
+        return;
+    }
     let limit = concurrency_limit();
     loop {
         let started = {
@@ -466,6 +552,16 @@ pub(crate) fn pump() {
 }
 
 fn finish(key: &str, result: Result<serde_json::Value, String>) {
+    // A review that stopped leaves its folder, unless it had none yet.
+    let stopped = result
+        .is_err()
+        .then(|| {
+            let queue = lock_queue();
+            let entry = queue.entries.iter().find(|entry| entry.info.key == key)?;
+            entry.run.as_ref()?.scope().run_id()
+        })
+        .flatten()
+        .map(|run_id| (crate::runs::can_resume(&run_id), run_id));
     let result = result.map(|value| {
         let run_id = value
             .get("run_id")
@@ -504,6 +600,10 @@ fn finish(key: &str, result: Result<serde_json::Value, String>) {
                     QueuedRunStatus::Failed
                 };
                 entry.info.error = Some(error);
+                if let Some((resumable, run_id)) = stopped {
+                    entry.info.run_id = Some(run_id);
+                    entry.info.resumable = resumable;
+                }
             }
         }
         prune(&mut queue);
@@ -683,12 +783,12 @@ pub async fn enqueue_batch(
         bind_review_handoff(review_handoff_id, launch.paths.clone()).await?;
     let bus = crate::emit::from_app(app);
     let plan = launch.snapshot.planned_stages();
-    Ok(launch
+    let batch = next_run_key();
+    let entries: Vec<Entry> = launch
         .paths
         .iter()
         .map(|path| {
-            enqueue(
-                bus.clone(),
+            let mut entry = new_entry(
                 "review",
                 label_for(path, &launch.snapshot.profile_name),
                 path.clone(),
@@ -702,9 +802,14 @@ pub async fn enqueue_batch(
                     extra_inputs: launch.extra_inputs.clone(),
                     snapshot: launch.snapshot.clone(),
                 })),
-            )
+            );
+            entry.batch = Some(batch.clone());
+            entry
         })
-        .collect())
+        .collect();
+    let queued = entries.iter().map(|entry| entry.info.clone()).collect();
+    enqueue_all(bus, entries);
+    Ok(queued)
 }
 
 /// Queue a re-run of a past run.
@@ -832,6 +937,7 @@ mod tests {
                 started_at: Some(at),
                 finished_at: Some(at),
                 run_id: None,
+                resumable: false,
                 error: None,
                 partial: false,
                 result_available: result,
@@ -840,7 +946,71 @@ mod tests {
             launch: None,
             run: None,
             result: result.then(|| std::sync::Arc::new(Retained::new(serde_json::json!({})))),
+            batch: None,
         }
+    }
+
+    #[test]
+    fn the_waiting_list_names_queued_reviews_without_their_options_or_secrets() {
+        let secret = "secret-value";
+        let options = || std::collections::HashMap::from([("token".to_string(), secret.into())]);
+        let queued = |key: &str, launch: Launch| {
+            let mut entry = finished(key, 7, false);
+            entry.info.status = QueuedRunStatus::Queued;
+            entry.info.input_path = "/papers/draft.pdf".into();
+            entry.info.profile_name = "Paper Review".into();
+            entry.launch = Some(launch);
+            entry
+        };
+        let review = Launch::Review(Box::new(ReviewLaunch {
+            paper_path: "/papers/draft.pdf".into(),
+            input_interpretation: Some("document".into()),
+            diff: false,
+            variables: options(),
+            extra_inputs: options(),
+            snapshot: RunSnapshot {
+                review_handoff_id: Some("handoff-1".into()),
+                author_note: Some(secret.into()),
+                style_examples: None,
+                settings: crate::settings::Settings {
+                    active_profile: "auto-paper-review".into(),
+                    openai_api_key: secret.into(),
+                    ..Default::default()
+                },
+                config: serde_json::from_value(serde_json::json!({ "steps": [] })).unwrap(),
+                profile_name: "Paper Review".into(),
+                config_fingerprint: String::new(),
+                fingerprint: String::new(),
+                workflow_source: String::new(),
+                workflow_fingerprint: String::new(),
+                workflow_json: secret.into(),
+                specialist_catalog_revision: String::new(),
+                agent_overrides: None,
+            },
+        }));
+        let rerun = Launch::rerun(
+            "parent-run".into(),
+            crate::runs::hold_from_retention("waiting-list-parent"),
+            None,
+            false,
+            options(),
+            super::super::rerun::RerunPlan::fixture(),
+        );
+        let mut running = finished("running", 1, false);
+        running.info.status = QueuedRunStatus::Running;
+        let queue = Queue {
+            entries: vec![running, queued("new", review), queued("again", rerun)],
+            ..Default::default()
+        };
+        let waiting = waiting_reviews(&queue);
+        assert_eq!(waiting.len(), 2, "a review that started is not waiting");
+        assert_eq!(waiting[0].profile_id, "auto-paper-review");
+        assert_eq!(waiting[0].input_interpretation.as_deref(), Some("document"));
+        assert_eq!(waiting[0].run_id, None);
+        assert_eq!(waiting[0].review_handoff_id.as_deref(), Some("handoff-1"));
+        assert_eq!(waiting[1].run_id.as_deref(), Some("parent-run"));
+        let json = serde_json::to_string(&waiting).unwrap();
+        assert!(!json.contains(secret), "{json}");
     }
 
     #[test]
@@ -919,6 +1089,72 @@ mod tests {
             .entries
             .iter()
             .all(|entry| entry.result.is_some() == entry.info.result_available));
+    }
+
+    #[test]
+    fn the_latest_batch_keeps_every_row_but_not_every_result() {
+        let of = |batch: &str, index: u64| {
+            let mut entry = finished(&format!("{batch}-{index}"), index, true);
+            entry.batch = Some(batch.into());
+            entry
+        };
+        let mut queue = Queue::default();
+        queue.entries.extend((0..25).map(|index| of("old", index)));
+        queue
+            .entries
+            .extend((100..125).map(|index| of("new", index)));
+        let mut running = finished("new-running", 0, false);
+        running.info.status = QueuedRunStatus::Running;
+        running.batch = Some("new".into());
+        queue.entries.push(running);
+        for _ in 0..2 {
+            prune(&mut queue);
+            let rows = queue.entries.iter();
+            assert_eq!(
+                rows.filter(|e| e.batch.as_deref() == Some("new")).count(),
+                26
+            );
+            assert_eq!(queue.entries.len(), 26, "an earlier batch makes room");
+            let results = queue.entries.iter().filter(|e| e.result.is_some());
+            assert_eq!(results.count(), MAX_FINISHED);
+            // The rows stay after the last review ends too.
+            queue.entries.last_mut().unwrap().info.status = QueuedRunStatus::Failed;
+        }
+        assert!(queue
+            .entries
+            .iter()
+            .all(|entry| entry.result.is_some() == entry.info.result_available));
+    }
+
+    #[test]
+    fn a_stopped_review_keeps_the_id_of_its_saved_run() {
+        for (saved, error) in [
+            (true, "The model stopped answering"),
+            (false, "No such file"),
+        ] {
+            let key = format!("stopped-with-folder-{saved}");
+            let mut entry = finished(&key, 0, false);
+            entry.info.status = QueuedRunStatus::Running;
+            let run = crate::run_scope::ActiveScope::begin(&key);
+            if saved {
+                run.scope()
+                    .set_run_id(Some("0123456789abcdef_20261223-120000".into()));
+            }
+            entry.run = Some(run);
+            lock_queue().entries.push(entry);
+            finish(&key, Err(error.into()));
+            let mut queue = lock_queue();
+            let index = queue
+                .entries
+                .iter()
+                .position(|e| e.info.key == key)
+                .unwrap();
+            let entry = queue.entries.remove(index);
+            assert_eq!(entry.info.status, QueuedRunStatus::Failed);
+            assert_eq!(entry.info.run_id.is_some(), saved);
+            // Nothing was saved under that ID here, so nothing can resume.
+            assert!(!entry.info.resumable);
+        }
     }
 
     #[test]

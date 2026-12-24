@@ -8,7 +8,7 @@ pub(super) fn catalog(effective: &super::super::research::EffectiveHarness) -> V
 pub(super) async fn message(
     request: &Value,
     specs: &[Value],
-    turn: Option<&Turn>,
+    turn: Option<(&Turn, &dyn TurnEvents)>,
 ) -> Result<Value, String> {
     if request["server_name"] != "pipeline" {
         return Err("Unknown Claude MCP server".into());
@@ -19,10 +19,11 @@ pub(super) async fn message(
         Some("initialize") => {
             json!({"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"pipeline","version":env!("CARGO_PKG_VERSION")}})
         }
-        Some("notifications/initialized" | "ping") => json!({}),
+        Some("notifications/initialized" | "notifications/cancelled" | "ping") => json!({}),
         Some("tools/list") => json!({"tools":specs}),
         Some("tools/call") => {
-            let turn = turn.ok_or("A tool call arrived before a conversation turn was accepted")?;
+            let (turn, events) =
+                turn.ok_or("A tool call arrived before a conversation turn was accepted")?;
             let input = message["params"]["arguments"].clone();
             let name = message["params"]["name"]
                 .as_str()
@@ -48,7 +49,7 @@ pub(super) async fn message(
             let params = json!({"threadId":thread,"turnId":turn_id,"callId":call_id,"tool":name,"arguments":input});
             let response = if super::super::conversation_tools::owns(&name) {
                 // Boxed because this future is too large for a thread's stack unoptimized.
-                Box::pin(super::super::conversation_tools::handle(params)).await
+                Box::pin(super::super::conversation_tools::handle(params, events)).await
             } else {
                 run_store(move |store| {
                     super::super::research::handle_dynamic_tool_call(&store, &params)
@@ -118,6 +119,6 @@ pub(super) fn bounded_reply(id: &Value, result: Value) -> Value {
 
 /// A failed tool result the model can read and correct, as opposed to an `Err`,
 /// which ends the turn.
-fn refused(id: &Value, message: &str) -> Value {
+pub(super) fn refused(id: &Value, message: &str) -> Value {
     json!({"mcp_response":{"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":message}],"isError":true}}})
 }

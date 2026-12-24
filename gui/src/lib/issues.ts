@@ -207,7 +207,9 @@ export function doiUrl(doi: string): string {
   const bare = doi
     .trim()
     .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
-    .replace(/^doi:\s*/i, "");
+    .replace(/^doi:\s*/i, "")
+    // BibTeX files escape what LaTeX would read as a command.
+    .replace(/\\([_%&#])/g, "$1");
   return `https://doi.org/${bare.split("/").map(encodeURIComponent).join("/")}`;
 }
 

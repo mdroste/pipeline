@@ -167,3 +167,48 @@ fn evidence_from_a_package_without_artifact_ids_finds_its_target_by_hash() {
     let target = imported_target(&store, &report.workspace_id, &hash);
     assert_ne!(target, "artifact_sender");
 }
+
+/// Windows can't hold this name, so only other systems can test it whole.
+#[cfg(unix)]
+#[test]
+fn an_output_whose_ending_other_computers_refuse_still_travels() {
+    let (temp, store, ws, root) = fixture();
+    let (hash, file) = artifact_evidence(&store, &ws, &root);
+    let stored = store.root_path().join("blobs").join(format!("{hash}.csv?"));
+    fs::rename(file, &stored).unwrap();
+    store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE artifacts SET storage_reference=?1 WHERE id='artifact_sender'",
+            [stored.to_string_lossy()],
+        )
+        .unwrap();
+    let path = temp.path().join("ledger.pwex");
+    export_to(
+        &store,
+        &ws,
+        &path,
+        ExchangeSelection {
+            include_ledger: true,
+            ..selection()
+        },
+    );
+    let manifest = package::extract(&path.to_string_lossy()).unwrap().manifest;
+    assert!(manifest
+        .blobs
+        .iter()
+        .any(|blob| blob.archive_path == format!("blobs/{hash}")));
+    let report = import_new(&store, &path, "import");
+    imported_target(&store, &report.workspace_id, &hash);
+}
+
+#[test]
+fn the_same_bytes_saved_with_two_spellings_of_an_ending_travel_once() {
+    let packaged = std::collections::BTreeMap::from([("blobs/aa.PDF".to_string(), ())]);
+    let name = |file: &str| selection::blob_name(Path::new(file), "aa", &packaged);
+    assert_eq!(name("/store/blobs/aa.PDF"), "blobs/aa.PDF");
+    assert_eq!(name("/store/blobs/aa.pdf"), "blobs/aa.PDF");
+    assert_eq!(name("/store/blobs/aa.txt"), "blobs/aa.txt");
+    assert_eq!(name("/store/blobs/aa.a|b"), "blobs/aa");
+}

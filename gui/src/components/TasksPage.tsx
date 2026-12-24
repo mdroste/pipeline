@@ -27,6 +27,7 @@ import {
   type AutomationDetail,
   type AutomationSummary,
 } from "../lib/automationClient";
+import { allowSchedules } from "../lib/chatgptNotes";
 import { discoveryTitle } from "../lib/discoveryClient";
 import NewAutomation from "./tasks/NewAutomation";
 import Detail from "./tasks/Detail";
@@ -141,6 +142,9 @@ export default function TasksPage({
   // page, opened from the sidebar; its address keeps view=scheduled.
   const views: AutomationView[] = ["active", "history"];
   const schedulesPage = view === "scheduled";
+  useEffect(() => {
+    if (schedulesPage) void allowSchedules();
+  }, [schedulesPage]);
   // Type and status filters differ between schedules and runs, and the
   // status groups differ between Active and History.
   const showView = (id: AutomationView) => {
@@ -194,6 +198,8 @@ export default function TasksPage({
     },
     [onDirtyChange],
   );
+  /** Schedules open for editing with changes that aren't saved. */
+  const editedSchedules = useRef(new Set<string>());
   // Builders retain their drafts locally; only their explicit Discard action removes one.
   const leaveSetup = async () => {
     setCreating(false);
@@ -762,8 +768,13 @@ export default function TasksPage({
                   visibleSchedules.length ? (
                     visibleSchedules.map((s) => (
                       <ScheduleCard
-                        key={`${s.id}-${s.revision}`}
+                        key={s.id}
                         schedule={s}
+                        onDirtyChange={(dirty) => {
+                          if (dirty) editedSchedules.current.add(s.id);
+                          else editedSchedules.current.delete(s.id);
+                          handleDirtyChange(editedSchedules.current.size > 0);
+                        }}
                         onUpdated={() => void refresh()}
                         onError={setError}
                         onOpenRun={async (id) => {

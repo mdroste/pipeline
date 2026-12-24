@@ -1,5 +1,6 @@
 //! RFC-4180 CSV/TSV reader. Rows are streamed from the captured bytes, so only
 //! column statistics and a preview window are kept in memory.
+use super::delimited_table::separator;
 use super::profile::{cell_text, Profile, Window, PREVIEW_COLUMNS};
 use super::VariableDefinition;
 use crate::workbench::{
@@ -137,13 +138,6 @@ pub(crate) fn parse(text: &str, separator: u8) -> WorkbenchResult<Vec<Vec<String
 pub(super) fn missing(s: &str) -> bool {
     s.trim().is_empty() || ["NA", "N/A", "NaN", "null", "."].contains(&s.trim())
 }
-fn separator(ext: &str) -> u8 {
-    if ext == "tsv" {
-        b'\t'
-    } else {
-        b','
-    }
-}
 fn rows(
     bytes: &[u8],
     ext: &str,
@@ -151,7 +145,7 @@ fn rows(
 ) -> WorkbenchResult<()> {
     each_row(
         std::str::from_utf8(bytes).map_err(|_| not_utf8(bytes))?,
-        separator(ext),
+        separator(ext, bytes),
         visit,
     )
 }

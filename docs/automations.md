@@ -37,7 +37,8 @@ from as its type: **Review and revise**, **Follow-up**, **Wait for input**,
 **Custom steps**, **Investigation**, or **Discovery**. **Active** groups rows
 under **Needs you**, **Running**, **Waiting and scheduled**, and **Ready to
 start**, with the time each last changed. **History** says when each one
-finished or stopped.
+finished or stopped. An automation that waits for your answer is under **Needs
+you**.
 
 In the sidebar, click **Automations** to show or hide its choices. **All
 automations** opens **Active**, and **Schedules** lists recurring schedules.
@@ -80,12 +81,13 @@ model, open the step and choose its **Model**, then its **Thinking**.
 A ChatGPT step uses the approvals that go with the conversation's **Access**,
 except that **Automatic review** runs as **Work freely**. A Claude Code step
 always runs commands the sandbox allows without asking. Nobody can approve a
-request while a step runs. If the assistant asks for approval, Pipeline stops
-that turn and the automation asks for your attention. Choose **Retry unfinished actions** to run the step again, or reply
-in the conversation first, then choose **Use current conversation context**
-and **Retry unfinished actions**. To let ChatGPT steps run commands the
-sandbox allows without asking, set the conversation's **Access** to **Work
-freely**.
+request while a step runs, so edits made with Pipeline's file tools don't ask,
+even under **Ask before changes**. If the assistant asks for approval, Pipeline
+stops that turn and the automation asks for your attention. Choose **Retry
+unfinished actions** to run the step again, or reply in the conversation first,
+then choose **Use current conversation context** and **Retry unfinished
+actions**. To let ChatGPT steps run commands the sandbox allows without asking,
+set the conversation's **Access** to **Work freely**.
 
 An assistant step runs in its conversation beside your other conversations
 and reviews. It waits only while that conversation is already responding, and
@@ -107,14 +109,14 @@ has no high-priority or unclassified findings, or after **Maximum reviews**.
 A review is complete when every step finished, the whole document was read, and
 no comment was left for you to review by hand. A quote that needs checking
 doesn't count against it, so check any flagged quotes in the final report. The
-final paper is always the last version reviewed. **Save as…** under
-**Results** saves it.
+final paper is always the last version reviewed. It is the first row under
+**Results**, where **Save as…** saves it.
 
 A LaTeX paper stays in LaTeX. Choose its main `.tex` file, and the assistant
 edits it and the files it includes. Each review reads the whole paper. The
-conversation needs **Allow edits**. If it keeps edits in a working copy, accept
-or discard them in **Assistant edits**; such a revision can't repeat on a
-schedule. **Save as…** saves the reviewed files as a ZIP.
+conversation needs **Allow edits**. If it keeps edits in a review copy, accept
+or discard them in **Assistant edits**. **Save as…** saves the reviewed files as
+a ZIP.
 
 If a revision leaves the paper unchanged, the automation asks for your
 attention. For papers other than LaTeX, a revision can include the text only
@@ -138,6 +140,11 @@ times. Each schedule in **Schedules** shows the same sentence and its
 project. **After an event** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
 [Start after an event](#start-after-an-event).
+
+You can go on using the conversation of an automation set for **Later**. Its
+first message goes out at its time, after whatever was said before then. If the
+conversation's permissions, research profile, or folder change, it asks for
+your attention instead.
 
 In **Schedules**, each schedule has these choices. Right-click it for the same
 ones:
@@ -183,9 +190,11 @@ chose. Choose what to wait for:
 - **When files change**: files in the project folder that match a pattern,
   such as `output/**`, are added, changed, or deleted. `*` matches within one
   folder, `**` across folders, and a folder name covers everything in it.
-  Pipeline sees a change when it checks the folder: every 30 seconds while
-  **Check for changes every 30 seconds** is on, when you return to Pipeline,
-  and on **Refresh file list**.
+  Pipeline checks the folder about every 30 seconds, whichever page is open.
+  Online-only cloud files don't count. A file over 32 MB counts when its
+  modified time changes. A check stops at 5,000 files, so in a larger project
+  add folders it doesn't need to **Folders and files to leave out** in
+  **Project settings**.
 - **When new commits arrive**: **Check GitHub**, **Check for updates**, or
   **Pull** finds new commits on the remote branch. Pipeline never checks
   GitHub on its own.
@@ -198,8 +207,9 @@ a build or run in one of its conversations, or a file changed while any of
 its runs was going. That holds even when Pipeline first sees the change
 during a later run. A deletion has no timestamp. If the time between two
 folder checks overlaps one of its runs, Pipeline leaves the deletion out of
-that automation. On the first check after reopening, only files saved since
-Pipeline opened count. Deletions start counting at the next check.
+that automation. On the first check after you reopen Pipeline, or start or
+resume the schedule, only files saved since then count. Deletions start
+counting at the next check.
 
 Each run gets what happened as the input named `event`. Write
 `{{input:event#/summary}}` in a step for one line that says what happened, or
@@ -220,8 +230,10 @@ schedule waits for, drops an event that hasn't started a run yet.
 Automations run only while Pipeline is open and the computer is awake.
 Pipeline doesn't wake a sleeping computer. Open **⋯** (**Automation options**)
 on the Automations page and turn on **Keep running when the window closes** to
-keep Pipeline in the system tray after you close its window. Quitting stops all automations until you reopen
-Pipeline.
+keep Pipeline in the system tray after you close its window. To bring the
+window back, open Pipeline again as usual. Quitting stops all automations until you reopen
+Pipeline. It asks first if an automation, review, conversation, or local job is
+running, except when you quit from the Mac's Dock, log out, or shut down.
 
 ## Wait, pause, or stop
 
@@ -242,10 +254,15 @@ attempts don't count toward **Maximum assistant steps**. This happens when:
 - A search for papers fails, such as when arXiv doesn't respond. Pipeline
   waits one minute, then five, then 30.
 - The assistant couldn't be reached or was too busy, and hadn't used a tool or
-  changed a file yet. The waits are the same.
+  changed a file yet. This includes a computer that is still offline when a
+  schedule starts. The waits are the same.
 - You reached your ChatGPT or Claude usage limit before the assistant did
   anything. Pipeline waits until Claude's limit resets. ChatGPT doesn't say when
   its limits reset, so Pipeline tries after one hour, then two, then two more.
+
+An investigation or a discovery shows **Trying again** and **Try now** for its
+current action in the same way. **Pause** holds an action that is waiting to try
+again.
 
 When any other step fails, or the automation reaches its deadline, it asks
 for your attention and stops its other steps that are still running, such as
@@ -262,8 +279,10 @@ closed at the time, the notice appears the next time you open Pipeline:
   conversation since the automation started.
 - **Retry unfinished actions** runs the unfinished steps again. Past the
   automation's deadline, it continues with a new deadline, as does answering a
-  **Wait for input** step. A check whose inputs changed runs only after you
-  approve it again in the project's **Results** view.
+  **Wait for input** step. Past **Maximum assistant steps**, it allows as many
+  again. A check whose inputs changed runs only after you approve it again.
+  Choose **Open Commands** to go to **Project settings → Commands**, choose
+  **Run**, check the command, then choose **Authorize this command and run**.
 
 **Activity log** keeps every earlier attempt and its output. If a step times out
 while its result is being saved, the automation stops advancing. **Check saved
@@ -312,13 +331,17 @@ one when the next step depends on what the investigation finds.
    investigation**, **Idea generation**, or **Project maintenance**. Then edit
    the **Research question and scope**, **Current understanding**, and
    **Completion criteria**, one per line.
-4. Open **Tools and review** to choose project permissions, local checks,
-   saved analysis plans, and an additional review. For project maintenance,
-   choose monitors under **Wake on changes from these monitors**.
+4. Open **Tools and review** to choose project permissions, local checks, and an
+   additional review.
 5. Under **Limits**, set the shared budget for every round and action. See
    [Limits](#limits) for the defaults.
 6. Choose **Review automation →**, check the plan and permissions, then
    choose **Start automation**.
+
+When **Project maintenance** has nothing useful left to do, it waits. It starts
+again after a build or run finishes, files in the project folder change, or new
+commits arrive, the same events a schedule can
+[start from](#start-after-an-event). What it did itself doesn't count.
 
 | Tab | What it shows |
 | --- | --- |
@@ -353,14 +376,15 @@ the answer or change has arrived. **Stop** cancels the current action. A finishe
 The automation runs only the checks and analyses you chose. If a check's
 scripts, inputs, or permissions change, you get a notice, the automation shows
 the check as waiting for your approval, and it carries on with other work.
-Approve the check again in the project's **Results** view, and the next plan
+Approve the check again in **Project settings → Commands**, and the next plan
 can use it. An action already using the check stops and shows **Needs
 you**. Approve the check, then choose **Retry interrupted action**, or
 choose **Reconsider the agenda** to have the planner pick something else. The
-investigator can edit files only if you turn on **Allow edits in the working
-copy**. The source conversation must work in a working copy, with **Allow
-edits** on. Edits stay in the working copy until you accept them in
-**Assistant edits**.
+investigator can edit files only if you turn on **Allow edits in a review
+copy**. The source conversation needs **Allow edits**, with **File changes** set
+to **Review copy**. The investigation gets a copy of its own. Its edits wait in
+**Assistant edits**, and you can accept them while it runs. An investigation
+that edits can't also run checks or saved analysis plans.
 
 ## Research discovery
 
@@ -476,7 +500,7 @@ Every automation is a JSON definition. Open **Advanced** at the bottom of
 setup to choose from **My templates**, **Save as template**, **Copy
 definition**, or **Import automation…** from a file up to 0.25 MB. When a step
 reads a named input, such as one in an imported file, **Named inputs** appears
-there too. A started automation offers **Export definition…** under **Steps
+there too, and each one needs a value before you can start. A started automation offers **Export definition…** under **Steps
 and limits**.
 
 **+ Add step…** adds these steps:
@@ -487,9 +511,9 @@ and limits**.
 | Run a review | `review` | Runs a saved workflow on a file, a folder, or a saved version. A folder with a LaTeX paper is read as that paper |
 | Save a version | `snapshot` | Saves text, a file, or a folder as a fixed copy. A LaTeX paper is saved with the files it includes |
 | Run a check | `check` | Runs a tested command from **Project settings → Commands** |
-| Run a saved analysis plan | `capturedCheck` | Runs an approved plan from **Saved analysis plans** (JSON only) |
+| Run a saved analysis plan | `capturedCheck` | Runs a plan approved in an earlier version (JSON only) |
 | Look up literature | `literatureLookup` | Searches Crossref; needs project literature search on |
-| Search arXiv | `paperSearch` | Lists recent arXiv papers that match the search words |
+| Search arXiv | `paperSearch` | Lists recent arXiv papers that match the search words, up to the 40 newest |
 | Gather the week's work | `digest` | Counts notes, action items, conversations, runs, and words across projects |
 | Deliver a result | `deliver` | Copies a result into the conversation |
 | Wait for me | `input` | Waits for your answer, with an optional timeout |
@@ -498,7 +522,7 @@ and limits**.
 | Repeat until… | `repeat` | Checks the stop condition after each pass, up to 32 |
 | Repeat while… | `while` | Checks the condition before each pass, up to 32 |
 | Side by side | `parallel` | Runs up to 8 independent branches, then continues |
-| For each item | `forEach` | Runs once per item, up to 64, with `item` and `index` |
+| For each item | `forEach` | Runs once per item, up to **Maximum items** and at most 64, with `item` and `index`. Any more are left out, and the automation says how many |
 | Group of steps | `chain` | Includes another definition |
 
 A definition can have up to 128 steps, nested up to 8 levels, with unique step

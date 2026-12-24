@@ -295,6 +295,97 @@ fn generated_ordinal_ids_do_not_override_conservative_matching() {
 }
 
 #[test]
+fn a_number_a_review_gives_a_finding_never_passes_a_decision_to_another() {
+    const OLD: &str = "Attrition differs across treatment arms";
+    const NEW: &str = "Table 4 counts the clusters wrong";
+    for id in [
+        "confirmed-1",
+        "local-3",
+        "group-2-9",
+        "group-2-9x",
+        "F12",
+        // Reports saved by earlier releases keep these.
+        "reference-12-not_found",
+        "references-duplicate-3-9",
+    ] {
+        let item = |key: &str, run: &str, id: &str, title: &str, section: &str| {
+            let mut item = occurrence(key, run, title, section, "document");
+            item.issue_id = id.to_string();
+            item
+        };
+        let first = item("occ-aaaaaaaa", "run_1", id, OLD, "Identification");
+        let mut ledger = sync_ledger(
+            empty_ledger("project"),
+            "project",
+            vec![first.clone()],
+            Vec::new(),
+            &Unscanned::default(),
+        );
+        ledger.issues[0].status = "dismissed".into();
+        ledger.issues[0].decision_updated = "2026-08-06T00:00:00Z".into();
+        ledger.issues[0].note = "Already handled in footnote 4".into();
+        // The next review numbers another finding the same, and repeats the
+        // first one under whatever number it has this time.
+        let second = item("occ-bbbbbbbb", "run_22", id, NEW, "Inference");
+        let repeat = item(
+            "occ-cccccccc",
+            "run_22",
+            "confirmed-7",
+            OLD,
+            "Identification",
+        );
+        let next = sync_ledger(
+            ledger,
+            "project",
+            vec![first, second, repeat],
+            Vec::new(),
+            &Unscanned::default(),
+        );
+        assert_eq!(next.issues.len(), 2, "{id}");
+        let find = |title: &str| next.issues.iter().find(|issue| issue.title == title);
+        let (old, new) = (find(OLD).unwrap(), find(NEW).unwrap());
+        assert_eq!(old.status, "dismissed", "{id}");
+        assert_eq!(old.note, "Already handled in footnote 4", "{id}");
+        assert_eq!(old.occurrences.len(), 2, "{id}");
+        assert_eq!(
+            (
+                new.status.as_str(),
+                new.note.as_str(),
+                new.decision_updated.as_str()
+            ),
+            ("open", "", ""),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn descriptive_ids_and_rule_numbers_still_match_a_reworded_finding() {
+    for (id, source_key) in [("endogeneity", ""), ("confirmed-1", "CWE-79")] {
+        let observed = ["Wages and tenure move together", "Tenure is a choice"]
+            .iter()
+            .enumerate()
+            .map(|(index, title)| {
+                let run = "r".repeat(index + 1);
+                let key = format!("occ-aaaaaaa{index}");
+                let mut item = occurrence(&key, &run, title, "Model", "document");
+                item.issue_id = id.to_string();
+                item.source_key = source_key.to_string();
+                item
+            })
+            .collect();
+        let ledger = sync_ledger(
+            empty_ledger("project"),
+            "project",
+            observed,
+            Vec::new(),
+            &Unscanned::default(),
+        );
+        assert_eq!(ledger.issues.len(), 1, "{id}");
+    }
+}
+
+#[test]
 fn run_annotations_can_mark_an_automatic_regression() {
     let mut first = occurrence(
         "occ-aaaaaaaa",
@@ -751,4 +842,27 @@ fn the_overview_row_carries_what_counting_a_shared_finding_once_needs() {
     assert!(undecided.get("decision_updated").is_none());
     assert!(undecided.get("note").is_none());
     assert!(undecided.get("occurrences").is_none());
+}
+
+#[test]
+fn the_newest_review_is_the_latest_instant_not_the_latest_text() {
+    let mut west = occurrence("occ-west", "run_1", "Latest title", "Results", "document");
+    west.observed_at = "2026-08-09T23:00:00-07:00".into();
+    let mut east = occurrence("occ-east", "run_2", "First title", "Results", "document");
+    east.observed_at = "2026-08-10T01:30:00-04:00".into();
+    // 23:00 in the west is 06:00 UTC, half an hour after the other.
+    let ledger = sync_ledger(
+        empty_ledger("project"),
+        "project",
+        vec![west, east],
+        Vec::new(),
+        &Unscanned::default(),
+    );
+    let titles: Vec<_> = ledger.issues[0]
+        .occurrences
+        .iter()
+        .map(|occurrence| occurrence.title.as_str())
+        .collect();
+    assert_eq!(titles, ["First title", "Latest title"]);
+    assert_eq!(ledger.issues[0].title, "Latest title");
 }

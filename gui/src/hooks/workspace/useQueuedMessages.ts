@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { operation } from "../../lib/deskClient";
 import { programClient, type Followup } from "../../lib/programClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import type { ConversationTurn } from "../../lib/workbench/sessionTypes";
+import { fromResearcher } from "../../lib/workspaceTranscript";
+import { newestTurn } from "../../lib/workspaceTurnLabels";
+import type {
+  ConversationTurn,
+  TranscriptItem,
+} from "../../lib/workbench/sessionTypes";
 
 /** States of a queued message that is not finished yet. */
 const PENDING = new Set(["queued", "dispatching", "running", "attention"]);
@@ -13,39 +18,41 @@ export interface QueueOptions {
   /** The model and thinking the queued message will use. */
   model: string;
   effort: string;
-  /** Marks the conversation as sending while a queued message goes out. */
-  onDispatch: (sending: boolean) => void;
+  /** Goes up each time the host changes this conversation's queue. */
+  revision?: number;
   /** Reloads the conversation after a queued message was sent. */
   onRefresh: () => Promise<void>;
   onError: (message: string) => void;
 }
 
 const same = (row: Followup) => (other: Followup) => other.id === row.id;
-const pendingRows = (rows: unknown): Followup[] =>
-  Array.isArray(rows)
-    ? (rows as Followup[]).filter((row) => PENDING.has(row.state))
-    : [];
+const allRows = (rows: unknown): Followup[] =>
+  Array.isArray(rows) ? (rows as Followup[]) : [];
+const pendingRows = (rows: unknown) =>
+  allRows(rows).filter((row) => PENDING.has(row.state));
 
 /**
  * Messages written while a response runs. They are saved in the conversation's
  * follow-up queue (`workbench/programs/followups.rs`), the same one the
- * Activity panel lists, which is read only once a response runs. A message
- * queued here goes out once, when the response it waited for completes; one
- * queued earlier, or held back because that response failed or was stopped,
- * waits for Send now. While a response runs, Send now adds the message to it
- * instead. An uncertain send is never retried.
+ * Activity panel lists. The host sends each one when the response it waits for
+ * completes, whichever conversation is on screen, and holds them when that
+ * response fails or is stopped. This page only shows the queue and passes on
+ * what the researcher chooses: Send now adds a message to the response that is
+ * running, or sends it on its own. An uncertain send is never retried.
  */
 export default function useQueuedMessages({
   sessionId,
   busy,
   turns,
+  items,
   options,
 }: {
   sessionId: string | undefined;
   /** A response is running or being sent in this conversation. */
   busy: boolean;
-  /** The conversation's saved turns, newest first. */
+  /** The conversation's saved turns, oldest first. */
   turns: readonly ConversationTurn[];
+  items: readonly TranscriptItem[];
   /** Absent where messages cannot be queued. */
   options?: QueueOptions;
 }) {
@@ -56,9 +63,6 @@ export default function useQueuedMessages({
   const [added, setAdded] = useState<Followup[]>([]);
   const scope = useRef(sessionId);
   scope.current = sessionId;
-  // Queued from this message box since the page opened: only these go out
-  // on their own, so a relaunch never sends anything by itself.
-  const mine = useRef(new Set<string>());
   const latest = useRef(options);
   latest.current = options;
   // Each answer from the queue replaces the list; an older read never
@@ -68,31 +72,31 @@ export default function useQueuedMessages({
     if (scope.current === session && read === version.current)
       setRows(pendingRows(list));
   };
-  // Plain chat reads nothing extra: the queue is read once a response runs
-  // in the conversation, when a message could be waiting for it.
-  const enabled = Boolean(options) && busy;
-  const [listed, setListed] = useState<string | null>(null);
+  const read = async (session: string) => {
+    const at = ++version.current;
+    // The queue is optional here; the Activity panel reports its errors.
+    await Promise.resolve()
+      .then(() =>
+        programClient.queue(session, { action: "list", historyOffset: 0 }),
+      )
+      .then((list) => accept(session, list, at))
+      .catch(() => undefined);
+  };
+  const enabled = Boolean(options);
   useEffect(() => {
     setRows([]);
-    setListed(null);
     setAdded([]);
   }, [sessionId]);
-  const newestEnded = turns[0]?.terminalAt;
+  const newestEnded = newestTurn(turns)?.terminalAt;
   useEffect(() => {
     if (!busy && newestEnded) setAdded([]);
   }, [busy, newestEnded]);
+  // Read once when the conversation opens, so a waiting message is always on
+  // screen, and again when the host sends or holds one.
   useEffect(() => {
-    if (!sessionId || !enabled || listed === sessionId) return;
-    setListed(sessionId);
-    const read = ++version.current;
-    void Promise.resolve()
-      .then(() =>
-        programClient.queue(sessionId, { action: "list", historyOffset: 0 }),
-      )
-      .then((list) => accept(sessionId, list, read))
-      // The queue is optional here; the Activity panel reports its errors.
-      .catch(() => undefined);
-  }, [sessionId, enabled, listed]);
+    if (sessionId && enabled) void read(sessionId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read uses refs
+  }, [sessionId, enabled, options?.revision]);
   const run = async <T>(action: (session: string) => Promise<T>) => {
     const session = scope.current;
     if (!session || working) return null;
@@ -102,11 +106,7 @@ export default function useQueuedMessages({
     } catch (cause) {
       latest.current?.onError(workbenchErrorMessage(cause));
       // A refused action can still change the queue, so read it again.
-      const read = ++version.current;
-      await programClient
-        .queue(session, { action: "list", historyOffset: 0 })
-        .then((list) => accept(session, list, read))
-        .catch(() => undefined);
+      await read(session);
       return null;
     } finally {
       setWorking(false);
@@ -124,60 +124,56 @@ export default function useQueuedMessages({
         model: settings.model || null,
         effort: settings.effort || null,
         operationId: operation(),
+        whenDone: true,
       });
-      const added = pendingRows(list).filter((row) => !before.has(row.id));
-      for (const row of added) mine.current.add(row.id);
       accept(session, list);
       // The draft is cleared only once its message is in the queue.
-      return added.length > 0;
+      return pendingRows(list).some((row) => !before.has(row.id));
     });
     return saved === true;
   };
+  const control = async (
+    session: string,
+    row: Followup,
+    action: "cancel" | "dismiss",
+  ) =>
+    accept(
+      session,
+      await programClient.queue(session, {
+        action: "control",
+        id: row.id,
+        revision: row.revision,
+        control: action,
+      }),
+    );
   const cancel = (row: Followup) =>
     run(async (session) => {
-      mine.current.delete(row.id);
-      accept(
-        session,
-        await programClient.queue(session, {
-          action: "control",
-          id: row.id,
-          revision: row.revision,
-          control: "cancel",
-        }),
-      );
+      await control(session, row, "cancel");
       return true;
     });
   const dismiss = (row: Followup) =>
-    run(async (session) =>
+    run(async (session) => {
+      if (row.state !== "dispatching") return control(session, row, "dismiss");
+      // Pipeline closed while it went out. Look once more at what became of it.
+      const list = allRows(
+        await programClient.queue(session, { action: "reconcile", id: row.id }),
+      );
+      accept(session, list);
+      const now = list.find(same(row));
+      if (now?.state === "attention") await control(session, now, "dismiss");
+    });
+  /** Sends a queued message now, as a turn of its own. */
+  const sendNow = (row: Followup) =>
+    run(async (session) => {
       accept(
         session,
         await programClient.queue(session, {
-          action: "control",
+          action: "run",
           id: row.id,
-          revision: row.revision,
-          control: "dismiss",
+          fingerprint: row.fingerprint,
         }),
-      ),
-    );
-  /** Sends a queued message now, through the queue's own checks. */
-  const sendNow = (row: Followup) =>
-    run(async (session) => {
-      mine.current.delete(row.id);
-      const settings = latest.current;
-      settings?.onDispatch(true);
-      try {
-        accept(
-          session,
-          await programClient.queue(session, {
-            action: "run",
-            id: row.id,
-            fingerprint: row.fingerprint,
-          }),
-        );
-        await settings?.onRefresh();
-      } finally {
-        settings?.onDispatch(false);
-      }
+      );
+      await latest.current?.onRefresh();
     });
   /** Adds a queued message to the response now running. */
   const addNow = (row: Followup) =>
@@ -192,41 +188,25 @@ export default function useQueuedMessages({
       if (scope.current === session && !pendingRows(list).some(same(row)))
         setAdded((old) => [...old, row]);
     });
-  // Send the next message queued here once the response it waited for has
-  // completed and its turn is saved. A failed or stopped response holds it.
-  const waiting = useRef(false);
-  const [held, setHeld] = useState(false);
-  const newest = turns[0];
-  useEffect(() => {
-    if (busy) {
-      waiting.current = true;
-      setHeld(false);
-      return;
-    }
-    if (!waiting.current || !newest?.terminalAt) return;
-    waiting.current = false;
-    const next = rows.find(
-      (row) => row.state === "queued" && mine.current.has(row.id),
+  // A message with a turn of its own is in the conversation. It stays here only
+  // until the transcript on screen shows it.
+  const inTranscript = (row: Followup) => {
+    const turn = turns.find(
+      (saved) => saved.clientSubmissionId === row.submissionId,
     );
-    if (!next) return;
-    if (newest.state !== "completed") {
-      setHeld(true);
-      return;
-    }
-    void sendNow(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sendNow reads refs
-  }, [busy, newest?.id, newest?.terminalAt, newest?.state, rows]);
-  useEffect(() => {
-    waiting.current = false;
-    setHeld(false);
-  }, [sessionId]);
+    return items.some(
+      (item) => item.turnId === turn?.id && turn && fromResearcher(item),
+    );
+  };
+  const sent = rows.filter((row) => row.state === "running");
   return {
-    rows,
-    added,
+    rows: rows.filter((row) => row.state !== "running"),
+    /** Messages the running response has, still missing from the transcript. */
+    added: [
+      ...(busy ? sent.filter((row) => !inTranscript(row)) : []),
+      ...added,
+    ],
     working,
-    held,
-    /** Whether a row goes out by itself when the response finishes. */
-    automatic: (row: Followup) => mine.current.has(row.id),
     enqueue,
     cancel,
     dismiss,

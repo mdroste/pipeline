@@ -166,6 +166,10 @@ an interruption. These records can contain prompts, responses, file paths,
 and usage. Report exports leave them out. Deleting a run or emptying Trash
 doesn't remove them, so delete this folder when you remove research.
 
+While reviews are queued, `~/.pipeline/waiting-reviews/` lists each one's
+document path and workflow, so Pipeline can tell you if it closes before they
+start.
+
 Your Pangram API key is encrypted in `~/.pipeline/providers/`. A record of each
 Pangram Check in `~/.pipeline/providers/pangram-checks/` keeps Pipeline from
 paying for the same check twice. It holds no text from your paper.

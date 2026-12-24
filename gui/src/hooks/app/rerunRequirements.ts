@@ -17,6 +17,7 @@ export async function confirmRerunRequirements(
     fingerprint,
     secrets,
     notice,
+    repeats,
     agent_notice: agentNotice,
   } = await appClient.rerunRequirements(runId, onlyFailed);
   if (
@@ -24,6 +25,15 @@ export async function confirmRerunRequirements(
     !(await confirmDialog(notice, {
       title: "Workflow not saved",
       confirmLabel: "Continue",
+    }))
+  ) {
+    return null;
+  }
+  if (
+    repeats &&
+    !(await confirmDialog(repeats, {
+      title: "Finished steps will run again",
+      confirmLabel: "Resume",
     }))
   ) {
     return null;

@@ -14,6 +14,52 @@ use super::{Bytes, Context, Coverage, Folder};
 /// The most other documents listed beside the paper.
 const MAX_OTHERS: usize = 20;
 
+/// Words in a file name that say the document is not the paper itself.
+const NOT_PAPERS: &[&str] = &[
+    "response",
+    "responses",
+    "reply",
+    "rebuttal",
+    "letter",
+    "referee",
+    "referees",
+    "review",
+    "slides",
+    "poster",
+    "cv",
+    "budget",
+    "notes",
+    "comments",
+];
+
+/// Words that name what goes with a paper, unless the name says it is both.
+const APPENDICES: &[&str] = &[
+    "appendix",
+    "appendices",
+    "supplement",
+    "supplemental",
+    "supplementary",
+];
+
+/// Words that end the name of a version set aside, as in `minwage copy.tex`.
+const COPIES: &[&str] = &["old", "copy", "backup", "bak"];
+
+/// Whether a file's name says it is something other than the paper as it is.
+pub(super) fn says_other(path: &str) -> bool {
+    let name = paths::file_name(path).to_ascii_lowercase();
+    let stem = name
+        .rsplit_once('.')
+        .map_or(name.as_str(), |(stem, _)| stem);
+    let words: Vec<&str> = stem
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let any = |known: &[&str]| words.iter().any(|word| known.contains(word));
+    any(NOT_PAPERS)
+        || (any(APPENDICES) && !any(&["with", "and"]))
+        || words.last().is_some_and(|word| COPIES.contains(word))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Tex,

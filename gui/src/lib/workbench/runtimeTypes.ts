@@ -129,6 +129,22 @@ export interface ApprovalDetails {
   allowOffered: boolean;
   /** The decision that answers Decline. */
   declineDecision: string;
+  /** What one of Pipeline's own file tools would write. A provider's own
+   * request names a transcript item instead. */
+  changes?: RequestedChange[] | null;
+}
+
+/** One file a Pipeline tool asks to write. */
+export interface RequestedChange {
+  path: string;
+  created: boolean;
+  /** The lines that differ, or a new file's text. Null when it is not text. */
+  diff: string | null;
+  /** What else changes that the text can't show, such as line endings. */
+  notes: string[];
+  /** The address a download came from, and its size. */
+  source: string | null;
+  bytes: number | null;
 }
 
 export interface PermissionDetails {

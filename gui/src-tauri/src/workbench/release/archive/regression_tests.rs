@@ -45,10 +45,11 @@ fn a_nonportable_conversation_filename_is_left_out_and_named() {
         },
     )
     .unwrap();
-    let note = &report.portability_note;
-    assert!(note.contains("“Research”: analysis?.txt"), "{note}");
-    assert!(note.contains("“Research”: run_10:30.csv"), "{note}");
-    assert!(!note.contains(&session), "{note}");
+    assert_eq!(report.left_out.len(), 1);
+    assert_eq!(
+        report.left_out[0].items,
+        ["“Research”: analysis?.txt", "“Research”: run_10:30.csv"]
+    );
     // The previous backup is replaced only by a complete, valid archive that
     // holds every other file.
     let inspection = inspect_archive(ExportArchiveRequest {
@@ -101,7 +102,7 @@ fn inspection_and_restore_report_case_conflicts_before_reading_content() {
     })
     .unwrap_err();
     assert!(
-        error.message.contains("conflicting paths"),
+        error.message.contains("only by letter case"),
         "{}",
         error.message
     );
@@ -109,7 +110,7 @@ fn inspection_and_restore_report_case_conflicts_before_reading_content() {
     let store = Store::open_at(target.path()).unwrap();
     let error = import(&store, &path).unwrap_err();
     assert!(
-        error.message.contains("conflicting paths"),
+        error.message.contains("only by letter case"),
         "{}",
         error.message
     );
@@ -883,7 +884,7 @@ fn links_inside_a_conversation_folder_are_left_out_without_failing_the_backup() 
         },
     )
     .unwrap();
-    assert!(report.portability_note.contains("left out"));
+    assert!(report.left_out[0].reason.contains("left out: links"));
     let target = tempfile::tempdir().unwrap();
     let store = Store::open_at(target.path()).unwrap();
     import(&store, &path).unwrap();
@@ -934,7 +935,7 @@ fn an_unreadable_conversation_folder_is_left_out_without_failing_the_backup() {
         },
     );
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(report.unwrap().portability_note.contains("left out"));
+    assert!(report.unwrap().left_out[0].reason.contains("unreadable"));
     let target = tempfile::tempdir().unwrap();
     let store = Store::open_at(target.path()).unwrap();
     import(&store, &path).unwrap();

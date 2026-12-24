@@ -172,7 +172,7 @@ export function EventTiming({
 export function eventNote(on: EventMatch) {
   const source =
     on.event === "files"
-      ? "Changes count when Pipeline checks the project folder: every 30 seconds if that check is on, when you come back to Pipeline, and on Refresh file list."
+      ? "Pipeline checks the project folder about every 30 seconds."
       : on.event === "commits"
         ? "New commits count when you choose Check GitHub, Check for updates, or Pull. Pipeline never checks on its own."
         : on.event === "build"

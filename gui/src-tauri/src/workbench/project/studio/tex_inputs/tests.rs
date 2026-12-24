@@ -9,6 +9,28 @@ fn config() -> BuildConfig {
 }
 
 #[test]
+fn a_figure_tex_converts_during_the_build_is_not_an_input() {
+    let dir = tempfile::tempdir().unwrap();
+    for path in [
+        "main.tex",
+        "plot.eps",
+        "plot-eps-converted-to.pdf",
+        "kept-eps-converted-to.pdf",
+    ] {
+        fs::write(dir.path().join(path), "input").unwrap();
+    }
+    fs::write(
+        dir.path().join("main.fls"),
+        "INPUT ./plot-eps-converted-to.pdf\n",
+    )
+    .unwrap();
+    assert_eq!(
+        discover(dir.path(), &config(), &["main.pdf".into()]).unwrap(),
+        ["kept-eps-converted-to.pdf", "main.tex", "plot.eps"]
+    );
+}
+
+#[test]
 fn scans_new_sources_and_recorded_inputs_without_including_outputs() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

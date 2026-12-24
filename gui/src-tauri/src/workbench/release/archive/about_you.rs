@@ -51,6 +51,10 @@ pub(super) struct Staged {
 }
 
 impl Staged {
+    pub(super) fn left_something_out(&self) -> bool {
+        self.unreadable || self.notes_left_out + self.samples_left_out + self.originals_left_out > 0
+    }
+
     /// What to tell the researcher, or `None` when there is no About you.
     pub(super) fn note(&self) -> Option<String> {
         if self.unreadable {

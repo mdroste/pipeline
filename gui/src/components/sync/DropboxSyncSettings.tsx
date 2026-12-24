@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   configureDropboxSync,
+  forgetSyncComputer,
   refreshDropboxSync,
   runDropboxSync,
+  stopDropboxSync,
   useDropboxSync,
 } from "../../hooks/useDropboxSync";
 import {
@@ -110,6 +112,29 @@ export default function DropboxSyncSettings() {
       }
       await runDropboxSync();
     });
+  const stop = () =>
+    attempt(async () => {
+      if (
+        await confirmDialog(
+          "Projects and conversations on this computer stay here, and the Pipeline Sync folder stays in Dropbox for your other computers. If you set up sync again, records that changed in the meantime are shown for you to review.",
+          {
+            title: "Stop syncing on this computer?",
+            confirmLabel: "Stop syncing",
+          },
+        )
+      )
+        await stopDropboxSync();
+    });
+  const forget = (id: string, name: string) =>
+    attempt(async () => {
+      if (
+        await confirmDialog(
+          "Use this for a computer you no longer sync. What it sent stays here. If it syncs again, it returns to the list.",
+          { title: `Forget ${name}?`, confirmLabel: "Forget" },
+        )
+      )
+        await forgetSyncComputer(id);
+    });
   const resumeLayout = async (device?: SyncDevice) => {
     if (
       !(await confirmDialog(
@@ -180,7 +205,8 @@ export default function DropboxSyncSettings() {
         Keep projects, saved documents, notes, conversations, and workspace
         layouts available on your other computers. Choose the same Dropbox
         folder on each computer. Pipeline creates a separate “Pipeline Sync”
-        folder inside it.
+        folder inside it. If another computer already syncs, wait until Dropbox
+        shows that folder on this one.
       </p>
       <p className="mt-2 text-sm text-ink-muted">
         Sync is for your own computers. It shares your whole library, so don't
@@ -243,6 +269,9 @@ export default function DropboxSyncSettings() {
                   Reconnect folder…
                 </Button>
               </Tooltip>
+              <Button disabled={disabled} onClick={() => void stop()}>
+                Stop syncing on this computer…
+              </Button>
               {name.trim() && name.trim() !== config.deviceName && (
                 <Button
                   disabled={disabled}
@@ -281,8 +310,9 @@ export default function DropboxSyncSettings() {
         )}
         {!!status?.unpublished && (
           <p className="text-sm">
-            {status.unpublished} changes are saved locally and waiting to be
-            written to Dropbox. Retry Sync now when the folder is available.
+            {busy
+              ? `Writing changes to Dropbox: ${status.unpublished} left.`
+              : `${changes(status.unpublished)} saved on this computer and not yet written to Dropbox. Choose Sync now when the folder is available.`}
           </p>
         )}
         {!!status?.progress?.length && (
@@ -320,6 +350,7 @@ export default function DropboxSyncSettings() {
             count={status.conflictCount}
             disabled={disabled || !config?.enabled}
             onResolve={(resolution) => runDropboxSync(resolution)}
+            onDeleted={() => runDropboxSync()}
           />
         )}
         {!!config && !!others.length && (
@@ -339,14 +370,23 @@ export default function DropboxSyncSettings() {
                   <span className="break-words">{name}</span>
                   <span className="block text-xs text-ink-muted">{detail}</span>
                 </span>
-                {layout && (
+                <span className="flex shrink-0 gap-2">
+                  {layout && (
+                    <Button
+                      disabled={disabled}
+                      onClick={() => void attempt(() => resumeLayout(layout))}
+                    >
+                      Resume workspace
+                    </Button>
+                  )}
                   <Button
-                    disabled={disabled}
-                    onClick={() => void attempt(() => resumeLayout(layout))}
+                    disabled={disabled || !config.enabled}
+                    aria-label={`Forget ${name}`}
+                    onClick={() => void forget(id, name)}
                   >
-                    Resume workspace
+                    Forget…
                   </Button>
-                )}
+                </span>
               </div>
             ))}
           </section>
@@ -365,12 +405,16 @@ export default function DropboxSyncSettings() {
           </summary>
           <p className="mt-2">
             Pipeline sync carries project metadata, saved document contents,
-            notes, action items, bibliography records, completed conversation
-            history, and per-device workspace layouts. Keep your editable source
-            files in ordinary Dropbox project folders and attach each local copy
-            in Project settings. Project folders, Git repositories, review
-            working copies, executable profiles, approvals, automations, and
-            provider sessions are not copied by this feature. Continuing a
+            notes, action items, bibliography records, assistant file locks,
+            completed conversation history, and per-device workspace layouts.
+            Comments on passages and PDFs, claims and evidence, command results
+            and their figures, each project's Field and conventions, assistant
+            profiles, About you, and files made in conversations without a
+            project stay on the computer where you made them. Keep your editable
+            source files in ordinary Dropbox project folders and attach each
+            local copy in Project settings. Project folders, Git repositories,
+            review working copies, executable profiles, approvals, automations,
+            and provider sessions are not copied by this feature. Continuing a
             synced chat starts a local provider session.
           </p>
           <p className="mt-2">

@@ -48,6 +48,10 @@ use store::*;
 use tauri::Emitter;
 use tokio::sync::{watch, Notify};
 
+/// How a researcher approves a check that changed, in the words of the page
+/// that does it. Captured plans have no such page.
+pub(crate) const APPROVE_CHECK: &str = "Approve it in Project settings → Commands: choose Run, check the command, then choose Authorize this command and run";
+
 static INSTANCE: OnceLock<Arc<Coordinator>> = OnceLock::new();
 static INITIALIZE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static DB_WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -143,6 +147,7 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
     }
     let _ = INSTANCE.set(manager.clone());
     project_events::listen(manager.clone());
+    project_events::watch_folders(manager.clone());
     let runner = manager.clone();
     tokio::spawn(async move {
         runner.run().await;

@@ -10,7 +10,8 @@ import useSearchSources from "../hooks/useSearchSources";
 import useResearchSearch from "../hooks/useResearchSearch";
 import useFullTextSearch from "../hooks/useFullTextSearch";
 import useMessageSearch from "../hooks/useMessageSearch";
-import { searchExcerpt } from "../lib/researchSearch";
+import { searchExcerpt, type ResearchSearchEntry } from "../lib/researchSearch";
+import { indexEntry, rankGroups } from "../lib/searchRanking";
 import {
   openDestinations,
   workspaceDestinations,
@@ -40,17 +41,26 @@ const GROUP_LIMIT = 6;
 /** Items listed under Recent while nothing is typed. */
 const RECENT_LIMIT = 8;
 
-/** `localeCompare` with no arguments compares with a default Collator. */
-const collator = new Intl.Collator();
-
 const PAGES: SearchEntry[] = SEARCH_PAGES.map(([label, route, text]) => ({
-  id: `page:${route.page}`,
+  // Not the route's page: All automations and Schedules are views of one.
+  id: `page:${label}`,
   group: "Go to",
   label,
   hint: "Page",
   text: text ?? "",
   run: goTo(route),
 }));
+
+const contentEntry = (entry: ResearchSearchEntry): SearchEntry => ({
+  ...entry,
+  excerpt: true,
+  contentRoute: entry.route,
+  run: goTo(entry.route),
+  projectId:
+    entry.route.page === "workspace" || entry.route.page === "history"
+      ? entry.route.projectId
+      : null,
+});
 
 /**
  * Find any project, conversation, message, review, automation, setting, or
@@ -120,11 +130,14 @@ export default function AppSearch({
   ];
   const contentCount = `${fullText.documents} ${fullText.documents === 1 ? "document" : "documents"} and ${fullText.files} ${fullText.files === 1 ? "file" : "files"}`;
   const hasQuery = Boolean(query.trim());
+  // Documents, notes, files and findings, apart from the rest: there can be
+  // tens of thousands, and only new content rebuilds them.
+  const contents = useMemo<IndexedEntry[]>(
+    () => research.entries.map((entry) => indexEntry(contentEntry(entry))),
+    [research.entries],
+  );
   // Rebuilt when the sources change, not on every key.
   const entries = useMemo<IndexedEntry[]>(() => {
-    const contentTargets = new Set(
-      fullText.entries.map((entry) => contentTarget(entry.route)),
-    );
     const current =
       workspace?.projectId && workspace.projectName
         ? { id: workspace.projectId, name: workspace.projectName }
@@ -195,20 +208,7 @@ export default function AppSearch({
       })),
       ...PAGES,
       ...views,
-      ...[
-        ...research.entries.filter(
-          (entry) => !contentTargets.has(contentTarget(entry.route)),
-        ),
-        ...fullText.entries,
-      ].map((entry) => ({
-        ...entry,
-        excerpt: true,
-        run: goTo(entry.route),
-        projectId:
-          entry.route.page === "workspace" || entry.route.page === "history"
-            ? entry.route.projectId
-            : null,
-      })),
+      ...fullText.entries.map(contentEntry),
       ...runs.map((run) => ({
         id: `review:${run.run_id}`,
         group: "Reviews",
@@ -248,17 +248,7 @@ export default function AppSearch({
         }),
       })),
     ];
-    return all.map((entry) => ({
-      entry,
-      label: entry.label.toLocaleLowerCase(),
-      haystack: (
-        entry.label +
-        " " +
-        entry.hint +
-        " " +
-        (entry.text ?? "")
-      ).toLocaleLowerCase(),
-    }));
+    return all.map(indexEntry);
   }, [
     conversations,
     onOpenConversation,
@@ -268,7 +258,6 @@ export default function AppSearch({
     tasks,
     scopeId,
     workspace,
-    research.entries,
     research.runProjects,
     fullText.entries,
     messages.entries,
@@ -276,10 +265,6 @@ export default function AppSearch({
   ]);
   const ranked = useMemo(() => {
     const needle = query.toLocaleLowerCase().trim();
-    const terms = needle.split(/\s+/);
-    const order = workspace?.projectId
-      ? ["Project views", "Conversations", "Projects", "Go to", "Reviews"]
-      : ["Projects", "Conversations", "Go to", "Reviews", "Project views"];
     const kept = SEARCH_CHIPS.find((option) => option.id === chip)?.groups;
     // The settings index has already matched the query its own way.
     const settingRows: IndexedEntry[] = settingsSearch.results.map(
@@ -300,73 +285,48 @@ export default function AppSearch({
         haystack: "",
       }),
     );
-    // Each match's sort keys, computed once rather than per comparison.
-    const filtered = [...entries, ...settingRows]
-      .filter(
-        ({ entry, haystack }) =>
-          (!scopeId ||
-            entry.projectId === scopeId ||
-            entry.group === "Go to" ||
-            entry.group === "Settings") &&
-          (!kept || kept.includes(entry.group)) &&
-          (entry.matchedQuery === needle ||
-            terms.every((term) => haystack.includes(term))),
-      )
-      .map(({ entry, label }) => {
-        const rank = order.indexOf(entry.group);
-        return {
-          entry,
-          rank: rank < 0 ? 9 : rank,
-          // A message matched by its text, so its conversation's title does
-          // not move it ahead of a newer message.
-          score: entry.order
-            ? 0
-            : (label === needle ? 100 : label.startsWith(needle) ? 40 : 0) +
-              (entry.current ? 10 : 0),
-        };
-      })
-      .sort(
-        (a, b) =>
-          (!needle ? a.rank - b.rank : 0) ||
-          (!needle ? (b.entry.updated || 0) - (a.entry.updated || 0) : 0) ||
-          b.score - a.score ||
-          (a.entry.order ?? 0) - (b.entry.order ?? 0) ||
-          collator.compare(a.entry.label, b.entry.label) ||
-          collator.compare(a.entry.hint, b.entry.hint) ||
-          collator.compare(a.entry.id, b.entry.id),
-      );
-    if (!needle && chip === "all") {
-      // Nothing typed: the newest work of any kind, the open project's views,
-      // then pages.
-      const recent = filtered
-        .filter(({ entry }) => RECENT_GROUPS.includes(entry.group))
-        .sort(
-          (a, b) =>
-            (b.entry.updated || 0) - (a.entry.updated || 0) || a.rank - b.rank,
-        )
-        .slice(0, RECENT_LIMIT)
-        .map(({ entry }) => ({ ...entry, group: "Recent", kind: entry.group }));
-      const pick = (group: string) =>
-        filtered
-          .filter(({ entry }) => entry.group === group)
-          .map(({ entry }) => entry);
-      return (
-        [
-          ["Recent", recent],
-          ["Project views", workspace?.projectId ? pick("Project views") : []],
-          ["Go to", pick("Go to")],
-        ] as [string, SearchEntry[]][]
-      ).filter(([, items]) => items.length > 0);
-    }
-    const byGroup = new Map<string, SearchEntry[]>();
-    for (const { entry } of filtered) {
-      const items = byGroup.get(entry.group);
-      if (items) items.push(entry);
-      else byGroup.set(entry.group, [entry]);
-    }
-    return [...byGroup];
+    const contentTargets = new Set(
+      fullText.entries.map((entry) => contentTarget(entry.route)),
+    );
+    const found = rankGroups([entries, contents, settingRows], {
+      query,
+      groupOrder: workspace?.projectId
+        ? ["Project views", "Conversations", "Projects", "Go to", "Reviews"]
+        : ["Projects", "Conversations", "Go to", "Reviews", "Project views"],
+      keep: (entry) =>
+        (!scopeId ||
+          entry.projectId === scopeId ||
+          entry.group === "Go to" ||
+          entry.group === "Settings") &&
+        (!kept || kept.includes(entry.group)),
+      // The passage found inside a file replaces the row for its name.
+      hidden: contentTargets.size
+        ? (entry) =>
+            !!entry.contentRoute &&
+            !entry.matchedQuery &&
+            contentTargets.has(contentTarget(entry.contentRoute))
+        : undefined,
+    });
+    if (needle || chip !== "all") return found;
+    // Nothing typed: the newest work of any kind, the open project's views,
+    // then pages.
+    const recent = found
+      .filter(({ group }) => RECENT_GROUPS.includes(group))
+      .flatMap(({ items }) => items)
+      .sort((a, b) => (b.updated || 0) - (a.updated || 0))
+      .slice(0, RECENT_LIMIT)
+      .map((entry) => ({ ...entry, group: "Recent", kind: entry.group }));
+    const pick = (group: string) =>
+      found.filter((candidate) => candidate.group === group);
+    return [
+      { group: "Recent", items: recent, total: recent.length },
+      ...(workspace?.projectId ? pick("Project views") : []),
+      ...pick("Go to"),
+    ].filter(({ items }) => items.length > 0);
   }, [
     entries,
+    contents,
+    fullText.entries,
     query,
     scopeId,
     chip,
@@ -375,10 +335,11 @@ export default function AppSearch({
   ]);
   const groups = useMemo(
     () =>
-      ranked.map(([label, items]) => ({
-        label,
+      ranked.map(({ group, items, total }) => ({
+        label: group,
         items,
-        visible: expanded.includes(label)
+        total,
+        visible: expanded.includes(group)
           ? items
           : items.slice(
               0,
@@ -745,7 +706,10 @@ export default function AppSearch({
                 aria-controls={`${title}-results`}
                 onClick={() => setExpanded((old) => [...old, g.label])}
               >
-                Show all {g.items.length} {g.label.toLowerCase()}
+                {g.total > g.items.length
+                  ? `Show ${g.items.length} of ${g.total.toLocaleString()}`
+                  : `Show all ${g.items.length}`}{" "}
+                {g.label.toLowerCase()}
               </Button>
             ))}
         </div>

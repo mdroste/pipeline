@@ -125,6 +125,46 @@ pub(crate) fn body(
     body
 }
 
+/// Turns tool calls off for a request that has to answer. The tools stay
+/// declared, because the conversation it sends holds earlier calls to them.
+pub(crate) fn turn_tools_off(provider: Provider, body: &mut Value) {
+    // Providers reject a tool choice on a request without tools.
+    if body.get("tools").is_none() {
+        return;
+    }
+    match provider {
+        Provider::Anthropic => body["tool_choice"] = json!({"type":"none"}),
+        Provider::Google => {
+            body["toolConfig"] = json!({"functionCallingConfig":{"mode":"NONE"}});
+        }
+        Provider::OpenAi | Provider::Local => body["tool_choice"] = json!("none"),
+    }
+}
+
+/// Adds Pipeline's own note after the newest tool results, which must lead the
+/// message they are in.
+pub(crate) fn append_note(provider: Provider, messages: &mut Vec<Value>, note: &str) {
+    let (part, field) = match provider {
+        // The developer's message, not the user's: that would start a new
+        // turn, which ends the model's use of its earlier thinking.
+        Provider::OpenAi => return messages.push(responses::message("developer", note)),
+        Provider::Local => return messages.push(json!({"role":"user","content":note})),
+        Provider::Anthropic => (json!({"type":"text","text":note}), "content"),
+        Provider::Google => (json!({"text":note}), "parts"),
+    };
+    if let Some(parts) = messages
+        .last_mut()
+        .filter(|message| message["role"] == "user")
+        .and_then(|message| message.get_mut(field))
+        .and_then(Value::as_array_mut)
+    {
+        return parts.push(part);
+    }
+    let mut message = json!({"role":"user"});
+    message[field] = json!([part]);
+    messages.push(message);
+}
+
 pub(crate) fn encoded(value: &Value) -> usize {
     #[derive(Default)]
     struct Size(usize);

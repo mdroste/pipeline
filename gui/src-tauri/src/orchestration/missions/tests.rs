@@ -53,6 +53,7 @@ fn fixture() -> (tempfile::TempDir, Store, Mission) {
         methods: Vec::new(),
         selected_methods: Vec::new(),
         active_child: None,
+        retry_at: None,
         child_ids: Vec::new(),
         stop_outcome: None,
         phase: Phase::Plan,

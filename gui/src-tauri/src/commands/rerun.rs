@@ -4,6 +4,7 @@ mod agents;
 mod document;
 pub(super) mod files;
 mod inputs;
+mod repeats;
 mod reuse;
 mod workflow;
 
@@ -117,6 +118,8 @@ pub struct RerunRequirements {
     pub fingerprint: String,
     pub secrets: Vec<RerunSecret>,
     pub notice: Option<String>,
+    /// Which finished steps will run again, and why.
+    pub repeats: Option<String>,
     /// The one-report agents this re-run uses again, when the run had any.
     pub agent_notice: Option<String>,
 }
@@ -128,8 +131,22 @@ pub async fn rerun_requirements(
     run_id: String,
     only_failed: bool,
 ) -> Result<RerunRequirements, String> {
-    let parent = crate::runs::load_manifest(&run_id)?;
-    let plan = RerunPlan::prepare(&parent, only_failed)?;
+    // Reading the run and comparing it is file work, kept off the runtime.
+    let (parent, plan, repeats) = tokio::task::spawn_blocking(move || {
+        let parent = crate::runs::load_manifest(&run_id)?;
+        let plan = RerunPlan::prepare(&parent, only_failed)?;
+        // Resume promises to keep finished steps; Regenerate runs them all.
+        // A run that can't be compared here is refused when the re-run starts.
+        let repeats = if only_failed {
+            repeats::notice(&crate::runs::runs_dir()?.join(&run_id), &parent, &plan)
+                .unwrap_or_default()
+        } else {
+            None
+        };
+        Ok::<_, String>((parent, plan, repeats))
+    })
+    .await
+    .map_err(|e| format!("The re-run could not be prepared: {e}"))??;
     let fingerprint = plan.fingerprint()?;
     let RerunPlan {
         workflow,
@@ -150,15 +167,8 @@ pub async fn rerun_requirements(
     Ok(RerunRequirements {
         fingerprint,
         secrets,
-        notice: {
-            let mut notices = workflow.notice.into_iter().collect::<Vec<_>>();
-            if super::run_contract::ExecutionContract::load(&crate::runs::runs_dir()?.join(&run_id))
-                .is_none()
-            {
-                notices.push("This run has no usable execution record. Pipeline will reuse the captured document and recompute orientation and the workflow steps.".into());
-            }
-            (!notices.is_empty()).then(|| notices.join(" "))
-        },
+        notice: workflow.notice,
+        repeats,
         agent_notice: agent_overrides.as_ref().map(agents::notice),
     })
 }
@@ -225,6 +235,25 @@ pub(super) async fn rerun_run_inner(
     secret_variables: std::collections::HashMap<String, String>,
     plan: RerunPlan,
 ) -> Result<serde_json::Value, String> {
+    super::run_storage::closing_stopped_run(rerun_review(
+        app,
+        parent_run_id,
+        from_step,
+        only_failed,
+        secret_variables,
+        plan,
+    ))
+    .await
+}
+
+async fn rerun_review(
+    app: &crate::emit::EventBus,
+    parent_run_id: &str,
+    from_step: Option<String>,
+    only_failed: bool,
+    secret_variables: std::collections::HashMap<String, String>,
+    plan: RerunPlan,
+) -> Result<serde_json::Value, String> {
     let _run_state = begin_run_state();
     // Held for the whole re-run: another review's retention must not move the
     // parent to Trash while its files are being read.
@@ -277,18 +306,10 @@ pub(super) async fn rerun_run_inner(
 
     let workflow_notice = workflow.notice;
     if let Some(notice) = &workflow_notice {
-        app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!("WARNING: {notice}") }),
-        )
-        .ok();
+        crate::pipeline::logging::emit(app, format!("WARNING: {notice}"));
     }
     if let Some(overrides) = agent_overrides.as_ref() {
-        app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": agents::notice(overrides) }),
-        )
-        .ok();
+        crate::pipeline::logging::emit(app, agents::notice(overrides));
     }
     let workflow_source = workflow.source;
     let workflow = workflow.document;
@@ -445,17 +466,10 @@ pub(super) async fn rerun_run_inner(
         orientation_value = serde_json::json!({});
     }
     let orientation_error =
-        orientation_contract_error(&config, &orientation_value, &parent.input_mode)
-            .and_then(|()| {
-                reuse::registry_compatible(
-                    &parent.specialist_catalog_revision,
-                    &specialist_catalog_revision,
-                )
-            })
-            .err();
+        orientation_contract_error(&config, &orientation_value, &parent.input_mode).err();
     let same_recipe = parent_contract
         .as_ref()
-        .map(|c| c.matches_orientation(&recipe.key, &orientation_value))
+        .map(|c| c.matches_orientation(&recipe, &orientation_value))
         .transpose()?
         .unwrap_or(false);
     let orientation_error = orientation_error
@@ -485,12 +499,12 @@ pub(super) async fn rerun_run_inner(
         } else {
             "Identifying content"
         };
-        app.emit_event("pipeline:log", serde_json::json!({
-            "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "Re-run: rebuilding the saved review plan because it does not satisfy this workflow ({contract_error})"
-            )
-        }))
-            .ok();
+            ),
+        );
         app.emit_event(
             "pipeline:stage",
             serde_json::json!({
@@ -555,7 +569,10 @@ pub(super) async fn rerun_run_inner(
             (orient::REGISTRY_PATH, "Reviewer registry snapshot"),
             (orient::REVIEW_PLAN_PATH, "Review plan"),
         ] {
-            if let Ok(content) = read_run_file_in(&parent_dir, path) {
+            if let Ok(mut content) = read_run_file_in(&parent_dir, path) {
+                if path == orient::REGISTRY_PATH {
+                    content = crate::auto_review::registry::with_current_modules(content);
+                }
                 writer.add_text(path, label, "context", &content)?;
             }
         }
@@ -668,7 +685,7 @@ pub(super) async fn rerun_run_inner(
         author_note.as_deref(),
         &variables,
         &persisted_inputs,
-        writer,
+        writer.artifacts(),
     )?;
     let mut changed = contract.changed_steps(parent_contract.as_ref());
     let preloaded = if !orientation_rebuilt && (only_failed || from_step.is_some()) {

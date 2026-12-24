@@ -28,7 +28,8 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
   workflowInputMode: { value: "document" },
 }));
-const { saveCollection, invoke, onCloseRequested, confirmDialog } = mocks;
+const { saveCollection, invoke, onCloseRequested, confirmDialog, runQueue } =
+  mocks;
 const dashboard = vi.hoisted(() => ({ fail: false }));
 vi.mock("./components/dashboard/DashboardPage", () => ({
   default: () => {
@@ -565,10 +566,28 @@ describe("App navigation", () => {
     await act(async () => closeHandler(event));
 
     expect(confirmDialog).toHaveBeenCalledWith(
-      "You have unsaved changes. Quit and discard them?",
+      "Quitting will discard your unsaved changes.",
       expect.anything(),
     );
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before closing the window would stop a running review", async () => {
+    runQueue.runs = [queuedRun("first", "running"), queuedRun("second")];
+    confirmDialog.mockResolvedValue(false);
+    render(<App />);
+    const close = onCloseRequested.mock.calls[0][0] as (event: {
+      preventDefault: () => void;
+    }) => Promise<void>;
+    await act(async () => close({ preventDefault: vi.fn() }));
+    expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(
+      "Quitting will stop running reviews. 1 review is waiting to run and won’t start.",
+      expect.objectContaining({ title: "Quit Pipeline?" }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith(
+      "complete_app_close",
+      expect.anything(),
+    );
   });
 
   it("warns when native window-close protection cannot be registered", async () => {

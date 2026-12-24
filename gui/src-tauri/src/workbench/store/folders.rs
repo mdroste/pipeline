@@ -7,6 +7,9 @@
 //! `@Name/path`, so a folder's name is unique in its project and holds no
 //! separator. A folder belongs to one project, since locks, jobs and copies
 //! take turns by row.
+//!
+//! A folder removed here or on another computer keeps its row, without a
+//! location, so its edit history stays and adding it again brings it back.
 use super::*;
 
 /// The setting that names the folder a conversation works in.
@@ -106,7 +109,7 @@ pub(super) fn ensure_apart(
     root: &Path,
 ) -> WorkbenchResult<()> {
     let mut statement = connection
-        .prepare("SELECT root FROM workspaces WHERE (id=?1 OR parent_id=?1) AND id<>?2 AND root IS NOT NULL")
+        .prepare("SELECT root FROM workspaces WHERE (id=?1 OR parent_id=?1) AND id<>?2 AND root IS NOT NULL AND (parent_id IS NULL OR archived_at IS NULL)")
         .map_err(failed)?;
     let others = statement
         .query_map(params![project, except.unwrap_or("")], |row| {
@@ -133,12 +136,75 @@ fn owner_name(
 ) -> WorkbenchResult<Option<String>> {
     connection
         .query_row(
-            "SELECT COALESCE((SELECT p.name FROM workspaces p WHERE p.id=w.parent_id),w.name) FROM workspaces w WHERE w.root=?1 OR w.root_identity=?2 LIMIT 1",
+            "SELECT COALESCE((SELECT p.name FROM workspaces p WHERE p.id=w.parent_id),w.name) FROM workspaces w WHERE (w.root=?1 OR w.root_identity=?2) AND (w.parent_id IS NULL OR w.archived_at IS NULL) LIMIT 1",
             [root, identity],
             |row| row.get(0),
         )
         .optional()
         .map_err(failed)
+}
+
+/// Frees a location a removed folder still holds, as syncing its removal once left it.
+pub(super) fn free_location(connection: &Connection, root: &str) -> WorkbenchResult<()> {
+    connection
+        .execute(
+            "UPDATE workspaces SET root=NULL,root_identity=NULL,missing_root_at=NULL WHERE root=?1 AND parent_id IS NOT NULL AND archived_at IS NOT NULL",
+            [root],
+        )
+        .map_err(failed)?;
+    Ok(())
+}
+
+/// Takes a removed further folder off this computer: it gives up its location
+/// and its conversations. When another folder of the project has its name and
+/// no location here, as after two computers each added the same folder, that
+/// one takes them over, with the file locks. Otherwise the conversations return
+/// to the main folder. Nothing may be waiting for review in it.
+pub(crate) fn detach(connection: &Connection, folder: &str) -> WorkbenchResult<()> {
+    let location: Option<(Option<String>, Option<String>)> = connection
+        .query_row(
+            "SELECT root,root_identity FROM workspaces WHERE id=?1",
+            [folder],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(failed)?;
+    let Some((root, identity)) = location else {
+        return Ok(());
+    };
+    connection
+        .execute(
+            "UPDATE workspaces SET root=NULL,root_identity=NULL,missing_root_at=NULL WHERE id=?1",
+            [folder],
+        )
+        .map_err(failed)?;
+    let twin: Option<String> = match &root {
+        Some(_) => connection
+            .query_row(
+                "SELECT t.id FROM workspaces w JOIN workspaces t ON t.parent_id=w.parent_id AND t.id<>w.id AND t.archived_at IS NULL AND t.root IS NULL AND t.name=w.name COLLATE NOCASE WHERE w.id=?1 ORDER BY t.created_at,t.id LIMIT 1",
+                [folder],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(failed)?,
+        None => None,
+    };
+    if let Some(twin) = &twin {
+        connection
+            .execute(
+                "UPDATE workspaces SET root=?2,root_identity=?3,missing_root_at=NULL,revision=revision+1 WHERE id=?1",
+                params![twin, root, identity],
+            )
+            .map_err(failed)?;
+        crate::workbench::project::agent_locks::hand_over(connection, folder, twin)?;
+    }
+    connection
+        .execute(
+            "UPDATE sessions SET overrides_json=CASE WHEN ?2 IS NULL THEN json_remove(overrides_json,'$.projectFolderId','$.projectCheckpointId','$.automaticWorkingCopy') ELSE json_set(json_remove(overrides_json,'$.projectCheckpointId','$.automaticWorkingCopy'),'$.projectFolderId',?2) END,revision=revision+1 WHERE json_extract(overrides_json,'$.projectFolderId')=?1",
+            params![folder, twin],
+        )
+        .map_err(failed)?;
+    Ok(())
 }
 
 fn further(connection: &Connection, project: &str) -> WorkbenchResult<Vec<Workspace>> {
@@ -280,12 +346,13 @@ impl Store {
         // A folder removed earlier comes back as itself, with its history.
         let returning: Option<String> = transaction
             .query_row(
-                "SELECT id FROM workspaces WHERE parent_id=?1 AND archived_at IS NOT NULL AND name=?2 COLLATE NOCASE ORDER BY archived_at DESC LIMIT 1",
-                params![project.id, name],
+                "SELECT id FROM workspaces WHERE parent_id=?1 AND archived_at IS NOT NULL AND (root=?3 OR name=?2 COLLATE NOCASE) ORDER BY root IS ?3 DESC,archived_at DESC LIMIT 1",
+                params![project.id, name, root],
                 |row| row.get(0),
             )
             .optional()
             .map_err(failed)?;
+        free_location(&transaction, &root)?;
         let id = match returning {
             Some(id) => {
                 transaction
@@ -352,9 +419,9 @@ impl Store {
         )
     }
 
-    /// Takes a folder out of its project. Its files stay on disk, its edit
-    /// history stays saved, and its conversations return to the main folder.
-    /// The caller has checked that nothing is running or waiting for review.
+    /// Takes a folder out of its project. Its files stay on disk and its edit
+    /// history stays saved. The caller has checked that nothing is running or
+    /// waiting for review.
     pub(crate) fn remove_project_folder(
         &self,
         request: FolderRequest,
@@ -362,17 +429,11 @@ impl Store {
         self.change_folder(request, "project_folder_removed", |transaction, _, folder| {
             transaction
                 .execute(
-                    "UPDATE workspaces SET root=NULL,root_identity=NULL,missing_root_at=NULL,archived_at=?2,revision=revision+1,updated_at=?2 WHERE id=?1",
+                    "UPDATE workspaces SET archived_at=?2,revision=revision+1,updated_at=?2 WHERE id=?1",
                     params![folder.id, now()],
                 )
                 .map_err(failed)?;
-            transaction
-                .execute(
-                    "UPDATE sessions SET overrides_json=json_remove(overrides_json,'$.projectFolderId','$.projectCheckpointId','$.automaticWorkingCopy'),revision=revision+1 WHERE json_extract(overrides_json,'$.projectFolderId')=?1",
-                    [&folder.id],
-                )
-                .map_err(failed)?;
-            Ok(())
+            detach(transaction, &folder.id)
         })
     }
 
@@ -407,6 +468,23 @@ impl Store {
         let folder = load_workspace(&transaction, &folder.id)?;
         transaction.commit().map_err(failed)?;
         Ok(describe(folder, false))
+    }
+
+    /// Refuses work in a further folder that isn't on this computer, as sync
+    /// first brings one or an unplugged disk leaves it. Working in the main
+    /// folder or a private one instead would put files in the wrong place.
+    pub(crate) fn require_folder_here(folder: &Workspace) -> WorkbenchResult<()> {
+        match folder.root.as_deref() {
+            Some(root) if Path::new(root).is_dir() => Ok(()),
+            Some(_) => Err(WorkbenchError::invalid(format!(
+                "The folder {} can't be found on this computer. Reconnect it, choose where it is in Project settings, or work in another folder.",
+                folder.name
+            ))),
+            None => Err(WorkbenchError::invalid(format!(
+                "The folder {} isn't set up on this computer. Choose where it is in Project settings, or work in another folder.",
+                folder.name
+            ))),
+        }
     }
 
     /// The project's other folders this conversation may read, each with its

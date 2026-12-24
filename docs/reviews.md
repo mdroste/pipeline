@@ -362,7 +362,8 @@ as of LaTeX.
 2. Read what is **Left to make by hand**. Pipeline leaves out a change it isn't
    sure of. The LaTeX may read differently from the document you reviewed. Or the
    change may touch a footnote, a new cross-reference, or text that a LaTeX
-   command prints.
+   command prints. A cut is also left out when it would pass the sentence's
+   footnote or citation to the sentence before it.
 3. Look at **Missing from your wording**, if it's there. It lists the citations,
    cross-references, numbers, formulas, and footnotes that a paragraph you
    rewrote no longer has. You may have dropped them on purpose, so Pipeline
@@ -440,7 +441,9 @@ of your Pangram API credits, which are separate from the scans on Pangram's
 website. Your limit under **Settings → Reviews → Review limits** applies too. For
 a scanned PDF, the price is the most it can be. If the paper turns out to have
 many more words than the price covered, Pipeline stops before it sends
-anything.
+anything. A PDF printed in two columns needs the Full Parser, because the
+PDF's own text mixes the columns together. Without it, choose the paper's LaTeX
+or Word file.
 
 Pipeline sends the paragraphs and footnotes. It leaves out tables, figures, equations,
 headings, references, and everything before the abstract or introduction, such as
@@ -551,7 +554,7 @@ single review.
 
 | Method | How it works | What to consider |
 | --- | --- | --- |
-| Poppler (`pdftotext`) | Extracts text on your computer with the bundled PDF tools | Nothing to install. Equations, tables, and reading order may be incomplete |
+| Poppler (`pdftotext`) | Extracts text on your computer with the bundled PDF tools | Nothing to install. Equations, tables, and reading order may be incomplete, and two printed columns are mixed together |
 | Model extraction | Sends the document to the model connection you selected | Needs a working connection. The document leaves your computer |
 | Full Parser (PaddleOCR-VL) | Extracts text, layout, formulas, tables, and figures on your computer | Install it from Settings. It needs about 4 GB of disk space. On Windows it runs on the processor by default, so it's slower and needs about 6 GB of free memory, or about 10 GB for a few seconds as it starts. To use your graphics card, see below |
 
@@ -687,6 +690,18 @@ workflow and settings approved when it was
 queued. Its source report stays available while it waits and runs. If a finished report cannot load, choose **Retry loading report** or
 **Open report** to read the saved copy in Review history.
 
+Quitting Pipeline stops the reviews that are running, and those still queued
+don't start. Pipeline asks first and says how many are waiting. It can't ask when
+you quit from the Mac's Dock, log out, or shut down. You can resume a stopped
+review from Review history.
+
+The next time you open Pipeline, a message at the top of the window says how many
+reviews never started. Choose **Show reviews** to see them. **Set up again** opens
+**New review** with the same document and workflow. **Set up all** does that for
+every document of one workflow. **Open in Review history** opens the original of a
+re-run. Check the models and options before you start. Dismissing the message
+clears the list.
+
 ## Estimated use and limits
 
 The bar on **New review** shows a rough number of model calls, and for API
@@ -741,7 +756,9 @@ reaches a limit:
 - the results so far are saved as a partial report.
 
 Each provider request uses a call slot, including retries, follow-up tool
-requests, and revision comparison. For a cost limit, Pipeline reserves an
+requests, and revision comparison. On an API or local connection, one reviewer
+can use a slot each time it reads or searches, so **Start review** asks you to
+confirm when a review may need more slots than your limit. For a cost limit, Pipeline reserves an
 estimate from the request size and output allowance before sending it, then
 uses the provider's reported usage. A model released after your version of
 Pipeline is priced like the newest one it knows in the same family. If an API
@@ -1126,13 +1143,19 @@ For batches, workflow files, and scripting, see the
 To report a bug, see [Support](../.github/SUPPORT.md).
 
 Resume compares the saved instructions, selected inputs, and upstream results
-before reusing work. A changed step and its dependents run again. Regenerate
-runs every step again. A step that uses a secret variable runs again when you re-enter the
+before reusing work. A changed step and its dependents run again. Before
+**Resume** repeats finished steps, Pipeline names them and asks. Choosing a backup
+provider doesn't repeat them. Nor does updating Pipeline, except for a Pipeline
+check that the update changed and the steps after it. Regenerate runs every step
+again. A step that uses a secret variable runs again when you re-enter the
 secret. Under **Sources → Files**, the effective workflow record lists reused steps
 and their parent run. Older runs without this record reuse the captured
 document and recompute the review. When extraction stopped before Pipeline
 saved the document, start a new review with the original file. Changing the
 order or contents of the selected inputs also causes Pipeline to plan again.
+
+When several models review the same part and their reports can't be combined,
+the review uses each report as it is, and the report says so.
 
 A missing or changed figure is listed in the rerun's quality notes. A
 workflow that promises findings can report an empty findings list. If its

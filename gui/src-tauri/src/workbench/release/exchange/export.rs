@@ -1,5 +1,5 @@
 //! Exchange preview, manifest/README assembly, and package publication.
-use super::selection::{collect, Package};
+use super::selection::{collect, resolve_all, Package};
 use super::types::{
     BlobArtifact, BlobEntry, ExchangeManifest, ExchangePreview, ExchangeReport, ExchangeSelection,
     ExportExchangeRequest, ObjectEntry, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION,
@@ -194,8 +194,9 @@ pub fn preview_exchange(
     selection: &ExchangeSelection,
 ) -> WorkbenchResult<ExchangePreview> {
     store.workspace(ws)?;
-    let pkg = collect(store, ws, selection)?;
-    let manifest = manifest_for(store, ws, selection, &pkg)?;
+    let selection = resolve_all(store, ws, selection)?;
+    let pkg = collect(store, ws, &selection)?;
+    let manifest = manifest_for(store, ws, &selection, &pkg)?;
     Ok(ExchangePreview {
         objects: manifest.objects,
         blob_count: manifest.blobs.len(),
@@ -217,7 +218,8 @@ pub fn export_exchange(
     }
     let ws = &request.workspace_id;
     store.workspace(ws)?;
-    let pkg = collect(store, ws, &request.selection)?;
+    let selection = resolve_all(store, ws, &request.selection)?;
+    let pkg = collect(store, ws, &selection)?;
     if pkg.objects.is_empty() {
         return Err(WorkbenchError::invalid("The selection contains no objects"));
     }
@@ -227,7 +229,7 @@ pub fn export_exchange(
             pkg.unpackaged.join("; ")
         )));
     }
-    let manifest = manifest_for(store, ws, &request.selection, &pkg)?;
+    let manifest = manifest_for(store, ws, &selection, &pkg)?;
     let mut names = super::archive::PortablePaths::default();
     names.insert("manifest.json")?;
     names.insert("README.md")?;

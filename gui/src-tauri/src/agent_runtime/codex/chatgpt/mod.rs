@@ -5,10 +5,13 @@
 //! access token through a credential command (`provider.rs`), so renewing it
 //! needs no restart and no token enters an environment the model's commands
 //! inherit. `account.lock` stops a second Pipeline process from owning the
-//! account, because a refresh token works once.
+//! account, because a refresh token works once. The app and the command line
+//! each say what holds it.
 //!
 //! A call holds a read lease for its whole life, including uncertain-outcome
-//! cleanup; sign-in, sign-out and account choice take the write lease. When the
+//! cleanup; sign-in, sign-out and account choice take the write lease. Reviews
+//! and automations wait for a sign-in someone left open in the browser; a
+//! message someone just sent says what to do about it. When the
 //! account changes, every Codex process is closed: it may still hold a token it
 //! read minutes earlier.
 //!
@@ -35,10 +38,11 @@ use super::{AccountState, AccountStatus, AppServerClient, LoginStart, ModelCatal
 pub(crate) use available::plan_ready;
 use callback::{Listener, Reply};
 pub(crate) use commands::*;
+pub(crate) use oauth::UNREACHABLE;
 use oauth::{Attempt, Authorize, Failure, Service};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use store::{Record, Registration, Session, Store};
@@ -46,8 +50,12 @@ use tokio::sync::{oneshot, watch, Mutex, OwnedRwLockReadGuard, OwnedRwLockWriteG
 
 static ACCOUNT: OnceLock<Mutex<Option<Arc<ChatgptAccount>>>> = OnceLock::new();
 const BUSY: &str = "Wait for active Conversations, Reviews, or the current sign-in to finish before changing the ChatGPT account";
+const SIGN_IN_WAITING: &str = "A ChatGPT sign-in is waiting in your browser. Finish it, or cancel it in Settings → Models → OpenAI.";
 pub(crate) const ACCOUNT_IN_USE: &str =
     "Another Pipeline process is using ChatGPT, such as a review started in Terminal. Try again when it finishes.";
+/// What the command line says instead. The app holds the account until it quits.
+const ACCOUNT_IN_USE_BY_APP: &str = "The Pipeline app or another command is using ChatGPT. Quit the app, or wait for the other command to finish, then try again.";
+static COMMAND_LINE: AtomicBool = AtomicBool::new(false);
 const SIGN_IN: &str = "Sign in to ChatGPT in Settings to use Conversations and Reviews";
 const PLAN_OFF: &str =
     "Pipeline can't use your ChatGPT plan yet. Turn on plan use in Settings → Models → OpenAI";
@@ -72,12 +80,17 @@ pub(crate) struct ChatgptAccount {
     user_home: PathBuf,
     record: StdMutex<Record>,
     activity: Arc<RwLock<()>>,
-    /// One renewal at a time.
+    /// One renewal, sign-in or sign-out changes the tokens at a time.
     serial: Mutex<()>,
+    /// Held while the record is saved. True when this computer doesn't hold
+    /// what `record` does yet, so the next tick tries again.
+    unsaved: StdMutex<bool>,
     clients: StdMutex<Vec<AppServerClient>>,
     pending: StdMutex<Option<PendingLogin>>,
-    /// Why the last sign-in or renewal ended, until the next one works.
+    /// What is wrong with the account, until a sign-in or renewal works.
     problem: StdMutex<Option<String>>,
+    /// Why the last sign-in failed. The account in use may be fine.
+    sign_in_error: StdMutex<Option<String>>,
     catalog: Mutex<Option<(String, Instant, ModelCatalog)>>,
     /// Changes with the account, so a page never applies an old account's data.
     epoch: AtomicU64,
@@ -141,6 +154,8 @@ pub(crate) struct Status {
     /// The first-use notes this account has seen.
     pub seen: Vec<String>,
     pub error: Option<String>,
+    /// Why the last sign-in failed, which says nothing about the account in use.
+    pub sign_in_error: Option<String>,
 }
 
 fn locked<T>(mutex: &StdMutex<T>) -> MutexGuard<'_, T> {
@@ -149,6 +164,19 @@ fn locked<T>(mutex: &StdMutex<T>) -> MutexGuard<'_, T> {
 
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+/// This process is `pipeline-cli`, so its messages speak to Terminal.
+pub(crate) fn run_from_command_line() {
+    COMMAND_LINE.store(true, Ordering::Relaxed);
+}
+
+fn in_use(command_line: bool) -> &'static str {
+    if command_line {
+        ACCOUNT_IN_USE_BY_APP
+    } else {
+        ACCOUNT_IN_USE
+    }
 }
 
 pub(crate) async fn connect() -> Result<Arc<ChatgptAccount>, String> {
@@ -209,7 +237,8 @@ impl ChatgptAccount {
         let lock = options
             .open(root.join("account.lock"))
             .map_err(|_| "Cannot open ChatGPT account lock")?;
-        lock.try_lock().map_err(|_| ACCOUNT_IN_USE)?;
+        lock.try_lock()
+            .map_err(|_| in_use(COMMAND_LINE.load(Ordering::Relaxed)))?;
         // A sign-in that can't be read asks for a new one; it stops nothing else.
         let (record, problem) = match store.read() {
             Ok(record) => (record, None),
@@ -228,9 +257,11 @@ impl ChatgptAccount {
             record: StdMutex::new(record),
             activity: Arc::new(RwLock::new(())),
             serial: Mutex::new(()),
+            unsaved: StdMutex::new(false),
             clients: StdMutex::new(Vec::new()),
             pending: StdMutex::new(None),
             problem: StdMutex::new(problem),
+            sign_in_error: StdMutex::new(None),
             catalog: Mutex::new(None),
             epoch: AtomicU64::new(1),
             events: tokio::sync::broadcast::channel(16).0,
@@ -246,9 +277,55 @@ impl ChatgptAccount {
         let _ = self.events.send(());
     }
 
+    /// Saves the account as it is now and hands its token to Codex. Both are
+    /// tried, so a failed save doesn't leave Codex with a spent token, and both
+    /// are tried again later if either fails.
+    fn save(&self) -> Result<(), String> {
+        let mut unsaved = locked(&self.unsaved);
+        let record = locked(&self.record).clone();
+        let saved = self.store.write(&record);
+        let published = self.store.publish(record.session.as_ref());
+        *unsaved = saved.is_err() || published.is_err();
+        saved.and(published)
+    }
+
+    /// Why the account can't be used or changed at this moment.
+    fn busy(&self) -> &'static str {
+        if locked(&self.pending).is_some() {
+            SIGN_IN_WAITING
+        } else {
+            BUSY
+        }
+    }
+
+    /// Keeps the account in use as it is. A sign-in that works closes every
+    /// runtime, so whoever may have waited for one starts or checks its runtime
+    /// while holding this. The error says why it can't be held now; an
+    /// automation has nobody to tell, so it waits.
+    pub async fn hold(&self) -> Result<OwnedRwLockReadGuard<()>, String> {
+        if automated() {
+            return Ok(self.activity.clone().read_owned().await);
+        }
+        self.activity
+            .clone()
+            .try_read_owned()
+            .map_err(|_| self.busy().into())
+    }
+
+    /// A review's connection, and the hold that keeps it open. It waits for a
+    /// sign-in in the browser first, up to the call's own time limit: a refused
+    /// call ends the step, and so does a connection the sign-in closes.
+    pub async fn connect_when_free<T>(
+        &self,
+        connect: impl std::future::Future<Output = Result<T, String>>,
+    ) -> Result<(T, OwnedRwLockReadGuard<()>), String> {
+        let held = self.activity.clone().read_owned().await;
+        Ok((connect.await?, held))
+    }
+
     pub async fn status(self: &Arc<Self>, refresh: bool) -> Result<Status, String> {
         if refresh {
-            let _lease = self.activity.try_read().map_err(|_| BUSY)?;
+            let _lease = self.hold().await?;
             if self.session().is_some() {
                 self.renew().await?;
             }
@@ -281,6 +358,7 @@ impl ChatgptAccount {
                 .await
                 .unwrap_or(false);
         let problem = locked(&self.problem).clone();
+        let sign_in_error = locked(&self.sign_in_error).clone();
         Ok(Status {
             account,
             epoch: self.epoch.load(Ordering::Acquire),
@@ -291,6 +369,7 @@ impl ChatgptAccount {
             sign_in_again,
             seen: record.seen,
             error: problem.or(codex),
+            sign_in_error,
         })
     }
 
@@ -299,7 +378,7 @@ impl ChatgptAccount {
         self: &Arc<Self>,
         client: &AppServerClient,
     ) -> Result<OwnedRwLockReadGuard<()>, String> {
-        let permit = self.activity.clone().try_read_owned().map_err(|_| BUSY)?;
+        let permit = self.hold().await?;
         self.ready().await?;
         // OpenAI asks for express consent before an app uses the plan while
         // the person is away.
@@ -383,15 +462,15 @@ impl ChatgptAccount {
                 }
                 // The old refresh token is spent, so the new ones are kept in
                 // memory even if this computer can't save them.
-                let record = {
-                    let mut record = locked(&self.record);
-                    if let Some(current) = record.session.as_mut() {
-                        current.renew(tokens, now());
-                    }
-                    record.clone()
-                };
-                self.store.write(&record)?;
-                self.store.publish(record.session.as_ref())
+                if let Some(current) = locked(&self.record).session.as_mut() {
+                    current.renew(tokens, now());
+                }
+                self.save()?;
+                let healed = locked(&self.problem).take().is_some();
+                if locked(&self.sign_in_error).take().is_some() || healed {
+                    self.announce();
+                }
+                Ok(())
             }
             Err(Failure::Ended) => Err(self.end(Failure::Ended)),
             Err(failure) => Err(failure.to_string()),
@@ -402,13 +481,8 @@ impl ChatgptAccount {
     /// signing in again takes one step.
     fn end(&self, failure: Failure) -> String {
         let message = failure.to_string();
-        let record = {
-            let mut record = locked(&self.record);
-            record.session = None;
-            record.clone()
-        };
-        let _ = self.store.publish(None);
-        let _ = self.store.write(&record);
+        locked(&self.record).session = None;
+        let _ = self.save();
         *locked(&self.problem) = Some(message.clone());
         self.announce();
         message
@@ -423,11 +497,20 @@ impl ChatgptAccount {
                 let Some(account) = account.upgrade() else {
                     return;
                 };
-                if account.renewal_due() {
-                    let _ = account.renew().await;
-                }
+                account.keep().await;
             }
         });
+    }
+
+    /// One tick: retries a save that failed, and renews when it is time.
+    async fn keep(self: &Arc<Self>) {
+        let unsaved = *locked(&self.unsaved);
+        if unsaved {
+            let _ = self.save();
+        }
+        if self.renewal_due() {
+            let _ = self.renew().await;
+        }
     }
 
     fn renewal_due(&self) -> bool {
@@ -453,7 +536,11 @@ impl ChatgptAccount {
         self: &Arc<Self>,
         choice: Choice<'_>,
     ) -> Result<(AccountLogin, BrowserLogin), String> {
-        let permit = self.activity.clone().try_write_owned().map_err(|_| BUSY)?;
+        let permit = self
+            .activity
+            .clone()
+            .try_write_owned()
+            .map_err(|_| self.busy())?;
         let (known, consent) = {
             let record = locked(&self.record);
             let known = match choice {
@@ -500,6 +587,7 @@ impl ChatgptAccount {
             cancel,
         });
         *locked(&self.problem) = None;
+        *locked(&self.sign_in_error) = None;
         self.announce();
         let browser = BrowserLogin {
             start: LoginStart {
@@ -520,9 +608,7 @@ impl ChatgptAccount {
             let result = match reply {
                 None => Ok(()),
                 Some(Err(_)) => Err("ChatGPT sign-in timed out. Try again.".to_string()),
-                Some(Ok(Reply::Declined)) => {
-                    Err("ChatGPT sign-in was cancelled in the browser.".to_string())
-                }
+                Some(Ok(Reply::Refused(code))) => Err(refused(code.as_deref())),
                 Some(Ok(Reply::Code { code, client_id })) => {
                     account
                         .complete(&endpoints, known, &code, client_id, &attempt, &redirect)
@@ -530,7 +616,7 @@ impl ChatgptAccount {
                 }
             };
             if let Err(error) = result {
-                *locked(&account.problem) = Some(error);
+                *locked(&account.sign_in_error) = Some(error);
             }
             account.settle(permit);
         });
@@ -588,15 +674,30 @@ impl ChatgptAccount {
             subject: identity.subject,
             email: identity.email,
         };
+        // A renewal under way belongs to the account being replaced. Its answer
+        // must land first, or this account would end up with that one's token.
+        let serial = self.serial.lock().await;
         let previous = self.session();
-        let record = {
+        {
+            // Nothing changes unless this computer can keep the new sign-in.
+            let mut unsaved = locked(&self.unsaved);
             let mut record = locked(&self.record).clone();
             record.sign_in(Session::new(registration.clone(), tokens, now()));
-            record
-        };
-        self.store.write(&record)?;
-        self.store.publish(record.session.as_ref())?;
-        *locked(&self.record) = record;
+            let kept = self
+                .store
+                .write(&record)
+                .and_then(|()| self.store.publish(record.session.as_ref()));
+            if let Err(error) = kept {
+                drop(unsaved);
+                // Part of the new sign-in may be on disk already.
+                let _ = self.save();
+                return Err(error);
+            }
+            *locked(&self.record) = record;
+            *unsaved = false;
+        }
+        drop(serial);
+        *locked(&self.problem) = None;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         *self.catalog.lock().await = None;
         self.close_runtimes().await;
@@ -627,7 +728,7 @@ impl ChatgptAccount {
     }
 
     pub async fn logout(&self) -> Result<(), String> {
-        let _permit = self.activity.try_write().map_err(|_| BUSY)?;
+        let _permit = self.activity.try_write().map_err(|_| self.busy())?;
         let _serial = self.serial.lock().await;
         let session = self.session();
         let ended = match &session {
@@ -638,14 +739,16 @@ impl ChatgptAccount {
             }
             None => Ok(()),
         };
-        let record = {
+        {
             let mut record = locked(&self.record);
             record.session = None;
-            record.clone()
-        };
-        self.store.publish(None)?;
-        let saved = self.store.write(&record);
+            // Signing out also takes back the permission to use the plan while
+            // the person is away. A sign-in that merely ended keeps it.
+            record.seen.retain(|note| note != "automations");
+        }
+        let saved = self.save();
         *locked(&self.problem) = None;
+        *locked(&self.sign_in_error) = None;
         self.epoch.fetch_add(1, Ordering::AcqRel);
         *self.catalog.lock().await = None;
         self.close_runtimes().await;
@@ -656,9 +759,21 @@ impl ChatgptAccount {
         retired
     }
 
-    /// The plan's models. A list already read stands in during an outage.
+    /// The plan's models. A list already read stands in during an outage, and
+    /// while a sign-in is open: the account in use stays until that one works.
     pub async fn models(self: &Arc<Self>) -> Result<ModelCatalog, String> {
-        let _lease = self.activity.try_read().map_err(|_| BUSY)?;
+        let _lease = match self.hold().await {
+            Ok(lease) => lease,
+            Err(busy) => {
+                let session = self.session().ok_or(SIGN_IN)?;
+                let cached = self.catalog.lock().await;
+                return cached
+                    .as_ref()
+                    .filter(|(subject, _, _)| *subject == session.registration.subject)
+                    .map(|(_, _, catalog)| catalog.clone())
+                    .ok_or(busy);
+            }
+        };
         self.ready().await?;
         let session = self.session().ok_or(SIGN_IN)?;
         let mut cached = self.catalog.lock().await;
@@ -687,17 +802,26 @@ impl ChatgptAccount {
         if !NOTES.contains(&note) {
             return Err("Unknown note".into());
         }
-        let record = {
+        {
             let mut record = locked(&self.record);
             if record.session.is_none() || record.seen.iter().any(|seen| seen == note) {
                 return Ok(());
             }
             record.seen.push(note.into());
-            record.clone()
-        };
-        self.store.write(&record)?;
+        }
+        self.save()?;
         self.announce();
         Ok(())
+    }
+}
+
+/// What to say when the browser came back without a sign-in. `code` is the
+/// reason OpenAI gave, as one of its fixed words.
+fn refused(code: Option<&str>) -> String {
+    match code {
+        Some("access_denied") => "ChatGPT sign-in was cancelled in the browser.".into(),
+        Some(code) => format!("ChatGPT couldn't finish the sign-in ({code}). Try again, or ask your workspace administrator if it keeps happening."),
+        None => "ChatGPT couldn't finish the sign-in. Try again.".into(),
     }
 }
 
@@ -735,5 +859,9 @@ pub(crate) async fn shutdown() {
     };
     // A renewal under way holds the only usable refresh token.
     let _ = tokio::time::timeout(Duration::from_secs(5), account.serial.lock()).await;
+    let unsaved = *locked(&account.unsaved);
+    if unsaved {
+        let _ = account.save();
+    }
     let _ = account.store.publish(None);
 }

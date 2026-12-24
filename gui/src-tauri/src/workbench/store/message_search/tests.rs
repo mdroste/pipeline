@@ -548,3 +548,72 @@ fn a_cancelled_page_cannot_block_or_cancel_another_search() {
         .search_messages_until(&query, &AtomicBool::new(false))
         .is_ok());
 }
+
+/// A result has to be a message the transcript shows, or choosing it fails.
+#[test]
+fn copies_and_reasons_the_transcript_hides_are_not_found() {
+    let f = fixture();
+    f.conversation("both", None, "Both", "2026-02-01");
+    let turn = |id: &str, submission: &str| {
+        f.db.execute("INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at) VALUES(?1,'binding-both',?2,'completed','t','t')",params![id,submission]).unwrap();
+    };
+    turn("first", "submission-both-1");
+    turn("second", "second-independent-1");
+    f.ask(
+        "both",
+        "asked",
+        "Is the county trend robust?",
+        "2026-02-01T10:00:00Z",
+    );
+    f.ask(
+        "both",
+        "copied",
+        "Is the county trend robust?",
+        "2026-02-01T10:01:00Z",
+    );
+    f.answer(
+        "both",
+        "answered",
+        "The county trend is robust.",
+        "2026-02-01T10:02:00Z",
+    );
+    f.ask(
+        "both",
+        "opinion",
+        "Second opinion on the answer above.",
+        "2026-02-01T10:03:00Z",
+    );
+    f.item(
+        "both",
+        "failed",
+        "agentMessage",
+        json!({"id":"claude-turn-1-error","type":"agentMessage","text":"Claude could not complete this turn: county trend"}),
+        "2026-02-01T10:04:00Z",
+    );
+    for (item, turn) in [
+        ("asked", "first"),
+        ("copied", "second"),
+        ("answered", "second"),
+    ] {
+        f.db.execute(
+            "UPDATE transcript_items SET turn_id=?2 WHERE id=?1",
+            [item, turn],
+        )
+        .unwrap();
+    }
+    let found = |query: &str| {
+        let request = MessageSearchRequest {
+            query: query.into(),
+            workspace_id: None,
+            cursor: None,
+            limit: None,
+        };
+        let page = f.store.search_messages(&request).unwrap();
+        page.hits
+            .into_iter()
+            .map(|hit| hit.item_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("county trend"), ["answered", "asked"]);
+    assert!(found("Second opinion").is_empty());
+}

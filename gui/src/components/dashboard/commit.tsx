@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { router } from "../../lib/router";
-import type { HistoryCommit } from "../../lib/project-map/types";
-import type { Project } from "./data";
+import type { FolderCommit, Project } from "./data";
 import { date, project, quiet, Row } from "./Rows";
 
 export function Commit({
   commit,
   projects,
 }: {
-  commit: HistoryCommit;
+  commit: FolderCommit;
   projects: Project[];
 }) {
   const [open, set] = useState(false);
@@ -30,7 +29,7 @@ export function Commit({
             <button
               key={p.id}
               className={quiet}
-              onClick={() => project(p.id, "version-control")}
+              onClick={() => project(p.id, "version-control", commit.folderId)}
             >
               Changes · {p.name}
             </button>

@@ -177,5 +177,8 @@ pub struct HarnessCatalog {
     pub tool_catalog_version: i64,
     pub modules: Vec<HarnessModule>,
     pub presets: Vec<HarnessPreset>,
+    /// The modules a copy of a built-in profile lists, where they differ from
+    /// the profile's own.
+    pub copy_modules: std::collections::BTreeMap<String, Vec<String>>,
     pub prompt_layers: Vec<InstructionSection>,
 }

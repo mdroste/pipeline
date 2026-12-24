@@ -747,7 +747,9 @@ describe("separate selectors", () => {
       screen.getByRole("button", { name: "Access: Ask before changes" }),
     );
     expect(
-      screen.getByText("Asks before editing files or running commands."),
+      screen.getByText(
+        /^Asks before changing project files or running commands you haven’t tested\. Edits to a review copy aren’t asked about/,
+      ),
     ).toBeVisible();
     fireEvent.click(
       screen.getByRole("button", { name: "Clear saved approvals" }),

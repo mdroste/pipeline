@@ -141,6 +141,7 @@ impl Store {
         require_revision(current.revision, request.expected_revision, "Workspace")?;
         let project = current.parent_id.as_deref().unwrap_or(&current.id);
         folders::ensure_apart(&transaction, project, Some(&current.id), &canonical)?;
+        folders::free_location(&transaction, &root)?;
         let next_revision = current.revision + 1;
         transaction
             .execute(

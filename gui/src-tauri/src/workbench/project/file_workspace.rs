@@ -420,6 +420,7 @@ pub(super) fn conversation_relative_path(root: &Path, value: &str) -> WorkbenchR
     Ok(relative)
 }
 
+/// A file of the conversation's own folder, for a run or a save.
 pub(crate) fn conversation_file_bytes(
     store: &Store,
     session_id: &str,
@@ -431,12 +432,23 @@ pub(crate) fn conversation_file_bytes(
     Ok((relative, bytes))
 }
 
+/// A file an answer links to, in any of the project's folders, for reading.
+pub(crate) fn linked_file_bytes(
+    store: &Store,
+    session_id: &str,
+    value: &str,
+) -> WorkbenchResult<(String, Vec<u8>)> {
+    let linked = conversation_links::resolve(store, session_id, value)?;
+    let bytes = files::SafeRoot::open(&linked.root)?.read(&linked.path)?;
+    Ok((linked.path, bytes))
+}
+
 pub fn read_conversation_file(
     store: &Store,
     session_id: &str,
     value: &str,
 ) -> WorkbenchResult<FilePreview> {
-    let (path, bytes) = conversation_file_bytes(store, session_id, value)?;
+    let (path, bytes) = linked_file_bytes(store, session_id, value)?;
     Ok(preview_from_bytes(path, bytes, None, true))
 }
 
@@ -449,9 +461,8 @@ pub fn snapshot_conversation_file(
     session_id: &str,
     value: &str,
 ) -> WorkbenchResult<PathBuf> {
-    let root = store.runtime_root(session_id)?;
-    let path = conversation_relative_path(&root, value)?;
-    snapshot_for_opening(store, &root, &path)
+    let linked = conversation_links::resolve(store, session_id, value)?;
+    snapshot_for_opening(store, &linked.root, &linked.path)
 }
 
 /// An immutable, app-owned copy of a file for the system's default application.

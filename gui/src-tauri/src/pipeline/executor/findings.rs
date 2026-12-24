@@ -402,21 +402,21 @@ pub(super) fn collapse_findings_fan_out(
             }
         }
         if unvalidated > 0 {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                app,
+                format!(
                     "WARNING: {unvalidated} of {dispatched} dispatched fan-out unit(s) for step '{}' produced no usable verdict; their original findings are kept unvalidated.",
                     step.label
-                )}),
+                ),
             );
         }
         if capped > 0 {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                app,
+                format!(
                     "{capped} finding(s) beyond the item limit of step '{}' were kept unvalidated.",
                     step.label
-                )}),
+                ),
             );
         }
         // Assemble the root the step's contract requires (schema_version,
@@ -453,12 +453,12 @@ pub(super) fn collapse_findings_fan_out(
         let raw_text = match serde_json::to_string_pretty(&combined_value) {
             Ok(text) => text,
             Err(error) => {
-                let _ = app.emit_event(
-                    "pipeline:log",
-                    serde_json::json!({ "line": format!(
+                crate::pipeline::logging::emit(
+                    app,
+                    format!(
                         "WARNING: could not assemble fan-out findings for step '{}' ({error}); keeping per-unit outputs.",
                         step.label
-                    )}),
+                    ),
                 );
                 kept.extend(units);
                 outputs = kept;
@@ -474,12 +474,12 @@ pub(super) fn collapse_findings_fan_out(
         );
         if let Err(error) = &checked {
             // Rejected products never become downstream context.
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                app,
+                format!(
                     "WARNING: assembled fan-out findings for step '{}' do not satisfy its output contract ({error}); keeping per-unit outputs.",
                     step.label
-                )}),
+                ),
             );
             kept.extend(units);
             outputs = kept;
@@ -507,25 +507,25 @@ pub(super) fn collapse_findings_fan_out(
             assembled.model_catalog_updated_at = first.model_catalog_updated_at.clone();
         }
         if let Err(error) = output_budget.reserve(&assembled) {
-            let _ = app.emit_event(
-                "pipeline:log",
-                serde_json::json!({ "line": format!(
+            crate::pipeline::logging::emit(
+                app,
+                format!(
                     "WARNING: assembled fan-out findings for step '{}' exceed the run output budget ({error}); keeping per-unit outputs.",
                     step.label
-                )}),
+                ),
             );
             kept.extend(units);
             outputs = kept;
             continue;
         }
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "Assembled {} finding(s) from {} fan-out unit(s) for step '{}'.",
                 combined_value["findings"].as_array().map_or(0, Vec::len),
                 elements.len(),
                 step.label
-            )}),
+            ),
         );
         kept.push(assembled);
         outputs = kept;

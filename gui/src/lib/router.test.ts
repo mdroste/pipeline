@@ -27,6 +27,13 @@ it("serializes and parses every destination round-trip", () => {
       page: "workspace",
       projectId: "ws one",
       surface: "project",
+      destination: "files",
+      folderId: "code folder",
+    },
+    {
+      page: "workspace",
+      projectId: "ws one",
+      surface: "project",
       destination: "reviews",
     },
     { page: "workspace", sessionId: "sess-1", surface: "chat" },
@@ -161,6 +168,16 @@ it("opens a conversation at a message for one visit only", () => {
   router.apply(route);
   const { messageId: _message, ...conversation } = route;
   expect(restoreRoute(localStorage)).toEqual(conversation);
+});
+
+it("reopens a finished review's saved run after a restart", () => {
+  router.apply({ page: "main", runKey: "run-1730000000000-3" });
+  router.rememberForRestart({ page: "history", runId: "saved-run" });
+  expect(router.route).toMatchObject({ page: "main" });
+  expect(restoreRoute(localStorage)).toEqual({
+    page: "history",
+    runId: "saved-run",
+  });
 });
 
 it("remembers a page's own moves without navigating", () => {

@@ -139,6 +139,8 @@ export interface TaskRun extends TaskSummary {
     outputs: Record<string, Json>;
     actions: number;
     limitReached: boolean;
+    /** Steps allowed beyond the limit, from each retry past it. */
+    extraActions?: number;
     groupDeadlines?: Record<string, number>;
   };
   deadlineAt: number;

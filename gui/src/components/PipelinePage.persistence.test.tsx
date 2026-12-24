@@ -278,7 +278,7 @@ describe("PipelinePage persistence", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
-      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true, "deep-review");
     });
     expect(screen.queryByText("Saved.")).not.toBeInTheDocument();
   });

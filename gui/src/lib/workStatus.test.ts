@@ -4,6 +4,7 @@ it.each([
   ["running", "Running", "running", "running"],
   ["paused", "Paused", "idle", "waiting"],
   ["attention", "Needs you", "attention", "attention"],
+  ["retrying", "Trying again", "idle", "waiting"],
   ["interrupted", "Interrupted", "attention", "attention"],
   ["failed", "Failed", "error", "attention"],
   ["outcome_unknown", "Outcome unknown", "attention", "attention"],
@@ -37,6 +38,11 @@ it("keeps one label for every kind and adds only a detail line", () => {
   expect(workStatus("awaitingSelection", "discovery")).toMatchObject({
     label: "Needs you",
     detail: "Choose which projects to continue",
+  });
+  expect(workStatus("awaitingInput")).toMatchObject({
+    label: "Needs you",
+    group: "attention",
+    detail: "Waiting for your answer",
   });
   expect(workStatus("blocked", "discovery")).toMatchObject({
     label: "Stopped",

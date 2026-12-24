@@ -241,6 +241,104 @@ fn files_read_but_never_supplied_or_written_are_still_missing() {
 }
 
 #[test]
+fn tables_an_export_command_writes_are_not_files_the_code_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "data/panel.dta", "x");
+    write(
+        root,
+        "tables.do",
+        r#"use "data/panel.dta", clear
+esttab m1 m2 using "output/t1.tex", replace booktabs
+qui: esttab m1 m2 ///
+   using "output/t2.tex", replace
+estout m1 using "output/t3.tex", replace
+frmttable using "output/t4.doc", replace
+"#,
+    );
+    let output = run(root, &Value::Null).unwrap();
+    let referenced = check(&output, "referenced_files");
+    assert_eq!(referenced["status"], "pass", "{referenced}");
+
+    // A command that reads, over two lines, is found at its first.
+    write(
+        root,
+        "merge.do",
+        "clear\nmerge 1:1 id ///\n    using \"data/absent.dta\"\n",
+    );
+    let output = run(root, &Value::Null).unwrap();
+    let locations = check(&output, "referenced_files")["locations"].clone();
+    assert_eq!(locations.as_array().unwrap().len(), 1, "{locations}");
+    assert_eq!(locations[0]["path"], "merge.do");
+    assert_eq!(locations[0]["line"], 2);
+}
+
+#[test]
+fn a_file_whose_path_is_known_in_part_is_not_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "data/raw.dta", "x");
+    write(
+        root,
+        "build.do",
+        r#"#d ;
+* An older version:
+  use "gone.dta", clear;
+use "data/raw.dta",
+  clear;
+forvalues y = 2000/2010 {;
+  use "data/raw_`y'.dta", clear;
+  save "$derived/year_`y'.dta", replace;
+};
+save "${derived}/panel.dta", replace;
+#d cr
+use "data/derived/year_2005.dta", clear // the first "never.dta"
+merge 1:1 id using "data/derived/panel.dta"
+/* use "commented.dta" */
+"#,
+    );
+    write(
+        root,
+        "plot.py",
+        "for y in years:\n    a = pd.read_csv(\"out_%d.csv\" % y)\n    b = pd.read_csv(f\"out_{y}.csv\")\n    b.to_csv(f\"sum/{y}_sum.csv\")\nc = pd.read_csv(\"sum/2005_sum.csv\")\n",
+    );
+    let referenced =
+        |root: &Path| check(&run(root, &Value::Null).unwrap(), "referenced_files").clone();
+    let found = referenced(root);
+    assert_eq!(found["status"], "pass", "{found}");
+
+    // A macro that is the whole name could stand for any file, so it is no
+    // reason to think this one is written.
+    write(
+        root,
+        "more.do",
+        "save \"$derived/`file'.dta\"\nuse \"absent.dta\"\n",
+    );
+    let found = referenced(root);
+    assert_eq!(found["locations"].as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found["locations"][0]["path"], "more.do");
+}
+
+#[test]
+fn a_main_script_the_caller_found_counts_whatever_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "code/build.do",
+        "do \"code/a.do\"\ndo \"code/b.do\"\n",
+    );
+    assert_eq!(
+        status(&run(root, &Value::Null).unwrap(), "main_script"),
+        "fail"
+    );
+    let output = run(root, &json!({"main_script": "code/build.do"})).unwrap();
+    let main = check(&output, "main_script");
+    assert_eq!(main["status"], "pass");
+    assert_eq!(main["locations"][0]["path"], "code/build.do");
+}
+
+#[test]
 fn a_truncated_file_list_reports_no_missing_files() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

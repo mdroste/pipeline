@@ -123,6 +123,8 @@ export function createAppTestFixture(
         return Promise.resolve();
       if (command === "mark_smoke_ready") return Promise.resolve(true);
       if (command === "get_batch_status") return Promise.resolve([]);
+      if (command === "list_left_reviews") return Promise.resolve([]);
+      if (command === "acknowledge_quit_request") return Promise.resolve();
       if (command === "get_pipeline_config")
         return Promise.resolve(previewConfig);
       if (command === "get_run_setup") return Promise.resolve(runSetup());

@@ -1,0 +1,150 @@
+//! Writes revisions the database already holds into the sync folder, after a
+//! pass and alongside other work. The outbox is durable: a crash or a missing
+//! Dropbox folder before, during or after a write retries the exact same
+//! immutable bytes. The caller runs one sync at a time.
+use super::{active, config, devices, err, identity, locks, transport, Store, WorkbenchResult};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
+use std::path::Path;
+
+/// Files written per call. Each is flushed to disk, so a first sync of a large
+/// library takes many calls, and the caller can say how far it has come.
+const BATCH: usize = 250;
+
+/// What one call wrote and what is left.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Published {
+    pub published: usize,
+    /// Files still to write: call again until none are left.
+    pub remaining: usize,
+    pub unpublished: usize,
+    pub computers: Vec<devices::Computer>,
+    pub last_sync_at: Option<String>,
+}
+
+fn ids(connection: &Connection, sql: &str) -> WorkbenchResult<Vec<String>> {
+    let mut statement = connection.prepare(sql).map_err(err)?;
+    let rows = statement
+        .query_map([], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err);
+    rows
+}
+
+/// Writes the next files, and once none are left this computer's file locks
+/// and report. `closing` reports even when nothing changed.
+pub fn publish(store: &Store, closing: bool) -> WorkbenchResult<Published> {
+    let mut connection = store.connection()?;
+    let settings = active(&connection)?;
+    let root = identity::verified_root(&connection, Path::new(&settings.folder))?;
+    let present = transport::present(&root)?;
+    // Also restore published revisions missing from Dropbox from the verified
+    // local history: a temporary deletion must not strand another computer.
+    let mut outbox = ids(
+        &connection,
+        "SELECT id FROM sync_versions WHERE published=0 ORDER BY id",
+    )?;
+    outbox.extend(
+        ids(
+            &connection,
+            "SELECT id FROM sync_versions WHERE published=1 ORDER BY id",
+        )?
+        .into_iter()
+        .filter(|id| !present.contains(id)),
+    );
+    let remaining = outbox.len().saturating_sub(BATCH);
+    outbox.truncate(BATCH);
+    let mut written = Vec::new();
+    let result: WorkbenchResult<()> = outbox.iter().try_for_each(|id| {
+        write(&connection, &root, id)?;
+        written.push(id);
+        Ok(())
+    });
+    // What landed before a failure stays marked as sent.
+    let tx = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(err)?;
+    let mut published = 0;
+    for id in written {
+        published += tx
+            .execute(
+                "UPDATE sync_versions SET published=1 WHERE id=?1 AND published=0",
+                [id],
+            )
+            .map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    result?;
+    if remaining == 0 {
+        finish(&connection, &root, closing)?;
+    }
+    let unpublished = connection
+        .query_row(
+            "SELECT COUNT(*) FROM sync_versions WHERE published=0",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map_err(err)? as usize;
+    Ok(Published {
+        published,
+        remaining,
+        unpublished,
+        computers: devices::others(&connection, &settings.device_id)?,
+        last_sync_at: config(&connection)?.and_then(|config| config.last_sync_at),
+    })
+}
+
+fn write(connection: &Connection, root: &Path, id: &str) -> WorkbenchResult<()> {
+    let body: Option<String> = connection
+        .query_row(
+            "SELECT body_json FROM sync_versions WHERE id=?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?;
+    match body {
+        Some(body) => transport::publish(
+            &root.join("revisions").join(format!("{id}.json")),
+            body.as_bytes(),
+        ),
+        None => Ok(()),
+    }
+}
+
+/// Everything this computer had to send is in the folder.
+fn finish(connection: &Connection, root: &Path, closing: bool) -> WorkbenchResult<()> {
+    // This device's superseded layouts, now replaced by a published newer one.
+    for id in ids(
+        connection,
+        "SELECT id FROM sync_pruned WHERE remove_remote=1",
+    )? {
+        let path = root.join("revisions").join(format!("{id}.json"));
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => continue,
+        }
+        connection
+            .execute(
+                "UPDATE sync_pruned SET remove_remote=0 WHERE id=?1",
+                params![id],
+            )
+            .map_err(err)?;
+    }
+    let settings = active(connection)?;
+    locks::publish(connection, root, &settings.device_id)?;
+    connection
+        .execute(
+            "UPDATE sync_config SET last_sync_at=?1 WHERE singleton=1",
+            [chrono::Utc::now().to_rfc3339()],
+        )
+        .map_err(err)?;
+    // A report that can't be written only leaves an older date on the other
+    // computers; the research itself is already published.
+    let _ = devices::receive(connection, root, &settings.device_id);
+    let _ = devices::report(connection, root, &settings, closing);
+    Ok(())
+}

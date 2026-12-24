@@ -1009,10 +1009,12 @@ it("drops a Scheduled status filter when a new automation opens on Active", asyn
   expect(
     screen.getByRole("combobox", { name: "Automation status" }),
   ).toHaveAttribute("data-value", "");
-  const lists = mocks.invoke.mock.calls.filter(
-    ([command]) => command === "automation_list",
-  );
-  expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
+  await waitFor(() => {
+    const lists = mocks.invoke.mock.calls.filter(
+      ([command]) => command === "automation_list",
+    );
+    expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
+  });
 });
 
 it("keeps its event listeners while filters change, and refreshes with them", async () => {

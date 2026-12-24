@@ -45,6 +45,9 @@ export interface ProjectIndexItem {
   nextTask: ProjectIndexEntry | null;
   proposedNotes: number;
   interruptedEdits: number;
+  /** The folder with the newest of them: the project's id, or a further
+   *  folder's. */
+  interruptedFolder?: string | null;
   submission?: Submission | null;
 }
 

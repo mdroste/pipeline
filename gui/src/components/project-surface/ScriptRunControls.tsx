@@ -13,7 +13,7 @@ const RUN_KEYS = ["mod", "shift", "enter"];
 import { ScriptContext } from "./scriptContext";
 import { executionClient } from "../../lib/workbench/executionClient";
 import { projectClient } from "../../lib/projectClient";
-import { scriptAdapter } from "../../lib/analysisSetup";
+import { profileFor, scriptAdapter } from "../../lib/analysisSetup";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type {
   ExecutionProfile,
@@ -39,14 +39,6 @@ const LABELS: Record<ResearchExecution["outcome"], string> = {
   outcome_unknown: "Outcome unknown",
 };
 const POLL_MS = 1000;
-
-/** The saved profile that runs `path`, preferring one whose test passed. */
-export function profileFor(profiles: ExecutionProfile[], path: string) {
-  const matching = profiles.filter((profile) => profile.entrypoint === path);
-  const tested = matching.filter((profile) => profile.testStatus === "passed");
-  const candidates = tested.length ? tested : matching;
-  return candidates.length === 1 ? candidates[0] : null;
-}
 
 /** The newest run of a profile. */
 function latestRun(runs: ResearchExecution[], profileId: string) {
@@ -143,7 +135,7 @@ export default function ScriptRunControls({
     }
   };
   const launch = async (profile: ExecutionProfile) => {
-    if (scripts && !(await scripts.beforeProfile())) return;
+    if (scripts && !scripts.beforeProfile()) return;
     const testOnly = profile.testStatus !== "passed";
     setTest(testOnly);
     const started = await executionClient.runExecution({

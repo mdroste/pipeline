@@ -27,7 +27,7 @@ pub fn save_connection(
         .write(true)
         .open(store.root_path().join("connections.lock"))
         .map_err(err)?;
-    std::fs::File::try_lock(&gate).map_err(|_| {
+    let _gate = super::FileLock::try_new(gate).ok_or_else(|| {
         WorkbenchError::conflict("Another connection is being changed; retry shortly")
     })?;
     if !["git", "github", "overleaf", "dropbox"].contains(&settings.provider.as_str()) {
@@ -48,6 +48,7 @@ pub fn save_connection(
     let identity = crate::workbench::store::root_identity(&directory)?;
     let mut remote_identity = Value::Null;
     let mut observed_revisions = Value::Null;
+    let mut branch = None;
     if let Some(url) = &settings.web_url {
         let parsed = reqwest::Url::parse(url)
             .map_err(|_| WorkbenchError::invalid("Enter an HTTPS project link"))?;
@@ -127,6 +128,7 @@ pub fn save_connection(
             }
             remote_identity =
                 json!({"host":selected.host,"owner":selected.owner,"repo":selected.repo});
+            branch = status.branch;
             observed_revisions = json!({"local":status.head,"remote":status.remote_head,"fetchedAt":status.fetched_at,"pendingConflicts":status.conflicts});
         }
     }
@@ -145,11 +147,32 @@ pub fn save_connection(
             "provider": settings.provider, "remoteName": settings.remote_name, "webUrl": settings.web_url,
             "remoteIdentity": remote_identity,
             "observedRevisions": observed_revisions,
+            "branch": branch,
             "active": settings.active, "localRoot": directory.to_string_lossy(), "rootIdentity": identity,
             "capabilities": capabilities, "lastObservedAt": now(),
             "basis": if settings.provider == "dropbox" { "Local folder managed by Dropbox. Pipeline cannot establish upload completion or cloud revision." } else { "Local Git clone. Fetch, compare, pull, and publish are separate user actions." }
         }),
     )
+}
+
+/// Whether `branch`, which uses another remote than the connected one, used the
+/// connected one when the connection was made. Each branch has its own destination,
+/// so any other branch goes to its own remote as it does without a connection. A
+/// record from an earlier version doesn't name its branch; there, a branch that
+/// still tracks the connected remote has had its destination changed.
+fn left_connected_remote(connection: &Value, directory: &Path, branch: Option<&str>) -> bool {
+    let Some(branch) = branch else {
+        return true;
+    };
+    if let Some(connected) = connection["branch"].as_str() {
+        return connected == branch;
+    }
+    version_control::Git::open(directory)
+        .and_then(|git| {
+            let key = format!("branch.{branch}.remote");
+            git.read_text(&["config", "--get", &key]).ok()
+        })
+        .is_some_and(|tracked| connection["remoteName"] == tracked.trim())
 }
 
 /// Dropbox owns synchronization for its source tree. Local commits remain available.
@@ -181,15 +204,20 @@ pub fn check_transport_action(
                 action,
                 version_control::Action::Pull | version_control::Action::Push
             ) {
-                let selected = repository::inspect(&root(store, ws)?)
-                    .and_then(|status| status.remote)
-                    .ok_or_else(|| {
-                        WorkbenchError::conflict("The connected remote is unavailable")
-                    })?;
-                if connection.body["remoteName"] != selected.name
-                    || connection.body["remoteIdentity"]
+                let directory = root(store, ws)?;
+                let unavailable = "The connected remote is unavailable";
+                let status = repository::inspect(&directory)
+                    .ok_or_else(|| WorkbenchError::conflict(unavailable))?;
+                // A connection never stands in for a branch's own destination.
+                repository::remote_name(&status, unavailable)?;
+                let (branch, selected) = (status.branch, status.remote.expect("named above"));
+                let changed = if connection.body["remoteName"] == selected.name {
+                    connection.body["remoteIdentity"]
                         != json!({"host":selected.host,"owner":selected.owner,"repo":selected.repo})
-                {
+                } else {
+                    left_connected_remote(&connection.body, &directory, branch.as_deref())
+                };
+                if changed {
                     return Err(WorkbenchError::conflict("The remote destination changed. Disconnect and reconnect the intended repository before pulling or publishing."));
                 }
             }

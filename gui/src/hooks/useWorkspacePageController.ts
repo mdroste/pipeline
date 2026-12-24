@@ -27,6 +27,7 @@ import useWorkspaceSessionList, {
 import useWorkspaceRequestResolution from "./useWorkspaceRequestResolution";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useConversationActions } from "./useConversationActions";
+import useHostSentTurn from "./workspace/useHostSentTurn";
 import useWorkspaceEntry from "./useWorkspaceEntry";
 import { newOperation } from "../lib/workspaceSessionState";
 import useWorkspaceTranscript from "./useWorkspaceTranscript";
@@ -130,7 +131,6 @@ export function useWorkspacePageController({
     pendingUser,
     active,
     submitting,
-    setSubmitting,
     requests,
     setRequests,
     refreshRequests,
@@ -140,12 +140,12 @@ export function useWorkspacePageController({
     warnings,
     submissionOwner,
     activeTurns,
+    queueRevision,
     backgroundSendsRef,
     fileChanges,
     sessionRef,
     snapshotRef,
     activeRef,
-    submittingRef,
     hydrate,
     refreshSessionRecord,
     acceptSnapshot,
@@ -336,7 +336,13 @@ export function useWorkspacePageController({
     messageRef.current?.focus({ preventScroll: true });
   }, [sessionId, snapshot?.session.id]);
 
-  useWorkspaceDraftAutosave(conversation, persistence, contextBusy);
+  const { startingQueued } = useHostSentTurn(conversation);
+  // The host is preparing the conversation's files, which a save would disturb.
+  useWorkspaceDraftAutosave(
+    conversation,
+    persistence,
+    contextBusy || startingQueued,
+  );
 
   const { finishSubmission } = useWorkspaceConversationEvents(
     useConversationTransitions({
@@ -685,7 +691,9 @@ export function useWorkspacePageController({
       expected,
       sessionId,
       text,
-      firstSubmissionId: newOperation("submission"),
+      // The host reads this name and leaves the conversation free for the
+      // second half, so a queued message never comes between them.
+      firstSubmissionId: newOperation("submission-both"),
     };
     bothRef.current = queued;
     const accepted = await send({
@@ -967,7 +975,8 @@ export function useWorkspacePageController({
       active,
       submitting,
       requests,
-      submittingRef,
+      startingQueued,
+      queueRevision,
       hydrate,
       send,
       sendBoth,
@@ -981,7 +990,6 @@ export function useWorkspacePageController({
       notice,
       warnings,
       acceptSnapshot,
-      setSubmitting,
       sessionRef,
       setSnapshot,
       ...conversationActions,

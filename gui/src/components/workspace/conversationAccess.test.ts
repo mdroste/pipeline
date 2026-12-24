@@ -42,7 +42,10 @@ describe("conversation access", () => {
     expect(accessOptions("Claude", true).map((option) => option.label)).toEqual(
       ["Read only", "Ask before changes", "Automatic review", "Work freely"],
     );
-    expect(accessOptions("Claude", true)[2].description).toContain("Claude");
+    // Only commands are reviewed; a Pipeline tool's edits are not.
+    expect(accessOptions("Claude", true)[2].description).toBe(
+      "Edits files without asking. Claude reviews requests to run commands and allows the ones it judges safe.",
+    );
     expect(
       accessOptions("OpenAI", false).map((option) => option.short),
     ).toEqual(["Read", "Work"]);

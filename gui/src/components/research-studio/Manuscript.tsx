@@ -1,4 +1,5 @@
 import { capturedPdfHash } from "../../lib/passageReview";
+import { completionFiles } from "../../lib/fileLanguages";
 import SourcePassageReview, {
   useSourceReviewRequest,
 } from "../file-workspace/SourcePassageReview";
@@ -8,6 +9,7 @@ import { useManuscriptNavigation } from "./useManuscriptNavigation";
 import { useManuscriptBuilds } from "./useManuscriptBuilds";
 import { useManuscriptDocument } from "./useManuscriptDocument";
 import { manuscriptDraftStorage } from "../../lib/manuscriptDraftStorage";
+import { MISSING_WITH_DRAFT } from "../file-workspace/draftOfMissingFile";
 import { saveRetainedManuscriptDrafts } from "./manuscriptDrafts";
 import Citations from "./Citations";
 import RecoveredManuscriptDraft from "./RecoveredManuscriptDraft";
@@ -165,6 +167,8 @@ export default function Manuscript({
     compare,
     saveCurrent,
     save,
+    saveAsNew,
+    draftPaths,
     hasLegacyDraft,
     hasDraftIn,
   } = useManuscriptDocument({
@@ -353,12 +357,12 @@ export default function Manuscript({
   const texFiles = useMemo(
     () =>
       JSON.stringify(
-        (data.inventory?.body.files ?? [])
-          .filter((f) => /\.(bib|tex)$/i.test(f.path))
-          .slice(0, 40)
-          .map((f) => [f.path, f.hash]),
+        completionFiles(data.inventory?.body.files ?? [], path).map((f) => [
+          f.path,
+          f.hash,
+        ]),
       ),
-    [data.inventory],
+    [data.inventory, path],
   );
   const texCache = useRef(new Map<string, string>());
   const shown = useRef(active);
@@ -429,7 +433,7 @@ export default function Manuscript({
       await saveRetainedManuscriptDrafts(workspaceId, checkpoint, file?.path);
       if (!configId && !configs.length && file)
         setConfig({
-          ...suggestBuild(file.path),
+          ...suggestBuild(file.path, file.content),
           checkpointId: checkpoint || null,
         });
       setBuildPrepared(true);
@@ -443,7 +447,15 @@ export default function Manuscript({
   const errors = receipt?.diagnostics.filter(
     (d) => d.severity === "error",
   ).length;
-  const shownFiles = [...new Set([...(path ? [path] : []), ...fileOptions])];
+  const shownFiles = [
+    ...new Set([
+      ...(path ? [path] : []),
+      ...fileOptions,
+      ...draftPaths.filter((p) => EDITABLE.test(p)),
+    ]),
+  ];
+  /** The file is gone, so its draft can only become a new file. */
+  const stranded = dirty && fileState === "missing";
   return (
     <div className="manuscript">
       <PaneToolbar>
@@ -513,11 +525,13 @@ export default function Manuscript({
         <span role="status" className="manuscript-status">
           {!dirty
             ? notice
-            : fileState === "changed"
-              ? FILE_CHANGED
-              : fileState === "compared"
-                ? FILE_COMPARED
-                : "Unsaved changes"}
+            : fileState === "missing"
+              ? MISSING_WITH_DRAFT
+              : fileState === "changed"
+                ? FILE_CHANGED
+                : fileState === "compared"
+                  ? FILE_COMPARED
+                  : "Unsaved changes"}
         </span>
         {file && dirty && (
           <SegmentedControl
@@ -540,6 +554,16 @@ export default function Manuscript({
             Compare with current file
           </Button>
         )}
+        {stranded && (
+          <Button
+            size="sm"
+            variant="quiet"
+            disabled={busy}
+            onClick={() => void discard()}
+          >
+            Discard draft
+          </Button>
+        )}
         {file && dirty && (
           <Tooltip label="Save (Command/Ctrl+S)" side="bottom">
             <Button
@@ -547,9 +571,11 @@ export default function Manuscript({
               size="sm"
               variant="quiet"
               disabled={busy}
-              onClick={() => void save()}
+              onClick={() => void (stranded ? saveAsNew() : save())}
             >
-              Save {file.checkpointId ? "task draft" : "working copy"}
+              {stranded
+                ? "Save as a new file…"
+                : `Save ${file.checkpointId ? "task draft" : "working copy"}`}
             </Button>
           </Tooltip>
         )}
@@ -571,7 +597,7 @@ export default function Manuscript({
         <Button
           size="sm"
           variant="primary"
-          disabled={busy || building || fileState === "changed"}
+          disabled={busy || building || fileState === "changed" || stranded}
           onClick={() =>
             scriptOutput
               ? void run(async () => {
@@ -643,21 +669,23 @@ export default function Manuscript({
                 Use recorded estimate…
               </MenuItem>
             )}
-          <MenuItem disabled={!path || busy} onSelect={() => void load()}>
-            Reload file
-          </MenuItem>
-          {dirty && (
+          {!stranded && (
+            <MenuItem disabled={!path || busy} onSelect={() => void load()}>
+              Reload file
+            </MenuItem>
+          )}
+          {dirty && !stranded && (
             <MenuItem disabled={busy} onSelect={() => void discard()}>
               Discard unsaved draft
             </MenuItem>
           )}
-          {dirty && (
+          {dirty && !stranded && (
             <MenuItem disabled={busy} onSelect={() => void compare()}>
               Compare with current file
             </MenuItem>
           )}
           <MenuItem
-            disabled={!file || busy}
+            disabled={!file || busy || stranded}
             onSelect={() =>
               void run(() =>
                 studioClient.externalEditor(

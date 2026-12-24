@@ -4,11 +4,18 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
     Mutex,
 };
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
+
+/// How long the page may take to hear a quit request. A busy page answers late;
+/// one still silent after this is frozen, and the next Quit goes through.
+const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(crate) struct CloseState {
     listeners: Mutex<HashSet<String>>,
+    /// When the page was asked about quitting, until it says it heard.
+    unanswered: Mutex<Option<Instant>>,
     approved: AtomicBool,
     exit_code: AtomicI32,
 }
@@ -46,7 +53,28 @@ pub(crate) fn reset_guards(app: &tauri::AppHandle) {
         if let Ok(mut listeners) = state.listeners.lock() {
             listeners.clear();
         }
+        state.answered();
     }
+}
+
+impl CloseState {
+    /// Note a quit request at `now`. True when an earlier one was never heard,
+    /// so waiting for the page would leave Pipeline impossible to quit.
+    fn page_is_silent(&self, now: Instant) -> bool {
+        let mut unanswered = self.unanswered.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = *unanswered.get_or_insert(now);
+        now.duration_since(asked) >= ANSWER_LIMIT
+    }
+
+    fn answered(&self) {
+        *self.unanswered.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// The page heard a quit request. It says so before it checks or asks anything.
+#[tauri::command]
+pub(crate) fn acknowledge_quit_request(state: tauri::State<'_, CloseState>) {
+    state.answered();
 }
 
 #[tauri::command]
@@ -123,6 +151,9 @@ pub(crate) fn on_exit_requested(
     {
         return;
     }
+    if state.page_is_silent(Instant::now()) {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         api.prevent_exit();
         state.exit_code.store(code.unwrap_or(0), Ordering::Release);
@@ -130,6 +161,31 @@ pub(crate) fn on_exit_requested(
         show_main_window(app);
         if let Err(error) = window.emit("app:quit-requested", ()) {
             eprintln!("Could not request quit confirmation: {error}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_that_never_hears_a_quit_request_cannot_hold_the_next_one() {
+        let state = CloseState::default();
+        let start = Instant::now();
+        assert!(!state.page_is_silent(start));
+        // A held or doubled key, while a busy page has yet to answer.
+        assert!(!state.page_is_silent(start + ANSWER_LIMIT / 2));
+        assert!(state.page_is_silent(start + ANSWER_LIMIT));
+    }
+
+    #[test]
+    fn a_page_that_answers_keeps_its_question_however_often_quit_is_pressed() {
+        let state = CloseState::default();
+        let start = Instant::now();
+        for press in 0..5 {
+            assert!(!state.page_is_silent(start + ANSWER_LIMIT * press));
+            state.answered();
         }
     }
 }

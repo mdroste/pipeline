@@ -1,6 +1,6 @@
 // The one banner place above page content. App-wide bars (an update, a model
 // usage limit, close protection, Dropbox sync, a conversation waiting for
-// approval) each ask for a turn with a priority, and only the most urgent one
+// approval, reviews that never started) each ask for a turn with a priority, and only the most urgent one
 // shows. The others wait, listed under Notices in the Activity tray, where
 // choosing one shows it in place of the current banner until it goes away.
 
@@ -21,6 +21,7 @@ export const BANNER_PRIORITY = {
   closeProtection: 70,
   syncProblem: 60,
   updateFailed: 50,
+  reviewsLeft: 45,
   reviewFallback: 40,
   updateReady: 35,
   updateProgress: 30,

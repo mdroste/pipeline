@@ -130,7 +130,7 @@ fn discover_inputs(
             }
             match stat.kind {
                 files::EntryKind::Folder => folders.push(path),
-                files::EntryKind::File if source_file(&path) => {
+                files::EntryKind::File if source_file(&path) && !converted_figure(cwd, &path) => {
                     inputs.insert(path);
                 }
                 _ => {}
@@ -166,6 +166,7 @@ fn discover_inputs(
             .filter_map(|p| local_path(cwd, p))
         {
             if !build_output(&path)
+                && !converted_figure(cwd, &path)
                 && !ignored(&path, exclusions)
                 && !outputs.contains(&path)
                 && !recorded_outputs.contains(&path)
@@ -193,6 +194,12 @@ fn build_output(path: &str) -> bool {
     ]
     .iter()
     .any(|suffix| path.ends_with(suffix))
+}
+
+/// TeX converts an EPS figure during the build and keeps the PDF beside it.
+fn converted_figure(cwd: &Path, path: &str) -> bool {
+    path.strip_suffix("-eps-converted-to.pdf")
+        .is_some_and(|figure| cwd.join(format!("{figure}.eps")).is_file())
 }
 
 fn local_path(cwd: &Path, input: &str) -> Option<String> {

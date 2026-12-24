@@ -5,20 +5,29 @@ mod application;
 mod copies;
 mod records;
 mod recovery;
+mod refresh;
 mod saves;
 mod update;
+pub(super) use application::changed;
 pub(super) use recovery::{discard_settled_copy, recover_copy};
 pub(super) use saves::{recover_saves, save_to_copy};
 pub(super) use update::{bring_up_to_date, resume_update};
 
+pub(crate) use application::reopen_partly_accepted;
 #[cfg(test)]
 pub(super) use application::FAIL_SAVE_TIDY_UP;
 pub(super) use application::{accept_changes, apply, recover, save_editor_file, stage_file, undo};
 #[cfg(all(test, unix))]
 pub(super) use copies::git;
-pub(super) use copies::{capture_changes, checkpoint, git_fetch, reclaim_replaced_copy, reject};
+pub(super) use copies::{
+    capture_changes, checkpoint, conversation_checkpoint, git_fetch, reclaim_replaced_copy, reject,
+};
 pub use copies::{session_task_root, task_session};
-pub use records::{Application, AppliedFile, Checkpoint, ResearchTask};
+pub(in crate::workbench) use records::is_settled;
+pub use records::{Application, AppliedFile, Author, Checkpoint, LeftOut, ResearchTask};
+#[cfg(test)]
+pub(super) use refresh::STOP_BEFORE_SAVING;
+pub(super) use refresh::{contents, refresh_copy};
 
 use super::{
     bounded, decode, id, put, record, ProjectRecord, Store, WorkbenchError, WorkbenchResult,
@@ -39,7 +48,27 @@ pub(super) fn create_task(
         anchor_id,
         expected_outputs,
         expected_checks,
-        false,
+        (false, None),
+    )
+}
+/// The task behind a file saved directly by `author`.
+fn create_save_task(
+    store: &Store,
+    ws: &str,
+    objective: String,
+    path: &str,
+    checks: Vec<String>,
+    author: Author,
+) -> WorkbenchResult<ProjectRecord> {
+    let origin = (author != Author::Assistant).then_some(author);
+    new_task(
+        store,
+        ws,
+        objective,
+        None,
+        vec![path.into()],
+        checks,
+        (false, origin),
     )
 }
 /// The task behind an Edit conversation's automatic working copy. See
@@ -49,7 +78,7 @@ pub(super) fn create_conversation_task(
     ws: &str,
     objective: String,
 ) -> WorkbenchResult<ProjectRecord> {
-    new_task(store, ws, objective, None, vec![], vec![], true)
+    new_task(store, ws, objective, None, vec![], vec![], (true, None))
 }
 /// The longest task objective, in bytes.
 pub(super) const OBJECTIVE_LIMIT: usize = 16000;
@@ -60,7 +89,7 @@ fn new_task(
     anchor_id: Option<String>,
     expected_outputs: Vec<String>,
     expected_checks: Vec<String>,
-    automatic: bool,
+    (automatic, origin): (bool, Option<Author>),
 ) -> WorkbenchResult<ProjectRecord> {
     bounded(&objective, OBJECTIVE_LIMIT)?;
     if expected_outputs.len() > 100 || expected_checks.len() > 100 {
@@ -87,6 +116,7 @@ fn new_task(
             expected_checks,
             status: "open".into(),
             automatic,
+            origin,
         },
     )
 }

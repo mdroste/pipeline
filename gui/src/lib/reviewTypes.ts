@@ -483,6 +483,23 @@ export interface BatchJob {
 export type QueuedRunStatus =
   "queued" | "running" | "done" | "failed" | "cancelled";
 
+/** A review that was waiting when an earlier Pipeline closed. */
+export interface LeftReview {
+  key: string;
+  title: string;
+  /** Empty for a workflow that takes no document. */
+  inputPath: string;
+  inputInterpretation: string | null;
+  profileId: string;
+  profileName: string;
+  queuedAt: number;
+  /** The earlier review a re-run repeats. */
+  runId: string | null;
+  /** Ties a review started from a project to that project's document. */
+  reviewHandoffId?: string | null;
+  inputMissing: boolean;
+}
+
 /** One review in the run queue (`runs:queue`, `list_run_queue`). */
 export interface QueuedRun {
   key: string;
@@ -508,7 +525,10 @@ export interface QueuedRun {
   queuedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  /** The saved run: known once its folder exists, also when it then stops. */
   runId: string | null;
+  /** Stopped or failed, and Resume can continue it. */
+  resumable?: boolean;
   error: string | null;
   /** Finished, but one or more steps failed. */
   partial: boolean;

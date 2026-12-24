@@ -33,7 +33,7 @@ it("keeps a private repository credential out of save, refresh, rendered setting
         resources: [{ name: "team/project", private: true }],
       };
     }
-    if (cmd === "dashboard_feed") return "[]";
+    if (cmd === "dashboard_feed") return '{"rows":[],"more":false}';
     if (cmd === "dashboard_connections") {
       if (args.change.action !== "save") return [];
       return [
@@ -124,32 +124,34 @@ it("opens provider consent and cancels the pending login when switching methods"
 });
 
 it("renders local all-day events, recurring meetings and privacy settings", () => {
-  const raw = JSON.stringify([
-    {
-      id: "1",
-      start: { date: "2026-10-01" },
-      end: { date: "2026-10-02" },
-      summary: "Workshop",
-    },
-    {
-      id: "2",
-      recurringEventId: "weekly",
-      start: { dateTime: "2026-10-01T10:00:00-07:00" },
-      end: { dateTime: "2026-10-01T11:00:00-07:00" },
-    },
-    {
-      id: "3",
-      recurringEventId: "weekly",
-      start: { dateTime: "2026-10-08T10:00:00-07:00" },
-      end: { dateTime: "2026-10-08T11:00:00-07:00" },
-    },
-    {
-      id: "4",
-      status: "cancelled",
-      start: { date: "2026-10-01" },
-      end: { date: "2026-10-02" },
-    },
-  ]);
+  const raw = JSON.stringify({
+    rows: [
+      {
+        id: "1",
+        start: { date: "2026-10-01" },
+        end: { date: "2026-10-02" },
+        summary: "Workshop",
+      },
+      {
+        id: "2",
+        recurringEventId: "weekly",
+        start: { dateTime: "2026-10-01T10:00:00-07:00" },
+        end: { dateTime: "2026-10-01T11:00:00-07:00" },
+      },
+      {
+        id: "3",
+        recurringEventId: "weekly",
+        start: { dateTime: "2026-10-08T10:00:00-07:00" },
+        end: { dateTime: "2026-10-08T11:00:00-07:00" },
+      },
+      {
+        id: "4",
+        status: "cancelled",
+        start: { date: "2026-10-01" },
+        end: { date: "2026-10-02" },
+      },
+    ],
+  });
   const meetings = googleEvents(raw, false);
   expect(meetings).toHaveLength(3);
   expect(meetings[0]).toMatchObject({
@@ -162,4 +164,20 @@ it("renders local all-day events, recurring meetings and privacy settings", () =
     previous: meetings[1].start,
   });
   expect(googleEvents(raw, true).every((e) => e.title === "Busy")).toBe(true);
+  // The meeting before the first one listed comes with it.
+  const [next] = googleEvents(
+    JSON.stringify({
+      rows: [
+        {
+          id: "5",
+          recurringEventId: "monthly",
+          start: { dateTime: "2026-12-30T10:00:00-08:00" },
+          end: { dateTime: "2026-12-30T11:00:00-08:00" },
+          previous: { dateTime: "2026-11-25T10:00:00-08:00" },
+        },
+      ],
+    }),
+    false,
+  );
+  expect(next.previous).toBe(Date.parse("2026-11-25T10:00:00-08:00"));
 });

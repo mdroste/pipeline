@@ -33,10 +33,13 @@ impl Device {
         cycle(&self.store, json!({}), None).unwrap()
     }
     pub(super) fn title(&self) -> String {
+        self.title_of("chat")
+    }
+    pub(super) fn title_of(&self, session: &str) -> String {
         self.store
             .connection()
             .unwrap()
-            .query_row("SELECT title FROM sessions WHERE id='chat'", [], |r| {
+            .query_row("SELECT title FROM sessions WHERE id=?1", [session], |r| {
                 r.get(0)
             })
             .unwrap()

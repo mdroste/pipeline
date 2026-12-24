@@ -801,6 +801,7 @@ pub fn import_archive(
         native_bindings_retired: retired,
         portability_note,
         omitted_files,
+        left_out: Vec::new(),
     })
 }
 

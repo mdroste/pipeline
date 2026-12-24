@@ -8,6 +8,7 @@ import {
   type ArtifactRun,
 } from "../../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { scriptClient } from "../../lib/scriptClient";
 import { confirmDialog } from "../DialogService";
 
 const labels: Record<ArtifactRun["state"], string> = {
@@ -85,8 +86,10 @@ export function useArtifactRun(
     setBusy(true);
     setError("");
     try {
+      const python =
+        kind === "Python script" && (await scriptClient.automaticPython());
       const approved = await confirmDialog(
-        `Run ${target.path} in ${displayPath(target.scopeRoot)}? The script runs with your local account's file access.`,
+        `Run ${target.path} in ${displayPath(target.scopeRoot)}${python ? ` with ${displayPath(python)}` : ""}? The script runs with your local account's file access.`,
         { title: `Run this ${kind}?`, confirmLabel: "Run" },
       );
       if (approved && mounted.current)

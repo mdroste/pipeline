@@ -216,11 +216,15 @@ export default function Detail({
       a.startedAt - b.startedAt ||
       a.address.localeCompare(b.address, undefined, { numeric: true }),
   );
+  // As the list says it, whatever the other branches do.
+  const asking =
+    ["waiting", "running", "queued"].includes(run.state) &&
+    receipts.some((r) => r.state === "input");
   return (
     <section className="task-detail" aria-label="Automation details">
       <div className="task-section-heading">
         <div>
-          <Status state={run.state} />
+          <Status state={asking ? "awaitingInput" : run.state} />
           <h2>{run.name}</h2>
         </div>
         <IconButton label="Close automation details" onClick={onClose}>

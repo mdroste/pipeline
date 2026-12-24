@@ -483,3 +483,47 @@ it("saves new steps and what a failed run does", async () => {
     }),
   );
 });
+
+it("keeps an open edit through Pause, and says when leaving would lose it", async () => {
+  const dirty = vi.fn();
+  const steps: Schedule["chain"]["steps"] = [
+    { id: "ask", label: "Compare", kind: "workspace", prompt: "Compare" },
+  ];
+  const saved = { ...schedule, chain: { ...schedule.chain, steps } };
+  const card = (current: Schedule) => (
+    <ScheduleCard
+      key={current.id}
+      schedule={current}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+      onDirtyChange={dirty}
+    />
+  );
+  const { rerender } = render(card(saved));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(dirty).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole("button", { name: /^Compare/ }));
+  const prompt = () => screen.getByRole("textbox", { name: "Prompt" });
+  fireEvent.change(prompt(), { target: { value: "Compare with last week" } });
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "task_update_schedule",
+      expect.objectContaining({ enabled: false }),
+    ),
+  );
+  rerender(card({ ...saved, enabled: false, revision: 5 }));
+  expect(prompt()).toHaveValue("Compare with last week");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+  await waitFor(() =>
+    expect(mocks.invoke).toHaveBeenLastCalledWith(
+      "task_update_schedule",
+      expect.objectContaining({ revision: 5, enabled: false }),
+    ),
+  );
+  await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false));
+});

@@ -310,7 +310,7 @@ it("lists presets, opens the preset in use as read-only, and flags the successor
     screen.queryByRole("button", { name: "Use in this conversation" }),
   ).not.toBeInTheDocument();
   expect(screen.getByTestId("preset-summary")).toHaveTextContent(
-    "Adds paper context, notes, claims & evidence and local analysis, and 2 research panels.",
+    "Adds paper context and notes & sources and local analysis.",
   );
   expect(screen.getAllByText("In use")).toHaveLength(1);
   expect(
@@ -364,7 +364,7 @@ it("edits a custom preset as a draft, saves with the expected revision, and guar
   });
   expect(screen.getByText(/reserved for the host/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "Tools & context" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Evidence" }));
+  expect(screen.queryByRole("switch", { name: /Evidence|Results/ })).toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "Manuscript & findings" }),
   );

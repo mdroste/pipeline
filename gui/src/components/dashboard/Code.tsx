@@ -60,13 +60,13 @@ export default function Code({ tile, projects, revision }: Props) {
           title={script(run.command)}
           meta={[
             adapters[run.adapter] ?? run.adapter,
-            name(run.workspaceId),
+            [name(run.workspaceId), run.folderName].filter(Boolean).join(" / "),
             relativeTime(run.endedAt ?? run.startedAt ?? run.createdAt),
           ]
             .filter(Boolean)
             .join(" · ")}
           status={<WorkStatus state={run.outcome} />}
-          onClick={() => project(run.workspaceId, "files")}
+          onClick={() => project(run.workspaceId, "files", run.folderId)}
         />
       ))}
     />

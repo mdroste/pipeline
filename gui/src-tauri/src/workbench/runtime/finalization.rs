@@ -1,7 +1,7 @@
 //! Common local-turn completion order: capture, cancel host work, persist/publish,
 //! clear provider ownership, release admission, announce. Providers retain their
 //! partial-text, error item, usage payload, and automatic-title policies.
-use super::{announce_active_turn, finish_local_turn, run_store};
+use super::{announce_active_turn, finish_local_turn, record_ending, run_store};
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::{conversation_tools, research, turn_loop::persist_and_publish};
 use tauri::Emitter;
@@ -32,9 +32,12 @@ impl LocalCompletion<'_> {
             .await
             .is_err()
         {
-            let _ = app.emit("workbench:event", event);
+            let _ = app.emit("workbench:event", &event);
         }
         clear_provider();
+        if let NormalizedEvent::TurnCompleted { status, .. } = &event {
+            record_ending(self.thread, self.turn, status);
+        }
         finish_local_turn(self.epoch, self.thread, self.turn);
         announce_active_turn(app, None);
     }

@@ -85,7 +85,6 @@ describe("module grouping and bundles", () => {
     expect(groupModules(CATALOG).map((group) => group.kind)).toEqual([
       "context_provider",
       "tool",
-      "inspector",
     ]);
   });
 
@@ -103,9 +102,15 @@ describe("module grouping and bundles", () => {
     expect(activeBundle([...next, "paper_tools"], bundles, CATALOG)).toBe(
       "ledger",
     );
+    // So may one from when some modules opened views of their own.
     expect(
-      activeBundle([...next, "results_inspector"], bundles, CATALOG),
-    ).toBeNull();
+      activeBundle(
+        ["paper_context", "research_ledger", "results_inspector"],
+        bundles,
+        CATALOG,
+      ),
+    ).toBe("ledger");
+    expect(activeBundle(["research_ledger"], bundles, CATALOG)).toBeNull();
   });
 
   it("toggles a module and keeps catalog order", () => {
@@ -139,9 +144,7 @@ describe("summaries", () => {
         }),
         CATALOG,
       ),
-    ).toBe(
-      "Adds paper context, notes, claims & evidence, and 1 research panel.",
-    );
+    ).toBe("Adds paper context and notes & sources.");
     expect(
       describeModules(
         [
@@ -153,9 +156,7 @@ describe("summaries", () => {
         CATALOG,
         "",
       ),
-    ).toBe(
-      "Adds notes, claims & evidence and local analysis and 1 research panel. No preset instructions.",
-    );
+    ).toBe("Adds notes & sources and local analysis. No preset instructions.");
   });
 
   it("summarizes access and module counts compactly", () => {

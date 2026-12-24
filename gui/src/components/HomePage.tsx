@@ -4,6 +4,7 @@ import { Badge, Button } from "../ui";
 import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import PageHeader from "../ui/PageHeader";
+import useToday, { useNow } from "../hooks/useToday";
 import Skeleton from "../ui/Skeleton";
 import { Icon, type IconName } from "../ui/icons";
 import {
@@ -35,14 +36,6 @@ function pickUpIcon(target: PickUpTarget): IconName {
 function RowTime({ at }: { at: string }) {
   return <time dateTime={at}>{pickUpTime(at)}</time>;
 }
-
-/** "Saturday, December 5" in the reader's locale. */
-const today = () =>
-  new Date().toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
 
 export default function HomePage({
   projects,
@@ -86,6 +79,8 @@ export default function HomePage({
   /** Open the disposable Projects walkthrough. */
   onExampleProject?: () => void;
 }) {
+  const date = useToday();
+  useNow();
   // Four parallel starting points, one per product noun. The colour splash
   // is Home's own; the third and fourth tones are decorative, not status.
   const actions = [
@@ -168,7 +163,7 @@ export default function HomePage({
     <div className="home-page min-h-full">
       <div className="ui-page ui-page--index">
         <div className="home-column">
-          <PageHeader title="Home" description={today()} />
+          <PageHeader title="Home" description={date} />
           {setupNeeded && (
             <Notice
               tone="warning"

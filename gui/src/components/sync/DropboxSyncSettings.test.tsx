@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   confirm: vi.fn(),
   flush: vi.fn(),
+  stop: vi.fn(),
+  forget: vi.fn(),
+  deleteSession: vi.fn(),
   state: {
     status: null as SyncStatus | null,
     busy: false,
@@ -25,6 +28,11 @@ vi.mock("../../hooks/useDropboxSync", () => ({
   configureDropboxSync: mocks.configure,
   runDropboxSync: mocks.run,
   refreshDropboxSync: mocks.refresh,
+  stopDropboxSync: mocks.stop,
+  forgetSyncComputer: mocks.forget,
+}));
+vi.mock("../../lib/workbench/conversationClient", () => ({
+  conversationClient: { deleteSession: mocks.deleteSession },
 }));
 vi.mock("../../lib/dropboxSyncClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/dropboxSyncClient")>()),
@@ -32,7 +40,10 @@ vi.mock("../../lib/dropboxSyncClient", async (importOriginal) => ({
 }));
 vi.mock("../../lib/router", () => ({ router: { navigate: mocks.navigate } }));
 vi.mock("../../lib/flushDrafts", () => ({ flushDrafts: mocks.flush }));
-vi.mock("../DialogService", () => ({ confirmDialog: mocks.confirm }));
+vi.mock("../DialogService", () => ({
+  confirmDialog: mocks.confirm,
+  notify: vi.fn(),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
 
 const empty: SyncStatus = {
@@ -194,7 +205,7 @@ describe("Dropbox sync settings", () => {
     ).toBeVisible();
   });
 
-  it("says how current each other computer is", () => {
+  it("says how current each other computer is", async () => {
     const computer = {
       deviceName: "Office",
       syncedAt: "2026-12-22T14:20:00",
@@ -222,11 +233,18 @@ describe("Dropbox sync settings", () => {
       .slice(1)
       .map((row) => row.textContent);
     expect(rows).toEqual([
-      "OfficeUp to date as of Dec 22, 2026, 2:20 PM.Resume workspace",
-      "HomeUp to date as of Dec 22, 2026, 2:20 PM. It hasn't received 3 changes from this computer.",
-      "Lab1 change still arriving. Last synced Dec 22, 2026, 2:20 PM.",
-      "Old laptopLast seen Dec 1, 2026, 9:00 AM.Resume workspace",
+      "OfficeUp to date as of Dec 22, 2026, 2:20 PM.Resume workspaceForget…",
+      "HomeUp to date as of Dec 22, 2026, 2:20 PM. It hasn't received 3 changes from this computer.Forget…",
+      "Lab1 change still arriving. Last synced Dec 22, 2026, 2:20 PM.Forget…",
+      "Old laptopLast seen Dec 1, 2026, 9:00 AM.Resume workspaceForget…",
     ]);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Forget Home" }));
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("no longer sync"),
+      expect.objectContaining({ title: "Forget Home?" }),
+    );
+    expect(mocks.forget).toHaveBeenCalledWith("home");
   });
 
   it("reconnects a moved Dropbox folder and syncs from it", async () => {
@@ -241,6 +259,58 @@ describe("Dropbox sync settings", () => {
       enabled: true,
     });
     expect(mocks.run).toHaveBeenCalledOnce();
+  });
+
+  it("stops syncing on this computer once confirmed", async () => {
+    mocks.state.status = { ...empty, config: enabled };
+    mocks.confirm.mockResolvedValueOnce(false);
+    const user = userEvent.setup();
+    render(<DropboxSyncSettings />);
+    const button = screen.getByRole("button", {
+      name: "Stop syncing on this computer…",
+    });
+    await user.click(button);
+    expect(mocks.stop).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(mocks.stop).toHaveBeenCalledOnce();
+  });
+
+  it("deletes a conversation here too when it was deleted elsewhere", async () => {
+    mocks.state.status = {
+      ...empty,
+      config: enabled,
+      conflictCount: 1,
+      conflicts: [
+        {
+          kind: "sessions",
+          entityId: "chat",
+          title: "Analysis",
+          heads: ["gone"],
+          versions: [
+            {
+              id: "gone",
+              deviceId: "other",
+              deviceName: "Desktop",
+              createdAt: "2026-12-01",
+              deleted: true,
+              preview: "null",
+            },
+          ],
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    render(<DropboxSyncSettings />);
+    await user.click(screen.getByText("Analysis"));
+    await user.click(screen.getByRole("button", { name: "Delete here too" }));
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.stringContaining("Delete “Analysis”?"),
+      expect.objectContaining({ title: "Delete conversation" }),
+    );
+    expect(mocks.deleteSession).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "chat" }),
+    );
+    expect(mocks.run).toHaveBeenCalledWith();
   });
 
   it("leaves the workspace alone if Settings closes while a layout loads", async () => {
@@ -303,6 +373,9 @@ describe("Dropbox sync settings", () => {
     const user = userEvent.setup();
     render(<DropboxSyncSettings />);
     await user.click(screen.getByText("Analysis"));
+    expect(
+      screen.queryByRole("button", { name: "Delete here too" }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("button", { name: "Use version from Desktop" }),
     );

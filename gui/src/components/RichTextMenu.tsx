@@ -17,7 +17,7 @@ export interface RichTextSection {
 
 type RichTarget =
   | { kind: "math"; tex: string; display: boolean }
-  | { kind: "table"; rows: string[][] }
+  | { kind: "table"; rows: string[][]; markdown: string[][] }
   | ({ kind: "heading" } & RichTextSection);
 
 /** Headings, and the numbered finding cards a report draws as headings. */
@@ -30,13 +30,22 @@ function readableText(element: Element) {
   return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
+/** An element's text with its math as LaTeX, for Markdown. */
+function markdownText(element: Element) {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll(".katex").forEach((math) => {
+    const tex = math.querySelector("annotation")?.textContent;
+    if (tex) math.replaceWith(`$${tex}$`);
+  });
+  return readableText(copy);
+}
+
 /** A table's cells as text, one array per row, header first. */
-export function tableRows(table: HTMLTableElement): string[][] {
-  return [...table.rows].map((row) =>
-    [...row.cells].map((cell) =>
-      (cell.textContent ?? "").replace(/\s+/g, " ").trim(),
-    ),
-  );
+export function tableRows(
+  table: HTMLTableElement,
+  text: (cell: Element) => string = readableText,
+): string[][] {
+  return [...table.rows].map((row) => [...row.cells].map(text));
 }
 
 /** Tab-separated rows, which spreadsheets paste into cells. */
@@ -84,7 +93,15 @@ export function useRichTextMenu(
     const table = element.closest("table");
     if (table && event.currentTarget.contains(table)) {
       event.preventDefault();
-      menu.open({ kind: "table", rows: tableRows(table) }, table, point);
+      menu.open(
+        {
+          kind: "table",
+          rows: tableRows(table),
+          markdown: tableRows(table, markdownText),
+        },
+        table,
+        point,
+      );
       return;
     }
     if (!sections) return;
@@ -144,7 +161,10 @@ export function useRichTextMenu(
           </MenuItem>
           <MenuItem
             onSelect={() =>
-              void copyText(tableAsMarkdown(target.rows), "table as Markdown")
+              void copyText(
+                tableAsMarkdown(target.markdown),
+                "table as Markdown",
+              )
             }
           >
             Copy as Markdown

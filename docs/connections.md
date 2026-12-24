@@ -99,9 +99,11 @@ If Pipeline says it can't use your plan yet, plan use was left off when you
 signed in. Choose **Turn on plan use** to change that.
 
 The first time you start an automation, Pipeline asks whether automations may
-use your plan while you're away. If you choose **Not now**, automations that need
-ChatGPT stop and ask for your attention. To allow it later, open **More account
-actions** (**⋯**) and choose **Allow automations**.
+use your plan while you're away. It also asks after you sign in, or when you open
+**Schedules**, if a schedule already uses ChatGPT. If you choose **Not now**,
+automations that need ChatGPT stop and ask for your attention. To allow it later,
+open **More account actions** (**⋯**) and choose **Allow automations**. Signing
+out takes the permission back.
 
 Pipeline keeps its own ChatGPT sign-in. Signing in with `codex login` in a
 terminal doesn't connect Pipeline, so sign in inside Pipeline even if Codex
@@ -117,7 +119,9 @@ Open **More account actions** (**⋯**) on the same panel and choose **Use
 another account** or **Sign out**. Accounts you've used before are listed there
 too. The change applies to conversations and reviews together. Wait for running
 conversations and reviews to finish first, because Pipeline can't change the
-account while it's in use.
+account while it's in use. While a sign-in waits in your browser, reviews and
+automations wait too, and you can't send a message to ChatGPT. Finish the
+sign-in or choose **Cancel sign-in**.
 
 You can also disconnect Pipeline in ChatGPT under **Settings → Security and
 login → Sign in with ChatGPT**.
@@ -253,21 +257,35 @@ the project.
 
 The assistant checks that a file has not changed since it read it before
 saving an edit. Creating a file never replaces an existing one. Changes in
-the main project appear in **Assistant edits** and can be undone.
+the main project appear in **Assistant edits** and can be undone. With
+**Direct edits** and **Access** set to **Ask before changes**, each change waits
+until you [allow it](projects.md#choose-a-model).
 
 **Review copy** is the default for Edit conversations. Pipeline prepares the
-copy before your message starts and keeps it for subsequent messages in the
-same conversation. It collects changes when the assistant finishes or stops.
-Open [Assistant edits](analysis-and-writing.md#assistant-edits) to accept or discard
-them, including files created by commands. After you settle the copy, your next
-message prepares a fresh one from the project. Conversation history stays available.
+copy before your message starts and keeps it for later messages in the same
+conversation. Before each message, files you changed in your folder are updated
+in the copy too. If the assistant's edit changed the same file, the copy keeps
+the edit, and **Assistant edits** names the file. Pipeline collects changes when
+the assistant finishes or stops. Open
+[Assistant edits](analysis-and-writing.md#assistant-edits) to accept or discard
+them, including files created by commands. After you accept or discard them all,
+your next message prepares a new copy from the project. Conversation history
+stays available.
 
-Copies exclude Git metadata, build output, caches, and dependency folders.
-Each file must fit within 32 MB, and the copy within 256 MB and 5,000 files.
-If a project cannot be copied completely, select files in **Assistant edits**,
-exclude large data folders in **Project settings**, or choose **Direct edits**.
-Accept or discard an existing copy before switching to direct edits.
-Automations and conversations started from **Assistant edits** keep their chosen file scope.
+Copies leave out Git metadata, build output, caches, and dependency folders.
+They also leave out links, online-only files from Dropbox, iCloud, or OneDrive,
+files over 32 MB, and, when a project holds more than 256 MB, its largest files.
+The assistant is told which files it can't see, and **Working copy details** in
+**Assistant edits** lists them. A project with more than 5,000 files can't have a
+review copy: leave out folders the assistant doesn't need in **Project settings**,
+or choose **Direct edits**. Accept or discard waiting changes before switching to
+direct edits.
+
+An automation's assistant step uses a review copy too when its conversation is
+set to one. Each run of a schedule gets its own, so its edits wait for you. A
+check runs on your project folder and wouldn't see those edits, so one
+automation can't hold both an assistant step in a review copy and a check.
+A conversation started from **Assistant edits** keeps the files you chose.
 
 In a ChatGPT conversation, OpenAI searches the web, and each search counts
 toward your plan's limits. With an OpenAI API key, OpenAI also searches, and

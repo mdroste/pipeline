@@ -3,7 +3,7 @@
 //! nothing from raw params. A grant Pipeline can't describe is reported as such,
 //! so the card can withhold it.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -33,6 +33,25 @@ pub struct Approval {
     pub allow_offered: bool,
     /// The decision that answers Decline.
     pub decline_decision: &'static str,
+    /// What one of Pipeline's own file tools would write. App Server's requests
+    /// name a transcript item instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Vec<FileEdit>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEdit {
+    pub path: String,
+    pub created: bool,
+    /// The lines that differ, or a new file's text. None when it is not text.
+    pub diff: Option<String>,
+    /// What else changes that the text can't show, such as line endings.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// The page a download came from, and its size.
+    pub source: Option<String>,
+    pub bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -83,6 +102,12 @@ pub fn request_details(method: &str, params: &Value) -> Option<RequestDetails> {
             Some(RequestDetails::Command(approval(params)))
         }
         "item/fileChange/requestApproval" => Some(RequestDetails::FileChange(approval(params))),
+        crate::workbench::conversation_tools::file_changes::METHOD => {
+            Some(RequestDetails::FileChange(Approval {
+                changes: serde_json::from_value(params["changes"].clone()).ok(),
+                ..approval(params)
+            }))
+        }
         "item/permissions/requestApproval" => Some(RequestDetails::Permission(PermissionRequest {
             reason: text(&params["reason"]),
             cwd: text(&params["cwd"]),
@@ -122,6 +147,7 @@ fn approval(params: &Value) -> Approval {
         } else {
             "decline"
         },
+        changes: None,
     }
 }
 

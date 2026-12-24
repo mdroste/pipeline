@@ -20,7 +20,6 @@ interface Props {
   model: string;
   effort: string;
   onError: (s: string) => void;
-  onDispatch: (busy: boolean) => void;
   onRefresh: () => Promise<void>;
   onBranch: (id: string) => Promise<void>;
 }
@@ -110,7 +109,6 @@ export default function Followups({
   model,
   effort,
   onError,
-  onDispatch,
   onRefresh,
   onBranch,
 }: Props) {
@@ -184,17 +182,12 @@ export default function Followups({
     });
   const runNext = (r: Followup) =>
     void run(async () => {
-      onDispatch(true);
-      try {
-        await programClient.queue(sessionId, {
-          action: "run",
-          id: r.id,
-          fingerprint: r.fingerprint,
-        });
-        await onRefresh();
-      } finally {
-        onDispatch(false);
-      }
+      await programClient.queue(sessionId, {
+        action: "run",
+        id: r.id,
+        fingerprint: r.fingerprint,
+      });
+      await onRefresh();
     });
   const control = (r: Followup, value: Control) =>
     void run(() =>
@@ -225,8 +218,8 @@ export default function Followups({
           : ""}
       </summary>
       <p className={muted}>
-        Queue a draft while the assistant works. Run next sends it after
-        checking for source changes.
+        Queue a draft while the assistant works. It is sent when you choose Run
+        next.
       </p>
       <TextField
         multiline

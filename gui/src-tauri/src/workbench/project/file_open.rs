@@ -4,10 +4,7 @@
 //! Text and PDF files within `MAX_FILE` keep their content hash, which saves and
 //! passages check; other files use their stamp and are not read here at all.
 use super::file_browser::base;
-use super::file_workspace::{
-    conversation_relative_path, editable_source, read_workspace_source, FilePreview,
-    FileReadRequest,
-};
+use super::file_workspace::{editable_source, read_workspace_source, FilePreview, FileReadRequest};
 use super::files::SafeRoot;
 use super::*;
 use crate::file_stream::{self, FileSource, OpenedSource, Presentation};
@@ -302,14 +299,24 @@ impl Drop for OpenedWorkspaceFile {
 }
 
 /// Conversation files use the same viewers but resolve against the runtime
-/// folder, including private folders and working copies.
+/// folder, including private folders and working copies. A file in another of
+/// the project's folders is only read, and keeps the name it was linked by.
 pub fn preview_conversation_file(
     store: &Store,
     session_id: &str,
     value: &str,
 ) -> WorkbenchResult<FilePreview> {
-    let (folder, owner) = store.runtime_file_scope(session_id)?;
-    let path = conversation_relative_path(&folder, value)?;
+    let conversation_links::Linked {
+        root: folder,
+        path,
+        owner,
+    } = conversation_links::resolve(store, session_id, value)?;
+    let Some(owner) = owner else {
+        let mut preview = open_scoped_file(folder, path, false)?;
+        preview.path = value.to_owned();
+        preview.editable = false;
+        return Ok(preview);
+    };
     let _private_lock = if matches!(owner, RuntimeFileOwner::Private) {
         let guard = lock(store, session_id)?;
         super::conversation_edit::recover_private_edit(

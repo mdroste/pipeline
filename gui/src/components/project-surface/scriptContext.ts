@@ -60,7 +60,8 @@ export const ScriptContext = createContext<null | {
   workspaceId: string;
   paths: string[];
   busy: boolean;
-  beforeProfile: () => Promise<boolean>;
+  /** Whether a saved run can start now. An idle session doesn't hold it back. */
+  beforeProfile: () => boolean;
   request: (block: ScriptBlock, clean: boolean) => void;
   issues: { path: string; items: Issue[] } | null;
   report: (issues: { path: string; items: Issue[] } | null) => void;

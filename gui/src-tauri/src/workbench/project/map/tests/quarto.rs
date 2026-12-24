@@ -262,3 +262,39 @@ fn reads_r_markdown_with_knitr_chunk_headers() {
         .iter()
         .any(|m| m.kind == "TODO" && m.path == "analysis/appendix.Rmd"));
 }
+
+#[test]
+fn a_reference_to_a_panel_is_a_reference_to_its_figure() {
+    let paper = r#"---
+title: "Panels"
+---
+
+# Results
+
+@fig-plots-1 and @fig-plots-2 differ. @fig-one-1 and @fig-plots-b do not exist.
+
+```{r}
+#| label: fig-plots
+#| fig-cap: "Trends"
+#| fig-subcap:
+#|   - "Men"
+#|   - "Women"
+plot(x)
+```
+
+```{r}
+#| label: fig-one
+#| fig-cap: "One"
+plot(y)
+```
+"#;
+    let map = map_of(&[("paper.qmd", paper)]);
+    let broken: Vec<&str> = map
+        .references
+        .iter()
+        .map(|reference| reference.label.as_str())
+        .collect();
+    assert_eq!(broken, ["fig-one-1", "fig-plots-b"]);
+    let plots = exhibit(&map, "fig-plots");
+    assert_eq!(plots.discussed_in.as_deref(), Some("s1"));
+}

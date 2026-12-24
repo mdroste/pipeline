@@ -95,6 +95,9 @@ only as copies.
   commits a fetch or pull brought in. `workbench/project/events.rs` sends each
   one through `orchestration/project_events.rs`. Sending never waits and reads
   nothing back. With no coordinator, or a full queue, the notice is dropped.
+  For a project an automation follows for files, the coordinator also asks
+  Workspace for that folder check every 30 seconds. It skips a project that is
+  busy, reads no online-only file, and saves nothing when nothing changed.
 - Keep recipes, harness modules, workflows, and task chains separate.
 - Avoid `utils.rs` files, service locators, and shared runners with many flags.
 
@@ -179,13 +182,14 @@ Each module's header comment has the details.
 | `workbench/claude/` | Claude Code conversations, WSL2 transport, and the MCP bridge |
 | `workbench/second.rs` | A conversation's second model: one read-only turn by another connection |
 | `workbench/capabilities.rs`, `conversation_tools.rs`, `web.rs` | Conversation access, receipts, and web transport error mapping |
+| `workbench/host_requests.rs`, `conversation_tools/file_changes.rs` | Requests Pipeline raises itself while a turn waits, and the file changes it asks about |
 | `workbench/shell.rs`, `shell/`, `shell_policy.rs` | Native API commands and proxy; separate stateless sandbox policy for Claude Code |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
 | `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
 | `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
 | `workbench/project/overview.rs` | Local layout preference per project. The project home snapshot includes the choice. Saving it leaves research records and document settings unchanged. |
-| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
+| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, with `flat.rs` for its includes and macros and `floats.rs` for its tables and figures, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
@@ -313,8 +317,9 @@ The run saves `document_preparation.json`, `review_plan.json`, and
 `reviewer_registry.json` under `context/`, alongside the compatibility
 `orientation.json`. The registry snapshot records its revision, supplied
 cards, expansion results, and selected module definitions. Reruns copy these
-artifacts when reusing a plan. A changed catalog revision rebuilds the plan
-before materializing current modules. New document bundles contain captured structure;
+artifacts when reusing a plan. A plan is reused while the planning template,
+schema and reviewer descriptions behind it are unchanged; `run_contract.rs`
+holds those keys. A reviewer whose instructions changed runs again on its own. New document bundles contain captured structure;
 model-authored annotations stay in the overview. Legacy enriched bundles remain
 readable. Review preparation and registries do not share mutable state with
 Conversations.
@@ -349,7 +354,8 @@ these `bookkeeping`: the designer shows them, and the run page leaves them out
 unless one fails. The paragraphs they share come from
 `pipeline/analyzers/prose/passages.rs`. A saved choice names a version or holds
 the author's own wording, and `DocumentEdit::chosen` turns it into the text that
-the LaTeX and the exports use. The three workflows before it still run for
+the LaTeX and the exports use. Wording not yet used is saved as a `draft`, which
+only its card reads. The three workflows before it still run for
 copies. The first two have editors, and `editorial/v2/` and
 `editorial/context.rs` accept their answers. Raw records stay in
 `StepOutput.raw_text`, so opening an older run derives the same list. The
@@ -399,6 +405,13 @@ stream-json. Before each turn, `agent_runtime/claude.rs` requires a
 first-party subscription sign-in. It strips inherited `ANTHROPIC_*` and
 `CLAUDE_*` variables and never falls back to an API key. Pipeline supplies up
 to 128 KiB of recent history from its own transcript store.
+
+**Queued messages.** `workbench/runtime/queued.rs` sends a message written while
+a response runs. When the response completes, the host claims the message's queue
+row and submits it by the message box's route, with no page involved. Which
+messages go out by themselves is kept in memory, so a relaunch sends nothing. A
+response that fails or stops holds them. Automations keep their own stricter
+checks (`workbench/tasks.rs`).
 
 **Messages added to a running turn.** `workbench/runtime/steering.rs` adds a
 queued message to the turn a conversation is running. It starts no turn and
@@ -459,9 +472,11 @@ fingerprint. The renderer chains the second turn of a message sent to both.
 
 **Conversation tools.** All providers resolve the same file, web, and command
 capabilities. Interactive Edit turns use `project/conversation_copy.rs` to
-prepare or reuse a task copy in the existing conversation. Direct edits retain
-the project acceptance journal. Automation scopes and manually prepared copies
-remain fixed. Shell writes require a task copy. Copy identity participates in
+prepare, refresh or reuse a task copy in the existing conversation, whoever
+sends the turn. Its `live_copy` alone decides whether a conversation has one.
+Automation scopes hold the project folder, never a copy's address. Direct edits
+retain the project acceptance journal, and manually prepared copies remain
+fixed. Shell writes require a task copy. Copy identity participates in
 the harness fingerprint so a replacement copy gets a successor native thread
 with app-owned history. Codex thread-local configuration travels on
 start and resume. Claude receives sandbox settings and an allowlisted native
@@ -601,6 +616,17 @@ reads the app-owned record built in `workbench/codex/requests.rs`, not App Serve
 params. Each conversation's requests wait on their own, so approvals in several
 conversations can be open at once.
 
+Pipeline raises requests of its own, for a Claude Code command and for a write
+by one of its file tools, and keeps them in `workbench/host_requests.rs`. They
+use the same card and answer command. A request lives as long as the call that
+waits for it, so the end of the turn, or a provider that gives up on the call,
+withdraws it. A file change is asked about only under Ask before changes, when
+it would write to the project itself in a turn someone can answer
+(`conversation_tools/file_changes.rs`). It is checked before it is shown and
+again as it is written, and no lock or store worker is held in between. App
+Server is told while a ChatGPT turn waits, because its `exec` tool otherwise
+returns to the model.
+
 **Harness.** Each turn saves a snapshot of the resolved harness. A changed
 fingerprint starts a new native binding. Bump `TOOL_CATALOG_VERSION` in
 `workbench/research.rs` when you change a dynamic tool. Tools record a running
@@ -726,6 +752,7 @@ The coordinator journals that result before developing the proposals.
   settings.json, keyfile   device settings; encrypted API keys
   storage.json             research folder choice
   updates.json             update-check state
+  waiting-reviews/         queued reviews, one list per open Pipeline
   providers/dashboard-*.enc  calendar and repository connections
   providers/chatgpt/       shared ChatGPT account
   providers/workflows/     review Codex home and receipts
@@ -788,8 +815,10 @@ extracted copy. Before installing the copy, restore reserves the destination
 for writing and checks again that it is empty. Native bindings are retired,
 and imported tools never run. The
 manifest can list references the researcher chose to leave out because their
-files were lost; restore clears those and reports them. Limits are 2 GiB, 20,000
-entries, and 512 MiB per entry.
+files were lost; restore clears those and reports them. Entry names must work on
+every system. A file whose name does not is left out of a saved folder and
+reported, a finished edit's copy is left out whole, and an unfinished one stops
+export. Limits are 2 GiB, 20,000 entries, and 512 MiB per entry.
 
 **`.pwex` project package** is a zip, format version 1, with `manifest.json`,
 `README.md`, `objects/<kind>/<id>.json`, and `blobs/`. It imports into a

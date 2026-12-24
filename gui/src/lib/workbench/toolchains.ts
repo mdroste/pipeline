@@ -77,7 +77,7 @@ export const ADAPTER_HELP: Record<ExecutionAdapter, string> = {
   command:
     "Runs any program with the arguments you list. Pipeline checks only the expected outputs.",
   latex:
-    "Compiles a LaTeX document with latexmk, pdflatex, xelatex, lualatex or tectonic. Shell escape stays off. List the PDF among expected outputs.",
+    "Compiles a LaTeX document with latexmk, pdflatex, xelatex, lualatex or tectonic. Full shell escape stays off. List the PDF among expected outputs.",
   stata:
     "Runs a do-file with your installed Stata in batch mode (-b on macOS and Linux, /e on Windows). List the log, such as main.log, among expected outputs; a log containing an error code such as r(198) fails the check. To use a shell alias instead, enter /bin/zsh -lic followed by the alias command as a custom launcher.",
   r: "Runs an R script with Rscript. Add --vanilla to ignore personal startup files; leave it out when the project uses renv, which starts through .Rprofile. Pipeline records the R version and the hash of renv.lock.",
@@ -107,7 +107,13 @@ export function adapterTemplate(
     case "command":
       return { argv: ["/usr/bin/true"], outputs: [] };
     case "latex":
-      return { argv: ["latexmk", "-pdf", "main.tex"], outputs: ["main.pdf"] };
+      // TeX Live's own short list of converters, which EPS figures need.
+      return {
+        argv: windows
+          ? ["latexmk", "-pdf", "main.tex"]
+          : ["latexmk", "-pdf", "-shell-restricted", "main.tex"],
+        outputs: ["main.pdf"],
+      };
     case "stata":
       return {
         argv: windows

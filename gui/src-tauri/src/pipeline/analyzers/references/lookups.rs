@@ -5,7 +5,7 @@
 //! the word after it (a line break in the PDF can cut a DOI), then a search
 //! by the entry's details, before it is reported as not found.
 
-use super::{crossref, LocalChecks, Reference};
+use super::{crossref, Limitation, LocalChecks, Reference};
 use serde_json::{json, Value};
 
 const DEFAULT_MAX_REFERENCES: usize = 150;
@@ -455,21 +455,31 @@ pub(super) fn record_lookup_gaps(
             ));
             return;
         }
-        checks.lookup_limitations.push(format!(
-            "{} of {total} references were not checked against Crossref, because lookups failed: {}",
-            failed.len() + stopped,
-            first.reason
+        checks.lookup_limitations.push(Limitation::new(
+            "failed-lookups",
+            "Some references were not checked because Crossref lookups failed",
+            format!(
+                "{} of {total} references were not checked against Crossref, because lookups failed: {}",
+                failed.len() + stopped,
+                first.reason
+            ),
         ));
     }
     if kept_back > 0 {
-        checks.lookup_limitations.push(format!(
-            "{kept_back} of {total} references were not sent to Crossref, because their text does not read like a bibliography entry: no DOI or arXiv ID, and no author names and year at the start. Check them by hand."
+        checks.lookup_limitations.push(Limitation::new(
+            "unclear-entries",
+            "Some references do not read like bibliography entries",
+            format!("{kept_back} of {total} references were not sent to Crossref, because their text does not read like a bibliography entry: no DOI or arXiv ID, and no author names and year at the start. Check them by hand."),
         ));
     }
     if over_limit > 0 {
-        checks.lookup_limitations.push(format!(
-            "Only the first {} of {total} references were checked against Crossref. The other {over_limit} were not.",
-            options.max_references
+        checks.lookup_limitations.push(Limitation::new(
+            "over-limit",
+            "Only the first references were checked against Crossref",
+            format!(
+                "Only the first {} of {total} references were checked against Crossref. The other {over_limit} were not.",
+                options.max_references
+            ),
         ));
     }
     let unchecked = references
@@ -477,8 +487,10 @@ pub(super) fn record_lookup_gaps(
         .filter(|reference| reference.notices_unchecked)
         .count();
     if unchecked > 0 {
-        checks.lookup_limitations.push(format!(
-            "The retraction check failed for {unchecked} references, so a retraction or correction of these works would not appear in this report."
+        checks.lookup_limitations.push(Limitation::new(
+            "failed-retraction-checks",
+            "Some references were not checked for retractions",
+            format!("The retraction check failed for {unchecked} references, so a retraction or correction of these works would not appear in this report."),
         ));
     }
 }

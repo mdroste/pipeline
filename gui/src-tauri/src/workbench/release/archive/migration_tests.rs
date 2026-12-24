@@ -324,10 +324,15 @@ fn archive_rejects_newer_and_mismatched_schema_declarations() {
         let source = tempfile::tempdir().unwrap();
         let path = legacy_archive(source.path(), declared, false);
         if declared > CURRENT_SCHEMA_VERSION {
-            assert!(inspect_archive(ExportArchiveRequest {
-                path: path.to_string_lossy().into()
+            let error = inspect_archive(ExportArchiveRequest {
+                path: path.to_string_lossy().into(),
             })
-            .is_err());
+            .unwrap_err();
+            assert!(
+                error.message.contains("Update Pipeline"),
+                "{}",
+                error.message
+            );
         }
         let target = tempfile::tempdir().unwrap();
         let store = Store::open_at(target.path()).unwrap();

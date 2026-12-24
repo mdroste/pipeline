@@ -124,12 +124,34 @@ export function highlightedSource(
   }
 }
 
+/** The files whose labels and citation keys the editor suggests, at most
+ * `limit`: every bibliography, then the open file's own folder, then the rest.
+ * A project can hold hundreds of generated tables that sort before them. */
+export function completionFiles<T extends { path: string }>(
+  files: T[],
+  open: string,
+  limit = 40,
+): T[] {
+  const folder = open.slice(0, open.lastIndexOf("/") + 1);
+  const rank = (path: string) =>
+    /\.bib$/i.test(path) ? 0 : path.startsWith(folder) ? 1 : 2;
+  return files
+    .filter((file) => /\.(bib|tex)$/i.test(file.path))
+    .sort((a, b) => rank(a.path) - rank(b.path))
+    .slice(0, limit);
+}
+
+/** A citation or reference being typed, up to the cursor: any `cite` command
+ * of natbib and biblatex, and any `ref` command, with their options. */
+export const REFERENCE_BEING_TYPED =
+  /\\(?:[a-zA-Z]*cite[a-zA-Z]*|(?:page|auto|name|eq|[cCvV]|[cC]page)?ref)\*?(?:\[[^\]]*\]){0,2}\{[^}]*$/;
+
 export function texCompletions(
   texts: string[],
 ): Array<{ label: string; type: string }> {
   const values = new Map<string, string>();
   for (const text of texts) {
-    for (const match of text.matchAll(/\\label\{([^}]+)\}/g))
+    for (const match of text.matchAll(/\\label(?:\[[^\]]*\])?\{([^}]+)\}/g))
       values.set(match[1], "constant");
     for (const match of text.matchAll(/@\w+\s*\{\s*([^,\s]+)\s*,/g))
       values.set(match[1], "keyword");

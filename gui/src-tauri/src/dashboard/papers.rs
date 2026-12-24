@@ -27,9 +27,9 @@ async fn arxiv_paced(url: reqwest::Url) -> Result<String, String> {
 pub async fn dashboard_papers(query: String) -> Result<Papers, String> {
     let url = arxiv::search_url(&query, 25)
         .ok_or("Choose search terms for this section in Customize.")?;
-    let since = (Utc::now() - Duration::days(DAYS))
-        .format("%Y-%m-%d")
-        .to_string();
+    let day = |at: chrono::DateTime<Utc>| at.format("%Y-%m-%d").to_string();
+    let since = day(Utc::now() - Duration::days(DAYS));
+    let today = day(Utc::now());
     let mut works = Vec::new();
     let mut problems = Vec::new();
     match arxiv_paced(url).await.and_then(|xml| arxiv::entries(&xml)) {
@@ -40,7 +40,8 @@ pub async fn dashboard_papers(query: String) -> Result<Papers, String> {
     if let Some(id) = connections::first_of("OpenAlex")? {
         let searched = async {
             let grant = connections::authorized(&id).await?;
-            let url = openalex::search_url(&query, &since).ok_or("Invalid search terms.")?;
+            let url =
+                openalex::search_url(&query, &since, &today).ok_or("Invalid search terms.")?;
             providers::get(&grant, url).await
         }
         .await;
@@ -53,14 +54,16 @@ pub async fn dashboard_papers(query: String) -> Result<Papers, String> {
         }
     }
     Ok(Papers {
-        works: merge(works),
+        works: merge(works, &today),
         attribution: from_arxiv.then_some(arxiv::ATTRIBUTION),
         problems,
     })
 }
 
-/// Newest first, one row per paper even when both indexes list it.
-fn merge(mut works: Vec<Work>) -> Vec<Work> {
+/// Newest first, one row per paper even when both indexes list it. An issue
+/// dated ahead isn't out yet and would push today's papers out of sight.
+fn merge(mut works: Vec<Work>, today: &str) -> Vec<Work> {
+    works.retain(|w| w.date.as_str() <= today);
     works.sort_by(|a, b| b.date.cmp(&a.date));
     let mut seen = std::collections::HashSet::new();
     works.retain(|w| seen.insert(w.title.to_lowercase()));
@@ -88,11 +91,15 @@ mod tests {
 
     #[test]
     fn merged_lists_are_newest_first_without_repeats() {
-        let merged = merge(vec![
-            work("Borders", "2026-12-01", "arXiv"),
-            work("Wages", "2026-12-05", "OpenAlex"),
-            work("borders", "2026-12-02", "OpenAlex"),
-        ]);
+        let merged = merge(
+            vec![
+                work("Borders", "2026-12-01", "arXiv"),
+                work("Wages", "2026-12-05", "OpenAlex"),
+                work("borders", "2026-12-02", "OpenAlex"),
+                work("Cocoa", "2027-01-18", "OpenAlex"),
+            ],
+            "2026-12-05",
+        );
         assert_eq!(
             merged
                 .iter()

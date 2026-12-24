@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { EditorState, type Extension } from "@codemirror/state";
 import { languages } from "@codemirror/language-data";
 import { expect, it } from "vitest";
 import type { FileTable } from "../../lib/fileWorkspaceClient";
@@ -152,4 +152,90 @@ it("keeps row identity and excludes missing codes and clipped cells from numeric
   expect(
     explore(table, { ...query, filter: "above", text: "3" }).indices,
   ).toEqual([0]);
+});
+
+const at = (doc: string, text: string, extensions: Extension[] = []) =>
+  EditorState.create({
+    doc,
+    selection: { anchor: doc.indexOf(text) },
+    extensions,
+  });
+it("runs a whole Stata command from any of its lines", () => {
+  const doc =
+    "clear\nreg y x /// controls\n  , vce(cluster firm)\nsum x // see /// below\nuse /*\n*/ a.dta\ndi 1";
+  const command = {
+    path: "a.do",
+    line: 2,
+    code: "reg y x /// controls\n  , vce(cluster firm)",
+  };
+  expect(blockAt(at(doc, "reg"), "a.do", "line")).toEqual(command);
+  expect(blockAt(at(doc, "vce"), "a.do", "line")).toEqual(command);
+  expect(blockAt(at(doc, "sum"), "a.do", "line")).toMatchObject({
+    line: 4,
+    code: "sum x // see /// below",
+  });
+  expect(blockAt(at(doc, "a.dta"), "a.do", "line")).toMatchObject({
+    line: 5,
+    code: "use /*\n*/ a.dta",
+  });
+  expect(blockAt(at(doc, "di 1"), "a.do", "line").code).toBe("di 1");
+  const path = 'save "C:/x///y.dta"\ndi 1';
+  expect(blockAt(at(path, "save"), "a.do", "line").code).toBe(
+    'save "C:/x///y.dta"',
+  );
+});
+it("ends a Stata command at its semicolon and keeps the delimiter", () => {
+  const doc =
+    "#delimit ;\nreg y x\n  , robust;\n\n* %%\nsum x;\nlist;\n#delimit cr\ndi 1";
+  expect(blockAt(at(doc, "robust"), "a.do", "line")).toEqual({
+    path: "a.do",
+    line: 1,
+    code: "#delimit ;\nreg y x\n  , robust;",
+  });
+  const from = doc.indexOf("sum x");
+  const selected = EditorState.create({
+    doc,
+    selection: { anchor: from, head: from + 5 },
+  });
+  expect(blockAt(selected, "a.do", "line").code).toBe("#delimit ;\nsum x\n;");
+  expect(blockAt(at(doc, "list"), "a.do", "cell")).toEqual({
+    path: "a.do",
+    line: 5,
+    code: "#delimit ;\nsum x;\nlist;\n#delimit cr\ndi 1",
+  });
+  expect(blockAt(at(doc, "di 1"), "a.do", "line")).toMatchObject({
+    line: 9,
+    code: "di 1",
+  });
+  expect(blockAt(at(doc, "di 1"), "a.do", "all")).toMatchObject({
+    line: 1,
+    code: doc,
+  });
+});
+it("runs a whole Python statement and keeps a selection's indentation", async () => {
+  const python = await languages.find((l) => l.name === "Python")!.load();
+  const doc =
+    "@cached\ndef f(x):\n    # note\n    y = g(\n        x,\n    )\n    return y\n\nif a:\n    b = 1\nelse:\n    b = 2\n";
+  const run = (text: string) =>
+    blockAt(at(doc, text, [python]), "a.py", "line");
+  expect(run("x,\n")).toEqual({
+    path: "a.py",
+    line: 4,
+    code: "    y = g(\n        x,\n    )",
+  });
+  expect(run("# note")).toMatchObject({ line: 3, code: "    # note" });
+  expect(run("return")).toMatchObject({ line: 7, code: "    return y" });
+  expect(run("def f")).toMatchObject({ line: 1 });
+  expect(run("def f").code).toMatch(/^@cached\n[^]*return y$/);
+  expect(run("else").code).toBe("if a:\n    b = 1\nelse:\n    b = 2");
+  expect(run("\n\nif").code).toBe("    return y");
+  const from = doc.indexOf("y = g(");
+  const selected = EditorState.create({
+    doc,
+    selection: { anchor: from, head: doc.indexOf("return y") + 8 },
+  });
+  expect(blockAt(selected, "a.py", "line")).toMatchObject({
+    line: 4,
+    code: "    y = g(\n        x,\n    )\n    return y",
+  });
 });

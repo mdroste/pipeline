@@ -112,7 +112,17 @@ pub(crate) async fn call(
     let session = session.to_owned();
     let allow_writes = access.shell_write;
     let (cwd, writable, readable, _write_lease) = super::runtime::run_store(move |store| {
-        let cwd = store.runtime_root(&session)?;
+        let (cwd, owner) = store.runtime_file_scope(&session)?;
+        // Commands write only in a copy, never in the project folder itself,
+        // even if the copy ended after this call was admitted.
+        let allow_writes = allow_writes
+            && !matches!(
+                owner,
+                super::store::RuntimeFileOwner::Project {
+                    checkpoint_id: None,
+                    ..
+                }
+            );
         let snapshot = store.session_snapshot(&session)?;
         let folder = snapshot.working_folder();
         let (writable, lease) = match folder.filter(|_| allow_writes) {

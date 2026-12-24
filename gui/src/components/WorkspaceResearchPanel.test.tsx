@@ -122,7 +122,7 @@ it("shows a read-only harness summary and hands editing to the harness editor", 
     />,
   );
   expect(await screen.findByTestId("harness-summary")).toHaveTextContent(
-    "Adds paper context and notes, claims & evidence.",
+    "Adds paper context and notes & sources.",
   );
   expect(screen.getByTestId("system-prompt-note")).toHaveTextContent(
     "Keeps Codex’s built-in base prompt and adds Pipeline’s instructions and this profile’s instructions.",

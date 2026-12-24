@@ -3,7 +3,8 @@
 //! A referenced file can be gone for good: a sync client dropped it, or it was
 //! deleted by hand. Restore refuses a reference with no file in the archive, so
 //! export stops and names what's affected. The researcher can then choose to
-//! back up without those files, and the manifest lists their references.
+//! back up without those files, and the manifest lists their references. So is
+//! a saved folder none of whose files can travel; see `saved_files`.
 //!
 //! Restore turns each listed reference into an honest gap. Text references are
 //! nullable, so they are cleared and the record says its text is unavailable.
@@ -26,7 +27,7 @@ use serde::Serialize;
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-const PORTABLE_ROOT: &str = "workspace://blobs";
+pub(super) const PORTABLE_ROOT: &str = "workspace://blobs";
 /// The columns whose file a restored store would need.
 pub(super) const FILE_COLUMNS: [(&str, &str); 4] = [
     ("task_delivery_files", "storage_reference"),
@@ -64,12 +65,11 @@ fn with_folders(references: impl Iterator<Item = String>) -> HashSet<String> {
     known
 }
 
-pub(super) fn archived_references(
+pub(super) fn archived_references<'a>(
     blob_root: &Path,
-    files: &[PathBuf],
+    files: impl Iterator<Item = &'a PathBuf>,
 ) -> WorkbenchResult<HashSet<String>> {
     let names = files
-        .iter()
         .map(|path| {
             let relative = path
                 .strip_prefix(blob_root)
@@ -83,7 +83,7 @@ pub(super) fn archived_references(
     Ok(with_folders(names.into_iter()))
 }
 
-fn stored_references(
+pub(super) fn stored_references(
     connection: &Connection,
     table: &str,
     column: &str,
@@ -108,7 +108,11 @@ fn quoted(kind: &str, title: &str) -> String {
 
 /// What a researcher would call this record. Titles come first, because a hash
 /// or a path into private storage means nothing to them.
-fn describe(connection: &Connection, table: &str, rowid: i64) -> WorkbenchResult<String> {
+pub(super) fn describe(
+    connection: &Connection,
+    table: &str,
+    rowid: i64,
+) -> WorkbenchResult<String> {
     let text = |sql: &str| -> WorkbenchResult<Option<String>> {
         connection
             .query_row(sql, [rowid], |row| row.get::<_, Option<String>>(0))
@@ -182,7 +186,7 @@ pub(super) fn missing_files(
 /// The records a backup can't cover right now, for the researcher to review.
 pub fn missing_backup_files(store: &Store) -> WorkbenchResult<Vec<MissingBackupFile>> {
     let blob_root = store.root_path().join("blobs");
-    let archived = archived_references(&blob_root, &collect_files(&blob_root)?)?;
+    let archived = archived_references(&blob_root, collect_files(&blob_root)?.iter())?;
     missing_files(&store.connection()?, &archived)
 }
 

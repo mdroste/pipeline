@@ -90,6 +90,12 @@ export interface Followup {
   state: string;
   fingerprint: string;
   result: unknown;
+  /** Goes out by itself when the response it waits for completes. */
+  automatic?: boolean;
+  /** Its response stopped or failed, so it waits for Send now. */
+  held?: boolean;
+  /** The turn that carries it once sent has this submission ID. */
+  submissionId?: string;
 }
 export interface FollowupContextReview {
   id: string;
@@ -160,6 +166,8 @@ type FollowupAction =
       model: string | null;
       effort: string | null;
       operationId: string;
+      /** Send it by itself when the response running now completes. */
+      whenDone?: boolean;
     }
   | { action: "reviewContext"; id: string; revision: number }
   | { action: "run"; id: string; fingerprint: string }

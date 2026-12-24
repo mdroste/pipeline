@@ -6,6 +6,7 @@
 //!
 //! `live` reads the same layouts by seeking, for a file in the project folder:
 //! the header and one page of rows, with no pass over the data.
+mod dates;
 pub(super) mod live;
 
 use super::profile::{cell_text, Profile, Window, MAX_COLUMNS, PREVIEW_COLUMNS};

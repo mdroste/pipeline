@@ -3,11 +3,10 @@ import WorkspaceStorageRetention from "./WorkspaceStorageRetention";
 import WorkspaceExchangeConflicts from "./WorkspaceExchangeConflicts";
 import { useCallback, useEffect, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { useDropboxSync } from "../hooks/useDropboxSync";
 import { appEvents } from "../lib/appEvents";
 import { router } from "../lib/router";
 import { studioClient } from "../lib/studioClient";
-import { researchClient } from "../lib/workbench/researchClient";
-import { executionClient } from "../lib/workbench/executionClient";
 import { recipeClient } from "../lib/workbench/recipeClient";
 import { releaseClient } from "../lib/workbench/releaseClient";
 import { projectClient, type ProjectHome } from "../lib/projectClient";
@@ -90,6 +89,7 @@ export default function WorkspaceExchangePanel({
   onAction,
   onError,
 }: Props) {
+  const syncs = !!useDropboxSync().status?.config?.enabled;
   const [kinds, setKinds] = useState<string[]>(DEFAULT_KINDS);
   const [includeNotes, setIncludeNotes] = useState(true);
   const [includeSources, setIncludeSources] = useState(true);
@@ -177,24 +177,14 @@ export default function WorkspaceExchangePanel({
     };
   }, [workspaceId, sessionId, onError]);
 
-  const selection = async (): Promise<ExchangeSelection> => {
-    const papers = allPapers
-      ? await researchClient.listPapers(workspaceId)
-      : [];
-    const executions = allExecutions
-      ? await executionClient.listExecutions(workspaceId)
-      : [];
-    return {
-      includeNotes,
-      recordKinds: kinds,
-      paperIds: papers.map((p) => p.paper.id),
-      executionIds: executions
-        .filter((e) => e.outcome === "completed")
-        .map((e) => e.id),
-      includeSources,
-      includeLedger,
-      includeCompiledPdfs: includePdfs,
-    };
+  const selection: ExchangeSelection = {
+    includeNotes,
+    recordKinds: kinds,
+    allPapers,
+    allCompletedRuns: allExecutions,
+    includeSources,
+    includeLedger,
+    includeCompiledPdfs: includePdfs,
   };
   const toggle = (
     list: string[],
@@ -279,7 +269,7 @@ export default function WorkspaceExchangePanel({
                 setPreview(
                   await releaseClient.previewProjectExchange(
                     workspaceId,
-                    await selection(),
+                    selection,
                   ),
                 ),
               )
@@ -302,7 +292,7 @@ export default function WorkspaceExchangePanel({
                 const report = await releaseClient.exportProjectExchange(
                   workspaceId,
                   path,
-                  await selection(),
+                  selection,
                 );
                 setNotice(
                   `Exported ${report.objectCount} records and ${report.blobCount} files (${mib(report.bytes)}) to ${displayPath(report.path)}.`,
@@ -418,6 +408,12 @@ export default function WorkspaceExchangePanel({
                   update that copy, import from there.
                 </p>
               )
+            )}
+            {syncs && targetKind === "newWorkspace" && (
+              <p>
+                Import this package as a new project on one computer only.
+                Dropbox sync brings the project to your others.
+              </p>
             )}
             <div className="flex flex-wrap items-center gap-2">
               <Select

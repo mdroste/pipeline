@@ -65,11 +65,18 @@ export interface ReviewHandoff {
   contentHash: string;
   mediaKind: string;
   stagedPath: string;
-  inputInterpretation: "document" | "source_tree";
+  inputInterpretation: "document" | "latex_project" | "source_tree";
   metadata: Record<string, unknown>;
   externalReference: string | null;
   createdAt: string;
   linkedAt: string | null;
+}
+
+/** What a finished backup doesn't hold, for one reason. */
+export interface LeftOutOfBackup {
+  reason: string;
+  /** Each item by name. Empty when the reason says it all. */
+  items: string[];
 }
 
 export interface ResearchArchiveReport {
@@ -80,8 +87,10 @@ export interface ResearchArchiveReport {
   bytes: number;
   nativeBindingsRetired: number;
   portabilityNote: string;
-  /** Records whose files the backup left out, by the names researchers use. */
+  /** Records whose files were already gone, by the names researchers use. */
   omittedFiles: string[];
+  /** Everything else an export left out. */
+  leftOut: LeftOutOfBackup[];
 }
 
 export interface MissingBackupFile {
@@ -92,8 +101,8 @@ export interface MissingBackupFile {
 export interface ExchangeSelection {
   includeNotes: boolean;
   recordKinds: string[];
-  paperIds: string[];
-  executionIds: string[];
+  allPapers: boolean;
+  allCompletedRuns: boolean;
   includeSources: boolean;
   includeLedger: boolean;
   includeCompiledPdfs: boolean;

@@ -127,8 +127,15 @@ async fn a_failed_sequential_step_reports_later_waves_as_skipped() {
     )
     .await;
 
-    assert_eq!(result.failed_steps.len(), 1);
-    assert_eq!(result.failed_steps[0].step_id, "package");
+    let failed: Vec<_> = result.failed_steps.iter().map(|f| &f.step_id).collect();
+    let planned: Vec<_> = workflow.steps.iter().map(|step| &step.id).collect();
+    assert_eq!(
+        failed, planned,
+        "the report names every step without a result"
+    );
+    assert!(result.failed_steps[1..]
+        .iter()
+        .all(|failure| failure.error == "Not started, because package failed."));
     // Every wave after the failed one, under the plan's own ids.
     assert_eq!(
         skipped_stages(&events),

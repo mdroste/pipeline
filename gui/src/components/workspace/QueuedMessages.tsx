@@ -26,15 +26,41 @@ export function queuedStateLabel(state: string): string {
   }
 }
 
+/** Why the last attempt to send a message was refused, if it was. */
+function refusal(row: Followup): string | null {
+  const attempt = (
+    row.result as {
+      lastAttempt?: { notSent?: boolean; error?: { message?: unknown } };
+    } | null
+  )?.lastAttempt;
+  const message = attempt?.notSent ? attempt.error?.message : null;
+  return typeof message === "string"
+    ? message.replace(/^task_busy: /, "")
+    : null;
+}
+
+/** What a waiting message waits for. */
+function status(row: Followup, name: string, busy: boolean, working: boolean) {
+  if (
+    row.state === "attention" ||
+    // The host is still at work on one it sends by itself.
+    (row.state === "dispatching" && !busy && !working && !row.automatic)
+  )
+    return "Not confirmed. Check the conversation before sending it again.";
+  if (row.state !== "queued") return "Sending…";
+  if (busy && row.automatic) return `Queued, sends when ${name} finishes`;
+  const refused = refusal(row);
+  if (refused) return `Queued. Not sent: ${refused}`;
+  return row.held ? "Queued. Not sent because the response stopped." : "Queued";
+}
+
 export default function QueuedMessages({
   rows,
   added,
   name,
   busy,
-  held,
   working,
   sendable,
-  automatic,
   onEdit,
   onCancel,
   onSendNow,
@@ -46,12 +72,9 @@ export default function QueuedMessages({
   /** Who answers next, as the transcript names it. */
   name: string;
   busy: boolean;
-  /** The response stopped or failed, so a queued message waits. */
-  held: boolean;
   working: boolean;
   /** Whether Send now is possible: nothing is running, or it can join. */
   sendable: boolean;
-  automatic: (row: Followup) => boolean;
   onEdit: (row: Followup) => void;
   onCancel: (row: Followup) => void;
   onSendNow: (row: Followup) => void;
@@ -70,19 +93,11 @@ export default function QueuedMessages({
       ))}
       {rows.map((row) => {
         const queued = row.state === "queued";
-        const status = !queued
-          ? row.state === "attention"
-            ? "Not confirmed. Check the conversation before sending it again."
-            : "Sending…"
-          : busy && automatic(row)
-            ? `Queued, sends when ${name} finishes`
-            : held && automatic(row)
-              ? "Queued. Not sent because the response stopped."
-              : "Queued";
+        const label = status(row, name, busy, working);
         return (
           <li key={row.id} className="workspace-queued-row">
             <p className="workspace-queued-text">{row.request.text}</p>
-            <span className="workspace-queued-status">{status}</span>
+            <span className="workspace-queued-status">{label}</span>
             {queued && (
               <span className="workspace-queued-actions">
                 {sendable && (
@@ -113,7 +128,7 @@ export default function QueuedMessages({
                 </Button>
               </span>
             )}
-            {row.state === "attention" && (
+            {label.startsWith("Not confirmed") && (
               <Button
                 size="sm"
                 variant="quiet"

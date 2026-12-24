@@ -60,6 +60,11 @@ fn listed(text: &str, doi: Option<&str>) -> Reference {
     }
 }
 
+/// The finding about `CITED`, which has no key or DOI.
+fn cited_id(status: &str) -> String {
+    format!("reference-{}-{status}", identity(&listed(CITED, None)))
+}
+
 fn options(max_references: usize) -> Options {
     Options {
         network: true,
@@ -106,7 +111,7 @@ async fn a_confirmed_match_reports_its_retraction() {
     .await
     .unwrap();
     assert_eq!(output["references"][0]["status"], "retracted");
-    assert!(finding_ids(&output).contains(&"reference-1-retracted".to_string()));
+    assert!(finding_ids(&output).contains(&cited_id("retracted")));
     assert_eq!(output["references"][0]["notices"][0]["type"], "retraction");
 }
 
@@ -146,7 +151,7 @@ async fn a_confirmed_match_reports_a_partial_retraction_however_crossref_names_i
             output["references"][0]["status"], "partially_retracted",
             "{kind}"
         );
-        let finding = finding_with_id(&output, "reference-1-partially_retracted");
+        let finding = finding_with_id(&output, &cited_id("partially_retracted"));
         assert_eq!(finding["severity"], "medium");
         assert!(finding["problem"]
             .as_str()
@@ -260,7 +265,7 @@ async fn a_retraction_on_a_partly_matching_record_keeps_the_reference_ambiguous(
     .unwrap();
     assert_eq!(output["references"][0]["status"], "ambiguous");
     let ids = finding_ids(&output);
-    assert_eq!(ids, vec!["reference-1-ambiguous".to_string()]);
+    assert_eq!(ids, vec![cited_id("ambiguous")]);
     let text = whole_report(&output);
     assert!(text.contains("could not be confirmed"), "{text}");
     assert!(!text.contains("has been retracted"), "{text}");
@@ -466,7 +471,7 @@ fn assert_local_results_and_the_outage_are_reported(output: &Value, retractions:
             .unwrap(),
         "These keys are cited but missing from the bibliography files: missing."
     );
-    finding_with_id(output, "references-duplicate-1-3");
+    finding_with_id(output, "references-duplicate-key-a-key-c");
     finding_with_id(output, "references-malformed-dois");
     assert!(crate::findings::parse_value(output, "refs", "References").is_some());
 }
@@ -538,7 +543,7 @@ async fn an_outage_part_way_through_reports_every_unchecked_reference() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|item| item["id"] == "references-not-checked-1")
+        .find(|item| item["id"] == "references-not-checked-failed-lookups")
         .unwrap();
     assert!(finding["problem"]
         .as_str()

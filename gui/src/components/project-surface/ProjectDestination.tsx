@@ -186,6 +186,14 @@ export default function ProjectDestination({
     route.destination === "edits"
       ? route.editId
       : undefined;
+  const linkedFolder =
+    route.page === "workspace" && route.projectId === workspaceId
+      ? route.folderId
+      : undefined;
+  useEffect(() => {
+    if (linkedFolder)
+      setFolderId(linkedFolder === workspaceId ? null : linkedFolder);
+  }, [linkedFolder, revision, workspaceId]);
   useEffect(() => {
     if (linkedEdit)
       setCheckpointTarget((previous) => ({

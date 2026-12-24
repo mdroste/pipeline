@@ -25,6 +25,8 @@ export interface Comment {
   id: string;
   anchor: PassageAnchor;
   body: string;
+  /** Made on an earlier PDF of the same document. */
+  earlier?: boolean;
 }
 export interface ReviewDocument {
   workspaceId: string;
@@ -127,6 +129,28 @@ export interface MappedPassage {
   source: EditorFile;
   anchor: SourceAnchor;
   method: "SyncTeX" | "Text match" | "Current source text";
+}
+const letters = (text: string) => text.replace(/[\s\u00ad-]+/gu, "");
+
+/** The passage on the page that has its words now, looking outward from the
+ *  page it was on. Unchanged when no page has them. */
+export async function findOnPages(
+  anchor: PageAnchor,
+  pages: number,
+  read: (page: number) => Promise<string>,
+): Promise<PageAnchor> {
+  const start = Math.min(anchor.page, pages);
+  const quote = letters(anchor.quote);
+  if (quote)
+    for (let away = 0; away < pages; away += 1)
+      for (const page of new Set([start + away, start - away]))
+        if (
+          page >= 1 &&
+          page <= pages &&
+          letters(await read(page)).includes(quote)
+        )
+          return { ...anchor, page };
+  return { ...anchor, page: start };
 }
 export function quoteRanges(content: string, quote: string) {
   const terms = quote.trim().split(/\s+/u);

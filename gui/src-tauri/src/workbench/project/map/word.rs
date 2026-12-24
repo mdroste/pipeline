@@ -26,11 +26,6 @@ use std::sync::OnceLock;
 
 /// Folders a render writes to; a Word file there is output, not a paper.
 const OUTPUT_FOLDERS: &[&str] = &["_book", "_site", "_output", "_manuscript", "_freeze"];
-/// Words in a file name that say the document is not the paper itself.
-const NOT_PAPERS: &[&str] = &[
-    "response", "reply", "rebuttal", "letter", "referee", "review", "slides", "poster", "cv",
-    "budget", "notes", "comments",
-];
 /// What Word shows for a cross-reference whose target is gone, in the
 /// languages most often met.
 const BROKEN: &[&str] = &[
@@ -65,7 +60,7 @@ fn rank(path: &str) -> (u8, usize) {
         .split(|c: char| !c.is_ascii_alphabetic())
         .filter(|word| !word.is_empty())
         .collect();
-    if NOT_PAPERS.iter().any(|word| words.contains(word)) {
+    if super::papers::says_other(path) {
         return (3, 0);
     }
     match quarto::USUAL.iter().position(|usual| words.contains(usual)) {
@@ -698,6 +693,7 @@ pub(super) fn read(
         bibliographies: Vec::new(),
         flat,
         prose,
+        inline_math: Vec::new(),
         spans,
         aux: Default::default(),
         statements: Vec::new(),

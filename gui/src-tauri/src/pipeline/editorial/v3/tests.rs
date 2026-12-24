@@ -198,10 +198,73 @@ fn a_cut_is_added_only_when_no_fact_goes_with_it() {
             "Rosters may be wrong\\footnote{We drop them.} in places.",
             true,
         ),
+        ("Rosters may be wrong.\\sidenote{We drop them.}", true),
+        ("Rosters may be wrong\\footnotemark in places.", true),
         ("The share $s$ may differ.", true),
     ] {
         assert_eq!(facts::holds_a_fact(text), holds, "{text}");
     }
+}
+
+#[test]
+fn a_cut_is_not_added_for_a_sentence_with_a_note_after_it() {
+    let sentence = "Attendance also reflects illness, weather, and transport.";
+    // Whether the marked sentence gets a cut when `after` follows it.
+    let cut = |opening: &str, after: &str| {
+        let source = format!(
+            "{opening}We link attendance records to class rosters. {sentence}{after} The estimates describe public schools.\n"
+        );
+        let parts = run(FIND, &Value::Null, &source, None, &[], None).unwrap();
+        let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
+        let mut mark = found(1, sentence, "also reflects illness", "strong");
+        mark["pattern"] = json!("Empty caveat");
+        let list = run(
+            MARKS,
+            &Value::Null,
+            &source,
+            None,
+            &[
+                upstream("parts", None, parts),
+                upstream("find", Some(&name), json!({"marks": [mark]})),
+            ],
+            None,
+        )
+        .unwrap();
+        let own = json!({"marks": [{"id": "M1", "question": "",
+            "versions": [written("say it", "Pupils miss school when they are ill.")]}]});
+        let screened = run(
+            VERSIONS,
+            &Value::Null,
+            &source,
+            None,
+            &[
+                upstream("marks", None, list),
+                upstream("rewrite", Some("Sentence 1"), own),
+            ],
+            None,
+        )
+        .unwrap();
+        let marked: Marked = serde_json::from_value(screened).unwrap();
+        assert_eq!(marked.marks[0].original, sentence, "{after}");
+        let versions = &marked.marks[0].versions;
+        versions.iter().any(|version| version.kind == "cut")
+    };
+    let (pdf, latex) = ("## 1. Data\n\n", "\\section{Data}\n\n");
+    for (opening, after) in [
+        (pdf, " $ ^{1} $"),
+        (pdf, " $^{[12]}$"),
+        (latex, "\\footnote{See the appendix.}"),
+        (latex, "\n\\footnote[2]{See the appendix.}"),
+    ] {
+        assert!(!cut(opening, after), "{after}");
+    }
+    // Without a note, or with one that starts the page's footnotes below.
+    assert!(cut(pdf, ""));
+    assert!(cut(latex, ""));
+    assert!(cut(
+        pdf,
+        "\n\n$ ^{1} $The cap applied to every public school in the state.\n\n"
+    ));
 }
 
 #[test]

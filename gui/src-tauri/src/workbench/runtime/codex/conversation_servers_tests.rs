@@ -17,6 +17,16 @@ fn recording_server(
     epoch: u64,
     seen: impl Fn(&Value) + Send + 'static,
 ) -> (Arc<AppServerSupervisor>, Requests) {
+    answering_server(epoch, move |request| {
+        seen(request);
+        ("result", json!({}))
+    })
+}
+
+fn answering_server(
+    epoch: u64,
+    answer: impl Fn(&Value) -> (&'static str, Value) + Send + 'static,
+) -> (Arc<AppServerSupervisor>, Requests) {
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _};
     let (client_io, server_io) = tokio::io::duplex(1024 * 1024);
     let (client_reader, client_writer) = tokio::io::split(client_io);
@@ -29,8 +39,8 @@ fn recording_server(
         while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
             let request: Value = serde_json::from_str(&line).unwrap();
             line.clear();
-            seen(&request);
-            let reply = format!("{}\n", json!({"id": request["id"], "result": {}}));
+            let (kind, value) = answer(&request);
+            let reply = format!("{}\n", json!({"id": request["id"], kind: value}));
             kept.lock().unwrap().push(request);
             if server_writer.write_all(reply.as_bytes()).await.is_err() {
                 return;
@@ -200,4 +210,100 @@ async fn a_closed_connection_ends_only_its_own_conversations_turn() {
         "closing-second-turn"
     ));
     finish_local_turn_for("closing-second", 832);
+}
+
+/// How often App Server was told to count and stop counting a wait.
+fn holds(requests: &Requests, thread: &str) -> (usize, usize) {
+    let requests = requests.lock().unwrap();
+    let count = |method: &str| {
+        requests
+            .iter()
+            .filter(|r| r["method"] == method && r["params"]["threadId"] == thread)
+            .count()
+    };
+    (
+        count("thread/increment_elicitation"),
+        count("thread/decrement_elicitation"),
+    )
+}
+
+async fn holds_become(requests: &Requests, thread: &str, expected: (usize, usize)) {
+    for _ in 0..500 {
+        if holds(requests, thread) == expected {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{:?}, not {expected:?}", holds(requests, thread));
+}
+
+#[tokio::test]
+async fn app_server_holds_the_turn_exactly_while_a_file_change_waits() {
+    use crate::workbench::conversation_tools::file_changes::tests::{conversation, finished};
+    use crate::workbench::turn_loop::RecordedEvents;
+    let _gate = exclusive_turn_state().await;
+    let f = conversation("held", "codex", "ask", "direct");
+    let (server, requests) = recording_server(841, |_| {});
+    let events = |supervisor: &Arc<AppServerSupervisor>| {
+        Arc::new(turn_events::CodexTurn {
+            events: RecordedEvents::default(),
+            supervisor: supervisor.clone(),
+        })
+    };
+    for (n, end) in ["accept", "decline", "stop", "ended call", "dropped"]
+        .into_iter()
+        .enumerate()
+    {
+        let call = f.edit_as(events(&server), end, &format!("Version {n}\n"));
+        let (id, _) = f.asked(1).await.remove(0);
+        holds_become(&requests, &f.thread, (n + 1, n)).await;
+        match end {
+            "stop" => crate::workbench::host_requests::withdraw_turn(&f.thread, "turn"),
+            "ended call" => {
+                let ended = json!({"threadId":f.thread,"turnId":"turn","item":{
+                    "type":"dynamicToolCall","id":end,"tool":"project_edit","status":"failed"}});
+                let event = crate::agent_runtime::codex::wire::normalize_notification(
+                    f.epoch,
+                    "item/completed".into(),
+                    ended,
+                )
+                .unwrap();
+                turn_events::observe_ended_call(&event);
+            }
+            "dropped" => call.abort(),
+            answer => assert!(f.answer(&id, answer)),
+        }
+        if end != "dropped" {
+            assert_eq!(finished(call).await.0, end == "accept", "{end}");
+        }
+        holds_become(&requests, &f.thread, (n + 1, n + 1)).await;
+        assert!(!f.answer(&id, "accept"), "{end}");
+    }
+    assert_eq!(f.notes(), "Version 0\n");
+
+    // A server without the methods refuses the first, is not sent the second,
+    // and the request still waits for its answer.
+    let (older, refused) = answering_server(842, |_| {
+        (
+            "error",
+            json!({"code": -32601, "message": "unknown method"}),
+        )
+    });
+    let call = f.edit_as(events(&older), "older", "Older\n");
+    let (id, _) = f.asked(1).await.remove(0);
+    holds_become(&refused, &f.thread, (1, 0)).await;
+    assert!(f.answer(&id, "accept"));
+    assert!(finished(call).await.0);
+    assert_eq!(f.notes(), "Older\n");
+    assert_eq!(holds(&refused, &f.thread), (1, 0));
+
+    // A connection lost while it waits takes its count with it.
+    let call = f.edit_as(events(&server), "lost", "Lost\n");
+    let (id, _) = f.asked(1).await.remove(0);
+    server.shutdown().await;
+    stop_connection_tools(f.epoch).await;
+    assert!(!finished(call).await.0);
+    assert!(!f.answer(&id, "accept"));
+    assert_eq!(f.notes(), "Older\n");
+    older.shutdown().await;
 }

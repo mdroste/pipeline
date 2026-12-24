@@ -3,9 +3,9 @@ import {
   PLAN_USE_OFF,
 } from "../lib/chatgptAccountClient";
 import {
+  afterSignIn,
   allowAutomations,
   openChatgptUsage,
-  welcomeToPlan,
 } from "../lib/chatgptNotes";
 import { useEffect, useRef, useState } from "react";
 import type { WorkspaceModelCatalog } from "../lib/workbench/runtimeTypes";
@@ -45,7 +45,7 @@ export default function ChatgptConnection({
   const moreAnchor = useRef<HTMLButtonElement>(null);
   // Models belong to one account.
   useEffect(() => setCatalog(null), [identity]);
-  useEffect(() => void welcomeToPlan(status), [status]);
+  useEffect(() => void afterSignIn(status), [status]);
   const disabled = busy || !status || status.loginInProgress;
   const login = (another = false) =>
     void act(() => chatgptAccountClient.loginStart(another));

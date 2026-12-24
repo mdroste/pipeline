@@ -1,12 +1,19 @@
 //! Review-owned identities for orientation, expanded steps and captured inputs.
 //! Store digests, never expanded secret variables. A missing or unknown record
 //! makes an old run readable and rerunnable, but supplies no proof of reuse.
+//! A key covers what a result was made from. The usage-limit backup is not in
+//! it: each result already records who answered. Nor is the app version, so an
+//! update doesn't repeat finished work. A Pipeline check's key has the code
+//! that runs it, because the checks after it read its result with today's code.
 use super::{rerun::files::read_run_file_in, stable_content_fingerprint};
 use crate::pipeline::orient;
 use crate::pipeline_config::{
     ArtifactSelector, NamedInputArtifactPart, Phase, PipelineConfig, PrimaryArtifactPart,
 };
-use crate::{runs::RunWriter, settings::Settings};
+use crate::{
+    runs::{ArtifactEntry, RunWriter},
+    settings::Settings,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -15,6 +22,17 @@ use std::{
 };
 
 const PATH: &str = "context/execution-contract.json";
+const VERSION: u8 = 2;
+/// Raise this only when a change to how Pipeline builds prompts or reads
+/// responses makes results saved under the old number unusable. Every
+/// unfinished review then runs its steps again. Workflow prompts, schemas,
+/// reviewer instructions and the code of Pipeline's checks are in the keys
+/// already.
+const REVISION: u32 = 1;
+/// Version 1 records had the app version and the backup in every key. These are
+/// the releases that made them, so the list is history: a new release doesn't
+/// change it. Empty it when raising `REVISION`.
+const VERSION_1_RELEASES: [&str; 5] = ["1.8.4", "1.8.3", "1.8.2", "1.8.1", "1.8.0"];
 pub(super) const BASE_BUNDLE: &str = "context/document_base.json";
 
 pub(super) fn save_base_bundle(
@@ -53,11 +71,27 @@ fn fallback(settings: &Settings) -> Option<serde_json::Value> {
     })
 }
 
+/// What the orientation or one step was made from, apart from the revision.
+type Identity = Vec<serde_json::Value>;
+
+fn key_of(identity: &[serde_json::Value]) -> Result<String, String> {
+    let mut parts = vec![serde_json::json!(REVISION)];
+    parts.extend_from_slice(identity);
+    digest(&parts)
+}
+
+fn json<T: Serialize>(value: &T) -> Result<serde_json::Value, String> {
+    serde_json::to_value(value).map_err(|e| format!("Could not identify Review inputs: {e}"))
+}
+
 pub(super) struct OrientationRecipe {
     pub template: String,
     pub schema: Option<serde_json::Value>,
-    pub key: String,
+    key: String,
     plan: serde_json::Value,
+    /// The plan, note and quality notes as version 1 records identified them,
+    /// without the backup. None when such a record can't prove a match.
+    version_1: Option<Identity>,
 }
 
 impl OrientationRecipe {
@@ -81,6 +115,7 @@ impl OrientationRecipe {
                 schema: None,
                 key: digest(&plan)?,
                 plan,
+                version_1: None,
             });
         }
         let template = match orient::resolve_survey_template(&config.orientation_prompt, mode) {
@@ -96,7 +131,8 @@ impl OrientationRecipe {
             .as_ref()
             .map(crate::auto_review::resolve_schema_catalogs)
             .transpose()?;
-        let expanded = if crate::auto_review::uses_auto_review_contract(config) {
+        let automatic = crate::auto_review::uses_auto_review_contract(config);
+        let expanded = if automatic {
             crate::auto_review::expand_orientation_prompt(&template)
         } else {
             template.clone()
@@ -106,7 +142,6 @@ impl OrientationRecipe {
             "template": expanded,
             "schema": resolved,
             "model": provider(settings, agent, settings.orientation_model_selection(agent), settings.orientation_effort(agent)),
-            "backup": fallback(settings),
             "mode": mode,
             "document_digest": format!("{:x}",Sha256::digest(text.as_bytes())),
             "source_record_digest": source_record.map(|r|format!("{:x}",Sha256::digest(r.as_bytes()))),
@@ -116,13 +151,53 @@ impl OrientationRecipe {
         if orient::uses_manuscript_index(schema.as_ref()) {
             plan["supporting_inputs"] = orient::SupportingInput::identities(supporting);
         }
-        let key = digest(&(env!("CARGO_PKG_VERSION"), &plan, note, quality_notes))?;
+        let note = json(&note)?;
+        let quality_notes = json(&quality_notes)?;
+        // A template that lists the reviewers carries the descriptions the
+        // planner chose from. Another needs them named here, and an earlier
+        // record can't say which it had.
+        let lists_reviewers = ["{subject_catalog}", "{method_catalog}"]
+            .iter()
+            .all(|catalog| template.contains(catalog));
+        let version_1 = (!automatic || lists_reviewers)
+            .then(|| vec![plan.clone(), note.clone(), quality_notes.clone()]);
+        if automatic {
+            plan["reviewers"] = digest(&crate::auto_review::registry::cards())?.into();
+        }
         Ok(Self {
             template,
             schema,
-            key,
+            key: key_of(&[plan.clone(), note, quality_notes])?,
             plan,
+            version_1,
         })
+    }
+
+    fn matches(&self, saved: &ExecutionContract) -> Result<bool, String> {
+        if saved.version == VERSION || saved.orientation == self.key {
+            return Ok(saved.orientation == self.key);
+        }
+        let Some([plan, note, notes]) = self.version_1.as_deref() else {
+            return Ok(false);
+        };
+        // The record kept the backup it was made with.
+        let mut plan = plan.clone();
+        plan["backup"] = saved.plan["orientation"]["backup"].clone();
+        for release in VERSION_1_RELEASES {
+            if digest(&(release, &plan, note, notes))? == saved.orientation {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Why the plan saved with an earlier run can't be used again.
+    pub fn changed_since(&self, saved: &ExecutionContract) -> &'static str {
+        if saved.plan["orientation"]["model"] != self.plan["model"] {
+            "the planning model or its settings"
+        } else {
+            "the planning instructions"
+        }
     }
 }
 
@@ -134,31 +209,66 @@ pub(super) struct ExecutionContract {
     pub orientation_notes: Vec<String>,
     steps: BTreeMap<String, Option<String>>,
     // The resolved materialization is for inspection. Resume compares signatures
-    // and executes a freshly validated plan, never deserializes executable rules here.
-    #[serde(default, skip_deserializing)]
+    // and executes a freshly validated plan, never executable rules read here.
+    #[serde(default)]
     plan: serde_json::Value,
     reused_from: BTreeMap<String, String>,
+    /// What each keyed step was made from, for comparison with earlier records.
+    #[serde(skip)]
+    identities: BTreeMap<String, Identity>,
+    /// The usage-limit backup now, which version 1 keys included.
+    #[serde(skip)]
+    backup: serde_json::Value,
 }
 
 impl ExecutionContract {
     pub fn load(dir: &Path) -> Option<Self> {
         serde_json::from_str::<Self>(&read_run_file_in(dir, PATH).ok()?)
             .ok()
-            .filter(|c| c.version == 1)
+            .filter(|c| (1..=VERSION).contains(&c.version))
     }
     pub fn matches_orientation(
         &self,
-        key: &str,
+        recipe: &OrientationRecipe,
         value: &serde_json::Value,
     ) -> Result<bool, String> {
-        Ok(self.orientation == key && self.orientation_response == digest(value)?)
+        Ok(self.orientation_response == digest(value)? && recipe.matches(self)?)
     }
+    /// Steps whose saved results in `parent` can't be used again. A key that
+    /// can't be compared counts as changed.
     pub fn changed_steps(&self, parent: Option<&Self>) -> HashSet<String> {
         self.steps
             .iter()
-            .filter(|(id, key)| key.is_none() || parent.and_then(|p| p.steps.get(*id)) != Some(key))
+            .filter(|(id, key)| {
+                let (Some(key), Some(parent)) = (key.as_ref(), parent) else {
+                    return true;
+                };
+                let Some(saved) = parent.steps.get(*id).and_then(Option::as_ref) else {
+                    return true;
+                };
+                key != saved && !self.matches_version_1(parent, id, saved)
+            })
             .map(|(id, _)| id.clone())
             .collect()
+    }
+    fn matches_version_1(&self, parent: &Self, id: &str, saved: &str) -> bool {
+        let (1, Some([effective, parallel, bindings, note, cache])) =
+            (parent.version, self.identities.get(id).map(Vec::as_slice))
+        else {
+            return false;
+        };
+        // The backup in the record's plan, which every step shared. A run
+        // that made no overview kept none, so try the two likely ones.
+        let backups = match parent.plan["orientation"].get("backup") {
+            Some(backup) => vec![backup],
+            None => vec![&serde_json::Value::Null, &self.backup],
+        };
+        VERSION_1_RELEASES.iter().any(|release| {
+            backups.iter().any(|backup| {
+                digest(&(release, effective, parallel, bindings, note, backup, cache)).as_deref()
+                    == Ok(saved)
+            })
+        })
     }
     pub fn save(
         &mut self,
@@ -184,14 +294,21 @@ impl ExecutionContract {
         note: Option<&str>,
         variables: &HashMap<String, String>,
         named: &HashMap<String, String>,
-        writer: &RunWriter,
+        artifacts: &[ArtifactEntry],
     ) -> Result<Self, String> {
+        let artifact_digest = |rel: &str| {
+            artifacts
+                .iter()
+                .find(|entry| entry.rel_path == rel)
+                .map(|entry| entry.sha256.as_str())
+        };
+        let mut identities = BTreeMap::new();
         let mut steps = BTreeMap::new();
         let mut effective_steps = Vec::new();
         let response_key = digest(response)?;
-        let source_record = writer.artifact_digest("context/source-snapshot.json");
-        let document = writer.artifact_digest(crate::runs::DOCUMENT_TEXT_PATH);
-        let bundle = writer.artifact_digest("context/document_bundle.json");
+        let source_record = artifact_digest("context/source-snapshot.json");
+        let document = artifact_digest(crate::runs::DOCUMENT_TEXT_PATH);
+        let bundle = artifact_digest("context/document_bundle.json");
         for step in config.steps.iter().filter(|s| s.enabled) {
             let mut inputs = Vec::new();
             for selector in &step.context.include {
@@ -212,11 +329,10 @@ impl ExecutionContract {
                     }
                     ArtifactSelector::NamedInput { key, parts } => {
                         if parts.contains(&NamedInputArtifactPart::Text) {
-                            inputs
-                                .push(named.get(key).and_then(|path| writer.artifact_digest(path)));
+                            inputs.push(named.get(key).and_then(|path| artifact_digest(path)));
                         }
                         if parts.contains(&NamedInputArtifactPart::Source) {
-                            inputs.push(writer.artifact_digest(&format!(
+                            inputs.push(artifact_digest(&format!(
                                 "named-sources/{}/context/source-snapshot.json",
                                 crate::pipeline::executor::step_slug(key)
                             )));
@@ -287,24 +403,29 @@ impl ExecutionContract {
             {
                 effective["fan_out_limit"] = serde_json::json!(limit);
             }
+            // Version 1 records had no such part, so they never match a check.
+            if let Some(check) = &step.analyzer {
+                effective["code"] = crate::pipeline::analyzers::registry::code(&check.id).into();
+            }
             let key = if has_secret {
                 None
             } else {
-                Some(digest(&(
-                    env!("CARGO_PKG_VERSION"),
-                    &effective,
-                    parallel,
-                    bindings,
-                    model.then_some(note),
-                    model.then(|| fallback(settings)),
-                    model && config.context_cache.enabled,
-                ))?)
+                let identity = vec![
+                    effective.clone(),
+                    json(&parallel)?,
+                    json(&bindings)?,
+                    json(&model.then_some(note))?,
+                    json(&(model && config.context_cache.enabled))?,
+                ];
+                let key = key_of(&identity)?;
+                identities.insert(step.id.clone(), identity);
+                Some(key)
             };
             effective_steps.push(effective);
             steps.insert(step.id.clone(), key);
         }
         Ok(Self {
-            version: 1,
+            version: VERSION,
             orientation: orientation.key.clone(),
             orientation_response: response_key,
             orientation_notes,
@@ -315,6 +436,8 @@ impl ExecutionContract {
                 "steps":effective_steps
             }),
             reused_from: BTreeMap::new(),
+            identities,
+            backup: json(&fallback(settings))?,
         })
     }
 }
@@ -413,7 +536,7 @@ mod tests {
                 None,
                 &inputs,
                 &inputs,
-                w,
+                w.artifacts(),
             )
             .unwrap()
         };
@@ -421,7 +544,7 @@ mod tests {
         old.save(&mut writer, std::iter::empty()).unwrap();
         let parent = ExecutionContract::load(writer.dir()).unwrap();
         assert!(parent
-            .matches_orientation(&recipe(&workflow).key, &response)
+            .matches_orientation(&recipe(&workflow), &response)
             .unwrap());
         workflow.steps[0].analyzer.as_mut().unwrap().options = serde_json::json!({"network":true});
         let new = build(&workflow, &writer);
@@ -434,10 +557,11 @@ mod tests {
         assert_eq!(new.changed_steps(None).len(), 3); // older run
         workflow.orientation_prompt = "Prioritize identification: {input_text}".into();
         assert!(!parent
-            .matches_orientation(&recipe(&workflow).key, &response)
+            .matches_orientation(&recipe(&workflow), &response)
             .unwrap());
+        workflow.orientation_prompt = "Identify the central claims: {input_text}".into();
         assert!(!parent
-            .matches_orientation(&parent.orientation, &serde_json::json!({}))
+            .matches_orientation(&recipe(&workflow), &serde_json::json!({}))
             .unwrap());
     }
 
@@ -499,7 +623,7 @@ mod tests {
                 None,
                 &inputs,
                 &inputs,
-                &writer,
+                writer.artifacts(),
             )
             .unwrap()
         };
@@ -535,10 +659,195 @@ mod tests {
             None,
             &secret,
             &HashMap::new(),
-            &writer,
+            writer.artifacts(),
         )
         .unwrap();
         assert!(c.changed_steps(Some(&c)).contains(&config.steps[0].id));
         assert!(!serde_json::to_string(&c).unwrap().contains("secret-value"));
+    }
+    /// A workflow with a check, a reviewer and planning, as `settings` runs it.
+    fn recorded(settings: &Settings, prompt: &str) -> (OrientationRecipe, ExecutionContract) {
+        let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+        config.orientation_prompt = "Identify the central claims: {input_text}".into();
+        config.steps = vec![
+            StepConfig {
+                id: "check".into(),
+                kind: StepKind::Analyzer,
+                enabled: true,
+                analyzer: Some(AnalyzerSpec {
+                    id: "reference_audit".into(),
+                    version: 1,
+                    options: serde_json::json!({"network":false}),
+                }),
+                ..Default::default()
+            },
+            StepConfig {
+                id: "claims".into(),
+                enabled: true,
+                phase: Phase::Parallel,
+                prompt: prompt.into(),
+                ..Default::default()
+            },
+        ];
+        crate::pipeline_config::apply_agent_defaults(&mut config, settings);
+        let recipe = OrientationRecipe::new(
+            &config,
+            settings,
+            "document",
+            "draft",
+            None,
+            Some("Look at the tables"),
+            &["Two pages were scanned".into()],
+            &[],
+        )
+        .unwrap();
+        let contract = ExecutionContract::build(
+            &config,
+            settings,
+            &recipe,
+            &serde_json::json!({"topic":"trade"}),
+            vec!["Two pages were scanned".into()],
+            Some("Look at the tables"),
+            &HashMap::new(),
+            &HashMap::new(),
+            &[],
+        )
+        .unwrap();
+        (recipe, contract)
+    }
+
+    fn with_backup(backup: &str) -> Settings {
+        Settings {
+            preferred_provider: "codex".into(),
+            usage_limit_fallback_agent: backup.into(),
+            ..Default::default()
+        }
+    }
+
+    /// The record an earlier release saved for the same work. It didn't say
+    /// which code ran a check.
+    fn version_1(settings: &Settings, prompt: &str, release: &str) -> ExecutionContract {
+        let (recipe, mut contract) = recorded(settings, prompt);
+        let backup = json(&fallback(settings)).unwrap();
+        let [plan, note, notes] = recipe.version_1.as_deref().unwrap() else {
+            panic!("the plan, note and quality notes");
+        };
+        let mut plan = plan.clone();
+        plan["backup"] = backup.clone();
+        contract.version = 1;
+        contract.orientation = digest(&(release, &plan, note, notes)).unwrap();
+        contract.plan["orientation"] = plan;
+        for (id, identity) in &contract.identities {
+            let [effective, parallel, bindings, note, cache] = identity.as_slice() else {
+                panic!("five parts");
+            };
+            let mut effective = effective.clone();
+            effective.as_object_mut().unwrap().remove("code");
+            let backup = if id == "check" {
+                &serde_json::Value::Null
+            } else {
+                &backup
+            };
+            let key = digest(&(release, &effective, parallel, bindings, note, backup, cache));
+            contract.steps.insert(id.clone(), Some(key.unwrap()));
+        }
+        serde_json::from_str(&serde_json::to_string(&contract).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_new_usage_limit_backup_keeps_finished_work() {
+        let response = serde_json::json!({"topic":"trade"});
+        let (_, before) = recorded(&with_backup(""), "Check {input_text}");
+        let (recipe, after) = recorded(&with_backup("claude"), "Check {input_text}");
+        assert!(with_backup("claude").usage_limit_fallback_agent().is_some());
+        assert!(before.matches_orientation(&recipe, &response).unwrap());
+        assert!(after.changed_steps(Some(&before)).is_empty());
+    }
+
+    #[test]
+    fn a_check_runs_again_when_its_code_changed() {
+        let settings = with_backup("");
+        let (_, now) = recorded(&settings, "Check {input_text}");
+        let (_, mut before) = recorded(&settings, "Check {input_text}");
+        assert!(now.changed_steps(Some(&before)).is_empty());
+        let mut identity = before.identities["check"].clone();
+        assert!(identity[0]["code"].is_string());
+        assert!(before.identities["claims"][0].get("code").is_none());
+        identity[0]["code"] = "the code of an earlier release".into();
+        before
+            .steps
+            .insert("check".into(), Some(key_of(&identity).unwrap()));
+        assert_eq!(
+            now.changed_steps(Some(&before)),
+            HashSet::from(["check".to_string()])
+        );
+    }
+
+    #[test]
+    fn records_from_earlier_releases_still_prove_reuse() {
+        let response = serde_json::json!({"topic":"trade"});
+        for (saved, now) in [
+            ("", ""),
+            ("", "claude"),
+            ("claude", ""),
+            ("claude", "claude"),
+        ] {
+            let old = version_1(&with_backup(saved), "Check {input_text}", "1.8.3");
+            let (recipe, new) = recorded(&with_backup(now), "Check {input_text}");
+            assert!(old.matches_orientation(&recipe, &response).unwrap());
+            // An earlier release may have run the check with other code.
+            assert_eq!(
+                new.changed_steps(Some(&old)),
+                HashSet::from(["check".to_string()]),
+                "{saved} {now}"
+            );
+
+            // Different instructions or another model are still different work.
+            let (_, edited) = recorded(&with_backup(now), "Check the proofs in {input_text}");
+            assert_eq!(edited.changed_steps(Some(&old)).len(), 2);
+            let other = Settings {
+                preferred_provider: "claude".into(),
+                ..with_backup("")
+            };
+            let (recipe, other) = recorded(&other, "Check {input_text}");
+            assert!(!old.matches_orientation(&recipe, &response).unwrap());
+            assert_eq!(
+                recipe.changed_since(&old),
+                "the planning model or its settings"
+            );
+            assert_eq!(other.changed_steps(Some(&old)).len(), 2);
+        }
+        // A release whose results were never comparable proves nothing.
+        let unknown = version_1(&with_backup(""), "Check {input_text}", "1.7.0");
+        let (recipe, new) = recorded(&with_backup(""), "Check {input_text}");
+        assert!(!unknown.matches_orientation(&recipe, &response).unwrap());
+        assert_eq!(new.changed_steps(Some(&unknown)).len(), 2);
+    }
+
+    #[test]
+    fn a_plan_made_without_the_catalog_in_its_template_names_the_reviewers() {
+        let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+        config.orientation_schema = Some(crate::auto_review::orientation_schema());
+        let recipe = |config: &PipelineConfig| {
+            OrientationRecipe::new(
+                config,
+                &Settings::default(),
+                "document",
+                "draft",
+                None,
+                None,
+                &[],
+                &[],
+            )
+            .unwrap()
+        };
+        config.orientation_prompt = crate::auto_review::orientation_prompt();
+        let listed = recipe(&config);
+        assert!(listed.plan["reviewers"].is_string());
+        assert!(listed.version_1.is_some());
+        config.orientation_prompt = "Choose reviewers for {input_text}".into();
+        let unlisted = recipe(&config);
+        assert!(unlisted.plan["reviewers"].is_string());
+        assert!(unlisted.version_1.is_none());
     }
 }

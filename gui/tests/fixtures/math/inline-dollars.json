@@ -1,0 +1,40 @@
+[
+  { "text": "The effect of $x$ is $\\beta_{1}$.", "math": ["x", "\\beta_{1}"] },
+  {
+    "text": "The Full Parser writes $ \\beta_{1} $ here.",
+    "math": [" \\beta_{1} "]
+  },
+  {
+    "text": "a treatment $ \\{0,1\\} $ and $ a \\\\ b $",
+    "math": [" \\{0,1\\} ", " a \\\\ b "]
+  },
+  { "text": "Author $ ^{*} $ and $ \\beta $", "math": [" ^{*} ", " \\beta "] },
+  { "text": "Smith$ ^{1} $ wrote", "math": [" ^{1} "] },
+  { "text": "Smith$^{1}$ and 0.05$^{*}$", "math": ["^{1}", "^{*}"] },
+  { "text": "a share $ x $, then $ y $.", "math": [" x ", " y "] },
+  { "text": "Let $a +\nb$ hold.", "math": ["a +\nb"] },
+  { "text": "$1+2$ and $5$ and $2x + 1$", "math": ["1+2", "5", "2x + 1"] },
+  { "text": "a rate of $ 5 $ percent", "math": [" 5 "] },
+  { "text": "Costs of $5 and $10", "math": [] },
+  { "text": "from $5 to $8", "math": [] },
+  { "text": "$5-$8 and US$5 to US$8", "math": [] },
+  { "text": "between $500 and $1,000 per subject", "math": [] },
+  { "text": "between $ 500 and $ 1,000 per subject", "math": [] },
+  { "text": "costs $5 per unit and $y$ falls", "math": ["y"] },
+  { "text": "costs $ 7 per unit and $y$ falls", "math": ["y"] },
+  { "text": "US$ 5 to $ 7 per trip, and $y$", "math": ["y"] },
+  { "text": "between $3 and $4 million", "math": [] },
+  { "text": "wages (in $) and rent (in $)", "math": [] },
+  { "text": "The $ sign here and\nthe $ sign there", "math": [] },
+  {
+    "text": "$ y = a \\text{ if the bus } $ and $\\text{the rate} $",
+    "math": [" y = a \\text{ if the bus } ", "\\text{the rate} "]
+  },
+  { "text": "$x$ and $y_i$ cost $5", "math": ["x", "y_i"] },
+  { "text": "per $1M (1996$), followed by $1+2$", "math": ["1+2"] },
+  { "text": "GDP (US$) and exports (US$)", "math": [] },
+  { "text": "in A$ and NZ$ terms", "math": [] },
+  { "text": "USD/$ and EUR/$ rates", "math": [] },
+  { "text": "the 5$ and 6$ tickets", "math": [] },
+  { "text": "\\$5 and \\$8", "math": [] }
+]

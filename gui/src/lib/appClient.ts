@@ -5,6 +5,7 @@ import type {
 } from "./appRunPreparation";
 import type {
   BatchJob,
+  LeftReview,
   PipelineResult,
   QueuedRun,
   RunQueueSnapshot,
@@ -24,6 +25,8 @@ export interface RerunRequirements {
   fingerprint: string;
   secrets: RerunSecret[];
   notice: string | null;
+  /** Which finished steps will run again, and why. */
+  repeats?: string | null;
   agent_notice?: string | null;
 }
 
@@ -75,6 +78,7 @@ export const appClient = {
     invoke<void>("complete_app_close", args),
   setCloseGuard: (args: { id: string; active: boolean }) =>
     invoke<void>("set_app_close_guard", args),
+  acknowledgeQuit: () => invoke<void>("acknowledge_quit_request"),
   modelRoster: (args: { runParallelOverrides: RunModelOverrides | null }) =>
     invoke<RosterEntry[]>("get_model_roster", args),
   reviewPdfOptions: (args: {
@@ -124,4 +128,7 @@ export const appClient = {
   cancelRun: (runKey: string) => invoke<void>("cancel_pipeline", { runKey }),
   dismissRuns: (key?: string) =>
     invoke<void>("dismiss_queued_runs", { key: key ?? null }),
+  leftReviews: () => invoke<LeftReview[]>("list_left_reviews"),
+  dismissLeftReviews: (keys: string[]) =>
+    invoke<void>("dismiss_left_reviews", { keys }),
 };

@@ -1,5 +1,6 @@
 //! Changes the researcher asks for: commits, branches, sync, and conflict
 //! resolution. Each action refreshes and returns the page's state.
+use super::overwrites::{self, trash_copy, SetAside, Step};
 use super::*;
 
 /// Pipeline's own folders, for Git's exclude file.
@@ -127,17 +128,18 @@ impl Action {
     }
 }
 
-/// Takes the project lock for an action that changes files, and refuses one that
-/// could reach a local job's files. A running job holds the lock only while it is
+/// Takes the project lock for an action that changes files, waiting briefly for a
+/// save or a folder check to finish, and refuses one that could reach a local
+/// job's files. A running job holds the lock only while it is
 /// prepared, so the lock alone would let a branch switch rewrite what the job is
 /// reading, or leave another branch's bytes to be recorded as the job's output.
-pub fn claim_project(
+pub(crate) fn claim_project(
     store: &Store,
     workspace_id: &str,
     root: &Path,
     action: &Action,
-) -> WorkbenchResult<fs::File> {
-    let lock = lock(store, workspace_id)?;
+) -> WorkbenchResult<crate::workbench::project::FileLock> {
+    let lock = lock_waiting(store, workspace_id)?;
     match action.named_paths() {
         Some(paths) => research::jobs::ensure_paths_free(workspace_id, root, paths)?,
         None => research::jobs::ensure_project_free(workspace_id)?,
@@ -153,16 +155,12 @@ pub struct ActionResult {
     pub notice: Option<String>,
     /// The message of an undone commit, to put back in the commit box.
     pub undone_message: Option<String>,
-    /// Commits a fetch or pull brought to the remote branch, for automations.
-    #[serde(skip)]
-    pub arrived: Option<repository::Arrived>,
 }
 
 #[derive(Default)]
 pub(super) struct Outcome {
     pub(super) notice: Option<String>,
     pub(super) undone_message: Option<String>,
-    pub(super) arrived: Option<repository::Arrived>,
 }
 
 impl Outcome {
@@ -174,24 +172,29 @@ impl Outcome {
     }
 }
 
-pub fn perform(root: &Path, action: Action) -> WorkbenchResult<ActionResult> {
+/// Runs one action. `arrived` receives the commits a fetch or pull brought to the
+/// remote branch, for automations, even when the action then fails: a merge can be
+/// refused after its fetch, and the next fetch would find nothing new to report.
+pub fn perform(
+    root: &Path,
+    action: Action,
+    arrived: &mut Option<repository::Arrived>,
+) -> WorkbenchResult<ActionResult> {
     let git = Git::open(root).ok_or_else(|| WorkbenchError::invalid("Git is not installed"))?;
     let guard = ActionGuard::claim(root)?;
-    let outcome = run(&git, action, &guard.cancel, &|path| {
-        file_browser::system_trash(path)
-    })?;
+    let trash = |path: &Path| file_browser::system_trash(path);
+    let outcome = run(&git, action, &guard.cancel, &trash, arrived)?;
     drop(guard);
     Ok(ActionResult {
         state: view(&git)?,
         notice: outcome.notice,
         undone_message: outcome.undone_message,
-        arrived: outcome.arrived,
     })
 }
 
-struct Context<'a> {
-    git: &'a Git,
-    status: Option<RepositoryStatus>,
+pub(super) struct Context<'a> {
+    pub(super) git: &'a Git,
+    pub(super) status: Option<RepositoryStatus>,
     cancel: &'a AtomicBool,
 }
 
@@ -226,10 +229,11 @@ impl Context<'_> {
     }
 
     fn remote_name(&self) -> WorkbenchResult<String> {
-        self.status
-            .as_ref()
-            .and_then(|status| repository::remote_name(status, &|args| self.git.read(args)))
-            .ok_or_else(|| WorkbenchError::invalid("Connect a remote first."))
+        const UNCONNECTED: &str = "Connect a remote first.";
+        match &self.status {
+            Some(status) => repository::remote_name(status, UNCONNECTED),
+            None => Err(WorkbenchError::invalid(UNCONNECTED)),
+        }
     }
 
     fn branch(&self) -> WorkbenchResult<String> {
@@ -245,6 +249,7 @@ pub(super) fn run(
     action: Action,
     cancel: &AtomicBool,
     trash: &dyn Fn(&Path) -> WorkbenchResult<()>,
+    arrived: &mut Option<repository::Arrived>,
 ) -> WorkbenchResult<Outcome> {
     let status = repository::inspect_with(&git.root, &|args| git.read_for_status(args));
     let context = Context {
@@ -269,8 +274,8 @@ pub(super) fn run(
         Action::UndoCommit => undo_commit(&context),
         Action::SwitchBranch { name } => switch_branch(&context, &name),
         Action::CreateBranch { name } => create_branch(&context, &name),
-        Action::Fetch => fetch(&context),
-        Action::Pull => pull(&context),
+        Action::Fetch => fetch(&context, arrived),
+        Action::Pull => pull(&context, arrived),
         Action::Push => push(&context),
         Action::Resolve { path, choice } => resolve(&context, &path, choice, trash),
         Action::AbortOperation => abort(&context),
@@ -412,13 +417,32 @@ fn remote_address(url: &str) -> WorkbenchResult<String> {
 }
 
 /// Changes the remote the page shows, which isn't always `origin`. A new remote
-/// is added only when there is none. If the remotes can't be read, adding fails
-/// on an existing `origin`, so no other remote is changed.
+/// is added only when there is none, and nothing changes while the branch has yet
+/// to choose among several. If the remotes can't be read, adding fails on an
+/// existing `origin`, so no other remote is changed.
 fn set_remote(context: &Context<'_>, url: &str) -> WorkbenchResult<Outcome> {
     let url = remote_address(url)?;
     match context.remote_name() {
-        Ok(name) => context.local(&["remote", "set-url", "--", &name, &url])?,
-        Err(_) => context.local(&["remote", "add", "origin", &url])?,
+        Ok(name) => {
+            context.local(&["remote", "set-url", "--", &name, &url])?;
+            // A separate push address would still send Push to the old place.
+            let push = format!("remote.{name}.pushurl");
+            let own = ["config", "--local", "--get", &push];
+            if context.git.read(&own).is_ok() {
+                context.local(&["config", "--local", "--unset-all", &push])?;
+            }
+        }
+        Err(error)
+            if context
+                .status
+                .as_ref()
+                .is_some_and(|s| s.destination_needed) =>
+        {
+            return Err(error)
+        }
+        Err(_) => {
+            context.local(&["remote", "add", "origin", &url])?;
+        }
     };
     Ok(Outcome::default())
 }
@@ -451,12 +475,25 @@ fn select_remote(context: &Context<'_>, name: &str, branch: &str) -> WorkbenchRe
     if remote.provider.as_deref() == Some("overleaf") && !["main", "master"].contains(&branch) {
         return Err(WorkbenchError::invalid("Overleaf uses its existing main or master branch; it cannot publish local review branches as new branches"));
     }
-    // The destination belongs to the branch it is chosen on; other branches
-    // keep publishing under their own names.
+    // The destination belongs to the branch it is chosen on; other branches keep
+    // their own, or publish under their own names to the remote they follow.
     let local = context.branch()?;
-    context.local(&["config", "--local", "pipeline.remote", name])?;
-    context.local(&["config", "--local", "pipeline.remoteBranch", branch])?;
-    context.local(&["config", "--local", "pipeline.localBranch", &local])?;
+    let read = |args: &[&str]| context.git.read(args);
+    let replaces_earlier = repository::earlier_choice_owner(&read).as_deref() == Some(&*local);
+    let key = repository::destination_key(&local);
+    let value = format!("{name} {branch} {local}");
+    context.local(&["config", "--local", &key, &value])?;
+    // This choice replaces the one an earlier version saved for this branch.
+    for key in repository::EARLIER_KEYS {
+        if replaces_earlier
+            && context
+                .git
+                .read(&["config", "--local", "--get", key])
+                .is_ok()
+        {
+            context.local(&["config", "--local", "--unset-all", key])?;
+        }
+    }
     Ok(Outcome::notice(
         "Destination selected. Check the remote and compare before publishing.",
     ))
@@ -607,113 +644,6 @@ fn commit(
     Ok(Outcome::default())
 }
 
-/// Working copies moved into hidden folders beside them while Git runs. If Git
-/// fails they go back where they were; only once it succeeds do they go to the
-/// Trash, under their own names.
-#[derive(Default)]
-struct SetAside(Vec<(PathBuf, PathBuf)>);
-
-impl SetAside {
-    /// Moves a working copy aside, and says whether there was one.
-    fn keep(&mut self, context: &Context<'_>, path: &str) -> WorkbenchResult<bool> {
-        let target = context.git.root.join(path);
-        if fs::symlink_metadata(&target).is_err() {
-            return Ok(false);
-        }
-        let root = context.git.root.canonicalize().map_err(err)?;
-        let parent = target.parent().unwrap_or(&target);
-        if !parent.canonicalize().map_err(err)?.starts_with(&root) {
-            return Err(WorkbenchError::invalid("This file left the project folder"));
-        }
-        let name = target
-            .file_name()
-            .ok_or_else(|| WorkbenchError::invalid("This file left the project folder"))?;
-        // Git's exclude file and the file list both skip this name.
-        let folder = parent.join(format!(".pipeline-apply-{}", id("discard")?));
-        fs::create_dir(&folder).map_err(err)?;
-        if let Err(error) = fs::rename(&target, folder.join(name)) {
-            let _ = fs::remove_dir(&folder);
-            return Err(err(error));
-        }
-        self.0.push((target, folder));
-        Ok(true)
-    }
-
-    fn held(original: &Path, folder: &Path) -> PathBuf {
-        folder.join(original.file_name().unwrap_or_default())
-    }
-
-    /// Puts every copy back after a Git step failed, and adds to the error
-    /// any copy that could not go back.
-    fn put_back(self, mut error: WorkbenchError) -> WorkbenchError {
-        for (original, folder) in self.0.into_iter().rev() {
-            let back = fs::rename(Self::held(&original, &folder), &original);
-            if back.is_ok() {
-                let _ = fs::remove_dir(&folder);
-            } else {
-                error.message = format!(
-                    "{} Your copy of {} could not be put back. It is in {}.",
-                    error.message,
-                    crate::file_viewer::display_path(&original),
-                    crate::file_viewer::display_path(&folder)
-                );
-            }
-        }
-        error
-    }
-
-    /// Sends the copies to the Trash, and says whether there were any. A copy
-    /// the Trash refuses stays where it is, and the error names each one.
-    fn trash(self, trash: &dyn Fn(&Path) -> WorkbenchResult<()>) -> WorkbenchResult<bool> {
-        let moved = !self.0.is_empty();
-        let (mut failure, mut left) = (None, Vec::new());
-        for (original, folder) in self.0 {
-            match trash(&Self::held(&original, &folder)) {
-                Ok(()) => {
-                    let _ = fs::remove_dir(&folder);
-                }
-                Err(error) => {
-                    failure.get_or_insert(error);
-                    left.push(format!(
-                        "your copy of {} is still in {}",
-                        crate::file_viewer::display_path(&original),
-                        crate::file_viewer::display_path(&folder)
-                    ));
-                }
-            }
-        }
-        let Some(mut error) = failure else {
-            return Ok(moved);
-        };
-        error.message = format!(
-            "{} Git restored the files, but {}.",
-            error.message,
-            left.join("; ")
-        );
-        Err(error)
-    }
-}
-
-/// Sends a working copy inside the project folder to the Trash, and says
-/// whether there was one.
-fn trash_copy(
-    context: &Context<'_>,
-    path: &str,
-    trash: &dyn Fn(&Path) -> WorkbenchResult<()>,
-) -> WorkbenchResult<bool> {
-    let target = context.git.root.join(path);
-    if fs::symlink_metadata(&target).is_err() {
-        return Ok(false);
-    }
-    let root = context.git.root.canonicalize().map_err(err)?;
-    let parent = target.parent().unwrap_or(&target);
-    if !parent.canonicalize().map_err(err)?.starts_with(&root) {
-        return Err(WorkbenchError::invalid("This file left the project folder"));
-    }
-    trash(&target)?;
-    Ok(true)
-}
-
 /// Moves the working copies aside, returns the files to their last committed
 /// state, then moves the copies to the Trash. New files are simply gone from
 /// the folder. If Git fails, the copies go back where they were.
@@ -772,6 +702,9 @@ fn discard(
                 }
                 _ => restore.push(row.path.as_str()),
             }
+        }
+        if !restore.is_empty() {
+            overwrites::refuse(context, Step::Discard(&restore))?;
         }
         if !unstage.is_empty() {
             with_paths(context, &["reset", "--quiet"], &unstage)?;
@@ -858,7 +791,6 @@ fn undo_commit(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     Ok(Outcome {
         notice: Some("Commit undone. Its changes are back in your list.".to_string()),
         undone_message: Some(message.trim().to_string()),
-        arrived: None,
     })
 }
 
@@ -881,6 +813,7 @@ fn switch_branch(context: &Context<'_>, name: &str) -> WorkbenchResult<Outcome> 
         .read(&["rev-parse", "--verify", "--quiet", &local])
         .is_ok()
     {
+        overwrites::refuse(context, Step::Switch { name, to: &local })?;
         context.local(&["switch", "--quiet", name])?;
         return Ok(Outcome::default());
     }
@@ -889,7 +822,11 @@ fn switch_branch(context: &Context<'_>, name: &str) -> WorkbenchResult<Outcome> 
         .find(|branch| branch.name == name)
         .ok_or_else(|| WorkbenchError::invalid("That branch no longer exists."))?;
     match &branch.remote_ref {
-        Some(remote) => context.local(&["switch", "--quiet", "--track", remote])?,
+        Some(remote) => {
+            let to = format!("refs/remotes/{remote}");
+            overwrites::refuse(context, Step::Switch { name, to: &to })?;
+            context.local(&["switch", "--quiet", "--track", remote])?
+        }
         None => context.local(&["switch", "--quiet", name])?,
     };
     Ok(Outcome::default())
@@ -901,23 +838,33 @@ fn create_branch(context: &Context<'_>, name: &str) -> WorkbenchResult<Outcome> 
     Ok(Outcome::default())
 }
 
-fn fetch(context: &Context<'_>) -> WorkbenchResult<Outcome> {
+fn fetch(
+    context: &Context<'_>,
+    arrived: &mut Option<repository::Arrived>,
+) -> WorkbenchResult<Outcome> {
     let remote = context.remote_name()?;
-    context.fetching(&["--quiet", "--prune"], &remote)?;
-    context.git.record_fetch(&remote)?;
-    let arrived = (context.status.as_ref())
+    let fetched = context
+        .fetching(&["--quiet", "--prune"], &remote)
+        .and_then(|_| context.git.record_fetch(&remote));
+    // First, because a fetch can fail after it brought this branch's commits.
+    *arrived = (context.status.as_ref())
         .and_then(|before| repository::arrived_since(before, &|args| context.git.read(args)));
-    Ok(Outcome {
-        arrived,
-        ..Outcome::default()
-    })
+    fetched.map(|_| Outcome::default())
 }
 
 /// Fetches, then merges as a separate step. Stop can end only the network part,
 /// so it never interrupts Git while it rewrites files in the folder. The fetch
 /// runs under the guard and the merge doesn't: a merge needs the repository's
-/// filters to write its files correctly.
-fn pull(context: &Context<'_>) -> WorkbenchResult<Outcome> {
+/// filters to write its files correctly. A merge that would write over a file Git
+/// isn't tracking doesn't start, but what was fetched stays.
+///
+/// A renamed folder doesn't take a coauthor's new files with it
+/// (`merge.directoryRenames`): Git would then write them where no comparison of the
+/// two branches shows, over anything there. They stay in the folder's old name.
+fn pull(
+    context: &Context<'_>,
+    arrived: &mut Option<repository::Arrived>,
+) -> WorkbenchResult<Outcome> {
     let has_upstream = context
         .status
         .as_ref()
@@ -929,37 +876,60 @@ fn pull(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     }
     let remote = context.remote_name()?;
     let target = destination_branch(context, &remote, false)?;
-    let arrived = fetch(context)?.arrived;
+    fetch(context, arrived)?;
     if context.cancel.load(Ordering::Relaxed) {
-        return Ok(Outcome {
-            arrived,
-            ..Outcome::notice("Stopped. Nothing was merged.")
-        });
+        return Ok(Outcome::notice("Stopped. Nothing was merged."));
     }
+    let target = format!("refs/remotes/{remote}/{target}");
+    overwrites::refuse(context, Step::Pull(&target))?;
+    let marked = overwrites::copy_marked(context)?;
     let merged = context
         .git
         .act(
             &[
+                "-c",
+                "merge.directoryRenames=false",
                 "merge",
                 "--quiet",
                 "--no-edit",
-                &format!("refs/remotes/{remote}/{target}"),
+                &target,
             ],
             NETWORK_TIMEOUT,
             None,
         )
         .map_err(|error| context.explained(error));
-    let outcome = match merged {
-        Ok(_) => Outcome::default(),
+    match merged {
+        Ok(_) => {
+            marked.forget();
+            Ok(Outcome::default())
+        }
         // Git stops here on purpose. The page takes over with the conflict list.
         Err(_) if status::operation(context.git).0.as_deref() == Some("merge") => {
-            Outcome::notice("Some files changed on both sides. Choose what to keep below.")
+            marked.forget();
+            Ok(Outcome::notice(
+                "Some files changed on both sides. Choose what to keep below.",
+            ))
         }
-        Err(error) => return Err(error),
-    };
-    Ok(Outcome { arrived, ..outcome })
+        Err(error) => Err(marked.put_back(error)),
+    }
 }
 
+/// Whether a Git setting asks a push to publish submodules too. Each would go to the
+/// remote of the same name in its own repository, which nobody chose here. Git obeys
+/// whichever of the two settings comes last, so either one counts.
+fn publishes_submodules(context: &Context<'_>) -> bool {
+    let is = |options: &[&str], wanted: &[&str]| {
+        let args = [&["config", "--get"], options].concat();
+        let value = context.git.read_text(&args);
+        value.is_ok_and(|value| wanted.contains(&value.trim()))
+    };
+    is(&["push.recurseSubmodules"], &["on-demand", "only"])
+        || is(&["--type=bool", "submodule.recurse"], &["true"])
+}
+
+/// The only place this app pushes. It reaches the remote the researcher chose for
+/// this branch, the one the branch tracks, or the only one there is, and refuses
+/// when none of those answers.
 fn push(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     let remote = context.remote_name()?;
     let branch = destination_branch(context, &remote, true)?;
@@ -972,20 +942,15 @@ fn push(context: &Context<'_>) -> WorkbenchResult<Outcome> {
         .as_ref()
         .and_then(|status| status.upstream.as_deref())
         == Some(format!("{remote}/{branch}").as_str());
+    let mut args = vec!["push", "--quiet", "--set-upstream"];
+    if publishes_submodules(context) {
+        // Refuses instead when a submodule has commits nobody else can get.
+        args.push("--recurse-submodules=check");
+    }
+    args.extend(["--", &remote, &destination]);
     context
         .git
-        .act(
-            &[
-                "push",
-                "--quiet",
-                "--set-upstream",
-                "--",
-                &remote,
-                &destination,
-            ],
-            NETWORK_TIMEOUT,
-            Some(context.cancel),
-        )
+        .act(&args, NETWORK_TIMEOUT, Some(context.cancel))
         .map_err(|error| {
             if tracked {
                 context.explained(error)
@@ -1006,9 +971,9 @@ fn destination_branch(
     publishing: bool,
 ) -> WorkbenchResult<String> {
     let current = context.branch()?;
-    let selected = repository::selected_branch(&|args| context.git.read(args), Some(&current));
+    let selected = repository::selected_destination(&|args| context.git.read(args), Some(&current));
     let branch = match selected {
-        Some(selected) => selected,
+        Some(selected) => selected.branch,
         None => {
             let tracked = context
                 .status
@@ -1020,8 +985,8 @@ fn destination_branch(
                 Some(tracked) if publishing && tracked != current => {
                     return Err(WorkbenchError::invalid(format!(
                         "This branch tracks {remote}/{tracked}, which has a different name. \
-                         To publish there, select {remote}/{tracked} as this branch's destination \
-                         first; otherwise switch to {tracked}."
+                         Under Remote destinations, select {remote}/{current} to publish it as \
+                         {current}, or {remote}/{tracked} to publish it there."
                     )));
                 }
                 Some(tracked) => tracked,
@@ -1092,6 +1057,9 @@ fn resolve(
             // folder here is a submodule, which checkout leaves as it is.
             let folder =
                 fs::symlink_metadata(context.git.root.join(path)).is_ok_and(|meta| meta.is_dir());
+            if exists {
+                overwrites::refuse(context, Step::Resolve(path))?;
+            }
             // The Trash goes first: if it refuses the copy, the file and the
             // conflict stay exactly as they were.
             let kept = !(exists && folder) && trash_copy(context, path, trash)?;
@@ -1132,8 +1100,21 @@ fn resolve(
 fn abort(context: &Context<'_>) -> WorkbenchResult<Outcome> {
     let (operation, _) = status::operation(context.git);
     let operation = operation.ok_or_else(|| WorkbenchError::invalid("Nothing is in progress."))?;
-    context.local(&[operation.as_str(), "--abort"])?;
-    Ok(Outcome::default())
+    overwrites::refuse(context, Step::Abort(&operation))?;
+    if operation != "rebase" {
+        return context
+            .local(&[operation.as_str(), "--abort"])
+            .map(|_| Outcome::default())
+            .map_err(|error| overwrites::explain_abort(context, &operation, error));
+    }
+    // Aborting a rebase replaces every tracked file, changed since or not, and even
+    // one Git was told to take as unchanged.
+    overwrites::refuse_edited(context, &operation)?;
+    let marked = overwrites::copy_marked(context)?;
+    let aborted = context.local(&["rebase", "--abort"]);
+    let restored = marked.restore();
+    aborted?;
+    restored.map(|_| Outcome::default())
 }
 
 #[cfg(test)]

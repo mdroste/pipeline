@@ -100,9 +100,9 @@ pub(super) async fn run_analyzer_step(
     );
     if let Some(info) = analyzers::registry::find(&spec.id, spec.version) {
         let network = analyzers::registry::uses_network(info, &spec.options);
-        let _ = app.emit_event(
-            "pipeline:log",
-            serde_json::json!({ "line": format!(
+        crate::pipeline::logging::emit(
+            app,
+            format!(
                 "{}: running on this computer{}",
                 info.label,
                 if network {
@@ -110,7 +110,7 @@ pub(super) async fn run_analyzer_step(
                 } else {
                     String::new()
                 }
-            ) }),
+            ),
         );
     }
     let started = std::time::Instant::now();
@@ -187,9 +187,9 @@ pub(super) async fn analyzer_result(
         "pipeline:pass",
         serde_json::json!({"name": step.id, "status": "error"}),
     );
-    let _ = app.emit_event(
-        "pipeline:log",
-        serde_json::json!({ "line": format!("WARNING: check '{}' failed: {error}", step.label) }),
+    crate::pipeline::logging::emit(
+        app,
+        format!("WARNING: check '{}' failed: {error}", step.label),
     );
     Ok(Err(StepFailure {
         step_id: step.id.clone(),

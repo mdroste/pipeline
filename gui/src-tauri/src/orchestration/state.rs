@@ -45,12 +45,21 @@ pub struct Progress {
     pub group_deadlines: BTreeMap<String, i64>,
     #[serde(default)]
     pub limit_reached: bool,
+    /// Items every **For each item** step left out for being over its maximum.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub items_left_out: u32,
+    /// Steps allowed beyond the automation's limit, from each Retry past it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub extra_actions: u32,
     /// Automatic attempts each step has used, by address.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retries: BTreeMap<String, u32>,
 }
 fn object() -> Value {
     json!({})
+}
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 #[derive(Debug, Clone)]
 pub struct Ready {
@@ -245,14 +254,15 @@ fn walk(
                 let items = if let Some(v) = p.decisions.get(&address) {
                     v.clone()
                 } else {
-                    let value = input
+                    let mut value = input
                         .resolve(&p.outputs, inputs)
                         .ok_or("For each input is unavailable")?;
-                    let items = value.as_array().ok_or("For each requires an array")?;
-                    if items.len() > *max_items as usize {
-                        return Err("For each input exceeds its item limit".into());
-                    }
+                    let items = value.as_array_mut().ok_or("For each requires an array")?;
+                    let left_out = items.len().saturating_sub(*max_items as usize);
+                    items.truncate(*max_items as usize);
+                    // The shortened list is the decision, so a restart agrees.
                     budget.record(p, address.clone(), value.clone())?;
+                    p.items_left_out = p.items_left_out.saturating_add(left_out as u32);
                     value
                 };
                 for (i, item) in items

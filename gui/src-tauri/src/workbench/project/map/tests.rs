@@ -440,7 +440,7 @@ fn times(pairs: &[(&str, u64)]) -> Context {
             .map(|(path, minutes)| {
                 let changed = Changed {
                     file_ms: minutes * 60_000,
-                    commit_ms: None,
+                    ..Changed::default()
                 };
                 ((*path).to_owned(), changed)
             })
@@ -557,7 +557,14 @@ fn collects_markers_from_the_paper_and_the_code() {
 
 #[test]
 fn lists_outputs_no_float_uses() {
-    let map = map_of(&project());
+    let mut files = project();
+    // Nothing says where the file came from.
+    assert!(map_of(&files).unused_outputs.is_empty());
+    files.push((
+        "code/07_placebo.R",
+        "ggsave(\"output/figures/placebo_old.pdf\")\n",
+    ));
+    let map = map_of(&files);
     assert_eq!(map.unused_outputs, ["output/figures/placebo_old.pdf"]);
 }
 
@@ -872,60 +879,6 @@ fn glob_and_distance() {
     assert_eq!(paths::normalize("C:/x/t.tex"), None);
 }
 
-fn committed(pairs: &[(&str, u64, Option<u64>)]) -> Context {
-    Context {
-        changed: pairs
-            .iter()
-            .map(|(path, file, commit)| {
-                let changed = Changed {
-                    file_ms: file * 60_000,
-                    commit_ms: commit.map(|minutes| minutes * 60_000),
-                };
-                ((*path).to_owned(), changed)
-            })
-            .collect(),
-        ..Context::default()
-    }
-}
-
-#[test]
-fn after_a_checkout_commit_times_decide() {
-    let memory = memory(&project());
-    // Every file was written by the same checkout, at minute 500.
-    let context = committed(&[
-        ("code/03_regressions.do", 500, Some(30)),
-        ("output/tables/t3_size.tex", 500, Some(60)),
-        ("output/figures/event_study.pdf", 500, Some(40)),
-        ("code/05_event_study.R", 500, Some(70)),
-    ]);
-    let (map, _) = read_with(&memory, &context);
-    assert_eq!(exhibit(&map, "tab:size").state.state, "current");
-    assert_eq!(
-        exhibit(&map, "tab:size").state.basis.as_deref(),
-        Some("git")
-    );
-    let event = exhibit(&map, "fig:event");
-    assert_eq!(event.state.state, "behind_script");
-    assert_eq!(event.state.because_ms, Some(70 * 60_000));
-    assert_eq!(event.state.written_ms, Some(40 * 60_000));
-    assert_eq!(event.state.basis.as_deref(), Some("git"));
-}
-
-#[test]
-fn a_result_rewritten_after_an_edit_is_current_whatever_its_commit() {
-    let memory = memory(&project());
-    // The script is being edited; the figure was drawn again afterwards and
-    // came out the same, so Git still counts it as its old commit.
-    let context = committed(&[
-        ("code/05_event_study.R", 600, None),
-        ("output/figures/event_study.pdf", 610, Some(40)),
-    ]);
-    let (map, _) = read_with(&memory, &context);
-    let event = exhibit(&map, "fig:event");
-    assert_eq!(event.state.state, "current");
-    assert_eq!(event.state.basis.as_deref(), Some("file_times"));
-}
-
 #[test]
 fn times_can_be_added_after_the_first_reading() {
     let memory = memory(&project());
@@ -1135,7 +1088,9 @@ fn names_each_line_of_the_paper_by_its_section() {
 mod choosing;
 mod code_paths;
 mod discussed;
+mod freshness;
 mod quarto;
+mod sources;
 mod theory;
 mod word;
 

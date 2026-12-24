@@ -40,6 +40,149 @@ pub(in crate::workbench::project) fn without_comments(text: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
 }
 
+/// Environments whose content LaTeX prints as typed.
+const TYPED: &[&str] = &[
+    "verbatim",
+    "verbatim*",
+    "Verbatim",
+    "lstlisting",
+    "minted",
+    "filecontents",
+    "filecontents*",
+];
+
+/// The text without what LaTeX never typesets as source: `comment`
+/// environments, `\iffalse ... \fi`, and the content of `verbatim` and the
+/// like. Every byte left out becomes a space, so offsets and line breaks are
+/// unchanged. `text` has no comments in it.
+pub(in crate::workbench::project) fn without_inactive(text: String) -> String {
+    let marks = [
+        "\\iffalse",
+        "\\verb",
+        "{comment}",
+        "{verbatim",
+        "{Verbatim}",
+        "{lstlisting}",
+        "{minted}",
+        "{filecontents",
+    ];
+    if !marks.iter().any(|mark| text.contains(mark)) {
+        return text;
+    }
+    let mut hidden: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    for (name, start, after) in commands(&text) {
+        if start < at {
+            continue;
+        }
+        at = after;
+        match name {
+            "begin" => {
+                let Some((environment, inside)) = braced(&text, after) else {
+                    continue;
+                };
+                let comment = environment == "comment";
+                if !comment && !TYPED.contains(&environment) {
+                    continue;
+                }
+                // A listing's options, its label among them, are not typed out.
+                let inside = match environment {
+                    "lstlisting" => bracketed(&text, inside).map_or(inside, |(_, end)| end),
+                    _ => inside,
+                };
+                let close = format!("\\end{{{environment}}}");
+                // An environment the file never closes runs to its end.
+                let end = text[inside..]
+                    .find(&close)
+                    .map_or(text.len(), |i| inside + i);
+                at = (end + close.len()).min(text.len());
+                hidden.push(if comment { (start, at) } else { (inside, end) });
+            }
+            "iffalse" => {
+                // Without its `\fi` in this file, nothing says where it ends.
+                if let Some(end) = branch_end(&text, after) {
+                    hidden.push((start, end));
+                    at = end;
+                }
+            }
+            "verb" => {
+                let from = after + usize::from(text[after..].starts_with('*'));
+                let line = text[from..].split('\n').next().unwrap_or("");
+                let mut characters = line.char_indices();
+                let Some((_, delimiter)) = characters.next() else {
+                    continue;
+                };
+                if let Some((end, _)) = characters.find(|(_, c)| *c == delimiter) {
+                    at = from + end + delimiter.len_utf8();
+                    hidden.push((from, at));
+                }
+            }
+            _ => {}
+        }
+    }
+    blanked(text, &hidden)
+}
+
+/// The text with spaces in place of `ranges`, which start and end at
+/// character boundaries. Line breaks stay.
+pub(super) fn blanked(text: String, ranges: &[(usize, usize)]) -> String {
+    let mut out = text.into_bytes();
+    for (from, to) in ranges {
+        for byte in &mut out[*from..*to] {
+            if !matches!(*byte, b'\n' | b'\r') {
+                *byte = b' ';
+            }
+        }
+    }
+    String::from_utf8(out).expect("blanked whole characters")
+}
+
+/// Where the part of a conditional that starts at `from` ends: just past its
+/// own `\else` or `\fi`.
+fn branch_end(text: &str, from: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (name, _, after) in commands(&text[from..]) {
+        let after = from + after;
+        match name {
+            "fi" | "else" if depth == 0 => return Some(after),
+            "fi" => depth -= 1,
+            // `\iff` is an arrow, and `\ifthenelse{...}` and its like take
+            // arguments and have no `\fi`.
+            _ if name.starts_with("if") && name != "iff" && !text[after..].starts_with('{') => {
+                depth += 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Each command of `text`: its name, where it starts, and where it ends.
+pub(super) fn commands(text: &str) -> impl Iterator<Item = (&str, usize, usize)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let start = at + text[at..].find('\\')?;
+        let (name, after) = command(text, start);
+        at = after;
+        Some((name, start, after))
+    })
+}
+
+/// The command at the backslash `at`: its name, empty for a control symbol
+/// such as `\%`, and the offset just past it.
+pub(super) fn command(text: &str, at: usize) -> (&str, usize) {
+    let from = at + 1;
+    let length = text.as_bytes()[from..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_alphabetic() || **byte == b'@')
+        .count();
+    let to = match length {
+        0 => from + text[from..].chars().next().map_or(0, char::len_utf8),
+        length => from + length,
+    };
+    (&text[from..from + length], to)
+}
+
 /// Skip spaces and line breaks.
 pub(in crate::workbench::project) fn skip_space(text: &str, mut at: usize) -> usize {
     let bytes = text.as_bytes();

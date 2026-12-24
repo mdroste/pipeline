@@ -203,6 +203,132 @@ fn dropbox_is_one_transport_and_can_disconnect_when_folder_is_unavailable() {
     );
 }
 
+/// Whether the connection lets the branch checked out now pull and push.
+fn exchange_allowed(f: &Fixture) -> bool {
+    let check = |action| connections::check_transport_action(&f.store, &f.ws, &action);
+    let (pull, push) = (
+        check(version_control::Action::Pull),
+        check(version_control::Action::Push),
+    );
+    for refused in [&pull, &push].into_iter().filter_map(|r| r.as_ref().err()) {
+        assert!(refused
+            .message
+            .starts_with("The remote destination changed."));
+    }
+    assert_eq!(pull.is_ok(), push.is_ok());
+    pull.is_ok()
+}
+
+#[test]
+fn a_connected_repository_leaves_other_branches_to_their_own_remotes() {
+    let f = fixture();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(&f.root)
+            .args(["-c", "user.name=F", "-c", "user.email=f@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+    };
+    let select = |name: &str| {
+        version_control::perform(
+            &f.root,
+            version_control::Action::SelectRemote {
+                name: name.into(),
+                branch: "main".into(),
+            },
+            &mut None,
+        )
+        .unwrap();
+    };
+    let connect = |remote: &str| {
+        let settings = |active| connections::ConnectionSettings {
+            provider: "git".into(),
+            remote_name: Some(remote.into()),
+            web_url: None,
+            active,
+        };
+        let revision = || {
+            connections::connection(&f.store, &f.ws)
+                .unwrap()
+                .map_or(0, |saved| saved.revision)
+        };
+        if revision() > 0 {
+            connections::save_connection(&f.store, &f.ws, revision(), settings(false)).unwrap();
+        }
+        connections::save_connection(&f.store, &f.ws, revision(), settings(true)).unwrap()
+    };
+    git(&["init", "--initial-branch=main"]);
+    git(&["commit", "--allow-empty", "-m", "base"]);
+    for remote in ["origin", "public"] {
+        let url = format!("https://git.example.org/me/{remote}.git");
+        git(&["remote", "add", remote, &url]);
+        git(&["update-ref", &format!("refs/remotes/{remote}/main"), "HEAD"]);
+    }
+    git(&["update-ref", "refs/remotes/origin/draft", "HEAD"]);
+    git(&["branch", "--track", "draft", "origin/draft"]);
+    git(&["branch", "--set-upstream-to=public/main", "main"]);
+
+    // Connected on `main`, which publishes to `public`. `draft` follows `origin`.
+    select("public");
+    let connected = connect("public");
+    assert_eq!(connected.body["branch"], "main");
+    assert!(exchange_allowed(&f));
+    git(&["switch", "draft"]);
+    assert!(exchange_allowed(&f));
+
+    // Another destination on the connected branch needs a new connection.
+    git(&["switch", "main"]);
+    select("origin");
+    assert!(!exchange_allowed(&f));
+    git(&["switch", "draft"]);
+    assert!(exchange_allowed(&f));
+
+    // The same for a connection saved before it named its branch.
+    git(&["switch", "main"]);
+    let mut earlier = connected.body.clone();
+    earlier.as_object_mut().unwrap().remove("branch");
+    let id = &connected.id;
+    put(
+        &f.store,
+        &f.ws,
+        id,
+        "connection",
+        connected.revision,
+        &earlier,
+    )
+    .unwrap();
+    assert!(!exchange_allowed(&f));
+    git(&["switch", "draft"]);
+    assert!(exchange_allowed(&f));
+
+    // A new branch follows neither remote. The connection doesn't choose for it.
+    git(&["switch", "-c", "confidential"]);
+    for action in [version_control::Action::Pull, version_control::Action::Push] {
+        let refused = connections::check_transport_action(&f.store, &f.ws, &action).unwrap_err();
+        assert_eq!(refused.code, "git_no_destination", "{}", refused.message);
+        assert!(refused.message.contains("none is chosen for confidential"));
+    }
+    select("public");
+    assert!(exchange_allowed(&f));
+
+    // A connected remote that now leads elsewhere stops every branch using it.
+    git(&["switch", "main"]);
+    connect("origin");
+    assert!(exchange_allowed(&f));
+    git(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://git.example.org/someone/else.git",
+    ]);
+    assert!(!exchange_allowed(&f));
+    git(&["switch", "draft"]);
+    assert!(!exchange_allowed(&f));
+}
+
 #[test]
 fn github_comment_import_deduplicates_and_retains_source_identity() {
     let f = fixture();

@@ -189,6 +189,7 @@ export default function ConversationTabs({
             <button
               type="button"
               className="file-tab-close"
+              data-close-tab={selected ? "conversation" : undefined}
               tabIndex={selected ? 0 : -1}
               aria-label={`Close ${tab.title}`}
               disabled={disabled}

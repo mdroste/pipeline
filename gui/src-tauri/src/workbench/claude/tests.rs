@@ -135,7 +135,7 @@ fn select(f: &Fixture, mode: &str) {
             operation_id: format!("select-{mode}"),
             title: None,
             draft: None,
-            overrides: Some(json!({"runtime":"claude","mode":mode})),
+            overrides: Some(json!({"runtime":"claude","mode":mode,"fileMode":"direct"})),
             archived: None,
             preset_id: None,
             paper_id: None,
@@ -681,6 +681,7 @@ async fn a_tool_mistake_goes_back_to_claude_as_a_failed_result() {
         approval_root: None,
         unsaved: Default::default(),
     };
+    let events = super::super::turn_loop::RecordedEvents::default();
     let call = |id: u64, name: &str, arguments: Value| json!({"server_name":"pipeline","message":{"id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}}});
     for (request, expected) in [
         (
@@ -694,7 +695,9 @@ async fn a_tool_mistake_goes_back_to_claude_as_a_failed_result() {
         (call(2, "project_create", json!("not an object")), "256 KiB"),
         (call(3, "project_delete", json!({})), "not enabled"),
     ] {
-        let answer = tools::message(&request, &specs, Some(&turn)).await.unwrap();
+        let answer = tools::message(&request, &specs, Some((&turn, &events)))
+            .await
+            .unwrap();
         let result = &answer["mcp_response"]["result"];
         assert_eq!(result["isError"], true);
         assert!(
@@ -1152,4 +1155,24 @@ async fn stop_after_an_open_assistant_item_finishes_it_once() {
     assert_eq!(items.len(), 1, "{items:?}");
     assert_eq!(items[0]["text"], "A whole paragraph");
     assert_eq!(items[0]["phase"], "incomplete");
+}
+
+#[test]
+fn a_tool_request_over_the_limit_asks_for_a_closing_answer() {
+    let call = json!({"request_id":"7","request":{"subtype":"mcp_message","server_name":"pipeline",
+        "message":{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"project_read"}}}});
+    let refused = transport::over_limit(&call).unwrap();
+    assert_eq!(refused["response"]["request_id"], "7");
+    let result = &refused["response"]["response"]["mcp_response"]["result"];
+    assert_eq!(result["isError"], true);
+    assert!(result["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("what remains"));
+    let approval = json!({"request_id":"8","request":{"subtype":"can_use_tool"}});
+    let refused = transport::over_limit(&approval).unwrap();
+    assert_eq!(refused["response"]["response"]["behavior"], "deny");
+    // The handshake is not a tool.
+    let list = json!({"request_id":"9","request":{"subtype":"mcp_message","message":{"method":"tools/list"}}});
+    assert!(transport::over_limit(&list).is_none());
 }

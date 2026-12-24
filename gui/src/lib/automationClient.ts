@@ -75,6 +75,7 @@ export const AUTOMATION_STATUS_GROUPS: Record<
       label: "Needs you",
       states: [
         "attention",
+        "awaitingInput",
         "awaitingSelection",
         "awaitingApproval",
         "waitingForApproval",
@@ -90,7 +91,7 @@ export const AUTOMATION_STATUS_GROUPS: Record<
     {
       id: "waiting",
       label: "Waiting or paused",
-      states: ["queued", "waiting", "paused", "scheduled"],
+      states: ["queued", "waiting", "retrying", "paused", "scheduled"],
     },
     { id: "ready", label: "Ready to start", states: ["draft", "ready"] },
   ],
@@ -192,6 +193,21 @@ export const automationListView = (
  *  in another window. The words are `store::DELETED` in the backend. */
 export const isDeletedAutomation = (error: unknown) =>
   String(error).includes("This automation was deleted.");
+
+/** Clears away a draft that an edited setup replaced, so that it isn't left
+ *  under Ready to start. What can't be removed stays there, to delete by hand. */
+export async function discardDraft(kind: "task" | "research", id: string) {
+  try {
+    const draft =
+      kind === "task" ? await taskClient.get(id) : await missionClient.get(id);
+    if (draft.state !== "draft") return;
+    if ("chain" in draft) await taskClient.control(draft, "stop");
+    else await missionClient.control(draft, "stop");
+    await automationClient.delete({ kind, id });
+  } catch {
+    /* The replacement is ready either way. */
+  }
+}
 
 export const automationClient = {
   list: (

@@ -109,6 +109,40 @@ pub(super) fn closing(text: &str, open: usize) -> Option<usize> {
     None
 }
 
+/// What a method is called on, with where it starts: `out / "t2.tex"` in
+/// brackets, `Path("t2.tex")` or `path`. `name` is the method's name at
+/// `at`, with any plain names before it, as in `path.write_text`.
+pub(super) fn receiver<'a>(text: &'a str, at: usize, name: &'a str) -> Option<(usize, &'a str)> {
+    if let Some((before, _)) = name.rsplit_once('.') {
+        return Some((at, before));
+    }
+    let bytes = text.as_bytes();
+    let end = at.checked_sub(1).filter(|dot| bytes[*dot] == b'.')?;
+    let mut from = end;
+    // A path is rarely longer than this.
+    let limit = end.saturating_sub(1_000);
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    while from > limit {
+        let byte = bytes[from - 1];
+        match (quote, byte) {
+            (Some(open), _) => {
+                if byte == open {
+                    quote = None;
+                }
+            }
+            (None, b'"' | b'\'') if depth > 0 => quote = Some(byte),
+            (None, b')' | b']') => depth += 1,
+            (None, b'(' | b'[') if depth > 0 => depth -= 1,
+            (None, _) if depth > 0 => {}
+            (None, _) if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.') => {}
+            _ => break,
+        }
+        from -= 1;
+    }
+    (depth == 0 && quote.is_none() && from < end).then(|| (from, &text[from..end]))
+}
+
 /// Split at each `separator` that is outside strings and brackets.
 pub(super) fn split_top(text: &str, separator: u8) -> Vec<&str> {
     let bytes = text.as_bytes();
@@ -293,6 +327,9 @@ fn template_at(expression: &str, vars: &dyn Scope, depth: usize) -> Option<Strin
     if let Some(inside) = literal(expression) {
         return Some(filled(inside, vars));
     }
+    if expression.starts_with('(') && closing(expression, 0) == Some(expression.len()) {
+        return template_at(&expression[1..expression.len() - 1], vars, depth + 1);
+    }
     if identifier(expression) {
         return lookup(expression, vars).cloned();
     }
@@ -303,8 +340,13 @@ fn template_at(expression: &str, vars: &dyn Scope, depth: usize) -> Option<Strin
         return None;
     }
     let (arguments, end) = arguments(expression, open)?;
-    // Method calls after it, such as `.resolve()`, keep the path.
-    if !expression[end..].trim().is_empty() && !expression[end..].trim_start().starts_with('.') {
+    // Method calls after it, such as `.resolve()`, keep the path, but for
+    // those that name another file.
+    let after = expression[end..].trim();
+    if !after.is_empty() && !after.starts_with('.')
+        || after.contains(".with_")
+        || after.contains(".joinpath")
+    {
         return None;
     }
     let name = name.replace("::", ".");
@@ -314,6 +356,11 @@ fn template_at(expression: &str, vars: &dyn Scope, depth: usize) -> Option<Strin
         .map(|argument| argument.trim())
         .filter(|argument| !argument.is_empty() && named(argument).is_none())
         .collect();
+    // `folder.joinpath("t2.tex")` in Python; Julia's `joinpath` has no folder.
+    if let Some(folder) = name.strip_suffix(".joinpath") {
+        let parts = std::iter::once(folder).chain(positional.iter().copied());
+        return Some(joined(parts.map(part)));
+    }
     if name.ends_with("file.path")
         || name.ends_with("path.join")
         || matches!(
@@ -390,6 +437,7 @@ pub(super) fn path_argument(
     const NAMES: &[&str] = &[
         "file",
         "filename",
+        "file_name",
         "path",
         "out",
         "output",

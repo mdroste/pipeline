@@ -122,9 +122,26 @@ pub(super) fn render_span_with_count(
     })
 }
 
-/// The page count `pdfinfo` reports, or `None` when it cannot read the file.
+/// The document's page count, or `None` when it cannot be read. Blocking. The
+/// installers bundle `pdftotext` but no `pdfinfo`, which is only quicker.
 pub fn pdf_page_count(pdf: &Path) -> Option<u32> {
-    crate::pipeline::executor::budget::pdf_page_count(pdf.to_str()?)
+    find_command("pdfinfo")
+        .and_then(|bin| pdfinfo_page_count(bin, pdf))
+        .or_else(|| pdftotext_page_count(pdf).ok())
+}
+
+fn pdfinfo_page_count(bin: crate::deps::ResolvedCommand, pdf: &Path) -> Option<u32> {
+    let mut command = bin.command([pdf.as_os_str()]);
+    command.env("LC_ALL", "C");
+    let output =
+        crate::process::run_bounded(&mut command, std::time::Duration::from_secs(5), 16 * 1024)
+            .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .find_map(|line| line.strip_prefix("Pages:")?.trim().parse().ok())
 }
 
 fn check_preview_page(page: u32) -> Result<(), String> {

@@ -374,7 +374,51 @@ fn review_handoff_stages_one_immutable_revision_idempotently() {
     fs::remove_dir_all(Path::new(&first.staged_path).parent().unwrap()).unwrap();
     let remade = again("send_after_cleanup").unwrap();
     assert_ne!(remade.id, first.id);
+    let mut copies = paper_handoffs(&store, &remade.id).unwrap();
+    copies.sort();
+    let mut expected = vec![first.id.clone(), remade.id.clone()];
+    expected.sort();
+    assert_eq!(copies, expected, "every review copy of the same document");
     assert!(Path::new(&remade.staged_path).is_file());
+}
+
+#[test]
+fn a_latex_folder_is_handed_to_a_review_as_a_latex_project() {
+    let (_temp, store, workspace, _session) = store();
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(
+        folder.path().join("main.tex"),
+        "\\documentclass{article}\n\\begin{document}\nBuses.\n\\end{document}\n",
+    )
+    .unwrap();
+    let paper = crate::workbench::research::import_paper(
+        &store,
+        ImportPaperRequest {
+            workspace_id: workspace.clone(),
+            paper_id: None,
+            title: "Paper".into(),
+            role: "manuscript".into(),
+            document_type: None,
+            path: folder.path().to_string_lossy().into_owned(),
+            operation_id: "import_folder".into(),
+        },
+    )
+    .unwrap();
+    // The second request reads the first one's saved row again.
+    for operation in ["prepare_folder", "prepare_folder", "send_again"] {
+        let handoff = prepare_review_handoff(
+            &store,
+            PrepareReviewHandoffRequest {
+                workspace_id: workspace.clone(),
+                session_id: None,
+                paper_id: paper.paper.id.clone(),
+                metadata: json!({}),
+                operation_id: operation.into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(handoff.input_interpretation, "latex_project", "{operation}");
+    }
 }
 
 #[test]

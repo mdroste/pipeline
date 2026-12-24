@@ -73,6 +73,21 @@ describe("confirmRerunRequirements", () => {
     expect(promptDialog).toHaveBeenCalledTimes(1);
   });
 
+  it("says which finished steps run again and stops when the researcher declines", async () => {
+    rerunRequirements.mockResolvedValue({
+      secrets: [],
+      notice: null,
+      repeats: "One finished step will run again.",
+    });
+    confirmDialog.mockResolvedValueOnce(false);
+
+    await expect(confirmRerunRequirements("run", true)).resolves.toBeNull();
+    expect(confirmDialog).toHaveBeenCalledWith(
+      "One finished step will run again.",
+      { title: "Finished steps will run again", confirmLabel: "Resume" },
+    );
+  });
+
   it("names the agents the run reuses and stops when the researcher declines", async () => {
     rerunRequirements.mockResolvedValue({
       secrets: [],

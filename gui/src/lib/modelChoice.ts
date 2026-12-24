@@ -14,6 +14,7 @@ import {
   reviewConnectionId,
   reviewConnectionLabel,
 } from "./connections";
+import { nearestLevel } from "./providers";
 import type {
   ModelCatalog,
   ModelSelection,
@@ -155,9 +156,15 @@ function unsetEffortValue(
   catalog?: ModelCatalog,
   selection?: ModelSelection,
 ): string | undefined {
-  if (provider === settings.preferred_provider && settings.default_effort)
-    return settings.default_effort;
   const id = selectedModelId(settings, provider, catalog, selection);
+  if (provider === settings.preferred_provider && settings.default_effort)
+    return (
+      nearestLevel(
+        catalog?.models.find((model) => model.id === id)?.supported_efforts ??
+          [],
+        settings.default_effort,
+      ) || undefined
+    );
   return (
     catalog?.models.find((model) => model.id === id)?.default_effort?.trim() ||
     undefined

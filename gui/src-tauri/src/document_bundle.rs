@@ -662,7 +662,9 @@ fn add_markdown_nodes(bundle: &mut DocumentBundle, text: &str, method: &str) {
 mod adapters;
 pub(crate) mod beamer;
 mod bundle;
+mod docx_styles;
 mod docx_symbols;
+pub(crate) mod docx_text;
 mod docx_xml;
 mod model_index;
 mod paddle;
@@ -674,6 +676,7 @@ use adapters::{
 };
 use paddle::add_paddle_structured_nodes;
 
+pub(crate) use adapters::docx_text_and_identity;
 pub use adapters::{companion_pdf, extract_docx_text};
 pub use bundle::build;
 pub(crate) use docx_xml::inline_character;
@@ -684,5 +687,7 @@ use adapters::{copy_docx_media_with_limits, read_docx_entry_limited};
 
 #[cfg(test)]
 mod docx_tests;
+#[cfg(test)]
+mod latex_tests;
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 /** Shared content rows: quiet text rows with no icon tiles. A row may end
  * with a status label and a muted time, as on Automations. Each owner chooses
  * its own destination and primary action. */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import EmptyState from "../../ui/EmptyState";
@@ -15,12 +15,18 @@ import type { Project } from "./data";
 export const small = "ui-button ui-button--sm";
 export const quiet = small + " ui-button--quiet";
 export const primary = small + " ui-button--primary";
-export const project = (projectId: string, destination: WorkspaceDestination) =>
+/** Opens a project view, on one of the project's folders when it is named. */
+export const project = (
+  projectId: string,
+  destination: WorkspaceDestination,
+  folderId?: string | null,
+) =>
   void router.navigate({
     page: "workspace",
     surface: "project",
     projectId,
     destination,
+    ...(folderId ? { folderId } : {}),
   });
 /** An exact moment, such as a due date: "Dec 16, 2026, 3:04 PM". */
 export const date = (value: string | number) => dateTimeLabel(value);
@@ -102,6 +108,7 @@ export function List({
   errors = [],
   projects = [],
   more,
+  onShown,
 }: {
   rows: ReactNode[];
   limit: number;
@@ -110,8 +117,12 @@ export function List({
   errors?: { id: string; message: string }[];
   projects?: Project[];
   more?: ReactNode;
+  /** Hears how many rows are on screen. */
+  onShown?: (count: number) => void;
 }) {
   const [expanded, set] = useState(false);
+  const shown = expanded ? rows.length : Math.min(rows.length, limit);
+  useEffect(() => onShown?.(shown), [onShown, shown]);
   return (
     <>
       {errors.length > 0 && (

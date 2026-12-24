@@ -153,10 +153,108 @@ fn cited(text: &str) -> Vec<String> {
     labels
 }
 
+/// Sectioning, of any level: a proof under a heading of its own is not the
+/// proof of whatever statement happens to come before it.
+fn heading() -> &'static Regex {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    regex(
+        &PATTERN,
+        r"\\(?:chapter|(?:sub){0,2}section|(?:sub)?paragraph|appendix)\b\*?|\\begin\{appendi(?:x|ces)\}",
+    )
+}
+
+/// `Theorem 1` or `Lemmas A.2` typed out, as kind and number.
+fn typed(text: &str) -> Option<(&'static str, String)> {
+    static PATTERN: OnceLock<Regex> = OnceLock::new();
+    regex(
+        &PATTERN,
+        r"\b([A-Z][a-z]+?)s?\.?(?:~|\s|\\,|\\ )+([A-Z]{0,2}\.?\d+(?:\.\d+)*)",
+    )
+    .captures_iter(text)
+    .find_map(|found| Some((kind_of(&found[1])?, found[2].to_owned())))
+}
+
 struct Found {
     statement: Statement,
     end: usize,
     cites: Vec<String>,
+    /// The macro that prints a `restatable` statement again.
+    again: Option<String>,
+}
+
+/// The statement a proof's title or heading names: one it cites, the first
+/// without a proof when it cites several, or one whose kind and number in
+/// LaTeX's last run it gives.
+fn named(found: &[Found], text: &str) -> Option<usize> {
+    let cites: Vec<usize> = cited(text)
+        .iter()
+        .filter_map(|name| {
+            found
+                .iter()
+                .position(|item| item.statement.label.as_ref() == Some(name))
+        })
+        .collect();
+    let open = cites
+        .iter()
+        .find(|&&index| found[index].statement.proof.is_none());
+    if let Some(index) = open.or(cites.first()) {
+        return Some(*index);
+    }
+    let (kind, number) = typed(text)?;
+    found.iter().position(|item| {
+        item.statement.kind == kind && item.statement.number.as_deref() == Some(&number)
+    })
+}
+
+/// Which statement the proof at `start` belongs to: the one its title names,
+/// the one printed again just above it, the one the heading above it names,
+/// or the statement before it when no heading stands between them. `None`
+/// when nothing says, which is better than a guess. `headings` are where each
+/// heading's command starts and ends.
+fn owner(
+    text: &str,
+    found: &[Found],
+    headings: &[(usize, usize)],
+    start: usize,
+    title: Option<&str>,
+) -> Option<usize> {
+    if let Some(index) = title.and_then(|title| named(found, title)) {
+        return Some(index);
+    }
+    let before = found.iter().rposition(|item| item.end <= start);
+    let heading = headings
+        .partition_point(|(from, _)| *from < start)
+        .checked_sub(1)
+        .map(|index| headings[index])
+        .filter(|(from, _)| before.is_none_or(|index| found[index].end <= *from));
+    let from = heading
+        .map(|(_, end)| end)
+        .or(before.map(|index| found[index].end))?;
+    let again = tex::commands(&text[from..start])
+        .filter_map(|(name, _, _)| {
+            found
+                .iter()
+                .position(|item| item.again.as_deref() == Some(name))
+        })
+        .last();
+    if again.is_some() {
+        return again;
+    }
+    if heading.is_some() {
+        let mut at = from;
+        while let Some((_, next)) = tex::bracketed(text, at) {
+            at = next;
+        }
+        return tex::braced(text, at).and_then(|(title, _)| named(found, title));
+    }
+    before.filter(|&index| {
+        let statement = &found[index].statement;
+        let other = title.and_then(typed).is_some_and(|(kind, number)| {
+            let known = statement.number.as_ref();
+            statement.kind != kind || known.is_some_and(|known| *known != number)
+        });
+        statement.proof.is_none() && !other
+    })
 }
 
 /// The paper's statements in order, each with its proof and what it uses.
@@ -166,6 +264,10 @@ pub(super) fn statements(document: &Document, body: usize, end: usize) -> Vec<St
     let kinds = kinds(&text[..body]);
     let mut found: Vec<Found> = Vec::new();
     let mut proofs: Vec<(usize, usize, Option<String>)> = Vec::new();
+    let headings: Vec<(usize, usize)> = heading()
+        .find_iter(&text[body..end])
+        .map(|found| (body + found.start(), body + found.end()))
+        .collect();
     let mut at = body;
     while let Some(opened) = begin().captures(&text[at..end]) {
         let whole = opened.get(0).expect("match");
@@ -180,13 +282,26 @@ pub(super) fn statements(document: &Document, body: usize, end: usize) -> Vec<St
             at = finish;
             continue;
         }
+        let title = tex::bracketed(text, after);
+        // `\begin{restatable}[title]{lemma}{single}` is a lemma that
+        // `\single*` prints again.
+        let (base, again) = if base == "restatable" {
+            let kind = tex::braced(text, title.map_or(after, |(_, next)| next));
+            let again = kind.and_then(|(_, next)| tex::braced(text, next));
+            (
+                kind.map_or("", |(kind, _)| kind.trim()),
+                again.map(|(name, _)| name.trim().to_owned()),
+            )
+        } else {
+            (base, None)
+        };
         let Some(kind) = kinds.get(base) else {
             at = after;
             continue;
         };
         let finish = close(text, &name, after, end);
         let inside = &text[after..finish];
-        let title = tex::bracketed(text, after)
+        let title = title
             .map(|(title, _)| tex::plain(title, 100))
             .filter(|title| !title.is_empty());
         let label_name = label()
@@ -213,6 +328,7 @@ pub(super) fn statements(document: &Document, body: usize, end: usize) -> Vec<St
             },
             end: finish,
             cites: cited(inside),
+            again,
         });
         if found.len() >= MAX_STATEMENTS {
             break;
@@ -221,24 +337,8 @@ pub(super) fn statements(document: &Document, body: usize, end: usize) -> Vec<St
         at = finish;
     }
 
-    // Each proof belongs to the statement its title cites, or else to the
-    // nearest statement before it that has none yet.
     for (start, finish, title) in proofs {
-        let named = title.as_deref().map(cited).and_then(|labels| {
-            found.iter().position(|item| {
-                item.statement
-                    .label
-                    .as_ref()
-                    .is_some_and(|name| labels.contains(name))
-            })
-        });
-        let owner = named.or_else(|| {
-            found
-                .iter()
-                .rposition(|item| item.end <= start)
-                .filter(|&index| found[index].statement.proof.is_none())
-        });
-        let Some(owner) = owner else {
+        let Some(owner) = owner(text, &found, &headings, start, title.as_deref()) else {
             continue;
         };
         // A second proof of the same statement adds what it cites; the

@@ -4,7 +4,7 @@
 //! Full Parser and count a little differently, so its limit has some room.
 
 use super::receipt::{new_approval, Receipts, State};
-use super::{cost, text, MIN_WORDS};
+use super::{cost, layout, text, MIN_WORDS};
 use serde::Serialize;
 use std::path::Path;
 use std::sync::Arc;
@@ -63,12 +63,12 @@ fn amount(words: usize, exact: bool) -> Amount {
 }
 
 /// The amounts for a readable text.
-fn count(source: &str, layout: bool) -> (Option<Amount>, Amount) {
-    let whole = text::select(source, layout, true);
-    let exact = !layout;
+fn count(source: &str, method: &str) -> (Option<Amount>, Amount) {
+    let whole = text::select(source, method, true);
+    let exact = method != layout::METHOD;
     let main = whole
         .bounded
-        .then(|| amount(text::select(source, layout, false).words(), exact));
+        .then(|| amount(text::select(source, method, false).words(), exact));
     (main, amount(whole.words(), exact))
 }
 
@@ -102,45 +102,61 @@ fn earlier(receipts: &Receipts, path: &Path, appendices: bool) -> Option<Earlier
         })
 }
 
-/// When the document last changed. A LaTeX folder is as new as its newest
-/// source file.
+/// When the document last changed. A LaTeX paper is as new as the newest source
+/// file it is made of.
 fn newest_change(path: &Path) -> Option<std::time::SystemTime> {
-    let metadata = std::fs::metadata(path).ok()?;
-    if !metadata.is_dir() {
-        return metadata.modified().ok();
+    use crate::pipeline::extract::{latex_files, select_main_tex};
+    let tex = |path: &Path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("tex"))
+    };
+    let main = if path.is_dir() {
+        select_main_tex(path).main()?
+    } else {
+        path.to_path_buf()
+    };
+    if !tex(&main) {
+        return std::fs::metadata(&main).ok()?.modified().ok();
     }
-    std::fs::read_dir(path)
+    latex_files(&main)
         .ok()?
-        .flatten()
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("tex"))
-        })
-        .filter_map(|entry| entry.metadata().ok()?.modified().ok())
-        .chain(metadata.modified().ok())
+        .iter()
+        .filter(|(file, _)| tex(file))
+        .map(|(file, _)| std::fs::metadata(file).ok()?.modified().ok())
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
         .max()
 }
 
 /// The document's readable text, without a model and without the minutes the
-/// Full Parser takes, and whether it is a PDF's own text layer.
-async fn read(path: &str) -> Result<(String, bool), String> {
+/// Full Parser takes, and how it was read.
+async fn read(path: &str) -> Result<(String, String), String> {
     let events: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let reading = crate::pipeline_config::ExtractionConfig {
-        method: "pdftotext".into(),
+        method: layout::METHOD.into(),
         ..Default::default()
     };
     let extraction = crate::pipeline::extract::extract(&events, path, &reading).await?;
-    Ok((extraction.text, extraction.method == "pdftotext"))
+    Ok((extraction.text, extraction.method))
+}
+
+/// Refuses a document the review couldn't read in order either. With the Full
+/// Parser installed it can, and the words counted here are the same.
+fn in_order(source: &str, method: &str) -> Result<(), String> {
+    let parser = crate::settings::resolve_pdf_extractor("local") != layout::METHOD;
+    if !parser && super::mixes_columns(source, method) {
+        return Err(super::two_columns());
+    }
+    Ok(())
 }
 
 /// The text a check of this document would send, for the researcher to read
 /// first. Contacts nobody.
 #[tauri::command]
 pub(crate) async fn pangram_text(path: String, appendices: bool) -> Result<String, String> {
-    let (source, layout) = read(&path).await?;
-    tokio::task::spawn_blocking(move || text::select(&source, layout, appendices).text)
+    let (source, method) = read(&path).await?;
+    in_order(&source, &method)?;
+    tokio::task::spawn_blocking(move || text::select(&source, &method, appendices).text)
         .await
         .map_err(|_| "Couldn’t read this document.".into())
 }
@@ -150,9 +166,12 @@ pub(crate) async fn pangram_text(path: String, appendices: bool) -> Result<Strin
 pub(crate) async fn pangram_quote(path: String) -> Result<Quote, String> {
     let file = std::path::PathBuf::from(&path);
     let counted = match read(&path).await {
-        Ok((source, layout)) => Ok(tokio::task::spawn_blocking(move || count(&source, layout))
-            .await
-            .map_err(|_| "Couldn’t count the words in this document.")?),
+        Ok((source, method)) => {
+            in_order(&source, &method)?;
+            Ok(tokio::task::spawn_blocking(move || count(&source, &method))
+                .await
+                .map_err(|_| "Couldn’t count the words in this document.")?)
+        }
         Err(error) => Err(error),
     };
     let few = |words: usize| {
@@ -236,7 +255,7 @@ mod tests {
             "It mattered because it reached the harbor and little else there. ".repeat(4),
             "We matched every address in the survey to the nearest station. ".repeat(10),
         );
-        let (main, whole) = count(&paper, false);
+        let (main, whole) = count(&paper, "latex");
         let main = main.unwrap();
         assert!(
             main.words >= 280 && whole.words == main.words + 110,
@@ -244,7 +263,7 @@ mod tests {
         );
         let (main, _) = count(
             "A short memo that never says where it ends, about buses.",
-            false,
+            "text",
         );
         assert_eq!(main, None);
     }
@@ -263,9 +282,9 @@ mod tests {
             ),
         )
         .unwrap();
-        let (source, layout) = read(file.to_str().unwrap()).await.unwrap();
-        assert!(!layout);
-        let (main, whole) = count(&source, layout);
+        let (source, method) = read(file.to_str().unwrap()).await.unwrap();
+        assert_ne!(method, layout::METHOD);
+        let (main, whole) = count(&source, &method);
         let main = main.expect("the bibliography ends the main text");
         // Eight sentences of thirteen words and one of four.
         assert_eq!((main.words, whole.words), (108, 108));
@@ -301,5 +320,34 @@ mod tests {
             .unwrap();
         assert_eq!(earlier(&receipts, &file, false), None);
         assert!(newest_change(&file).is_some());
+    }
+
+    #[test]
+    fn a_latex_paper_is_as_new_as_its_newest_section() {
+        let folder = tempfile::tempdir().unwrap();
+        let main = folder.path().join("main.tex");
+        std::fs::create_dir(folder.path().join("sections")).unwrap();
+        std::fs::write(
+            &main,
+            "\\documentclass{article}\n\\begin{document}\n\\input{sections/intro}\n\\end{document}\n",
+        )
+        .unwrap();
+        let section = folder.path().join("sections/intro.tex");
+        std::fs::write(&section, "Buses run late.").unwrap();
+        std::fs::write(folder.path().join("notes.tex"), "Not in the paper.").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let touch = |path: &Path, time| {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+        touch(&folder.path().join("notes.tex"), later);
+        assert!(newest_change(&main).unwrap() < later);
+        touch(&section, later);
+        assert_eq!(newest_change(&main), newest_change(folder.path()));
+        assert!(newest_change(&main).unwrap() >= later - std::time::Duration::from_secs(2));
     }
 }

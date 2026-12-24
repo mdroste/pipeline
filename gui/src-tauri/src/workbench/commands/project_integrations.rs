@@ -289,13 +289,27 @@ pub async fn workbench_reading_state(
     })
     .await
 }
+/// Adds the chosen Zotero items to a bibliography file, as an edit that can be
+/// undone.
 #[tauri::command]
 pub async fn workbench_zotero_import(
     workspace_id: String,
-    preview: project::ZoteroPreview,
-    selected: Vec<String>,
-) -> WorkbenchResult<serde_json::Value> {
-    run_store(move |store| project::import_zotero(&store, &workspace_id, preview, &selected)).await
+    checkpoint_id: Option<String>,
+    path: String,
+    server_id: Option<String>,
+    items: Vec<String>,
+) -> WorkbenchResult<project::ZoteroImport> {
+    let bibtex = project::zotero_bibtex(server_id, &items).await?;
+    run_store(move |store| {
+        project::add_references(
+            &store,
+            &workspace_id,
+            checkpoint_id.as_deref(),
+            &path,
+            &bibtex,
+        )
+    })
+    .await
 }
 
 #[tauri::command]

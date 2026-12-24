@@ -482,13 +482,15 @@ describe("PipelinePage editor", () => {
     );
     await screen.findAllByText("Technical");
 
-    expect(onDirtyChange).toHaveBeenCalledWith(false);
+    expect(onDirtyChange).toHaveBeenCalledWith(false, "deep-review");
     expect(
       screen.queryByRole("button", { name: "Back to review" }),
     ).not.toBeInTheDocument();
 
     await addBlankStep(user);
-    await waitFor(() => expect(onDirtyChange).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(onDirtyChange).toHaveBeenCalledWith(true, "deep-review"),
+    );
 
     unmount();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);

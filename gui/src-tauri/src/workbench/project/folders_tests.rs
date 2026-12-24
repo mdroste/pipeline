@@ -307,3 +307,138 @@ fn the_paper_is_the_main_folders_when_it_has_one_and_else_another_folders() {
     assert_eq!(read.exhibits[0].files[0].path, "@Code/tables/effects.tex");
     assert!(read.exhibits[0].files[0].exists);
 }
+
+#[test]
+fn a_link_opens_a_file_in_any_of_the_projects_folders() {
+    let t = two();
+    let session = chat(&t, "inspect");
+    let open = |path: &str| preview_conversation_file(&t.f.store, &session, path);
+    let own = open("paper.md").unwrap();
+    assert_eq!(own.path, "paper.md");
+    let full = t.code.join("main.do").to_string_lossy().into_owned();
+    for link in ["@Code/main.do", "@code/main.do", full.as_str()] {
+        let file = open(link).unwrap();
+        assert_eq!(file.text.as_deref(), Some("use data"), "{link}");
+        // The pane finds its file again by the name it asked for.
+        assert_eq!(file.path, link);
+        assert!(!file.editable, "{link}");
+        assert_eq!(
+            read_conversation_file(&t.f.store, &session, link)
+                .unwrap()
+                .text
+                .as_deref(),
+            Some("use data")
+        );
+        // Saving and running stay with the conversation's own folder.
+        assert!(conversation_file_bytes(&t.f.store, &session, link).is_err());
+    }
+    let outside = t.f._temp.path().join("secret.txt");
+    fs::write(&outside, "private").unwrap();
+    for link in [
+        outside.to_str().unwrap(),
+        "@Code/../secret.txt",
+        "@Other/main.do",
+        "@Code/.git/config",
+    ] {
+        assert!(open(link).is_err(), "{link}");
+    }
+    #[cfg(unix)]
+    {
+        let elsewhere = t.f._temp.path().join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        fs::write(elsewhere.join("secret.txt"), "private").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, t.code.join("away")).unwrap();
+        std::os::unix::fs::symlink(&outside, t.code.join("alias.txt")).unwrap();
+        let full = t.code.join("away/secret.txt");
+        for link in [
+            "@Code/away/secret.txt",
+            "@Code/alias.txt",
+            full.to_str().unwrap(),
+        ] {
+            assert!(open(link).is_err(), "{link}");
+            assert!(read_conversation_file(&t.f.store, &session, link).is_err());
+            assert!(snapshot_conversation_file(&t.f.store, &session, link).is_err());
+        }
+    }
+    // Working in Code, its own name in a link means the same folder.
+    conversation_copy::work_in(&t.f.store, &session, Some(&t.folder)).unwrap();
+    let file = open("@Code/main.do").unwrap();
+    assert_eq!((file.path.as_str(), file.editable), ("main.do", true));
+}
+
+#[test]
+fn linked_files_report_changes_under_the_name_they_were_opened_by() {
+    let t = two();
+    let session = chat(&t, "inspect");
+    let stat = |paths: &[&str]| {
+        let paths = paths.iter().map(|path| path.to_string()).collect();
+        stat_conversation_files(conversation_file_locations(&t.f.store, &session, paths).unwrap())
+    };
+    let paths = [
+        "",
+        "paper.md",
+        "@Code/main.do",
+        "gone.md",
+        "@Code/../paper.md",
+    ];
+    let before = stat(&paths);
+    assert_eq!(
+        before.iter().map(|s| s.path.as_str()).collect::<Vec<_>>(),
+        paths
+    );
+    let opened = preview_conversation_file(&t.f.store, &session, "@Code/main.do").unwrap();
+    assert_eq!(before[2].stamp, opened.stamp);
+    assert!(before[3].stamp.is_none() && before[3].unavailable.is_none());
+    assert!(before[4].unavailable.is_some());
+    fs::write(t.code.join("main.do"), "use data, clear").unwrap();
+    let after = stat(&paths);
+    assert_eq!(after[1].stamp, before[1].stamp);
+    assert_ne!(after[2].stamp, before[2].stamp);
+}
+
+#[test]
+fn locks_of_the_working_folder_reach_commands_and_others_do_not() {
+    let t = two();
+    let session = chat(&t, "edit");
+    conversation_copy::work_in(&t.f.store, &session, Some(&t.folder)).unwrap();
+    conversation_copy::prepare(&t.f.store, &session).unwrap();
+    let writes = || {
+        research::resolve_harness(&t.f.store, &session)
+            .unwrap()
+            .capabilities
+            .shell_write
+    };
+    assert!(writes());
+    agent_locks::set(&t.f.store, &t.f.ws, "paper.md", true).unwrap();
+    assert!(writes(), "a lock in the main folder is not one in Code");
+    agent_locks::set(&t.f.store, &t.folder, "main.do", true).unwrap();
+    assert!(!writes());
+}
+
+#[test]
+fn a_review_copy_leaves_online_only_files_out_and_names_them() {
+    let t = two();
+    fs::write(t.f.root.join("raw.dta"), "data").unwrap();
+    let session = chat(&t, "edit");
+    inventory::ONLINE_ONLY_PATHS.set(Some(&["raw.dta"]));
+    let prepared = conversation_copy::prepare(&t.f.store, &session);
+    inventory::ONLINE_ONLY_PATHS.set(None);
+    prepared.unwrap();
+    let copies = records(&t.f.store, &t.f.ws, "checkpoint").unwrap();
+    let copy: Checkpoint = decode(&copies[0]).unwrap();
+    assert_eq!(copy.base.keys().collect::<Vec<_>>(), ["paper.md"]);
+    let out: Vec<_> = copy
+        .left_out
+        .iter()
+        .map(|out| (out.path.as_str(), out.reason.as_str()))
+        .collect();
+    assert_eq!(out, [("raw.dta", "online")]);
+    // A file taken into the copy and moved online since stays as the copy has it.
+    inventory::ONLINE_ONLY_PATHS.set(Some(&["paper.md", "raw.dta"]));
+    let again = conversation_copy::prepare(&t.f.store, &session);
+    inventory::ONLINE_ONLY_PATHS.set(None);
+    again.unwrap();
+    let copies = records(&t.f.store, &t.f.ws, "checkpoint").unwrap();
+    let copy: Checkpoint = decode(&copies[0]).unwrap();
+    assert_eq!(copy.base.keys().collect::<Vec<_>>(), ["paper.md"]);
+}

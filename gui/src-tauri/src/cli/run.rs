@@ -219,7 +219,7 @@ pub(super) async fn cmd_batch(args: BatchArgs) -> i32 {
         Ok(files) if !files.is_empty() => files,
         Ok(_) => {
             eprintln!(
-                "No PDF, TeX, or DOCX files found directly inside {}",
+                "No PDF, TeX, DOCX, or PPTX files found directly inside {}",
                 args.input_dir
             );
             return 2;
@@ -245,6 +245,10 @@ pub(super) async fn cmd_batch(args: BatchArgs) -> i32 {
             return 2;
         }
     };
+    eprintln!("Files in this batch: {}", files.len());
+    for path in &files {
+        eprintln!("  {path}");
+    }
     let mut failures = 0;
     for (index, path) in files.iter().enumerate() {
         eprintln!("\n[{}/{}] {path}", index + 1, files.len());
