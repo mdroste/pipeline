@@ -1,9 +1,27 @@
 //! Bounded response previews for the Review console, independent of verbose logs.
 use super::{current, current_pass, write_to_sink};
 use crate::emit::EventBus;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 pub const MAX_RESPONSE_PREVIEW: usize = 64 * 1024;
+/// How often a live answer's new text goes to the window.
+const PART_EVERY: Duration = Duration::from_millis(200);
+/// How often the whole live answer goes instead, so a window that opened late
+/// or missed a part catches up without asking.
+const WHOLE_EVERY: Duration = Duration::from_secs(5);
+
+static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
+
+/// Where a piece of live text belongs. `stream` names one answer and is never
+/// reused, so a retry or a later message can't be joined to earlier text.
+/// `offset` counts the UTF-16 units before the piece, which is how the window
+/// measures the text it holds; zero means the piece is the whole answer so far.
+#[derive(Clone, Copy)]
+struct Part {
+    stream: u64,
+    offset: usize,
+}
 
 fn preview(text: &str) -> (&str, bool) {
     let mut end = text.len().min(MAX_RESPONSE_PREVIEW);
@@ -24,7 +42,7 @@ pub fn emit_response(app: &EventBus, text: &str, state: &str) {
         "error" => failure_line(text, None),
         _ => STREAMING_LINE.to_string(),
     };
-    emit_snapshot(app, text, state, &line, false);
+    emit_snapshot(app, text, state, &line, false, None);
 }
 
 /// The final snapshot of one call, with how long it took. "Received", not
@@ -34,11 +52,11 @@ pub fn emit_finished(app: &EventBus, result: Result<&str, &str>, elapsed: Durati
     match result {
         Ok(text) => {
             let line = format!("Response received ({})", elapsed_text(elapsed));
-            emit_snapshot(app, text, "complete", &line, false);
+            emit_snapshot(app, text, "complete", &line, false, None);
         }
         Err(error) => {
             let line = failure_line(error, Some(elapsed));
-            emit_snapshot(app, error, "error", &line, false);
+            emit_snapshot(app, error, "error", &line, false, None);
         }
     }
 }
@@ -73,7 +91,14 @@ fn elapsed_text(elapsed: Duration) -> String {
     }
 }
 
-fn emit_snapshot(app: &EventBus, text: &str, state: &str, line: &str, truncated: bool) {
+fn emit_snapshot(
+    app: &EventBus,
+    text: &str,
+    state: &str,
+    line: &str,
+    truncated: bool,
+    part: Option<Part>,
+) {
     let Some(session) = current() else {
         return;
     };
@@ -84,41 +109,52 @@ fn emit_snapshot(app: &EventBus, text: &str, state: &str, line: &str, truncated:
     if state != "streaming" {
         write_to_sink(line, level, Some(session.id), Some(&session.label));
     }
+    let mut response =
+        serde_json::json!({ "text": text, "state": state, "truncated": truncated || cut });
+    if let Some(part) = part {
+        response["stream"] = part.stream.into();
+        response["offset"] = part.offset.into();
+    }
     app.emit_event(
         "pipeline:log",
         serde_json::json!({
             "line": line, "level": level, "session": session.id, "label": session.label,
             "pass": current_pass(),
-            "response": { "text": text, "state": state, "truncated": truncated || cut }
+            "response": response
         }),
     )
     .ok();
 }
 
-/// One current message per call. Bound allocation and emit at most five snapshots
+/// What the window already has of the current message.
+struct Sent {
+    stream: u64,
+    bytes: usize,
+    utf16: usize,
+    whole_at: Instant,
+}
+
+/// One current message per call. Bound allocation and emit at most five parts
 /// per second even when the native provider emits a delta for every token.
+#[derive(Default)]
 pub struct ResponsePreview {
     item: String,
     text: String,
     truncated: bool,
-    emitted: Instant,
-}
-impl Default for ResponsePreview {
-    fn default() -> Self {
-        Self {
-            item: String::new(),
-            text: String::new(),
-            truncated: false,
-            emitted: Instant::now() - Duration::from_secs(1),
-        }
-    }
+    emitted: Option<Instant>,
+    sent: Option<Sent>,
 }
 impl ResponsePreview {
     pub fn delta(&mut self, app: &EventBus, item: &str, delta: &str) {
+        self.delta_at(app, item, delta, Instant::now());
+    }
+
+    fn delta_at(&mut self, app: &EventBus, item: &str, delta: &str, now: Instant) {
         if self.item != item {
             self.item = item.to_string();
             self.text.clear();
             self.truncated = false;
+            self.sent = None;
         }
         if self.truncated {
             return;
@@ -130,10 +166,46 @@ impl ResponsePreview {
         }
         self.text.push_str(&delta[..end]);
         self.truncated = end < delta.len();
-        if self.truncated || self.emitted.elapsed() >= Duration::from_millis(200) {
-            emit_snapshot(app, &self.text, "streaming", STREAMING_LINE, self.truncated);
-            self.emitted = Instant::now();
+        let due = self
+            .emitted
+            .is_none_or(|at| now.duration_since(at) >= PART_EVERY);
+        if self.truncated || due {
+            self.emit(app, now);
         }
+    }
+
+    /// Send the text added since the last part. The first part, the last one
+    /// before the size limit, and one every few seconds carry the whole text.
+    fn emit(&mut self, app: &EventBus, now: Instant) {
+        self.emitted = Some(now);
+        let sent = self.sent.get_or_insert_with(|| Sent {
+            stream: NEXT_STREAM.fetch_add(1, Ordering::Relaxed),
+            bytes: 0,
+            utf16: 0,
+            whole_at: now,
+        });
+        let added = &self.text[sent.bytes..];
+        let whole = self.truncated || now.duration_since(sent.whole_at) >= WHOLE_EVERY;
+        let (text, offset) = if whole {
+            sent.whole_at = now;
+            (self.text.as_str(), 0)
+        } else {
+            (added, sent.utf16)
+        };
+        sent.bytes = self.text.len();
+        sent.utf16 += added.encode_utf16().count();
+        let part = Part {
+            stream: sent.stream,
+            offset,
+        };
+        emit_snapshot(
+            app,
+            text,
+            "streaming",
+            STREAMING_LINE,
+            self.truncated,
+            Some(part),
+        );
     }
 }
 
@@ -177,6 +249,100 @@ mod tests {
         let last = values.last().unwrap();
         assert_eq!(last["line"], "Response received (1m 15s)");
         assert_eq!(last["label"], "Review");
+    }
+
+    /// What a window holds after these events, by the same rule as `runViews.ts`.
+    fn held(events: &[serde_json::Value]) -> String {
+        let (mut stream, mut text) = (serde_json::Value::Null, String::new());
+        for event in events {
+            let part = &event["response"];
+            let added = part["text"].as_str().unwrap();
+            let offset = part["offset"].as_u64().unwrap_or(0) as usize;
+            if offset == 0 {
+                stream = part["stream"].clone();
+                text = added.into();
+            } else if stream == part["stream"] && offset == text.encode_utf16().count() {
+                text.push_str(added);
+            }
+        }
+        text
+    }
+
+    fn in_session(work: impl FnOnce(&EventBus)) -> Vec<serde_json::Value> {
+        let events = std::sync::Arc::new(Events::default());
+        let bus: EventBus = events.clone();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(super::super::with_session(7, "Review", async {
+                work(&bus)
+            }));
+        let sent = events.0.lock().unwrap().clone();
+        sent
+    }
+
+    /// A 30 KB answer arriving over a minute, 20 small pieces a second.
+    #[test]
+    fn a_long_live_answer_sends_only_its_new_text() {
+        let start = Instant::now();
+        let mut full = String::new();
+        let mut whole_snapshots = 0;
+        let sent = in_session(|bus| {
+            let mut live = ResponsePreview::default();
+            for step in 0..1_200u64 {
+                let piece = if step % 40 == 0 {
+                    "é🙂 x\n"
+                } else {
+                    "The estimate holds here. "
+                };
+                full.push_str(piece);
+                live.delta_at(bus, "a", piece, start + Duration::from_millis(50 * step));
+                if step % 4 == 0 {
+                    whole_snapshots += full.len();
+                }
+            }
+        });
+        let size: usize = sent.iter().map(|event| event.to_string().len()).sum();
+        assert_eq!(sent.len(), 300);
+        assert!(size * 10 < whole_snapshots, "{size} of {whole_snapshots}");
+        // Everything up to the last part, which waits for its turn.
+        assert!(full.starts_with(&held(&sent)));
+        assert!(full.len() - held(&sent).len() < 100);
+        // A window that opens late catches up within the repeat interval.
+        for missed in [1, 13, 140, 251] {
+            assert_eq!(held(&sent[missed..]), held(&sent));
+        }
+        // So does one that loses a part in the middle.
+        let mut gap = sent.clone();
+        gap.remove(200);
+        assert_eq!(held(&gap), held(&sent));
+    }
+
+    #[test]
+    fn another_message_or_a_retry_starts_its_own_text() {
+        let start = Instant::now();
+        let at = |step: u32| start + PART_EVERY * step;
+        let sent = in_session(|bus| {
+            let mut live = ResponsePreview::default();
+            live.delta_at(bus, "a", "first ", at(0));
+            live.delta_at(bus, "a", "answer", at(1));
+            live.delta_at(bus, "b", "second", at(2));
+            live.delta_at(bus, "b", " answer", at(3));
+            // A retry has its own preview, and may reuse the message name.
+            let mut retry = ResponsePreview::default();
+            retry.delta_at(bus, "b", "third ", at(4));
+            retry.delta_at(bus, "b", "answer", at(5));
+        });
+        let parts: Vec<_> = sent.iter().map(|event| &event["response"]).collect();
+        assert_eq!(held(&sent[..2]), "first answer");
+        assert_eq!(held(&sent[..4]), "second answer");
+        assert_eq!(held(&sent), "third answer");
+        // Without the piece that starts it, a new message is not joined to the
+        // earlier text, even where the lengths happen to match.
+        let missed = [sent[0].clone(), sent[3].clone(), sent[5].clone()];
+        assert_eq!(held(&missed), "first ");
+        assert_ne!(parts[0]["stream"], parts[2]["stream"]);
+        assert_ne!(parts[2]["stream"], parts[4]["stream"]);
     }
 
     #[test]
