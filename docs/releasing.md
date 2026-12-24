@@ -498,10 +498,11 @@ Don't change a published tag or asset. GitHub doesn't enforce this.
 
 ## Updating tools
 
-Keep `gui/.nvmrc`, `rust-toolchain.toml`, and the toolchain versions in the
-Tests, Release, Release cache, and Dependency advisories workflows in step. Third-party Actions are
-pinned to commit SHAs. Update a pin
-only after reviewing the upstream change, then rerun the release tests.
+`gui/.nvmrc` and `rust-toolchain.toml` set the toolchains, and the Tests and
+Weekly tests workflows read them. When either file changes, change the versions
+in the Release, Release cache, and Dependency advisories workflows to match.
+Third-party Actions are pinned to commit SHAs. Update a pin only after reviewing
+the upstream change, then rerun the release tests.
 Changes to Poppler packaging need a careful review of the bundling script and
 its pinned inputs.
 

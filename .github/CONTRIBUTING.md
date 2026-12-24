@@ -88,10 +88,10 @@ Before you commit, run the fast checks from `gui/`:
 npm run check
 ```
 
-It runs Prettier and rustfmt, the source size budget, the source ownership
-tests, the interface design-system contracts, and both documentation checks:
-the same list as the first CI job. It runs every check even after one fails,
-then lists the failures.
+This is the same list as the first CI job. It covers formatting, the source size
+budget, source ownership, the tests of the scripts in `scripts/`, the interface
+design-system contracts, and both documentation checks. It runs every check even
+after one fails, then lists the failures.
 
 The design-system contracts (`npm run check:ui`) count code that bypasses the
 shared interface pieces in `gui/src/ui/`, such as native selects, palette
