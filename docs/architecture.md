@@ -196,7 +196,9 @@ Each module's header comment has the details.
 | `agent_runtime/codex/` | Shared Codex transport, launch, and version checks |
 | `agent_runtime/codex/chatgpt/` | The shared ChatGPT account |
 | `agent_runtime/claude.rs` | Claude subscription check |
-| `workbench/commands/` | Workspace handlers and the shared store worker gate |
+| `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, which call the services below |
+| `workbench/runtime/storage.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
+| `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
 | `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |
@@ -231,6 +233,8 @@ Each module's header comment has the details.
 | `gui/src/components/app/` | Shell services: lazy routes, the one banner place, the window's location and title, focus after navigation, and window-wide shortcuts, including Back and Forward |
 | `gui/src/components/pipeline-editor/` | **Workflow designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
+
+`scripts/owner-map.test.mjs` fails when a path in this table no longer exists.
 
 Keep modules between about 300 and 800 lines.
 `node scripts/source-size-report.mjs --check` fails when a file grows past
@@ -607,10 +611,10 @@ A request for the primary model to respond leaves the composer draft alone.
 Pipeline never retries an ambiguous send.
 
 **Database gate.** Every production store operation goes through the helpers
-in `workbench/commands.rs`. Ordinary work shares a read gate and four blocking
-workers. Whole-store export and restore take the gate exclusively. Process
-waits hold neither a worker nor the gate. Blocking workers own their admission
-guards until completion, including after a caller cancels its wait.
+in `workbench/runtime/storage.rs`. Ordinary work shares a read gate and four
+blocking workers. Whole-store export and restore take the gate exclusively.
+Process waits hold neither a worker nor the gate. Blocking workers own their
+admission guards until completion, including after a caller cancels its wait.
 
 Project home reads share one SQLite snapshot, released before checking files.
 Folder scans and working-file previews use two separately admitted file workers
