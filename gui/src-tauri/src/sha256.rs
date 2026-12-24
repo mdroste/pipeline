@@ -8,6 +8,7 @@ use sha2::{Digest as _, Sha256};
 use std::io::{self, ErrorKind, Read, Write};
 
 /// Takes its input in pieces. The pieces hash as if they were one.
+#[derive(Clone)]
 pub(crate) struct Hasher(Sha256);
 
 impl Hasher {

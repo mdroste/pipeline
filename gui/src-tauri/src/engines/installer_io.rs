@@ -874,7 +874,7 @@ pub(super) fn sha256_regular_file(path: &Path, max_bytes: u64) -> Result<String,
     if length > max_bytes {
         return Err(format!("{} exceeds its verification limit", path.display()));
     }
-    let mut hasher = ArtifactHash::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut bytes = 0u64;
     let mut chunk = [0u8; 64 * 1024];
     loop {
@@ -892,7 +892,7 @@ pub(super) fn sha256_regular_file(path: &Path, max_bytes: u64) -> Result<String,
         }
         hasher.update(&chunk[..count]);
     }
-    Ok(hasher.finish())
+    Ok(hasher.hex())
 }
 
 pub(super) fn managed_path() -> std::ffi::OsString {
