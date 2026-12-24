@@ -1,3 +1,4 @@
+import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
@@ -150,42 +151,42 @@ it("shows a waiting approval from another conversation after the page remounts",
   const first = await open("A");
   act(() => first.result.current.persistence.editDraft("Question"));
   await act(async () => {
-    await first.result.current.conversation.send();
+    await first.result.current.sends.send();
   });
   first.unmount();
 
   mocks.activeTurns.mockResolvedValue([hostTurn()]);
   mocks.pendingRequests.mockResolvedValue([approval]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.activity[0]).toEqual({
+  expect(result.current.activity.elsewhere[0]).toEqual({
     sessionId: "A",
     title: "Conversation A",
     waiting: 1,
     automated: false,
   });
-  expect(result.current.conversation.visibleRequests).toHaveLength(0);
+  expect(result.current.activity.requests).toHaveLength(0);
   unmount();
 });
 
 it("counts an approval that arrives while the running conversation is out of view", async () => {
   mocks.activeTurns.mockResolvedValue([hostTurn()]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.activity[0]?.waiting).toBe(0);
+  expect(result.current.activity.elsewhere[0]?.waiting).toBe(0);
   await emit(approval);
-  expect(result.current.conversation.activity[0]?.waiting).toBe(1);
+  expect(result.current.activity.elsewhere[0]?.waiting).toBe(1);
   await emit({ epoch: 1, kind: "serverRequestResolved", requestId: 9 });
-  expect(result.current.conversation.activity[0]?.waiting).toBe(0);
+  expect(result.current.activity.elsewhere[0]?.waiting).toBe(0);
   unmount();
 });
 
 it("follows the host when a running turn ends in the background", async () => {
   mocks.activeTurns.mockResolvedValue([hostTurn()]);
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.activity[0]?.sessionId).toBe("A");
+  expect(result.current.activity.elsewhere[0]?.sessionId).toBe("A");
   mocks.activeTurns.mockResolvedValue([]);
   await emit({ epoch: 0, kind: "activeTurnChanged" });
   await waitFor(() =>
-    expect(result.current.conversation.activity[0]).toBeUndefined(),
+    expect(result.current.activity.elsewhere[0]).toBeUndefined(),
   );
   unmount();
 });
@@ -211,16 +212,16 @@ it("reports a busy conversation at once and keeps the message for a later send",
   ]);
   act(() => result.current.persistence.editDraft("A question for B"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
-  expect(result.current.feedback.error).toBe(
+  expect(result.current.conversation.error).toBe(
     "Message not sent: a response is still running in this conversation. Send it when that response finishes.",
   );
-  expect(result.current.persistence.draft).toBe("A question for B");
+  expect(openDraft(result.current)).toBe("A question for B");
   expect(result.current.conversation.pendingUser).toBeNull();
   expect(result.current.conversation.submitting).toBe(false);
-  expect(result.current.conversation.activity[0]?.sessionId).toBe("A");
+  expect(result.current.activity.elsewhere[0]?.sessionId).toBe("A");
 
   // The refused text is an ordinary draft: one later send, one delivery.
   mocks.activeTurns.mockResolvedValue([hostTurn()]);
@@ -231,14 +232,14 @@ it("reports a busy conversation at once and keeps the message for a later send",
     turnId: "turn-2",
   });
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(2);
   expect(mocks.sendTurn.mock.lastCall?.[0]).toMatchObject({
     sessionId: "B",
     text: "A question for B",
   });
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   expect(localStorage.getItem("pipeline.pendingDraft.B")).toBeNull();
   unmount();
 });
@@ -258,16 +259,16 @@ it("names the automation that refused a send and points at Automations", async (
   ]);
   act(() => result.current.persistence.editDraft("Later"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
-  expect(result.current.conversation.backgroundNotices).toMatchObject([
+  expect(result.current.activity.notices).toMatchObject([
     { sessionId: "B", automated: true, waiting: 0 },
   ]);
-  expect(result.current.feedback.error).toContain(
+  expect(result.current.conversation.error).toContain(
     "an automation is running in this conversation",
   );
-  expect(result.current.feedback.error).toContain("open Automations");
-  expect(result.current.persistence.draft).toBe("Later");
+  expect(result.current.conversation.error).toContain("open Automations");
+  expect(openDraft(result.current)).toBe("Later");
   unmount();
 });
 
@@ -276,12 +277,12 @@ it("explains a busy host when nothing is left running to name", async () => {
   const { result, unmount } = await open("B");
   act(() => result.current.persistence.editDraft("Again"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
-  expect(result.current.feedback.error).toBe(
+  expect(result.current.conversation.error).toBe(
     "Message not sent: Pipeline was busy for a moment. Send it again.",
   );
-  expect(result.current.persistence.draft).toBe("Again");
+  expect(openDraft(result.current)).toBe("Again");
   unmount();
 });
 
@@ -294,9 +295,9 @@ it("keeps an unacknowledged send locked after a remount with no second copy to s
   const { result, unmount } = await open("A");
   expect(result.current.conversation.submitting).toBe(true);
   expect(result.current.conversation.pendingUser).toBe("Question");
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).not.toHaveBeenCalled();
 
@@ -320,13 +321,11 @@ it("returns the message when an unacknowledged send fails definitely", async () 
     sessionId: "A",
     sendError: { code: "turn_not_sent", message: "Model unavailable" },
   });
-  await waitFor(() =>
-    expect(result.current.persistence.draft).toBe("Question"),
-  );
+  await waitFor(() => expect(openDraft(result.current)).toBe("Question"));
   expect(result.current.conversation.submitting).toBe(false);
   expect(result.current.conversation.pendingUser).toBeNull();
   await waitFor(() =>
-    expect(result.current.feedback.error).toBe(
+    expect(result.current.conversation.error).toBe(
       "Message not sent: Model unavailable",
     ),
   );
@@ -349,9 +348,11 @@ it("warns instead of calling an uncertain send unsent after a remount", async ()
     sendError: { code: "transport_lost", message: "Connection lost" },
   });
   await waitFor(() =>
-    expect(result.current.feedback.error).toContain("Delivery is unconfirmed"),
+    expect(result.current.conversation.error).toContain(
+      "Delivery is unconfirmed",
+    ),
   );
-  expect(result.current.persistence.draft).toBe("Question");
+  expect(openDraft(result.current)).toBe("Question");
   expect(mocks.sendTurn).not.toHaveBeenCalled();
   unmount();
 });
@@ -367,9 +368,9 @@ it("takes over an unacknowledged send once it is accepted, with Stop on the runn
     expect(result.current.conversation.active?.turnId).toBe("turn-1"),
   );
   expect(result.current.conversation.submitting).toBe(false);
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   await act(async () => {
-    await result.current.conversation.stopCurrent();
+    await result.current.actions.stopCurrent();
   });
   expect(mocks.interruptTurn).toHaveBeenCalledWith("thread-A", "turn-1");
 
@@ -383,7 +384,7 @@ it("takes over an unacknowledged send once it is accepted, with Stop on the runn
   });
   await waitFor(() => expect(result.current.conversation.active).toBeNull());
   await settle();
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   unmount();
 });
 
@@ -398,8 +399,8 @@ it("does not restore a message whose turn finished while setup was ending", asyn
   await waitFor(() =>
     expect(result.current.conversation.submitting).toBe(false),
   );
-  expect(result.current.persistence.draft).toBe("");
-  expect(result.current.feedback.error).toBeNull();
+  expect(openDraft(result.current)).toBe("");
+  expect(result.current.conversation.error).toBeNull();
   unmount();
 });
 
@@ -411,7 +412,7 @@ it("reaches Stop from the owning conversation when only the host knows the turn"
     turnId: "turn-1",
   });
   await act(async () => {
-    await result.current.conversation.stopCurrent();
+    await result.current.actions.stopCurrent();
   });
   expect(mocks.interruptTurn).toHaveBeenCalledWith("thread-A", "turn-1");
   unmount();
@@ -430,15 +431,15 @@ it("leaves the composer alone for a follow-up or automation preparing in this co
     }),
   ]);
   const automation = await open("A");
-  const { conversation: view, persistence } = automation.result.current;
+  const { conversation: view, activity } = automation.result.current;
   expect(view.submitting).toBe(false);
   expect(view.pendingUser).toBeNull();
   expect(view.active).toBeNull();
-  expect(view.activity[0]).toMatchObject({
+  expect(activity.elsewhere[0]).toMatchObject({
     sessionId: "A",
     automated: true,
   });
-  expect(persistence.draft).toBe("My unsent note");
+  expect(openDraft(automation.result.current)).toBe("My unsent note");
   automation.unmount();
 
   mocks.activeTurns.mockResolvedValue([
@@ -446,8 +447,8 @@ it("leaves the composer alone for a follow-up or automation preparing in this co
   ]);
   const followUp = await open("A");
   expect(followUp.result.current.conversation.submitting).toBe(false);
-  expect(followUp.result.current.persistence.draft).toBe("My unsent note");
-  expect(followUp.result.current.conversation.activity[0]).toBeUndefined();
+  expect(openDraft(followUp.result.current)).toBe("My unsent note");
+  expect(followUp.result.current.activity.elsewhere[0]).toBeUndefined();
   followUp.unmount();
 });
 
@@ -460,11 +461,11 @@ it("keeps another conversation's draft when a message box left meanwhile finishe
     await result.current.navigation.selectSession("B");
   });
   await waitFor(() =>
-    expect(result.current.persistence.draft).toBe("Half a thought for B"),
+    expect(openDraft(result.current)).toBe("Half a thought for B"),
   );
   // Queueing clears the box it was typed in, once the message is saved.
   act(() => left(""));
-  expect(result.current.persistence.draft).toBe("Half a thought for B");
+  expect(openDraft(result.current)).toBe("Half a thought for B");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe("");
   unmount();
 });
@@ -483,7 +484,7 @@ it("does not add Stop for an automation even with a durable running turn", async
   ];
   const { result, unmount } = await open("A");
   expect(result.current.conversation.active).toBeNull();
-  expect(result.current.conversation.activity[0]).toMatchObject({
+  expect(result.current.activity.elsewhere[0]).toMatchObject({
     sessionId: "A",
     automated: true,
     waiting: 0,
@@ -541,7 +542,7 @@ async function sendInA() {
   const hook = await open("A");
   act(() => hook.result.current.persistence.editDraft("Question"));
   await act(async () => {
-    await hook.result.current.conversation.send();
+    await hook.result.current.sends.send();
   });
   mocks.activeTurns.mockResolvedValue([hostTurn()]);
   return hook;
@@ -569,12 +570,12 @@ it("clears a running response from the page when an empty project opens", async 
   });
   await settle();
   const view = hook.result.current.conversation;
-  expect(hook.result.current.navigation.sessionId).toBeNull();
+  expect(hook.result.current.selection.sessionId).toBeNull();
   expect(view.pendingUser).toBeNull();
   expect(view.active).toBeNull();
   expect(view.submitting).toBe(false);
   expect(view.streamStore.get()).toBe("");
-  expect(view.activity[0]?.sessionId).toBe("A");
+  expect(hook.result.current.activity.elsewhere[0]?.sessionId).toBe("A");
   hook.unmount();
 });
 
@@ -726,7 +727,7 @@ describe("the saved route", () => {
       sessionId: "B",
       surface: "project",
     });
-    act(() => result.current.navigation.navigateProject("writing"));
+    act(() => result.current.chrome.navigateProject("writing"));
     expect(startupRoute(localStorage)).toMatchObject({
       projectId: "Q",
       destination: "writing",
@@ -747,7 +748,7 @@ describe("the saved route", () => {
     expect(startupRoute(localStorage)).toMatchObject({ sessionId: "B" });
     await act(async () => release(saved.B));
     await settle();
-    expect(result.current.navigation.sessionId).toBe("B");
+    expect(result.current.selection.sessionId).toBe("B");
     expect(startupRoute(localStorage)).toMatchObject({ sessionId: "B" });
     unmount();
   });
@@ -779,7 +780,7 @@ it("still leaves a conversation after a model save fails, keeping Send's barrier
     result.current.persistence.saveSelection("chosen-model", "high");
   });
   await waitFor(() =>
-    expect(result.current.feedback.error).toContain(
+    expect(result.current.conversation.error).toContain(
       "Couldn't save the model selection",
     ),
   );
@@ -791,7 +792,7 @@ it("still leaves a conversation after a model save fails, keeping Send's barrier
   await act(async () => {
     await result.current.navigation.selectSession("B");
   });
-  expect(result.current.navigation.sessionId).toBe("B");
+  expect(result.current.selection.sessionId).toBe("B");
   unmount();
 });
 
@@ -890,7 +891,7 @@ describe("entering a conversation by route", () => {
     expect(mocks.sessionSnapshot).toHaveBeenCalledWith("A");
     await act(async () => finishList());
     await waitFor(() =>
-      expect(result.current.navigation.sessions).toHaveLength(2),
+      expect(result.current.selection.sessions).toHaveLength(2),
     );
     unmount();
   });
@@ -904,9 +905,9 @@ describe("entering a conversation by route", () => {
     );
     await settle();
     await waitFor(() =>
-      expect(result.current.navigation.sessions).toEqual([saved.B.session]),
+      expect(result.current.selection.sessions).toEqual([saved.B.session]),
     );
-    expect(result.current.navigation.sessionId).toBe("A");
+    expect(result.current.selection.sessionId).toBe("A");
     unmount();
   });
 });
@@ -915,7 +916,7 @@ describe("a conversation's load errors", () => {
   it("keeps a failed refresh on screen once the saved transcript appears", async () => {
     mocks.reconcileSession.mockRejectedValue(new Error("offline"));
     const { result, unmount } = await open("A");
-    expect(result.current.feedback.error).toContain(
+    expect(result.current.conversation.error).toContain(
       "Could not refresh the conversation",
     );
     unmount();
@@ -924,7 +925,7 @@ describe("a conversation's load errors", () => {
   it("keeps a failed list load on screen once the conversation appears", async () => {
     mocks.listSessions.mockRejectedValue(new Error("offline"));
     const { result, unmount } = await open("A");
-    expect(result.current.feedback.error).toContain(
+    expect(result.current.conversation.error).toContain(
       "Could not load the conversation list",
     );
     unmount();
@@ -933,13 +934,13 @@ describe("a conversation's load errors", () => {
   it("leaves an error behind with the conversation it belonged to", async () => {
     mocks.reconcileSession.mockRejectedValueOnce(new Error("offline"));
     const { result, unmount } = await open("A");
-    expect(result.current.feedback.error).not.toBeNull();
+    expect(result.current.conversation.error).not.toBeNull();
     await act(async () => {
       await result.current.navigation.selectSession("B");
     });
     await settle();
     expect(result.current.conversation.snapshot?.session.id).toBe("B");
-    expect(result.current.feedback.error).toBeNull();
+    expect(result.current.conversation.error).toBeNull();
     unmount();
   });
 });
@@ -975,7 +976,7 @@ describe("a send reopened near the end of its setup", () => {
     saved.A = conversation("A", "Question");
     mocks.activeTurns.mockResolvedValue([hostTurn({ setup: true })]);
     const { result, unmount } = await open("A");
-    expect(result.current.persistence.draft).toBe("");
+    expect(openDraft(result.current)).toBe("");
     expect(result.current.conversation.active?.turnId).toBe("turn-1");
     unmount();
   });
@@ -984,7 +985,7 @@ describe("a send reopened near the end of its setup", () => {
     saved.A = conversation("A", "Question");
     mocks.activeTurns.mockResolvedValue([hostTurn()]);
     const { result, unmount } = await open("A");
-    expect(result.current.persistence.draft).toBe("");
+    expect(openDraft(result.current)).toBe("");
     unmount();
   });
 
@@ -992,7 +993,7 @@ describe("a send reopened near the end of its setup", () => {
     saved.A = conversation("A", "My next question");
     mocks.activeTurns.mockResolvedValue([hostTurn({ composer: false })]);
     const { result, unmount } = await open("A");
-    expect(result.current.persistence.draft).toBe("My next question");
+    expect(openDraft(result.current)).toBe("My next question");
     unmount();
   });
 
@@ -1004,7 +1005,7 @@ describe("a send reopened near the end of its setup", () => {
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>
-      expect(result.current.feedback.error).toContain(
+      expect(result.current.conversation.error).toContain(
         "Reopen the conversation to send it",
       ),
     );
@@ -1025,9 +1026,7 @@ describe("a send reopened near the end of its setup", () => {
     await act(async () => {
       await result.current.navigation.selectSession("A");
     });
-    await waitFor(() =>
-      expect(result.current.persistence.draft).toBe("Question"),
-    );
+    await waitFor(() => expect(openDraft(result.current)).toBe("Question"));
     expect(result.current.conversation.submitting).toBe(false);
     unmount();
   });
@@ -1040,7 +1039,7 @@ describe("a send reopened near the end of its setup", () => {
     mocks.conversationSnapshot.mockRejectedValue(new Error("offline"));
     await emit({ epoch: 0, kind: "activeTurnChanged" });
     await waitFor(() =>
-      expect(result.current.feedback.error).toContain(
+      expect(result.current.conversation.error).toContain(
         "Reopen the conversation to send it",
       ),
     );
@@ -1050,7 +1049,7 @@ describe("a send reopened near the end of its setup", () => {
     await act(async () => {
       await result.current.conversation.hydrate("A");
     });
-    expect(result.current.persistence.draft).toBe("Question");
+    expect(openDraft(result.current)).toBe("Question");
     expect(result.current.conversation.submitting).toBe(false);
     await settle();
     expect(mocks.updateSession).not.toHaveBeenCalled();
@@ -1082,12 +1081,12 @@ it("keeps an archived conversation opened from another project", async () => {
     entryRequest: 2,
   });
   await waitFor(() =>
-    expect(hook.result.current.navigation.workspaceId).toBe("project-q"),
+    expect(hook.result.current.selection.workspaceId).toBe("project-q"),
   );
   await settle();
-  expect(hook.result.current.navigation.sessionId).toBe("Q");
+  expect(hook.result.current.selection.sessionId).toBe("Q");
   expect(hook.result.current.conversation.snapshot?.session.id).toBe("Q");
-  expect(hook.result.current.navigation.sessions).toEqual([saved.B.session]);
+  expect(hook.result.current.selection.sessions).toEqual([saved.B.session]);
   hook.unmount();
 });
 
@@ -1112,12 +1111,10 @@ it("preserves a newer durable composer draft when the host correctly refuses to 
     };
   });
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   await waitFor(() =>
-    expect(result.current.persistence.draft).toBe(
-      "A newer unpublished thought",
-    ),
+    expect(openDraft(result.current)).toBe("A newer unpublished thought"),
   );
   expect(saved.A.session.draft).toBe("A newer unpublished thought");
   unmount();
@@ -1136,10 +1133,8 @@ it("follows a queued message the host sends in the conversation on screen", asyn
   ]);
   act(() => result.current.persistence.editDraft("My next question"));
   await emit({ epoch: 0, kind: "activeTurnChanged" });
-  await waitFor(() =>
-    expect(result.current.conversation.startingQueued).toBe(true),
-  );
-  expect(result.current.persistence.draft).toBe("My next question");
+  await waitFor(() => expect(result.current.startingQueued).toBe(true));
+  expect(openDraft(result.current)).toBe("My next question");
 
   // Once it has a turn, its message and answer are this conversation's own.
   mocks.conversationSnapshot.mockClear();
@@ -1154,8 +1149,8 @@ it("follows a queued message the host sends in the conversation on screen", asyn
     }),
   );
   expect(mocks.conversationSnapshot).toHaveBeenCalledWith("B");
-  expect(result.current.conversation.startingQueued).toBe(false);
-  expect(result.current.persistence.draft).toBe("My next question");
+  expect(result.current.startingQueued).toBe(false);
+  expect(openDraft(result.current)).toBe("My next question");
 
   // The queue of another conversation is not this page's.
   const revision = result.current.conversation.queueRevision;
@@ -1176,10 +1171,10 @@ it("sends here while a queued message is on its way in another conversation", as
     turnId: "turn-B",
   });
   const { result, unmount } = await open("B");
-  expect(result.current.conversation.startingQueued).toBe(false);
+  expect(result.current.startingQueued).toBe(false);
   act(() => result.current.persistence.editDraft("A question for B"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   unmount();

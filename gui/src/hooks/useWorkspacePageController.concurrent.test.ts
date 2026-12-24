@@ -133,9 +133,9 @@ async function twoResponses() {
     });
     act(() => result.current.persistence.editDraft(`Question for ${id}`));
     await act(async () => {
-      await result.current.conversation.send();
+      await result.current.sends.send();
     });
-    expect(result.current.feedback.error).toBeNull();
+    expect(result.current.conversation.error).toBeNull();
     expect(result.current.conversation.active).toEqual({
       threadId: `thread-${id}`,
       turnId: `turn-${id}`,
@@ -151,13 +151,13 @@ it("sends in a second conversation while the first is still responding", async (
   expect(
     mocks.sendTurn.mock.calls.map(([request]) => request.sessionId),
   ).toEqual(["A", "B"]);
-  expect([...result.current.conversation.runningSessions].sort()).toEqual([
+  expect([...result.current.activity.runningSessions].sort()).toEqual([
     "A",
     "B",
   ]);
   // Only an approval or an automation here asks for anything.
-  expect(result.current.conversation.backgroundNotices).toEqual([]);
-  expect(result.current.conversation.activity).toMatchObject([
+  expect(result.current.activity.notices).toEqual([]);
+  expect(result.current.activity.elsewhere).toMatchObject([
     { sessionId: "A", waiting: 0 },
   ]);
   unmount();
@@ -166,7 +166,7 @@ it("sends in a second conversation while the first is still responding", async (
 it("stops only the conversation on screen and leaves the other responding", async () => {
   const { result, unmount } = await twoResponses();
   await act(async () => {
-    await result.current.conversation.stopCurrent();
+    await result.current.actions.stopCurrent();
   });
   expect(mocks.interruptTurn).toHaveBeenCalledTimes(1);
   expect(mocks.interruptTurn).toHaveBeenCalledWith("thread-B", "turn-B");
@@ -180,7 +180,7 @@ it("stops only the conversation on screen and leaves the other responding", asyn
   });
   await waitFor(() => expect(result.current.conversation.active).toBeNull());
   expect(result.current.conversation.notice).toBe("Response stopped.");
-  expect([...result.current.conversation.runningSessions]).toEqual(["A"]);
+  expect([...result.current.activity.runningSessions]).toEqual(["A"]);
 
   // A's answer still reaches A when the researcher goes back to it.
   await emit({
@@ -212,12 +212,12 @@ it("ends only the response whose connection closed", async () => {
     threadId: "thread-B",
     turnId: "turn-B",
   });
-  expect(result.current.feedback.error).toBeNull();
-  expect([...result.current.conversation.runningSessions]).toEqual(["B"]);
+  expect(result.current.conversation.error).toBeNull();
+  expect([...result.current.activity.runningSessions]).toEqual(["B"]);
   // A's problem waits for the researcher in A.
   await act(async () => await result.current.navigation.selectSession("A"));
   await waitFor(() =>
-    expect(result.current.feedback.error).toBe(
+    expect(result.current.conversation.error).toBe(
       "The connection to the assistant closed before the response finished.",
     ),
   );

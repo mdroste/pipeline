@@ -1,0 +1,399 @@
+// The message box, the queue above it, and the control that sends or stops.
+// Only this part reads the draft, so a key typed draws nothing else again.
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { useAppPreferences } from "../../lib/appPreferences";
+import { isMac } from "../../lib/platform";
+import { addressMatches, parseAddress } from "../../lib/secondModel";
+import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";
+import type { FileDropState } from "../../hooks/useComposerFileDrop";
+import { useDraft, type DraftStore } from "../../hooks/workspace/draftStore";
+import {
+  addParagraph,
+  focusDraftEnd,
+} from "../../hooks/workspace/useDraftWriter";
+import useQueuedMessages, {
+  type QueueOptions,
+} from "../../hooks/workspace/useQueuedMessages";
+import { Icon } from "../../ui/icons";
+import Tooltip from "../../ui/Tooltip";
+import { useWorkspacePaneVisible } from "../workspacePaneVisibility";
+import { handleComposerKey } from "./composerKeys";
+import type { ConversationProgress } from "./conversationProgress";
+import PassageOpinion from "./PassageOpinion";
+import { holdsOnlyPicture } from "./pastedPicture";
+import QueuedMessages from "./QueuedMessages";
+import {
+  address,
+  addressChoices,
+  AddressButton,
+  AddressSuggestions,
+  RecipientChip,
+  type SecondModelView,
+} from "./SecondModelControls";
+
+/** The open conversation's draft and what may be done with it. */
+export interface ConversationDraft {
+  store: DraftStore;
+  onChange: (text: string) => void;
+  /** Editing is independent of whether a turn can be submitted. */
+  editable: boolean;
+  /** A message can be sent now. */
+  sendable: boolean;
+  fieldRef: RefObject<HTMLTextAreaElement | null>;
+}
+
+/** Controls the page puts around the message box. */
+export interface ComposerParts {
+  menu: ReactNode;
+  contextTray: ReactNode;
+  controls?: ReactNode;
+  voiceChat?: ReactNode;
+  /** A file drag is over the conversation, or dropped files are importing. */
+  dropState?: FileDropState;
+}
+
+export default function ConversationComposer({
+  sessionId,
+  snapshot,
+  draft: { store, onChange: onDraft, editable, sendable, fieldRef },
+  parts: { menu, contextTray, controls, voiceChat, dropState = "idle" },
+  progress,
+  assistantName,
+  second,
+  queue,
+  busy,
+  closed,
+  recall,
+  stopOnEscape,
+  transcriptRef,
+  onPicture,
+  onSend,
+  onStop,
+}: {
+  sessionId: string | null;
+  snapshot: ConversationSnapshot | null;
+  draft: ConversationDraft;
+  parts: ComposerParts;
+  progress: ConversationProgress;
+  assistantName: string;
+  second?: SecondModelView;
+  /** Messages written while a response runs wait in this queue. */
+  queue?: QueueOptions;
+  /** Files or sources are being added. */
+  busy: boolean;
+  /** No conversation is selected, so there is nothing to write in. */
+  closed: boolean;
+  /** The researcher's last message, which Up brings back to an empty box. */
+  recall: string;
+  /** An open inspector takes Escape first. */
+  stopOnEscape: boolean;
+  transcriptRef: RefObject<HTMLDivElement | null>;
+  /** Told whether the last thing pasted was a picture, which can't be sent. */
+  onPicture: (pasted: boolean) => void;
+  onSend: () => void;
+  onStop: () => void;
+}) {
+  const { active, submitting, starting = false, stopping = false } = progress;
+  const visible = useWorkspacePaneVisible();
+  const draft = useDraft(store, sessionId);
+  const canWrite = editable && !closed;
+  const idle = sendable && !active && !submitting;
+  const appendToDraft = (text: string) => {
+    onDraft(addParagraph(draft, text));
+    focusDraftEnd(fieldRef);
+  };
+  // What a queued action started here finds when it finishes.
+  const writer = useRef({ appendToDraft, draft, sessionId });
+  writer.current = { appendToDraft, draft, sessionId };
+  // A message that starts with `@` is being addressed. The menu follows the
+  // name as it is typed; Escape leaves the text as it is.
+  const choices = useMemo(
+    () => (second ? addressChoices(second) : []),
+    [second?.name, second?.choices],
+  );
+  const [addressClosed, setAddressClosed] = useState(false);
+  // A saved draft that starts with `@` must not open the list on its own.
+  const [fieldFocused, setFieldFocused] = useState(false);
+  const [addressIndex, setAddressIndex] = useState(0);
+  const addressing =
+    second && !second.recipient && canWrite
+      ? parseAddress(draft, choices)
+      : null;
+  const suggestions =
+    addressing && "partial" in addressing && !addressClosed && fieldFocused
+      ? addressMatches(addressing.partial, choices)
+      : [];
+  const suggested = Math.min(addressIndex, suggestions.length - 1);
+  const editDraft = (next: string) => {
+    onPicture(false);
+    if (!next.startsWith("@")) setAddressClosed(false);
+    // A typed name addresses the second model only once one is chosen:
+    // choosing a model is a setting, and is always an explicit pick.
+    const parsed =
+      second?.name && !second.recipient ? parseAddress(next, choices) : null;
+    if (parsed && "done" in parsed) {
+      address(second!, parsed.done);
+      onDraft(parsed.rest);
+    } else onDraft(next);
+  };
+  const pickAddress = (id: string) => {
+    if (!second) return;
+    address(second, id);
+    setAddressIndex(0);
+    onDraft(draft.replace(/^@\S*\s*/, ""));
+  };
+  const firstName = second?.first ?? assistantName;
+  const asked =
+    second?.name && second.recipient === "second"
+      ? second.name
+      : second?.name && second.recipient === "both"
+        ? `${firstName} and ${second.name}`
+        : firstName;
+  // Messages written while a response runs go to the conversation's model.
+  const queued = useQueuedMessages({
+    sessionId: snapshot?.session.id,
+    busy: active || submitting,
+    turns: snapshot?.turns ?? [],
+    items: snapshot?.items ?? [],
+    options: queue && {
+      ...queue,
+      // The queue holds messages for the conversation's own model.
+      joinable: queue.joinable && !second?.live,
+    },
+  });
+  const [queueing, setQueueing] = useState(false);
+  const canQueue =
+    Boolean(queue) && active && canWrite && !second?.recipient && !queueing;
+  const queueDraft = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    setQueueing(true);
+    try {
+      if (!(await queued.enqueue(text))) return;
+      // Keep what was typed while the message was being saved.
+      const now = writer.current;
+      if (now.sessionId !== sessionId || now.draft === draft) onDraft("");
+      else if (now.draft.startsWith(draft))
+        onDraft(now.draft.slice(draft.length).trimStart());
+    } finally {
+      setQueueing(false);
+    }
+  };
+  // WebKit ends an input-method composition before the Enter keydown that
+  // confirms it, so that keydown alone does not report isComposing.
+  const composing = useRef(false);
+  const { sendShortcut } = useAppPreferences();
+  const shortcut =
+    sendShortcut === "enter" ? "Enter" : `${isMac ? "⌘" : "Ctrl+"}Enter`;
+  // Shown beside Send while typing: the key Enter does not cover.
+  const lineHint =
+    sendShortcut === "enter"
+      ? `${isMac ? "⇧↵" : "Shift+Enter"} new line`
+      : `${isMac ? "⌘↵" : "Ctrl+Enter"} send`;
+  // The field grows with its content; CSS caps the height and scrolls past it.
+  const fitComposer = useCallback(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    // Collapsing the field to measure it lets the transcript grow for a
+    // moment, which can clamp its scroll position; put the position back so
+    // the change does not read as the researcher scrolling up.
+    const transcript = transcriptRef.current;
+    const top = transcript?.scrollTop;
+    field.style.height = "auto";
+    // A hidden pane measures zero; leave the stylesheet's minimum in charge.
+    field.style.height = field.scrollHeight ? `${field.scrollHeight}px` : "";
+    if (transcript && top !== undefined) transcript.scrollTop = top;
+  }, [fieldRef, transcriptRef]);
+  useLayoutEffect(fitComposer, [draft, fitComposer]);
+  useLayoutEffect(() => {
+    const field = fieldRef.current;
+    if (!field || typeof ResizeObserver === "undefined") return;
+    let width = field.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return;
+      width = field.clientWidth;
+      fitComposer();
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [fitComposer, fieldRef]);
+  return (
+    <div className="workspace-composer-dock" aria-busy={busy}>
+      <div className="workspace-composer-column">
+        <QueuedMessages
+          rows={queued.rows}
+          added={queued.added}
+          name={firstName}
+          busy={active || submitting}
+          working={queued.working}
+          sendable={queued.sendable}
+          onEdit={(row) =>
+            void queued.cancel(row).then((removed) => {
+              if (!removed) return;
+              const now = writer.current;
+              const append =
+                now.sessionId === sessionId ? now.appendToDraft : appendToDraft;
+              append(row.request.text);
+            })
+          }
+          onCancel={(row) => void queued.cancel(row)}
+          onSendNow={(row) => void queued.sendNow(row)}
+          onDismiss={(row) => void queued.dismiss(row)}
+        />
+        <div
+          className="workspace-composer"
+          data-drop={dropState === "idle" ? undefined : dropState}
+        >
+          {dropState !== "idle" && (
+            <div className="workspace-composer-drop" role="status">
+              <Icon name="import" />
+              {dropState === "over"
+                ? "Drop to add these files to the conversation"
+                : "Adding files…"}
+            </div>
+          )}
+          {contextTray}
+          {second && <RecipientChip second={second} />}
+          {second && (
+            <PassageOpinion
+              second={second}
+              container={transcriptRef}
+              disabled={!idle}
+            />
+          )}
+          {second && (
+            <AddressSuggestions
+              anchorRef={fieldRef}
+              heading={
+                second.name ? "Send this message to" : "Add a second model"
+              }
+              choices={suggestions}
+              index={suggested}
+              onPick={pickAddress}
+              onClose={() => setAddressClosed(true)}
+            />
+          )}
+          <textarea
+            ref={fieldRef}
+            aria-label="Message"
+            value={draft}
+            disabled={closed}
+            readOnly={!editable}
+            onChange={(event) => editDraft(event.target.value)}
+            onPaste={(event) =>
+              onPicture(canWrite && holdsOnlyPicture(event.clipboardData))
+            }
+            onFocus={() => setFieldFocused(true)}
+            onBlur={() => setFieldFocused(false)}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              window.setTimeout(() => {
+                composing.current = false;
+              });
+            }}
+            onKeyDown={(event) =>
+              handleComposerKey(event, {
+                composing: composing.current,
+                suggestions: suggestions.length,
+                suggested,
+                onSuggest: setAddressIndex,
+                onPickSuggestion: () => pickAddress(suggestions[suggested].id),
+                onCloseSuggestions: () => setAddressClosed(true),
+                addressed: Boolean(second?.recipient),
+                onClearAddress: () => second?.setRecipient(null),
+                sendShortcut,
+                onSend: idle && draft.trim() ? onSend : undefined,
+                onQueue:
+                  canQueue && draft.trim()
+                    ? () => void queueDraft()
+                    : undefined,
+                onStop:
+                  active && !starting && !stopping && stopOnEscape
+                    ? onStop
+                    : undefined,
+                onRecall:
+                  canWrite && !draft && recall
+                    ? () => appendToDraft(recall)
+                    : undefined,
+              })
+            }
+            placeholder={
+              active && canQueue
+                ? `Write your next message. It sends when ${firstName} finishes.`
+                : second?.name && !second.recipient
+                  ? `Ask ${firstName}… @ for ${second.name}`
+                  : snapshot?.session.workspaceId
+                    ? `Ask ${asked} about this project…`
+                    : `Ask ${asked}…`
+            }
+            rows={1}
+            className="workspace-composer-input"
+          />
+          <div className="workspace-composer-actions">
+            <div className="workspace-composer-leading">
+              {menu}
+              {controls}
+              {second?.name && !closed && (
+                <AddressButton second={second} disabled={!editable} />
+              )}
+            </div>
+            {visible &&
+              !busy &&
+              !draft &&
+              !second?.recipient &&
+              dropState === "idle" &&
+              voiceChat}
+            {draft && !active && (
+              <span className="workspace-composer-hint">{lineHint}</span>
+            )}
+            {/* One control in one place: Send when idle, Stop while working. */}
+            <Tooltip
+              label={
+                starting
+                  ? "Sending…"
+                  : active
+                    ? canQueue
+                      ? `Stop the response (Esc). ${shortcut} queues your next message.`
+                      : "Stop the response (Esc)"
+                    : `Send · ${shortcut}. Shift+Enter adds a line.`
+              }
+            >
+              <button
+                type="button"
+                disabled={
+                  active ? starting || stopping : !sendable || !draft.trim()
+                }
+                onClick={() => (active ? onStop() : onSend())}
+                className="workspace-send-button"
+                aria-label={
+                  active && !starting
+                    ? stopping
+                      ? "Stopping…"
+                      : "Stop response"
+                    : starting || submitting
+                      ? "Sending…"
+                      : "Send"
+                }
+              >
+                <Icon
+                  name={active && !starting ? "stop" : "arrow-up"}
+                  className="h-3.5 w-3.5"
+                />
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

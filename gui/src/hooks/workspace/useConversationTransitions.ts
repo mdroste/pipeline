@@ -39,6 +39,7 @@ export type WorkbenchEventBridge = Pick<
   | "clearStream"
   | "completedTurnsRef"
   | "draftEditRevision"
+  | "draftStore"
   | "draftOwedRef"
   | "hydrate"
   | "missedProblemsRef"
@@ -49,7 +50,6 @@ export type WorkbenchEventBridge = Pick<
   | "requestEventsRef"
   | "sessionRef"
   | "setActive"
-  | "setDraft"
   | "setError"
   | "setFileChanges"
   | "setModels"
@@ -85,6 +85,7 @@ export function useConversationTransitions({
   completedTurnsRef,
   draftEditRevision,
   draftOwedRef,
+  draftStore,
   hydrate,
   missedProblemsRef,
   observeActiveTurn,
@@ -95,7 +96,6 @@ export function useConversationTransitions({
   requestEventsRef,
   sessionRef,
   setActive,
-  setDraft,
   setError,
   setFileChanges,
   setModels,
@@ -243,7 +243,7 @@ export function useConversationTransitions({
         /* Optional cache. */
       }
       void persistDraft(owner.sessionId, owner.text).catch(() => undefined);
-      if (selected) setDraft(owner.text);
+      if (selected) draftStore.set(owner.sessionId, owner.text);
       reportProblem(
         { missedProblemsRef, sessionRef, setError },
         owner.sessionId,
@@ -256,7 +256,7 @@ export function useConversationTransitions({
       draftEditRevision,
       setError,
       persistDraft,
-      setDraft,
+      draftStore,
     ],
   );
 

@@ -23,10 +23,9 @@ type PersistenceContext = Pick<
   | "snapshotRef"
   | "activeRef"
   | "submittingRef"
-  | "draftRef"
+  | "draftStore"
   | "draftEditRevision"
   | "draftOwedRef"
-  | "setDraft"
   | "setSnapshot"
   | "setError"
   | "setModel"
@@ -42,10 +41,9 @@ export function useWorkspaceSessionPersistence({
   snapshotRef,
   activeRef,
   submittingRef,
-  draftRef,
+  draftStore,
   draftEditRevision,
   draftOwedRef,
-  setDraft,
   setSnapshot,
   setError,
   setModel,
@@ -104,7 +102,7 @@ export function useWorkspaceSessionPersistence({
       } catch {
         /* Server debounce remains available. */
       }
-    if (here) setDraft(text);
+    if (here && sessionId) draftStore.set(sessionId, text);
   };
   useEffect(
     () => () => {
@@ -115,9 +113,9 @@ export function useWorkspaceSessionPersistence({
         draftOwedRef.current !== id &&
         !submittingRef.current
       )
-        void persistDraft(id, draftRef.current).catch(() => undefined);
+        void persistDraft(id, draftStore.get(id)).catch(() => undefined);
     },
-    [persistDraft],
+    [persistDraft, draftStore],
   );
   // Only sending depends on a selection save. Leaving must still work when
   // one failed, or that one failure would hold the researcher on this page.
@@ -131,8 +129,8 @@ export function useWorkspaceSessionPersistence({
       draftOwedRef.current !== id &&
       !submittingRef.current
     )
-      await persistDraft(id, draftRef.current);
-  }, [persistDraft]);
+      await persistDraft(id, draftStore.get(id));
+  }, [persistDraft, draftStore]);
 
   /**
    * Saves the model, thinking and connection. `approvalMode` and `mode` save
@@ -275,7 +273,7 @@ export function useWorkspaceDraftAutosave(
 ) {
   const {
     active,
-    draft,
+    draftStore,
     pendingUser,
     sessionId,
     sessionRef,
@@ -293,27 +291,42 @@ export function useWorkspaceDraftAutosave(
       !current ||
       current.session.id !== sessionId ||
       submitting ||
-      contextBusy ||
-      (current.session.draft === draft &&
-        !addressChanged(current.session, draft ? address : null))
+      contextBusy
     )
       return;
     const selectedSession = current.session.id;
-    const text = draft;
-    const timer = window.setTimeout(() => {
-      // The browser keeps the text until a save lands, so a conversation the
-      // researcher has left loses nothing when this message is dropped.
-      void persistDraft(selectedSession, text).catch((cause) => {
-        if (sessionRef.current === selectedSession)
-          setError(`Draft could not be saved: ${workbenchErrorMessage(cause)}`);
-      });
-    }, 350);
-    return () => window.clearTimeout(timer);
+    let timer: number | undefined;
+    // Each change starts the wait again, without drawing the page.
+    const schedule = () => {
+      window.clearTimeout(timer);
+      const text = draftStore.get(selectedSession);
+      if (
+        current.session.draft === text &&
+        !addressChanged(current.session, text ? address : null)
+      )
+        return;
+      timer = window.setTimeout(() => {
+        // The browser keeps the text until a save lands, so a conversation the
+        // researcher has left loses nothing when this message is dropped.
+        void persistDraft(selectedSession, text).catch((cause) => {
+          if (sessionRef.current === selectedSession)
+            setError(
+              `Draft could not be saved: ${workbenchErrorMessage(cause)}`,
+            );
+        });
+      }, 350);
+    };
+    schedule();
+    const stop = draftStore.subscribe(schedule);
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+    };
   }, [
     active,
     address,
     contextBusy,
-    draft,
+    draftStore,
     pendingUser,
     persistDraft,
     sessionId,

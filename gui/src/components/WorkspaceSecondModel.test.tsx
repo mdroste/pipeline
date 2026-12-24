@@ -5,9 +5,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createRef, type ComponentProps } from "react";
+import { createRef } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import WorkspaceConversationView from "./WorkspaceConversationView";
+import {
+  conversationView,
+  type ConversationViewOptions,
+} from "../test/conversationView";
 import { preloadTranscript } from "./transcriptPreload";
 import WorkspaceComposerControls from "./WorkspaceComposerControls";
 import type { SecondModelView } from "./workspace/SecondModelControls";
@@ -105,43 +108,13 @@ const second = (overrides: Partial<SecondModelView> = {}): SecondModelView => ({
 });
 const onDraft = vi.fn();
 const onSend = vi.fn();
-const view = (
-  props: Partial<ComponentProps<typeof WorkspaceConversationView>> = {},
-) => {
-  const items = props.renderedItems ?? [];
-  return (
-    <WorkspaceConversationView
-      header={null}
-      requests={null}
-      composerMenu={null}
-      contextTray={null}
-      snapshot={snapshot([["t1", "submission-1"]])}
-      totalItems={items.length}
-      pendingUser={null}
-      streamStore={createStreamStore()}
-      selectedMessage={null}
-      transcriptStart={0}
-      transcriptEnd={items.length}
-      transcriptRef={createRef()}
-      messageRef={createRef()}
-      error={null}
-      draft=""
-      disabled={false}
-      active={false}
-      submitting={false}
-      contextBusy={false}
-      onDraft={onDraft}
-      onSend={onSend}
-      onStop={vi.fn()}
-      onLatest={vi.fn()}
-      onEarlier={vi.fn()}
-      onNewer={vi.fn()}
-      followLatestRef={{ current: true }}
-      {...props}
-      renderedItems={items}
-    />
-  );
-};
+const view = (options: ConversationViewOptions = {}) =>
+  conversationView({
+    snapshot: snapshot([["t1", "submission-1"]]),
+    onDraft,
+    onSend,
+    ...options,
+  });
 beforeEach(() => vi.clearAllMocks());
 
 it("offers a second opinion on the latest answer only, named for no provider", async () => {

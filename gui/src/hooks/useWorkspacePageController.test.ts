@@ -1,3 +1,4 @@
+import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
@@ -95,7 +96,7 @@ it.each(
     act(() => result.current.persistence.editDraft("A original question"));
     let sending!: Promise<unknown>;
     await act(async () => {
-      sending = result.current.conversation.send();
+      sending = result.current.sends.send();
       if (!beforeAck) await sending;
     });
     await act(async () => await result.current.navigation.selectSession("B"));
@@ -115,7 +116,7 @@ it.each(
         });
     });
     expect(result.current.conversation.streamStore.get()).toBe("");
-    expect(result.current.persistence.draft).toBe("B important draft");
+    expect(openDraft(result.current)).toBe("B important draft");
     await act(async () => {
       for (const cb of mocks.listeners)
         cb({
@@ -139,7 +140,7 @@ it.each(
     await waitFor(() =>
       expect(result.current.conversation.pendingUser).toBe(null),
     );
-    expect.soft(result.current.persistence.draft).toBe("B important draft");
+    expect.soft(openDraft(result.current)).toBe("B important draft");
     // The turn was acknowledged, so A's thread holds its message; putting it
     // back in A's composer would invite a second send.
     await act(async () => {
@@ -227,7 +228,7 @@ it("preserves a newly saved draft when an older hydration returns, including the
     resolve(old);
     await loading;
   });
-  expect(result.current.persistence.draft).toBe("important fresh draft");
+  expect(openDraft(result.current)).toBe("important fresh draft");
   expect(result.current.conversation.snapshot?.session.revision).toBe(2);
   await act(async () => {
     await result.current.persistence.saveCurrentDraft();
@@ -339,10 +340,10 @@ it("restores the composer text when a dispatched send is rejected", async () => 
   });
   act(() => result.current.persistence.editDraft("my long question"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   await new Promise((resolve) => setTimeout(resolve, 600));
-  expect(result.current.persistence.draft).toBe("my long question");
+  expect(openDraft(result.current)).toBe("my long question");
   expect(result.current.conversation.pendingUser).toBeNull();
   expect(mocks.updateSession).not.toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: "A", draft: "" }),
@@ -487,18 +488,18 @@ it("does not dispatch a send waiting on a selection save that fails, and restore
   act(() => result.current.persistence.saveSelection("chosen-model", "high"));
   await waitFor(() => expect(fail).toBeDefined());
   await act(async () => {
-    const sending = result.current.conversation.send();
+    const sending = result.current.sends.send();
     fail(new Error("selection revision conflict"));
     await sending;
   });
   expect(mocks.sendTurn).not.toHaveBeenCalled();
-  expect(result.current.persistence.draft).toBe("keep this unsent question");
+  expect(openDraft(result.current)).toBe("keep this unsent question");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe(
     "keep this unsent question",
   );
   expect(result.current.conversation.pendingUser).toBeNull();
   expect(result.current.conversation.submitting).toBe(false);
-  expect(result.current.feedback.error).toContain(
+  expect(result.current.conversation.error).toContain(
     "Message not sent because its settings or draft could not be saved",
   );
   unmount();
@@ -514,16 +515,16 @@ it("restores a message the host reports as not sent instead of calling delivery 
     result.current.persistence.editDraft("question for a retired model"),
   );
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
-  expect(result.current.persistence.draft).toBe("question for a retired model");
+  expect(openDraft(result.current)).toBe("question for a retired model");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe(
     "question for a retired model",
   );
   expect(result.current.conversation.pendingUser).toBeNull();
-  expect(result.current.feedback.error).toContain("Message not sent:");
-  expect(result.current.feedback.error).not.toContain("could not confirm");
+  expect(result.current.conversation.error).toContain("Message not sent:");
+  expect(result.current.conversation.error).not.toContain("could not confirm");
   unmount();
 });
 
@@ -539,7 +540,7 @@ it("preserves a newer composer edit after an ambiguously dispatched send fails w
   act(() => result.current.persistence.editDraft("first question"));
   let sending!: Promise<unknown>;
   await act(async () => {
-    sending = result.current.conversation.send();
+    sending = result.current.sends.send();
   });
   await waitFor(() => expect(mocks.sendTurn).toHaveBeenCalledTimes(1));
   act(() =>
@@ -550,14 +551,12 @@ it("preserves a newer composer edit after an ambiguously dispatched send fails w
     await sending;
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
-  expect(result.current.persistence.draft).toBe(
-    "new question typed while waiting",
-  );
+  expect(openDraft(result.current)).toBe("new question typed while waiting");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe(
     "new question typed while waiting",
   );
   expect(result.current.conversation.pendingUser).toBeNull();
-  expect(result.current.feedback.error).toContain(
+  expect(result.current.conversation.error).toContain(
     "will not resend it automatically",
   );
   unmount();
