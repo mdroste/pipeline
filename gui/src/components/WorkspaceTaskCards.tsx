@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { taskClient } from "../lib/taskClient";
 import { stateLabel } from "../lib/taskPresentation";
 import { type TaskProposal, type TaskSummary } from "../lib/taskTypes";
@@ -35,19 +35,16 @@ export default function WorkspaceTaskCards({
         .catch(() => {});
     };
     refresh();
-    const unlisten = listen("tasks:changed", () => {
+    const unlisten = listenNative("tasks:changed", () => {
       if (!timer)
         timer = setTimeout(() => {
           timer = null;
           if (alive) refresh();
         }, 250);
     });
-    const turns = listen(
-      "workbench:event",
-      (e: { payload: { kind?: string } }) => {
-        if (e.payload.kind === "turnCompleted") refresh();
-      },
-    );
+    const turns = listenNative("workbench:event", (e) => {
+      if (e.payload.kind === "turnCompleted") refresh();
+    });
     return () => {
       alive = false;
       void turns.then((f) => f());

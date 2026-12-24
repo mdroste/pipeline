@@ -1,7 +1,7 @@
 import type { DecodedConversationEvent } from "../../lib/workbench/events";
 import { conversationProvider } from "../../lib/workspaceProviders";
 import { useCallback, useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { turnFailureReason, withReason } from "../../lib/workspaceTurnLabels";
@@ -121,7 +121,7 @@ export function useConversationTransitions({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen("chatgpt:account-changed", () => {
+    void listenNative("chatgpt:account-changed", () => {
       if (
         conversationProvider(snapshotRef.current?.session.overrides.runtime) !==
         "codex"
@@ -168,7 +168,7 @@ export function useConversationTransitions({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen("workbench:event-lagged", () => {
+    void listenNative("workbench:event-lagged", () => {
       if (disposed) return;
       void refreshRequests(() => !disposed).catch(() => undefined);
       void hydrate();

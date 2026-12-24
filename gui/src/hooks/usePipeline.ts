@@ -1,15 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { router } from "../lib/router";
 import type { QueuedRun, RunQueueSnapshot } from "../lib/reviewTypes";
-import type {
-  LlmRequestDetails,
-  LogEntry,
-  ProviderLimitNotice,
-  ReviewRoutingSummary,
-  ReviewUpdatesError,
-  SessionResponse,
-} from "../lib/reviewRuntimeTypes";
+import type { LogEntry, ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import {
   appendLogs,
   applyPass,
@@ -20,8 +14,6 @@ import {
   emptyRunView,
   syncWithQueue,
   type RunView,
-  type StagePayload,
-  type UsagePayload,
 } from "../lib/runViews";
 import {
   appClient,
@@ -34,9 +26,6 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 const LOG_FLUSH_DELAY = 200;
 /** Only the review page shows logs. Elsewhere a flush re-renders for nothing. */
 const BACKGROUND_LOG_FLUSH_DELAY = 2000;
-
-/** Events from one run carry its queue key; untagged events are ignored. */
-type Tagged<T> = T & { runKey?: string };
 
 /** Follow every review in the run queue: its queue entry plus a live view
  *  (progress, console, usage, result) built from its tagged events. */
@@ -107,7 +96,7 @@ export function usePipeline(selectedKey: string | null = null) {
       // Register all listeners concurrently so there's no window where
       // some events are captured and others aren't.
       const registrations = await Promise.allSettled([
-        listen<Tagged<StagePayload>>("pipeline:stage", (event) => {
+        listenNative("pipeline:stage", (event) => {
           if (!mounted) return;
           const { runKey, id, stage, skipped } = event.payload;
           // Skipped events announce the schedule; they do not start a stage.
@@ -117,40 +106,24 @@ export function usePipeline(selectedKey: string | null = null) {
             applyStage(view, event.payload, Date.now()),
           );
         }),
-        listen<Tagged<{ name: string; status: string; item?: string | null }>>(
-          "pipeline:pass",
-          (event) => {
-            if (!mounted) return;
-            const now = Date.now();
-            updateView(event.payload.runKey, (view) =>
-              applyPass(view, event.payload, now),
-            );
-          },
-        ),
-        listen<Tagged<ReviewRoutingSummary>>("pipeline:routing", (event) => {
+        listenNative("pipeline:pass", (event) => {
+          if (!mounted) return;
+          const now = Date.now();
+          updateView(event.payload.runKey, (view) =>
+            applyPass(view, event.payload, now),
+          );
+        }),
+        listenNative("pipeline:routing", (event) => {
           if (!mounted) return;
           const { runKey, ...routing } = event.payload;
           updateView(runKey, (view) => ({ ...view, reviewRouting: routing }));
         }),
-        listen<Tagged<ProviderLimitNotice>>(
-          "pipeline:provider-limit",
-          (event) => {
-            if (!mounted) return;
-            const { runKey, ...notice } = event.payload;
-            updateView(runKey, (view) => applyProviderLimit(view, notice));
-          },
-        ),
-        listen<
-          Tagged<{
-            line: string;
-            session?: number | null;
-            label?: string | null;
-            level?: string;
-            pass?: string | null;
-            request?: LlmRequestDetails;
-            response?: SessionResponse;
-          }>
-        >("pipeline:log", (event) => {
+        listenNative("pipeline:provider-limit", (event) => {
+          if (!mounted) return;
+          const { runKey, ...notice } = event.payload;
+          updateView(runKey, (view) => applyProviderLimit(view, notice));
+        }),
+        listenNative("pipeline:log", (event) => {
           if (!mounted || !event.payload.runKey) return;
           const pending = logBuffer.current.get(event.payload.runKey) ?? [];
           const stage = activeStages.current.get(event.payload.runKey);
@@ -179,13 +152,13 @@ export function usePipeline(selectedKey: string | null = null) {
         }),
         // Usage events are infrequent (one per LLM call), so update state
         // directly rather than through the log buffer.
-        listen<Tagged<UsagePayload>>("pipeline:usage", (event) => {
+        listenNative("pipeline:usage", (event) => {
           if (!mounted) return;
           updateView(event.payload.runKey, (view) =>
             applyUsage(view, event.payload),
           );
         }),
-        listen<RunQueueSnapshot>("runs:queue", (event) => {
+        listenNative("runs:queue", (event) => {
           if (mounted) applyQueue(event.payload);
         }),
       ]);

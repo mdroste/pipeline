@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { appClient } from "../../lib/appClient";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { confirmDialog, notify } from "../../components/DialogService";
 import { appEvents } from "../../lib/appEvents";
@@ -103,7 +103,7 @@ export function useNativeCloseProtection(currentWork: () => KnownWork) {
         );
         if (disposed) return;
         keep(
-          await listen("app:quit-requested", () => {
+          await listenNative("app:quit-requested", () => {
             // Before anything else: Rust lets the next Quit through when the
             // page never answers one.
             void appClient.acknowledgeQuit().catch(console.warn);

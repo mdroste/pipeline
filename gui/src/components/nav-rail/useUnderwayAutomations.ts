@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import type { AutomationSummary } from "../../lib/automationClient";
 import { workStatus } from "../../lib/workStatus";
 
 /** How many underway automations the sidebar lists. */
 const UNDERWAY_LIMIT = 3;
-const EVENTS = ["tasks:changed", "missions:changed", "discovery:changed"];
+const EVENTS = [
+  "tasks:changed",
+  "missions:changed",
+  "discovery:changed",
+] as const;
 /** Needs you before Running, as on the Automations page. */
 const RANK: Partial<Record<string, number>> = { attention: 0, running: 1 };
 
@@ -54,7 +58,7 @@ export default function useUnderwayAutomations(enabled: boolean) {
       }, 180);
     };
     void refresh();
-    const listeners = EVENTS.map((event) => listen(event, queue));
+    const listeners = EVENTS.map((event) => listenNative(event, queue));
     return () => {
       disposed = true;
       if (queued) clearTimeout(queued);

@@ -1,7 +1,7 @@
 import { flushDrafts } from "../lib/flushDrafts";
 import { useEffect, useState, type ReactNode } from "react";
 import { updateClient } from "../lib/updateClient";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import ReportIssueLink from "./ReportIssueLink";
 import Banner from "../ui/Banner";
@@ -16,9 +16,6 @@ import type {
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
 const DISMISS_KEY = "pipeline:update-dismissed-version";
-const UPDATE_AVAILABLE_EVENT = "update-available";
-const UPDATE_INSTALL_EVENT = "update-install";
-const UPDATE_STATUS_EVENT = "update-status";
 const IDLE: UpdateInstallState = {
   phase: "idle",
   version: null,
@@ -64,16 +61,16 @@ export default function UpdateBanner({
     // The backend checks GitHub on its own schedule; mounting only reads the
     // saved result, after the listeners are active so no event is missed.
     Promise.all([
-      listen<UpdateInfo>(UPDATE_AVAILABLE_EVENT, (event) => {
+      listenNative("update-available", (event) => {
         heardEvent = true;
         offer(event.payload);
       }).then(keep),
-      listen<UpdateInstallState>(UPDATE_INSTALL_EVENT, (event) => {
+      listenNative("update-install", (event) => {
         heardInstall = true;
         if (event.payload.phase !== "idle") setPostponed(false);
         setInstall(event.payload);
       }).then(keep),
-      listen<UpdateStatus>(UPDATE_STATUS_EVENT, (event) => {
+      listenNative("update-status", (event) => {
         heardPreference = true;
         applyPreference(event.payload);
       }).then(keep),

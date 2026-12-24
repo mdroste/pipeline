@@ -1,6 +1,6 @@
 import { listenConversationEvents } from "../../lib/workbench/events";
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import type { AppPage } from "../../components/NavRail";
 import type {
   ActiveTurn,
@@ -26,9 +26,9 @@ export function useAppAttention(page: AppPage) {
       if (pageRef.current !== "tasks") setTasksAttention(true);
     };
     const pending = [
-      listen("tasks:notice", changed),
-      listen("missions:notice", changed),
-      listen("discovery:notice", changed),
+      listenNative("tasks:notice", changed),
+      listenNative("missions:notice", changed),
+      listenNative("discovery:notice", changed),
     ];
     return () => {
       for (const off of pending)

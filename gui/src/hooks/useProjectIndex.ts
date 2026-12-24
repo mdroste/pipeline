@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { appEvents } from "../lib/appEvents";
 import { listProjectIndex, type ProjectIndexItem } from "../lib/projectIndex";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -39,7 +39,7 @@ export default function useProjectIndex() {
       else changed();
     });
     const offConversations = appEvents.on("conversations-changed", changed);
-    const off = listen<{ kind: string }>("workbench:event", ({ payload }) => {
+    const off = listenNative("workbench:event", ({ payload }) => {
       if (["turnCompleted", "connectionClosed"].includes(payload.kind))
         changed();
     });
