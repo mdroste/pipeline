@@ -628,6 +628,27 @@ describe("EnginesPanel", () => {
     expect(await screen.findByText(/is checked and ready/)).toBeInTheDocument();
   });
 
+  it("offers Repair and Uninstall for a damaged parser", async () => {
+    let damaged = true;
+    invoke.mockImplementation((command: string) => {
+      if (command === "install_engine") damaged = false;
+      return Promise.resolve([engine({ installed: !damaged, damaged })]);
+    });
+    render(<EnginesPanel />);
+    expect(await screen.findByText("Damaged")).toBeVisible();
+    expect(screen.queryByText("Not installed")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Install/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Repair" }));
+    expect(invoke).toHaveBeenCalledWith("install_engine", {
+      engineId: "paddleocr-vl-parser",
+    });
+    expect(
+      await screen.findByText("Full Parser is checked and ready."),
+    ).toBeVisible();
+    expect(await screen.findByText("Installed")).toBeVisible();
+  });
+
   it("shows why a repair failed and offers it again", async () => {
     invoke.mockImplementation((cmd: string) => {
       if (cmd === "list_engines")

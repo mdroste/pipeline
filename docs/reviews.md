@@ -497,9 +497,10 @@ If the parser or graphics card recognition reports a damaged file, choose
 It leaves a sound install alone and downloads again only if the check fails.
 
 **By default, Pipeline uses the Full Parser if it's installed, and otherwise
-sends the PDF to your model connection.** If extraction fails, the review
-stops and shows the error. Pipeline never switches to another method on its
-own.
+sends the PDF to your model connection.** If the installed parser is damaged or
+incomplete, the review stops until you repair it or choose another method. If
+extraction fails, the review stops and shows the error. Pipeline never switches
+to another method on its own.
 
 Local extraction keeps the PDF on your computer during extraction. The review
 itself still sends material to the provider you chose.

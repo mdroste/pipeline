@@ -10,6 +10,10 @@ public release was not tracked as a stable release series.
   unreadable character. On a Mac or Linux, an installed parser keeps working until
   you choose **Update** in **Settings → Reviews → PDF extraction**. The update is
   about 20 MB and keeps your model files.
+- Keep PDFs on your computer when the installed **Full Parser** is damaged or
+  incomplete. **Automatic** used to send them to your model as if the parser had
+  never been installed. The review now stops, and **Settings → Reviews → PDF
+  extraction** shows the parser as **Damaged** with a **Repair** button.
 - Fix reviews on a local or custom server that could finish without opening your
   document. Current versions of llama.cpp refused a setting Pipeline sent, and
   Pipeline then took away the model's access to files and carried on. The model

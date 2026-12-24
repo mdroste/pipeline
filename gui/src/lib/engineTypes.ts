@@ -19,6 +19,8 @@ export interface EngineStatus {
   label: string;
   description: string;
   installed: boolean;
+  /** Installed once and no longer usable; Automatic still chooses it. */
+  damaged?: boolean;
   version: string;
   update_version?: string | null;
   /** The parser works, and a newer page reader can replace its current one. */

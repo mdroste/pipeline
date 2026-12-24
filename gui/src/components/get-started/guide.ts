@@ -311,16 +311,19 @@ export interface PdfMethodStatus {
 /**
  * How reviews will read a PDF, from the saved method and whether the Full
  * Parser is installed. Mirrors settings::resolve_pdf_extractor: Automatic uses
- * the Full Parser when it is installed and the selected model otherwise.
+ * the Full Parser when it was installed, even if it is damaged now, and the
+ * selected model otherwise.
  */
 export function pdfMethodStatus({
   settings,
   parserInstalled,
+  parserDamaged = false,
 }: {
   /** undefined while loading; null when settings could not be read. */
   settings:
     Pick<Settings, "pdf_extractor" | "preferred_provider"> | null | undefined;
   parserInstalled: boolean | undefined;
+  parserDamaged?: boolean;
 }): PdfMethodStatus {
   if (settings === undefined)
     return {
@@ -344,7 +347,7 @@ export function pdfMethodStatus({
       tone: "idle",
     };
   const method = automatic
-    ? parserInstalled
+    ? parserInstalled || parserDamaged
       ? "paddleocr-vl-full"
       : "llm"
     : settings.pdf_extractor;
@@ -352,8 +355,12 @@ export function pdfMethodStatus({
     case "paddleocr-vl-full":
       return parserInstalled === false
         ? {
-            method: "the Full Parser, which isn't installed",
-            detail: "Reviews of PDFs stop with an error until you install it.",
+            method: parserDamaged
+              ? "the Full Parser, which is damaged"
+              : "the Full Parser, which isn't installed",
+            detail: `Reviews of PDFs stop with an error until you ${
+              parserDamaged ? "repair" : "install"
+            } it.`,
             tone: "attention",
           }
         : {

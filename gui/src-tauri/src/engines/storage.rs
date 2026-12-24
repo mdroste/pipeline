@@ -29,6 +29,9 @@ pub struct EngineStatus {
     pub label: String,
     pub description: String,
     pub installed: bool,
+    /// Installed once and no longer usable. Automatic PDF reading still
+    /// chooses the parser then, so a review stops until it is repaired.
+    pub damaged: bool,
     pub version: String,
     pub update_version: Option<String>,
     /// The installed parser works, and a newer page reader can replace the one
@@ -188,6 +191,28 @@ pub(super) fn release_committed(parser_root: &Path, pins: ParserRelease) -> bool
         })
 }
 
+/// Whether a parser install was finished here, whether or not it still works.
+/// The installer writes the parser's `install.json` last and removal deletes
+/// the whole folder, so an interrupted first install and a removed parser have
+/// none. The recognition folder is no evidence: a first install finishes it
+/// before the parser. Any release counts, and so does the copy a repair sets
+/// aside until its replacement works.
+pub(super) fn parser_was_installed_at(native_root: &Path) -> bool {
+    match std::fs::read_dir(native_root.join("paddleocr-parser").join("versions")) {
+        Ok(entries) => entries
+            .flatten()
+            .any(|entry| path_present(&entry.path().join("install.json"))),
+        // A folder that can't be read is not a folder that was never there.
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// [`parser_was_installed_at`] for this computer. Automatic PDF reading asks
+/// this, not whether the parser works, so a damaged one is never passed over.
+pub(crate) fn full_parser_was_installed() -> bool {
+    pipeline_home().is_ok_and(|home| parser_was_installed_at(&home.join("native")))
+}
+
 /// Clean only installer-owned disposable paths. The caller must hold the
 /// engine lock, which makes every staging and backup name here stale.
 pub(super) fn cleanup_managed_engine_storage_at(
@@ -261,9 +286,11 @@ pub(super) fn cleanup_managed_engine_storage_at(
                 }
             }
         }
-    } else if !current_parser_safe_to_keep {
-        // A current-release directory with neither a valid runtime nor a
-        // rollback copy can only be an interrupted fresh installation.
+    } else if !current_parser_safe_to_keep && !path_present(&parser_target.join("install.json")) {
+        // A current-release directory with neither a manifest nor a rollback
+        // copy can only be an interrupted fresh installation. One whose
+        // manifest is rejected is a damaged install: it stays until a repair
+        // replaces it, or Automatic would take it for never installed.
         collect_owned_removal(&parser_target, &mut removed, &mut errors);
     }
 
@@ -473,6 +500,7 @@ pub fn engine_statuses() -> Vec<EngineStatus> {
                 runtime_update,
                 description: description.to_string(),
                 installed: entry.is_some(),
+                damaged: parser && entry.is_none() && full_parser_was_installed(),
                 version,
                 entry_path: entry
                     .map(|p| p.to_string_lossy().to_string())
