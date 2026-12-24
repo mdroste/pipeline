@@ -81,6 +81,21 @@ fn request_summary(
     )
 }
 
+/// The reply limit this call's request carries, or none when it names none:
+/// a CLI takes no limit, and OpenAI and local servers apply their own unless
+/// the caller sets one.
+fn sent_output_ceiling(
+    provider: &str,
+    transport: &str,
+    overrides: &LlmOverrides<'_>,
+) -> Option<u32> {
+    match (transport, provider) {
+        ("api", "claude" | "antigravity") => Some(overrides.output_ceiling()),
+        ("api", _) => overrides.max_output_tokens,
+        _ => None,
+    }
+}
+
 /// Whether the Anthropic catalog lists `effort` for this call's model. The
 /// encoder refuses an unlisted level, so a Review call sends the provider's
 /// default instead, as the dispatcher already does when its own resolution
@@ -277,15 +292,7 @@ pub async fn call_llm(
             .map(|value| value.chars().count())
             .unwrap_or(0);
         let shared_context_preview = shared_context.map(event_text_preview);
-        let max_output_tokens = if transport != "api" {
-            None
-        } else {
-            match provider {
-                "claude" | "antigravity" => Some(overrides.max_output_tokens.unwrap_or(16_384)),
-                "codex" | "local" => overrides.max_output_tokens,
-                _ => overrides.max_output_tokens,
-            }
-        };
+        let max_output_tokens = sent_output_ceiling(provider, transport, overrides);
         // Name the service, not the transport: subscription tools read as
         // "Codex" or "Claude Code", hosted APIs as "OpenAI API".
         let destination =
@@ -547,6 +554,33 @@ mod tests {
             super::request_summary("OpenAI API", "gpt-5.6", "high", 2_000, 500, 300_000),
             "Request to OpenAI API · model gpt-5.6 · effort high · 302,500 characters"
         );
+    }
+
+    /// Claude and Google requests must name a limit, so the console shows the
+    /// default they carry; the others name one only when the caller does.
+    #[test]
+    fn the_console_shows_the_reply_limit_that_is_sent() {
+        let unset = super::LlmOverrides::default();
+        for provider in ["claude", "antigravity"] {
+            assert_eq!(
+                super::sent_output_ceiling(provider, "api", &unset),
+                Some(crate::pipeline::api_common::DEFAULT_STEP_MAX_OUTPUT_TOKENS)
+            );
+        }
+        assert_eq!(super::sent_output_ceiling("codex", "api", &unset), None);
+        let set = super::LlmOverrides {
+            max_output_tokens: Some(64_000),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::sent_output_ceiling("claude", "api", &set),
+            Some(64_000)
+        );
+        assert_eq!(
+            super::sent_output_ceiling("codex", "api", &set),
+            Some(64_000)
+        );
+        assert_eq!(super::sent_output_ceiling("claude", "cli", &set), None);
     }
 
     /// A Claude API step that inherits a thinking level its model doesn't list

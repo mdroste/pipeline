@@ -207,9 +207,7 @@ pub async fn call_google_api(
         generation_config: Some(generation_config(
             &model,
             overrides.effort.unwrap_or(""),
-            overrides
-                .max_output_tokens
-                .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+            overrides.output_ceiling(),
             overrides.output_schema,
         )?),
     };

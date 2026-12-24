@@ -286,9 +286,7 @@ pub async fn call_anthropic_api(
 
     let request = AnthropicRequest {
         model,
-        max_tokens: overrides
-            .max_output_tokens
-            .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+        max_tokens: overrides.output_ceiling(),
         system: system_prompt.map(|s| s.to_string()),
         messages,
         tools,
