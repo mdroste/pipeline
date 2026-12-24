@@ -174,24 +174,31 @@ fn base_id_strips_agent() {
     assert_eq!(base_id("technical/claude"), "technical");
 }
 
+fn scheduled(steps: Vec<StepConfig>) -> PipelineConfig {
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.steps = steps;
+    config
+}
+
 #[test]
 fn terminal_parallel_failure_unblocks_dependent_step() {
     let mut downstream = make_step("downstream", Phase::Sequential);
     downstream.after = vec!["ok".into(), "failed".into()];
-    let steps = [
+    let config = scheduled(vec![
         make_step("ok", Phase::Parallel),
         make_step("failed", Phase::Parallel),
         downstream,
-    ];
-    let refs: Vec<&StepConfig> = steps.iter().collect();
-    let deps = resolve_dependencies(&refs);
-    let mut done = std::collections::HashSet::new();
+    ]);
+    let mut schedule = Schedule::new(&config);
 
     // A returned wave is terminal even when only one member produced an
     // output. Completion must follow dispatch, not StepOutput presence.
-    mark_steps_done(&mut done, &refs[..2]);
+    let wave = schedule.next_wave().unwrap();
+    assert_eq!(wave.steps.len(), 2);
+    assert!(schedule.next_wave().is_none());
+    wave.steps.iter().for_each(|step| schedule.finish(step));
 
-    assert_eq!(ready_indices(&[2], &deps, &done), vec![2]);
+    assert_eq!(schedule.next_wave().unwrap().steps[0].id, "downstream");
 }
 
 #[test]
@@ -206,7 +213,6 @@ fn zero_match_fan_out_is_terminal_and_unblocks_dependent_step() {
     let mut downstream = make_step("downstream", Phase::Sequential);
     downstream.after = vec!["fan".into()];
     let steps = [fan, downstream];
-    let refs: Vec<&StepConfig> = steps.iter().collect();
     let settings = crate::settings::Settings::default();
     let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
 
@@ -221,10 +227,11 @@ fn zero_match_fan_out_is_terminal_and_unblocks_dependent_step() {
     .units
     .is_empty());
 
-    let deps = resolve_dependencies(&refs);
-    let mut done = std::collections::HashSet::new();
-    mark_steps_done(&mut done, &refs[..1]);
-    assert_eq!(ready_indices(&[1], &deps, &done), vec![1]);
+    let config = scheduled(steps.to_vec());
+    let mut schedule = Schedule::new(&config);
+    schedule.next_wave().unwrap();
+    schedule.finish(&steps[0]);
+    assert_eq!(schedule.next_wave().unwrap().steps[0].id, "downstream");
 }
 
 #[test]

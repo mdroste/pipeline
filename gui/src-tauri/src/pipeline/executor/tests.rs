@@ -16,7 +16,7 @@ use super::prompts::{
 };
 use super::schedule::{
     base_id, dependency_policy_failure, dependents_of, execution_plan, input_processing_label,
-    mark_steps_done, ready_indices, resolve_dependencies,
+    resolve_dependencies, Schedule,
 };
 use super::step_call::StepCallResult;
 use super::units::build_units;
