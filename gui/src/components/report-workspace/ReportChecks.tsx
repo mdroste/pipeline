@@ -7,9 +7,7 @@ import type {
 } from "../../lib/reviewTypes";
 import { editLimitations } from "../../lib/reportPresentation";
 import { DetailHeading, FactRow } from "./DetailParts";
-
-const counted = (count: number | undefined, one: string, many = `${one}s`) =>
-  `${(count ?? 0).toLocaleString()} ${count === 1 ? one : many}`;
+import { plural } from "../../lib/format";
 
 function Notes({ items }: { items: string[] }) {
   return (
@@ -51,10 +49,10 @@ export default function ReportChecks({
         {quality && (
           <FactRow label="Document">
             {[
-              counted(quality.recovered_pages, "page"),
-              counted(quality.recovered_blocks, "text block"),
-              counted(
-                quality.recovered_assets,
+              plural(quality.recovered_pages ?? 0, "page"),
+              plural(quality.recovered_blocks ?? 0, "text block"),
+              plural(
+                quality.recovered_assets ?? 0,
                 "figure or image",
                 "figures and images",
               ),

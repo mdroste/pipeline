@@ -51,7 +51,7 @@ export interface GuideStatus {
 }
 
 /** EngineSpec id of the Full Parser in engines.rs. */
-export const FULL_PARSER_ENGINE_ID = "paddleocr-vl-parser";
+const FULL_PARSER_ENGINE_ID = "paddleocr-vl-parser";
 
 /**
  * What the guide reads, shared by every step and the closing summary. The

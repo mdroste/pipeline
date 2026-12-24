@@ -4,13 +4,13 @@ import type { AutomationSummary } from "../../lib/automationClient";
 import { workStatus } from "../../lib/workStatus";
 
 /** How many underway automations the sidebar lists. */
-export const UNDERWAY_LIMIT = 3;
+const UNDERWAY_LIMIT = 3;
 const EVENTS = ["tasks:changed", "missions:changed", "discovery:changed"];
 /** Needs you before Running, as on the Automations page. */
 const RANK: Partial<Record<string, number>> = { attention: 0, running: 1 };
 
 /** The rows Automations → Underway lists, in order. */
-export function underway(rows: readonly AutomationSummary[]) {
+function underway(rows: readonly AutomationSummary[]) {
   return rows
     .map((row) => ({ row, rank: RANK[workStatus(row.state, row.kind).group] }))
     .filter(

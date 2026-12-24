@@ -44,6 +44,7 @@ import {
   withRenames,
 } from "./excludedFiles";
 import { FileName, StatusMark } from "./fileRows";
+import { formatBytes } from "../../lib/format";
 
 /** Files reads no generated input, though an earlier version could commit one. */
 const opensInFiles = (file: ChangedFile) =>
@@ -51,9 +52,6 @@ const opensInFiles = (file: ChangedFile) =>
   !file.isSubmodule &&
   file.status !== "deleted" &&
   !file.path.split("/").includes(".pipeline-workbench");
-
-const megabytes = (bytes: number) =>
-  `${Math.round(bytes / (1024 * 1024)).toLocaleString()} MB`;
 
 /** The one action list for a changed file: its ⋯ menu and its right-click
  * menu show these items, in this order. */
@@ -554,7 +552,7 @@ export default function ChangesPane({
                   {view.largeFiles.map((file) => (
                     <li key={file.path}>
                       <span title={file.path}>
-                        {file.path} ({megabytes(file.size)})
+                        {file.path} ({formatBytes(file.size)})
                       </span>
                       <Button
                         variant="link"

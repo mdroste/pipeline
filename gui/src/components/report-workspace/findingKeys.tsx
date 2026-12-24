@@ -5,7 +5,7 @@
 import type { KeyboardEvent } from "react";
 import { moveFocusInList } from "../../ui/listKeys";
 
-export const FINDING_TOGGLE = "[data-finding-toggle]";
+const FINDING_TOGGLE = "[data-finding-toggle]";
 
 export interface FindingKeyActions {
   /** The finding a key acts on: the focused row, or the one on show. */

@@ -20,7 +20,7 @@ import CompactMarkdown, {
   InlineMathText,
 } from "../report-viewer/CompactMarkdown";
 
-export function RevisionActions({
+function RevisionActions({
   item,
   list,
   note,

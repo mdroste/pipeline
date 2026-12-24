@@ -29,7 +29,7 @@ vi.mock("../lib/workspaceTranscript", async (importOriginal) => {
   };
 });
 vi.mock("react-markdown", () => ({
-  default: ({ children }: { children: string }) => {
+  default: function Markdown({ children }: { children: string }) {
     const files = useContext(FileNavigationContext);
     if (children === "![Chart](chart.png)")
       return (

@@ -9,6 +9,7 @@ import Button from "../ui/Button";
 import { Icon } from "../ui/icons";
 import { Menu, MenuItem } from "../ui/Menu";
 import IconButton from "../ui/IconButton";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 const DOCUMENT_EXTENSIONS = ["pdf", "tex", "docx", "pptx"];
 
@@ -88,7 +89,7 @@ export default function PaperSelector({
         applySelection(next);
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = workbenchErrorMessage(e);
       setPickerError(`Couldn't open the file picker. ${message}`);
     } finally {
       setPicking(false);
@@ -113,7 +114,7 @@ export default function PaperSelector({
         applySelection(next);
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = workbenchErrorMessage(e);
       setPickerError(`Couldn't open the folder picker. ${message}`);
     } finally {
       setPicking(false);

@@ -221,7 +221,7 @@ export function matchMentions(all: Mention[], query: string): Mention[] {
 }
 
 /** What the map knows about a mention: lines for the prompt, and files. */
-export function resolveMention(
+function resolveMention(
   map: ProjectMap,
   mention: Mention,
 ): { text: string; files: string[] } {

@@ -6,7 +6,7 @@ import "./smoke-packaged-app.test.mjs";
 import "./validate-macos-machos.test.mjs";
 import "./validate-release-assets.test.mjs";
 import "./workflow-hardening.test.mjs";
-import "./npm-overrides.test.mjs";
+import "./npm-versions.test.mjs";
 import "./paddle-parser-lock.test.mjs";
 import "./python.test.mjs";
 

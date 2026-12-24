@@ -30,6 +30,7 @@ import { type Json } from "../../lib/taskTypes";
 import useMissionActivity from "./useMissionActivity";
 import ReportIssueLink from "../ReportIssueLink";
 import { scrollBehavior } from "../../lib/motion";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 const ReportViewer = lazy(() => import("../ReportViewer"));
 
 function Answer({
@@ -57,7 +58,7 @@ function Answer({
         void missionClient
           .answer(missionId, question.id, answer, op.current)
           .then(onUpdated)
-          .catch((e) => onError(String(e)))
+          .catch((e) => onError(workbenchErrorMessage(e)))
           .finally(() => setBusy(false));
       }}
     >
@@ -148,7 +149,7 @@ export default function MissionDetail({
     try {
       onUpdated(await missionClient.control(m, action));
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -160,7 +161,7 @@ export default function MissionDetail({
     try {
       await onDelete();
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -173,14 +174,15 @@ export default function MissionDetail({
       const value = await missionClient.evidence(m.id, id);
       if (version === evidenceVersion.current) setEvidence({ id, value });
     } catch (e) {
-      if (version === evidenceVersion.current) setError(String(e));
+      if (version === evidenceVersion.current)
+        setError(workbenchErrorMessage(e));
     }
   }
   async function exportBrief(format: "markdown" | "json") {
     try {
       await missionClient.export(m.id, format);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     }
   }
   const terminal = ["completed", "exhausted", "stopped"].includes(m.state);
@@ -209,7 +211,7 @@ export default function MissionDetail({
         await missionClient.accept(m, assessedRound.claimRecord.subjectVersion),
       );
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -219,7 +221,9 @@ export default function MissionDetail({
     id: string,
   ) => {
     if (callback)
-      void Promise.resolve(callback(id)).catch((e) => setError(String(e)));
+      void Promise.resolve(callback(id)).catch((e) =>
+        setError(workbenchErrorMessage(e)),
+      );
   };
   return (
     <section
@@ -645,7 +649,7 @@ export default function MissionDetail({
                           void missionClient
                             .retainMethod(m, method.id, !method.retained)
                             .then(onUpdated)
-                            .catch((e) => setError(String(e)))
+                            .catch((e) => setError(workbenchErrorMessage(e)))
                             .finally(() => setBusy(false));
                         }}
                       >

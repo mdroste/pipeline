@@ -13,6 +13,7 @@ import {
   selectedPage,
 } from "./navigation";
 import { FILES, PAPER, isView, paperPdf, paperSelection } from "./sources";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 export default function useArtifactSelection({
   runId,
   preload = null,
@@ -77,7 +78,7 @@ export default function useArtifactSelection({
       })
       .catch((e) => {
         console.error("Failed to load run manifest:", e);
-        if (live) setManifestError(e instanceof Error ? e.message : String(e));
+        if (live) setManifestError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;
@@ -111,7 +112,7 @@ export default function useArtifactSelection({
         console.error("Failed to read artifact:", e);
         if (live) {
           setContent(null);
-          setLoadError(e instanceof Error ? e.message : String(e));
+          setLoadError(workbenchErrorMessage(e));
         }
       });
     return () => {

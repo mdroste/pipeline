@@ -3,10 +3,7 @@ import { releaseClient } from "../lib/workbench/releaseClient";
 import { confirmDialog } from "./DialogService";
 import type { StorageReport, PrunePlan } from "../lib/workbench/releaseTypes";
 import { Button, Checkbox } from "../ui";
-const mb = (bytes: number) =>
-  `${(bytes / 1_000_000).toFixed(bytes < 1_000_000 ? 2 : 1)} MB`;
-const plural = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
+import { formatBytes, plural } from "../lib/format";
 export default function WorkspaceStorageRetention({
   busy,
   onAction,
@@ -72,7 +69,7 @@ export default function WorkspaceStorageRetention({
                     </td>
                     <td className="py-1 pr-2">
                       {c.partial ? "at least " : ""}
-                      {mb(c.bytes)}
+                      {formatBytes(c.bytes)}
                     </td>
                     <td className="py-1 pr-2">
                       {c.partial ? "at least " : ""}
@@ -130,7 +127,7 @@ export default function WorkspaceStorageRetention({
                     setPrunePlan(plan);
                     setStorage(await releaseClient.storageReport());
                     setNotice(
-                      `Moved ${plural(plan.entries.length, "item")} (${mb(plan.bytes)}) to Trash. Restore or empty Trash below.`,
+                      `Moved ${plural(plan.entries.length, "item")} (${formatBytes(plan.bytes)}) to Trash. Restore or empty Trash below.`,
                     );
                   })
                 }
@@ -165,7 +162,7 @@ export default function WorkspaceStorageRetention({
               <p>
                 Choose Move to Trash to move{" "}
                 {plural(prunePlan.entries.length, "item")} (
-                {mb(prunePlan.bytes)}).
+                {formatBytes(prunePlan.bytes)}).
               </p>
             )}
             {storage.trash.map((t) => (
@@ -173,7 +170,7 @@ export default function WorkspaceStorageRetention({
                 <span className="min-w-0 flex-1 truncate">
                   {storage.categories.find((c) => c.key === t.category)
                     ?.label ?? t.category}{" "}
-                  · {mb(t.sizeBytes)} · {t.originalPath}
+                  · {formatBytes(t.sizeBytes)} · {t.originalPath}
                 </span>
                 <Button
                   size="sm"

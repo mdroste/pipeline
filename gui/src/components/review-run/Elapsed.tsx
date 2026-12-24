@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fmtElapsed } from "../../lib/progressStages";
+import { formatDuration } from "../../lib/format";
 
 // One clock for every elapsed time on screen, so they all change together.
 const listeners = new Set<(now: number) => void>();
@@ -38,7 +38,7 @@ function listen(listener: (now: number) => void) {
  * The current time, refreshed once a second while `running` and the window is
  * visible. A hidden window stops ticking and catches up as soon as it shows.
  */
-export function useNow(running: boolean): number {
+function useNow(running: boolean): number {
   const [now, setNow] = useState(Date.now);
   useEffect(() => (running ? listen(setNow) : undefined), [running]);
   return now;
@@ -58,5 +58,5 @@ export default function Elapsed({
   running: boolean;
 }) {
   const now = useNow(running && end == null);
-  return <>{fmtElapsed((end ?? now) - start)}</>;
+  return <>{formatDuration(((end ?? now) - start) / 1000)}</>;
 }

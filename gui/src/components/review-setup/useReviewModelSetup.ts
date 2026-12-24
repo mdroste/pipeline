@@ -14,6 +14,7 @@ import {
   primaryReview,
   withoutCombiningOverride,
 } from "../../lib/reviewTeam";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function useReviewModelSetup(
   value: RunModelOverrides | null,
@@ -45,7 +46,7 @@ export function useReviewModelSetup(
         }
       })
       .catch((error) => {
-        if (live) setLoadError(String(error));
+        if (live) setLoadError(workbenchErrorMessage(error));
       });
     return () => {
       live = false;
@@ -121,7 +122,7 @@ export function useReviewModelSetup(
       .catch((error) => {
         if (live) {
           setRoster(null);
-          setRosterError(String(error));
+          setRosterError(workbenchErrorMessage(error));
           setRosterLoading(false);
         }
       });

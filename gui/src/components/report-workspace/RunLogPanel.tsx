@@ -28,13 +28,15 @@ import {
   usageDescription,
   type LogLevelFilter,
 } from "../../lib/consolePresentation";
-import { formatRunDuration, type RunProvenance } from "../../lib/runProvenance";
+import { type RunProvenance } from "../../lib/runProvenance";
 import { Stat } from "./DetailParts";
 import type { LogEntry } from "../../lib/reviewRuntimeTypes";
 import { LOG_MAX } from "../../lib/runViews";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import type { PipelineReport, StepOutput } from "../../lib/reviewTypes";
 import { RUN_LOG_PATH, type LiveRunLog } from "./types";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { formatClock, formatDuration, plural } from "../../lib/format";
 
 /** Lines drawn at once; more come in pages of the same size. */
 const LOG_PAGE = 600;
@@ -53,20 +55,6 @@ function stepOfSession(label: string): string {
     .trim()
     .toLowerCase();
 }
-
-/** Elapsed time as m:ss, or h:mm:ss past an hour. */
-function elapsed(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = String(total % 60).padStart(2, "0");
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
-    : `${minutes}:${seconds}`;
-}
-
-const counted = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : `${one}s`}`;
 
 /**
  * The finished run's log: what each step did and when. A run that just
@@ -122,7 +110,8 @@ export default function RunLogPanel({
         });
       },
       (error) => {
-        if (current) setLoaded({ status: "error", message: String(error) });
+        if (current)
+          setLoaded({ status: "error", message: workbenchErrorMessage(error) });
       },
     );
     return () => {
@@ -247,7 +236,10 @@ export default function RunLogPanel({
     if (!runId) return;
     artifactClient.reveal(runId, RUN_LOG_PATH).then(
       () => setProblem(null),
-      (error) => setProblem(`Couldn't show the log file. ${String(error)}`),
+      (error) =>
+        setProblem(
+          `Couldn't show the log file. ${workbenchErrorMessage(error)}`,
+        ),
     );
   };
 
@@ -302,9 +294,9 @@ export default function RunLogPanel({
           output: provenance.totals.output_tokens,
         }
       : null;
-  const duration = provenance?.duration_secs
-    ? formatRunDuration(provenance.duration_secs)
-    : elapsed(timing.span);
+  const duration = formatDuration(
+    provenance?.duration_secs || timing.span / 1000,
+  );
 
   const sessionUsage =
     session && usage ? usage.bySession[session.id] : undefined;
@@ -334,12 +326,14 @@ export default function RunLogPanel({
             ]
               .filter(Boolean)
               .join(" · "),
-        stepTiming ? elapsed(stepTiming.end - stepTiming.start) : "",
+        stepTiming
+          ? formatClock((stepTiming.end - stepTiming.start) / 1000)
+          : "",
         stepTokens
           ? `${fmtTokens(stepTokens.input)} → ${fmtTokens(stepTokens.output)} tokens`
           : "",
       ].filter(Boolean)
-    : [counted(sessions.length, "step"), counted(logs.length, "line")];
+    : [plural(sessions.length, "step"), plural(logs.length, "line")];
 
   const warningsShown =
     activeSession === "master" ? timing.warnings : (stepTiming?.warnings ?? 0);
@@ -372,11 +366,11 @@ export default function RunLogPanel({
           <span className="min-w-0 flex-1 truncate" title={name}>
             {name}
             {errors > 0 ? (
-              <span className="text-danger"> · {counted(errors, "error")}</span>
+              <span className="text-danger"> · {plural(errors, "error")}</span>
             ) : warnings > 0 ? (
               <span className="text-warning">
                 {" "}
-                · {counted(warnings, "warning")}
+                · {plural(warnings, "warning")}
               </span>
             ) : null}
           </span>
@@ -400,7 +394,7 @@ export default function RunLogPanel({
             />
           </span>
           <span className="w-12 shrink-0 text-right tabular-nums">
-            {elapsed(end - start)}
+            {formatClock((end - start) / 1000)}
           </span>
         </button>
       </li>
@@ -426,7 +420,7 @@ export default function RunLogPanel({
               {timing.warnings > 0 && (
                 <span className="text-ui-label font-medium text-warning">
                   {" "}
-                  · {counted(timing.warnings, "warning")}
+                  · {plural(timing.warnings, "warning")}
                 </span>
               )}
             </>
@@ -483,7 +477,7 @@ export default function RunLogPanel({
             <span className="flex-1">Step</span>
             <span className="hidden w-28 shrink-0 justify-between sm:flex">
               <span>0:00</span>
-              <span>{elapsed(timing.span)}</span>
+              <span>{formatClock(timing.span / 1000)}</span>
             </span>
             <span className="w-12 shrink-0 text-right">Time</span>
           </div>

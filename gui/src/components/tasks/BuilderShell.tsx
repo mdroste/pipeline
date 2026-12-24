@@ -15,8 +15,8 @@ import "./BuilderShell.css";
 
 /** The conversation picker's label in every builder. */
 export const PICKER_LABEL = "Project conversation";
-export const REVIEW_LABEL = "Review automation →";
-export const START_LABEL = "Start automation";
+const REVIEW_LABEL = "Review automation →";
+const START_LABEL = "Start automation";
 /** The When section of a type that cannot repeat. */
 export const STARTS_ON_START = "Starts when you choose Start automation.";
 

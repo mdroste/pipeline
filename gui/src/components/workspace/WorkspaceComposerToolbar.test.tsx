@@ -1,9 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import WorkspaceComposerToolbar, {
-  defaultApprovalMode,
-} from "./WorkspaceComposerToolbar";
+import WorkspaceComposerToolbar from "./WorkspaceComposerToolbar";
+import { defaultApprovalMode } from "./conversationAccess";
 import { appEvents } from "../../lib/appEvents";
 import { mergeSessionSnapshot } from "../../lib/workspaceSessionState";
 import type { ConversationSnapshot } from "../../lib/workbench/sessionTypes";

@@ -100,7 +100,7 @@ export function useSettingsDraft(
     return () => {
       loadGeneration.current++;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Saving rewrites the settings file, which settles the warnings from loading

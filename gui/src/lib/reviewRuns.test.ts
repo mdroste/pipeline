@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   formatAgo,
-  formatElapsed,
   orderRuns,
   queuePosition,
   queuedExplanation,
@@ -146,9 +145,7 @@ describe("review run presentation", () => {
     );
   });
 
-  it("formats clocks and ages", () => {
-    expect(formatElapsed(0)).toBe("0:00");
-    expect(formatElapsed(65_000)).toBe("1:05");
+  it("formats ages", () => {
     expect(formatAgo(3 * 3_600_000)).toBe("3h ago");
     expect(formatAgo(50 * 3_600_000)).toBe("2d ago");
   });

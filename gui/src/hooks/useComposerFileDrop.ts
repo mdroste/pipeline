@@ -7,10 +7,9 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 import type { OpenResearchObject } from "../lib/deskClient";
 import { appEvents } from "../lib/appEvents";
 import { captureSourceContext } from "../lib/researchContext";
+import { plural } from "../lib/format";
 
 export type FileDropState = "idle" | "over" | "importing";
-const plural = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /**
  * Files dropped on the conversation are imported into its project through

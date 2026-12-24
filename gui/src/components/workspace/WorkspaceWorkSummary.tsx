@@ -1,12 +1,12 @@
 import { memo, useState } from "react";
 import { Icon } from "../../ui/icons";
 import {
-  workDuration,
   workSummary,
   type TurnWork,
   type WorkStep,
 } from "../../lib/workspaceActivity";
 import "./WorkspaceActivity.css";
+import { formatDuration } from "../../lib/format";
 
 const STATE_NOTES: Partial<Record<WorkStep["state"], string>> = {
   failed: "failed",
@@ -54,7 +54,7 @@ const WorkspaceWorkSummary = memo(function WorkspaceWorkSummary({
               )}
               {step.durationMs !== null && step.durationMs >= 1000 && (
                 <span className="workspace-work-time">
-                  {workDuration(step.durationMs)}
+                  {formatDuration(step.durationMs / 1000)}
                 </span>
               )}
             </li>

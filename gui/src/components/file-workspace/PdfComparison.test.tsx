@@ -15,7 +15,7 @@ vi.mock("../../lib/fileWorkspaceClient", () => ({
 }));
 vi.mock("./PdfReader", () => ({
   pdfBytes: (value: string) => value,
-  default: ({
+  default: function PdfReader({
     title,
     position,
     onPosition,
@@ -27,7 +27,7 @@ vi.mock("./PdfReader", () => ({
     onDocument?: (doc: unknown) => void;
     position?: PdfPosition;
     onPosition?: (p: PdfPosition) => void;
-  }) => {
+  }) {
     useEffect(() => {
       let active = true;
       const task = mocks.getDocument({ data: capture });

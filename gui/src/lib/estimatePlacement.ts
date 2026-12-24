@@ -1,7 +1,7 @@
 import type { EditorFile } from "./studioClient";
 import type { ResearchResultV1 } from "./workbench/executionTypes";
 
-export const estimateToken = "{{estimate}}";
+const estimateToken = "{{estimate}}";
 export const sameEstimate = (a: ResearchResultV1, b: ResearchResultV1) =>
   a.estimand === b.estimand &&
   a.sampleId === b.sampleId &&

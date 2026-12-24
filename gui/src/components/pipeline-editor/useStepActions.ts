@@ -38,8 +38,7 @@ import {
   withoutStepOutputs,
   withoutStepReferences,
 } from "./editorState";
-const plural = (count: number, noun: string) =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
+import { plural } from "../../lib/format";
 
 /** What a sequential step cannot keep: it runs once, with one agent. */
 function lostToSequential(step: StepConfig) {

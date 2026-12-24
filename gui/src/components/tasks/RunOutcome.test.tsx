@@ -93,6 +93,31 @@ it("lists an assistant's reply and opens its conversation", () => {
   expect(open).toHaveBeenCalledWith("session");
 });
 
+it("says why a run's conversation couldn't open", async () => {
+  render(
+    <Detail
+      run={run(template("prompt", "Compare", ""), [
+        receipt("followup", { state: "completed", answer: "The gap closed." }),
+      ])}
+      onUpdated={vi.fn()}
+      onClose={vi.fn()}
+      onConversation={() =>
+        Promise.reject({
+          code: "not_found",
+          message: "This conversation was deleted.",
+        })
+      }
+    />,
+  );
+  for (const name of ["Open reply", "Open conversation"]) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(
+      await screen.findByText(/This conversation was deleted\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/object Object/)).toBeNull();
+  }
+});
+
 it("lists a reply that became the paper once, as the paper", () => {
   const paper = { kind: "artifact", filename: "paper.md" };
   render(

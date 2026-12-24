@@ -22,7 +22,7 @@ interface Box {
 }
 
 /** Distance kept between a floating layer and the window edge. */
-export const VIEWPORT_MARGIN = 12;
+const VIEWPORT_MARGIN = 12;
 const MINIMUM_HEIGHT = 80;
 
 export function computeAnchoredPosition(

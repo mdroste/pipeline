@@ -39,7 +39,7 @@ const FILTERS = [
 ];
 const BRIEF_FILTER = { value: "brief", label: "In brief" };
 
-export function NoteCard({
+function NoteCard({
   note,
   api,
   condensed = false,

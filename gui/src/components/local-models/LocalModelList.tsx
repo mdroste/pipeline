@@ -9,7 +9,6 @@ import {
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
   checkSummary,
-  gigabytes,
   localModelLabel,
   localModelsClient,
   modelAbilities,
@@ -30,6 +29,7 @@ import Notice from "../../ui/Notice";
 import { confirmDialog } from "../DialogService";
 import Downloads from "./Downloads";
 import "./local-models.css";
+import { formatBytes } from "../../lib/format";
 
 const GetModelDialog = lazy(() => import("./GetModelDialog"));
 
@@ -229,7 +229,7 @@ export default function LocalModelList({
     const sure =
       item.received === 0 ||
       (await confirmDialog(
-        `This deletes ${gigabytes(item.received)} that Pipeline downloaded. You can download it again.`,
+        `This deletes ${formatBytes(item.received)} that Pipeline downloaded. You can download it again.`,
         {
           title: `Remove ${item.model} ${item.label}?`,
           confirmLabel: "Remove",
@@ -331,15 +331,15 @@ export default function LocalModelList({
             </span>
             {engine.received !== null && (
               <p role="status" className="settings-row-description">
-                {gigabytes(engine.received)} of{" "}
-                {gigabytes(engine.downloadBytes)}
+                {formatBytes(engine.received)} of{" "}
+                {formatBytes(engine.downloadBytes)}
               </p>
             )}
           </div>
           <Button disabled={engine.received !== null} onClick={setUpEngine}>
             {engine.received !== null
               ? "Setting up…"
-              : `Set up (${gigabytes(engine.downloadBytes)})`}
+              : `Set up (${formatBytes(engine.downloadBytes)})`}
           </Button>
         </div>
       )}

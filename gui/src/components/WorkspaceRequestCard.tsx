@@ -18,7 +18,7 @@ import Radio from "../ui/Radio";
 import Tooltip from "../ui/Tooltip";
 import { Icon, type IconName } from "../ui/icons";
 import { input } from "../ui/classes";
-import { formatBytes } from "./artifact-explorer/format";
+import { formatBytes } from "../lib/format";
 import {
   describeAccess,
   describeAccessText,

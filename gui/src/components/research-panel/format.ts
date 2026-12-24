@@ -13,10 +13,6 @@ export function importedLabel(status: string) {
   return `Imported: the sender ${SENDER_STATUS[status] ?? `marked this ${status}`}. That isn't your decision.`;
 }
 
-export function compactHash(value?: string | null) {
-  return value ? `${value.slice(0, 10)}…${value.slice(-6)}` : "—";
-}
-
 const STORED_LABELS: Record<string, string> = {
   // Provenance of notes and claims.
   user: "You",

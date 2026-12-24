@@ -84,7 +84,7 @@ function SettingRow({
  * Text size, width, spacing and typeface. Each choice is a labelled row whose
  * options keep their names, so the selected one is both visible and announced.
  */
-export function ReaderSettingsControls({
+function ReaderSettingsControls({
   settings,
   className = "",
 }: {

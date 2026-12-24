@@ -122,7 +122,8 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
   };
 });
 import { reviewClient } from "../../lib/passageReview";
-import PdfReader, { decodePdf } from "./PdfReader";
+import PdfReader from "./PdfReader";
+import { decodePdf } from "./pdfDocument";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.open.mockResolvedValue(undefined);
@@ -720,7 +721,7 @@ it("keeps reading a touched file from its new stream without reopening it", asyn
 it("retries a range on the new stream when the URL changes mid-request", async () => {
   const retired = "pipeline-file://localhost/old";
   const current = "pipeline-file://localhost/new";
-  let refuse = (_: Response) => {};
+  let refuse: (response: Response) => void = () => {};
   const fetchMock = vi.fn((url: string | URL | Request) =>
     String(url) === retired
       ? new Promise<Response>((done) => (refuse = done))

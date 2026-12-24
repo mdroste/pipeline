@@ -13,6 +13,7 @@ import LimitFields from "./LimitFields";
 import OutlineEditor, { type ProfileChoice } from "./OutlineEditor";
 import { Timing } from "./Timing";
 import "./Builder.css";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function ScheduleEditor({
   schedule,
@@ -49,7 +50,7 @@ export default function ScheduleEditor({
         );
       })
       .catch((cause) => {
-        if (live) setError(String(cause));
+        if (live) setError(workbenchErrorMessage(cause));
       });
     return () => {
       live = false;
@@ -81,7 +82,7 @@ export default function ScheduleEditor({
       );
       onSaved();
     } catch (cause) {
-      setError(String(cause));
+      setError(workbenchErrorMessage(cause));
       setBusy(false);
     }
   }

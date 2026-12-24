@@ -5,7 +5,7 @@ import type { RunManifest } from "../../lib/artifactTypes";
 import { SHOW_IN_FOLDER } from "../../lib/platform";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { Button, EmptyState, Notice, PaneToolbar } from "../../ui";
-import { formatBytes } from "./format";
+import { formatBytes } from "../../lib/format";
 import { fileSections, type FileSection, type Reviewer } from "./sources";
 
 const SECTION_LIMIT = 20;

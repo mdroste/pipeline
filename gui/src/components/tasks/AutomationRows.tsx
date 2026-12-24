@@ -31,7 +31,7 @@ const READY = new Set(["draft", "ready"]);
 
 /** The Active group of a row's state. Finished states, which belong in
  *  History, read as needing attention if one appears here. */
-export function activeGroup(state: string): Group {
+function activeGroup(state: string): Group {
   if (READY.has(state)) return "ready";
   const group = workStatus(state).group;
   return group === "finished" ? "attention" : group;

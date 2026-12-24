@@ -13,6 +13,7 @@ import type {
   UpdateInstallState,
   UpdateStatus,
 } from "../lib/updateTypes";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 const DISMISS_KEY = "pipeline:update-dismissed-version";
 const UPDATE_AVAILABLE_EVENT = "update-available";
@@ -25,10 +26,6 @@ const IDLE: UpdateInstallState = {
   total: null,
   error: null,
 };
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** The app-wide banner for an available, downloading, or failed update. */
 export default function UpdateBanner({
@@ -137,7 +134,9 @@ export default function UpdateBanner({
     try {
       await openUrl(url);
     } catch (error) {
-      setActionError(`Couldn't open the release page: ${message(error)}`);
+      setActionError(
+        `Couldn't open the release page: ${workbenchErrorMessage(error)}`,
+      );
     }
   };
 
@@ -147,7 +146,7 @@ export default function UpdateBanner({
       if (command === updateClient.restart) flushDrafts();
       await command();
     } catch (error) {
-      setActionError(message(error));
+      setActionError(workbenchErrorMessage(error));
     }
   };
 

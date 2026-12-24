@@ -12,7 +12,7 @@ import { router } from "../../lib/router";
 /** Help and tooltips name these keys from shortcuts.ts. */
 export type HistoryStep = "back" | "forward";
 
-export function stepHistory(step: HistoryStep) {
+function stepHistory(step: HistoryStep) {
   if (step === "back") router.back();
   else router.forward();
 }
@@ -36,7 +36,7 @@ export function historyStepForKey(
 const TYPING =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor';
 
-export const typingIn = (target: EventTarget | null) =>
+const typingIn = (target: EventTarget | null) =>
   target instanceof Element && target.closest(TYPING) !== null;
 
 export const dialogOpen = () =>

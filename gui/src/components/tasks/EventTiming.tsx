@@ -3,10 +3,11 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import type { EventMatch, EventOutcome, Trigger } from "../../lib/taskTypes";
 import { NumberField } from "./NumberField";
 import Select from "../../ui/Select";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
-export const DEFAULT_FILE_PATTERN = "output/**";
+const DEFAULT_FILE_PATTERN = "output/**";
 
 /** The event schedule a new choice of "After an event" starts from. */
 export const startingEvent: EventTrigger = {
@@ -58,7 +59,7 @@ export function EventTiming({
           );
       })
       .catch((e) => {
-        if (current) setProfileError(String(e));
+        if (current) setProfileError(workbenchErrorMessage(e));
       });
     return () => {
       current = false;

@@ -36,9 +36,8 @@ export default function GetStartedHost({
   onNewProject: () => void;
 }) {
   // Decided during the first render, before any startup effect stores state.
-  // WebDriver builds (`--mode e2e`) drive fresh profiles and never auto-open.
   const [view, setView] = useState<GetStartedView | null>(() =>
-    import.meta.env.MODE !== "e2e" && shouldOfferGetStarted() ? "setup" : null,
+    shouldOfferGetStarted() ? "setup" : null,
   );
   const [step, setStepState] = useState(() => readGetStarted()?.step ?? 0);
   const [pendingSettings, setPendingSettings] = useState(

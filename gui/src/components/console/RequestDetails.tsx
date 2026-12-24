@@ -8,13 +8,13 @@ import type {
 import {
   fmtTokens,
   fmtCount,
-  fmtDuration,
   hasTokenUsage,
   requestText,
 } from "../../lib/consolePresentation";
 import { localModelLabel } from "../../lib/localModels";
 import { displayPath } from "../../lib/displayPath";
 import TokenUsage from "./TokenUsage";
+import { formatDuration } from "../../lib/format";
 
 function TruncatedPreviewBadge({ truncated }: { truncated?: boolean }) {
   if (!truncated) return null;
@@ -196,7 +196,7 @@ export default function RequestDetails({
               : `${fmtCount(request.max_output_tokens)} max output tokens`
           }`}
         >
-          {fmtDuration(request.timeout_secs)} ·{" "}
+          {formatDuration(request.timeout_secs)} ·{" "}
           {request.max_output_tokens == null
             ? "default output"
             : `${fmtTokens(request.max_output_tokens)} output`}

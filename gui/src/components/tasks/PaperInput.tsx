@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { taskClient } from "../../lib/taskClient";
 import type { FileListing } from "../../lib/fileWorkspaceClient";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function PaperInput({
   sessionId,
@@ -55,7 +56,7 @@ export default function PaperInput({
           if (next.path !== value) saved.current(next.path);
         })
         .catch((e) => {
-          if (alive) setError(String(e));
+          if (alive) setError(workbenchErrorMessage(e));
         });
     return () => {
       alive = false;
@@ -72,7 +73,7 @@ export default function PaperInput({
           if (alive) setListing(next);
         })
         .catch((e) => {
-          if (alive) setListError(String(e));
+          if (alive) setListError(workbenchErrorMessage(e));
         });
     return () => {
       alive = false;
@@ -90,7 +91,8 @@ export default function PaperInput({
       if (typeof chosen === "string" && session.current === selectedSession)
         onChange(chosen);
     } catch (e) {
-      if (session.current === selectedSession) setError(String(e));
+      if (session.current === selectedSession)
+        setError(workbenchErrorMessage(e));
     }
   }
   return (

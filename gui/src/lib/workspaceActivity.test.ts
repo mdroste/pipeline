@@ -6,7 +6,6 @@ import {
   shownCommand,
   turnWork,
   workByMessage,
-  workDuration,
   workSteps,
   workSummary,
 } from "./workspaceActivity";
@@ -172,10 +171,6 @@ describe("labels", () => {
     expect(displayPath("/Users/me/elsewhere/deep/x.do", [])).toBe(
       "…/elsewhere/deep/x.do",
     );
-    expect(workDuration(400)).toBe("1s");
-    expect(workDuration(72_000)).toBe("1m 12s");
-    expect(workDuration(120_000)).toBe("2m");
-    expect(workDuration(3_840_000)).toBe("1h 4m");
   });
 });
 

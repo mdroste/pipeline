@@ -18,7 +18,7 @@ import {
 import { notify } from "../components/DialogService";
 
 /** Automatic mode follows available window width on every route. */
-export const NAV_RAIL_NARROW_QUERY = "(max-width: 1179px)";
+const NAV_RAIL_NARROW_QUERY = "(max-width: 1179px)";
 
 const narrowQuery = () =>
   typeof window.matchMedia === "function"

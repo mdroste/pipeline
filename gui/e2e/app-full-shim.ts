@@ -1,7 +1,6 @@
 // Development-only full-app fixture shim. Installs a fake Tauri IPC layer so
 // the complete App renders in an ordinary browser. No native runtime,
 // credentials, files, commands, or model calls are used or reachable.
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";

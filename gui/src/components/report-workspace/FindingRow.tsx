@@ -13,9 +13,6 @@ import type { Annotation } from "./findingNotes";
 import { QUOTE_CHECK_LABELS, type QuoteCheck } from "./quoteStatus";
 import "./findings.css";
 
-export type { Annotation, Annotations } from "./findingNotes";
-export { previousDecision } from "./findingNotes";
-
 interface FindingRowProps {
   issue: Issue;
   /** The finding's number in the report, shown as "#7". */

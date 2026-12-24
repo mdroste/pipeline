@@ -28,7 +28,7 @@ function joinWords(words: string[]): string {
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
-export function providerName(provider: string): string {
+function providerName(provider: string): string {
   return PROVIDER_LABELS[provider as Provider] ?? provider.replaceAll("_", " ");
 }
 
@@ -94,7 +94,7 @@ export function estimateHeadline(
   return parts.join(" · ");
 }
 
-export function mostlyCached(estimate: UsageEstimate): boolean {
+function mostlyCached(estimate: UsageEstimate): boolean {
   return estimate.cachedInputTokensHigh * 2 > estimate.inputTokensHigh;
 }
 

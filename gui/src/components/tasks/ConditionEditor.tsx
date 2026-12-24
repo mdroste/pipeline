@@ -21,7 +21,7 @@ interface OutputOption {
   binding: Binding;
 }
 
-export function outputOptions(chain: Chain, targetStepId: string | null) {
+function outputOptions(chain: Chain, targetStepId: string | null) {
   const prior = targetStepId
     ? stepsBefore(chain, targetStepId)
     : allSteps(chain.steps);

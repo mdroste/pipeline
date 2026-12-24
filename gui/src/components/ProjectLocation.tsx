@@ -20,7 +20,7 @@ const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
 
 /** How many recent projects the switcher lists, and the count above which it
  * offers a search field. */
-export const RECENT_PROJECTS = 8;
+const RECENT_PROJECTS = 8;
 
 /**
  * The switcher's lists: pinned projects first, in pin order, then the most

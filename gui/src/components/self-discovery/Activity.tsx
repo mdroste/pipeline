@@ -7,13 +7,8 @@ import {
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
 import { workStatus } from "../../lib/workStatus";
-
-function duration(seconds: number) {
-  const value = Math.max(0, Math.floor(seconds));
-  if (value < 60) return `${value}s`;
-  if (value < 3600) return `${Math.floor(value / 60)}m ${value % 60}s`;
-  return `${Math.floor(value / 3600)}h ${Math.floor((value % 3600) / 60)}m`;
-}
+import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { formatDuration } from "../../lib/format";
 
 const status = (state: string) => workStatus(state, "discovery").label;
 
@@ -56,7 +51,8 @@ export default function Activity({
           if (live) update.current(fresh);
         }
       } catch (e) {
-        if (live) setError(`Activity updates unavailable. ${String(e)}`);
+        if (live)
+          setError(`Activity updates unavailable. ${workbenchErrorMessage(e)}`);
       } finally {
         busy = false;
         // A hidden window stops polling; showing it again reads at once.
@@ -104,7 +100,7 @@ export default function Activity({
               dateTime={new Date(activity.lastActivityAt * 1000).toISOString()}
               title={new Date(activity.lastActivityAt * 1000).toLocaleString()}
             >
-              {duration(now - activity.lastActivityAt)} ago
+              {formatDuration(now - activity.lastActivityAt)} ago
             </time>
           ) : (
             "awaiting an update"
@@ -118,7 +114,7 @@ export default function Activity({
               ["running", "inProgress"].includes(step.state)) ? (
               <>
                 <strong>
-                  {duration((step.finishedAt ?? now) - step.startedAt)}
+                  {formatDuration((step.finishedAt ?? now) - step.startedAt)}
                 </strong>{" "}
                 · {status(step.state)}
               </>

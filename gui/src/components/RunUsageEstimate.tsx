@@ -43,7 +43,7 @@ export function EstimateCaveats({ notes }: { notes: string[] }) {
 }
 
 /** Warnings that must stay visible next to an estimate. */
-export function EstimateWarnings({ estimate }: { estimate: UsageEstimate }) {
+function EstimateWarnings({ estimate }: { estimate: UsageEstimate }) {
   return (
     <>
       {unpricedStopped(estimate) && (

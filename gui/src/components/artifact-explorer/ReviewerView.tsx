@@ -13,7 +13,7 @@ import CompactMarkdown from "../report-viewer/CompactMarkdown";
 import type { QuoteRequest } from "../report-viewer/quoteHighlight";
 import ReportViewer from "../ReportViewer";
 import { CodeView } from "./ArtifactPreviews";
-import { formatBytes } from "./format";
+import { formatBytes } from "../../lib/format";
 import { reviewerVersions, type Reviewer } from "./sources";
 
 const FIELDS = [
@@ -34,7 +34,7 @@ interface Evidence {
 }
 
 /** A saved response without the lines Pipeline writes above it. */
-export function responseBody(text: string): string {
+function responseBody(text: string): string {
   const header = /^(?:> |# )[\s\S]{0,2000}?\n---\s*\n/.exec(text);
   return (header ? text.slice(header[0].length) : text).trim();
 }

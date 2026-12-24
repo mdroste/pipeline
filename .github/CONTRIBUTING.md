@@ -89,9 +89,13 @@ npm run check
 ```
 
 It runs Prettier and rustfmt, the source size budget, the source ownership
-tests, the interface design-system contracts, and both documentation checks:
-the same list as the first CI job. It runs every check even after one fails,
+tests, the interface lint and design-system contracts, and both documentation
+checks: the same list as the first CI job. It runs every check even after one fails,
 then lists the failures.
+
+The interface lint (`npm run check:lint`) runs Oxlint for mistakes with React
+hooks and for unused variables. The reports from before the lint was added are
+counted, and the count may only fall. Add `-- --list` to see each one.
 
 The design-system contracts (`npm run check:ui`) count code that bypasses the
 shared interface pieces in `gui/src/ui/`, such as native selects, palette
@@ -218,7 +222,7 @@ npm run prune -- --apply
 ```
 
 Pruning keeps the newest build of each configuration (tests, the dev app,
-Clippy, `e2e`), anything built in the last 3 days, and everything those builds
+Clippy), anything built in the last 3 days, and everything those builds
 link against, so the next build doesn't start over. It also removes stale
 incremental caches and compiler leftovers. A configuration nobody has built
 for 14 days is removed, except the latest build of each test, binary, and

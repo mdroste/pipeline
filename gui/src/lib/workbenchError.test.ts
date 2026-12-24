@@ -47,29 +47,27 @@ describe("workbenchErrorMessage", () => {
   });
 });
 
-describe("project views", () => {
-  // Workbench commands reject with objects, and a catch parameter is untyped,
-  // so the compiler can't see String(e) turn one into "[object Object]".
-  it("format caught errors instead of coercing them", () => {
-    const root = join(process.cwd(), "src/components");
-    const coerced = [
-      "project-surface",
-      "research-desk",
-      "research-panel",
-      "research-programs",
-      "research-studio",
-    ].flatMap((folder) =>
-      readdirSync(join(root, folder))
-        .filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."))
-        .filter((file) =>
-          /\bString\((e|err|error|cause|caught)\)|\.catch\(on[A-Z]\w*\)/.test(
-            readFileSync(join(root, folder, file), "utf8"),
+// Workbench commands reject with objects, and a catch parameter is untyped, so
+// the compiler can't see String(e) turn one into "[object Object]".
+it("is the one way the interface shows a caught error", () => {
+  const root = join(process.cwd(), "src");
+  const coerced = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|^test\//.test(file))
+    .filter((file) => file !== "lib/workbenchError.ts")
+    .flatMap((file) =>
+      readFileSync(join(root, file), "utf8")
+        .split("\n")
+        // Looking for known words in an error is not showing it.
+        .filter((line) => !line.includes(".includes("))
+        .filter((line) =>
+          /\bString\((e|err|error|cause|caught|failure)\)|\.catch\(on[A-Z]\w*\)/.test(
+            line,
           ),
         )
-        .map((file) => `${folder}/${file}`),
+        .map((line) => `${file}: ${line.trim()}`),
     );
-    expect(coerced).toEqual([]);
-  });
+  expect(coerced).toEqual([]);
 });
 
 it("says a deleted project must be restored instead of the storage refusal", () => {

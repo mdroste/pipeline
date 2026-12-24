@@ -72,7 +72,7 @@ describe("SettingsPage history", () => {
 
     // Review history lives with the other review settings.
     await screen.findByRole("heading", { name: "Review history" });
-    await screen.findByText("8 reports · 7.0 GB");
+    await screen.findByText("8 reports · 7 GB");
     await user.click(screen.getByRole("button", { name: "Preview cleanup…" }));
 
     await waitFor(() => {

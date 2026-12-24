@@ -39,7 +39,7 @@ export function stepOutputIdentity(
   return { key, label, order };
 }
 
-export function agentResponseProducer(entry: ArtifactEntry): {
+function agentResponseProducer(entry: ArtifactEntry): {
   key: string;
   merge: boolean;
 } {

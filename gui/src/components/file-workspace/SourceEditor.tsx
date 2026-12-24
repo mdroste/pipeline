@@ -43,7 +43,7 @@ const LANGUAGE_OPTIONS = FILE_LANGUAGES.map((l) => ({
 }));
 
 // Stata's macro quoting and line/block comments need a dedicated mode.
-export const stataMode: StreamParser<{ block: boolean }> = {
+const stataMode: StreamParser<{ block: boolean }> = {
   startState: () => ({ block: false }),
   token(stream, state) {
     if (state.block) {
@@ -87,7 +87,7 @@ export const stataMode: StreamParser<{ block: boolean }> = {
  * style in index.html a new nonce on every load. Browsers hide the attribute
  * once the page is parsed, so read the property first.
  */
-export function styleNonce() {
+function styleNonce() {
   const style = document.querySelector<HTMLStyleElement>("style[nonce]");
   return style?.nonce || style?.getAttribute("nonce") || "";
 }

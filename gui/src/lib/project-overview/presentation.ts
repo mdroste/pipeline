@@ -1,7 +1,5 @@
 import type { OverviewBlock, OverviewRow } from "./types";
 
-export const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
 export const clip = (text: string, length = 140) => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat;

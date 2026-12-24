@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineReport, StepCallRecord } from "./reviewTypes";
-import { buildRunProvenance, namedModelSummary } from "./runProvenance";
+import { buildRunProvenance } from "./runProvenance";
 import {
   buildUsageTable,
-  clock,
   compactCount,
   modelWithThinking,
   runModels,
@@ -196,7 +195,6 @@ describe("step usage table", () => {
       lines: [{ model: "gpt-6.3-astra-xhigh", provider: "ChatGPT CLI" }],
       usesProviderDefault: false,
     });
-    expect(namedModelSummary(provenance).usesProviderDefault).toBe(false);
   });
 
   it("shows what a failed step spent under the name the run showed", () => {
@@ -285,11 +283,5 @@ describe("step usage formatting", () => {
     expect(compactCount(999_700)).toBe("1M");
     expect(compactCount(1_141_904)).toBe("1.14M");
     expect(compactCount(25_825_885)).toBe("25.8M");
-  });
-
-  it("prints elapsed time as the Run log does", () => {
-    expect(clock(49)).toBe("0:49");
-    expect(clock(943)).toBe("15:43");
-    expect(clock(3_725)).toBe("1:02:05");
   });
 });

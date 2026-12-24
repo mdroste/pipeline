@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
 import { expect, it, vi } from "vitest";
-import { preloadable } from "./reviewPreload";
+import { preloadable } from "../lib/preloadable";
 
 function Form() {
   return <input aria-label="Review note" />;

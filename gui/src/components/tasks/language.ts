@@ -78,7 +78,7 @@ export function flattenSteps(steps: Step[]): Step[] {
   ]);
 }
 
-export function childLists(step: Step): Step[][] {
+function childLists(step: Step): Step[][] {
   switch (step.kind) {
     case "if":
       return step.elseSteps?.length
@@ -97,7 +97,7 @@ export function childLists(step: Step): Step[][] {
   }
 }
 
-export function findStep(steps: Step[], id: string): Step | null {
+function findStep(steps: Step[], id: string): Step | null {
   for (const step of steps) {
     if (step.id === id) return step;
     for (const list of childLists(step)) {
@@ -120,7 +120,7 @@ function fieldLabel(steps: Step[], stepId: string, pointer?: string): string {
     : `“${label}” → ${pointer}`;
 }
 
-export function describeBinding(chain: Chain, binding: Binding): string {
+function describeBinding(chain: Chain, binding: Binding): string {
   switch (binding.kind) {
     case "literal": {
       const value = binding.value;
@@ -233,7 +233,7 @@ export function describeStep(
 }
 
 let counter = 0;
-export function newStepId(kind: string, existing: Set<string>): string {
+function newStepId(kind: string, existing: Set<string>): string {
   let id = "";
   do {
     counter += 1;

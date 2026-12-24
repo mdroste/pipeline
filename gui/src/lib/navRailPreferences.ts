@@ -42,7 +42,7 @@ export function saveNavRailMode(mode: NavRailMode) {
     listeners.forEach((listener) => listener());
   }
 }
-export function readSessionFold(): boolean | null {
+function readSessionFold(): boolean | null {
   return sessionFold;
 }
 /** Fold or unfold the sidebar for now; null returns it to its mode. */

@@ -15,6 +15,7 @@ import {
   confirmQuit,
   type KnownWork,
 } from "../../lib/updateRestart";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** Rust reads the setting once the automations store is open, which can take
  *  seconds just after launch. */
@@ -80,7 +81,8 @@ export function useNativeCloseProtection(currentWork: () => KnownWork) {
           return;
         if (!disposed) await appClient.completeClose({ action: "quit" });
       } catch (error) {
-        if (!disposed) notify(`Could not close Pipeline: ${String(error)}`);
+        if (!disposed)
+          notify(`Could not close Pipeline: ${workbenchErrorMessage(error)}`);
       } finally {
         pending = false;
       }

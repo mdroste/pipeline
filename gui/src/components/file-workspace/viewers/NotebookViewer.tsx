@@ -38,7 +38,6 @@ interface Notebook {
 const PAGE = 100;
 const joined = (value: Multiline | undefined) =>
   Array.isArray(value) ? value.join("") : (value ?? "");
-// eslint-disable-next-line no-control-regex
 const stripAnsi = (text: string) =>
   text.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "");
 

@@ -3,6 +3,7 @@ import { cliToolsClient, type CliToolsStatus } from "../../lib/cliToolsClient";
 import { SectionHeader, SettingsCard } from "./controls";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function CommandLineSettings() {
   const [status, setStatus] = useState<CliToolsStatus | null>(null);
@@ -15,7 +16,7 @@ export default function CommandLineSettings() {
         if (live) setStatus(next);
       },
       (failure) => {
-        if (live) setError(String(failure));
+        if (live) setError(workbenchErrorMessage(failure));
       },
     );
     return () => {
@@ -28,7 +29,7 @@ export default function CommandLineSettings() {
     try {
       setStatus(await action());
     } catch (failure) {
-      setError(String(failure));
+      setError(workbenchErrorMessage(failure));
     } finally {
       setBusy(false);
     }

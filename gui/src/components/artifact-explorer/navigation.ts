@@ -1,6 +1,6 @@
 import type { ArtifactEntry, PageArtifactIndex } from "../../lib/artifactTypes";
 export const MAX_INDEXED_PAGES = 5_000;
-export const PAGE_SELECTION_PREFIX = "__page__:";
+const PAGE_SELECTION_PREFIX = "__page__:";
 
 export function pageSelection(page: number): string {
   return `${PAGE_SELECTION_PREFIX}${page}`;

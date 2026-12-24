@@ -1,6 +1,5 @@
 // Settings → About you for the app-full fixture. `?about=empty` shows the
 // first-run state. Never connects to native IPC.
-/* eslint-disable @typescript-eslint/no-explicit-any */
 
 export function aboutYouCommands(params: URLSearchParams, now: string): Record<string, unknown> {
   const researcherProfile: any = {

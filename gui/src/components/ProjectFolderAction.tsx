@@ -1,7 +1,4 @@
 import { lazy, Suspense, useState } from "react";
-import { Button } from "../ui";
-import Notice from "../ui/Notice";
-import Tooltip from "../ui/Tooltip";
 import { useProjectEnvironment } from "../lib/projectEnvironment";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { confirmDialog } from "./DialogService";
@@ -17,19 +14,13 @@ const ProjectDialog = lazy(() => import("./WorkspaceProjectDialog"));
  */
 export function useOpenFolder({
   onOpenProject,
-  onErrorChange,
 }: {
   onOpenProject: (id: string, destination: "files") => Promise<unknown>;
-  onErrorChange?: (message: string | null) => void;
 }) {
   const { choose, embeddedDialogs } = useProjectEnvironment();
   const [initialFolder, setInitialFolder] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [error, setLocalError] = useState<string | null>(null);
-  const setError = (message: string | null) => {
-    setLocalError(message);
-    onErrorChange?.(message);
-  };
+  const [error, setError] = useState<string | null>(null);
   const openFolder = async () => {
     if (pending) return;
     setPending(true);
@@ -83,44 +74,4 @@ export function useOpenFolder({
     </Suspense>
   );
   return { openFolder, pending, error, dialogs };
-}
-
-export default function ProjectFolderAction({
-  onOpenProject,
-  disabled = false,
-  size = "md",
-  className,
-  onErrorChange,
-}: {
-  onOpenProject: (id: string, destination: "files") => Promise<unknown>;
-  disabled?: boolean;
-  size?: "sm" | "md";
-  className?: string;
-  /** Show the error elsewhere (below a row of actions) instead of inline. */
-  onErrorChange?: (message: string | null) => void;
-}) {
-  const { openFolder, pending, error, dialogs } = useOpenFolder({
-    onOpenProject,
-    onErrorChange,
-  });
-  return (
-    <>
-      <Tooltip label="Open a research folder or local Git repository">
-        <Button
-          size={size}
-          className={className}
-          disabled={pending || disabled}
-          onClick={() => void openFolder()}
-        >
-          Open folder
-        </Button>
-      </Tooltip>
-      {error && !onErrorChange && (
-        <Notice tone="error" role="alert">
-          {error}
-        </Notice>
-      )}
-      {dialogs}
-    </>
-  );
 }

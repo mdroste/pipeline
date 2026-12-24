@@ -10,6 +10,7 @@ import Notice from "../../ui/Notice";
 import Skeleton from "../../ui/Skeleton";
 import { Icon } from "../../ui/icons";
 import StepDetails from "./StepDetails";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The chosen workflow's steps as a numbered list, for Review details before a
  *  plan is prepared. Selecting a step shows its details in place, and the
@@ -43,7 +44,7 @@ export default function ReviewWorkflowSteps({
         if (live) setConfig(value);
       })
       .catch((cause) => {
-        if (live) setError(String(cause));
+        if (live) setError(workbenchErrorMessage(cause));
       });
     return () => {
       live = false;

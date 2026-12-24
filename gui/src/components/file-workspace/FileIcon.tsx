@@ -20,7 +20,7 @@ const ICONS: Record<FileType, IconName> = {
   text: "file",
 };
 
-export function fileType(name: string): FileType {
+function fileType(name: string): FileType {
   for (const [type, pattern] of Object.entries(TYPES))
     if (pattern.test(name)) return type as FileType;
   return "text";

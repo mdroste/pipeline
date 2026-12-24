@@ -12,13 +12,9 @@ import { confirmDialog } from "../DialogService";
 import type { ProjectHome } from "../../lib/projectClient";
 import type { ContextItem } from "../../lib/deskClient";
 import type { ReviewHandoff } from "../../lib/workbench/releaseTypes";
-import { button, input } from "../../ui/classes";
 import "../project-surface/ProjectPage.css";
-import ReportIssueLink from "../ReportIssueLink";
-import Notice from "../../ui/Notice";
 import ChoiceList from "../../ui/Select";
 import TextField from "../../ui/TextField";
-export { button, input };
 export const panel = "project-section";
 export interface StudioProps {
   onAsk?: (prompt: string, context: ContextItem[]) => Promise<void>;
@@ -194,18 +190,6 @@ export function useRevealOnError(error: string | null) {
     if (error) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [error]);
   return ref;
-}
-/** A failed action's message with the report link. New code renders
- * ui/Notice with useRevealOnError directly; this wrapper remains for the
- * project pages that still import it. */
-export function ErrorNotice({ error }: { error: string | null }) {
-  const ref = useRevealOnError(error);
-  return error ? (
-    <Notice ref={ref} tone="error" role="alert">
-      {error}
-      <ReportIssueLink />
-    </Notice>
-  ) : null;
 }
 export const lines = (s: string) =>
   s

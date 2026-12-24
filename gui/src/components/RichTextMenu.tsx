@@ -41,7 +41,7 @@ function markdownText(element: Element) {
 }
 
 /** A table's cells as text, one array per row, header first. */
-export function tableRows(
+function tableRows(
   table: HTMLTableElement,
   text: (cell: Element) => string = readableText,
 ): string[][] {

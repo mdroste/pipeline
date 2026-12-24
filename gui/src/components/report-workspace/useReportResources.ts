@@ -15,6 +15,7 @@ import type {
 } from "../../lib/artifactTypes";
 import type { PipelineReport } from "../../lib/reviewTypes";
 import type { OutputView, WorkspaceTab } from "./types";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 interface ArtifactContent {
   text: string | null;
@@ -53,7 +54,8 @@ export default function useReportResources({
         setMarkdownTruncated(false);
       }
     } catch (cause) {
-      if (generation.current === key) setFullError(String(cause));
+      if (generation.current === key)
+        setFullError(workbenchErrorMessage(cause));
     } finally {
       if (generation.current === key) setFullLoading(false);
     }
@@ -123,22 +125,14 @@ export default function useReportResources({
           setReport(loadedReport.value);
           setReportError(null);
         } else {
-          setReportError(
-            loadedReport.reason instanceof Error
-              ? loadedReport.reason.message
-              : String(loadedReport.reason),
-          );
+          setReportError(workbenchErrorMessage(loadedReport.reason));
         }
         if (artifact.status === "fulfilled") {
           setMarkdown(artifact.value.text ?? "");
           setMarkdownError(null);
           setMarkdownTruncated(Boolean(artifact.value.truncated));
         } else {
-          setMarkdownError(
-            artifact.reason instanceof Error
-              ? artifact.reason.message
-              : String(artifact.reason),
-          );
+          setMarkdownError(workbenchErrorMessage(artifact.reason));
           // The artifact explorer is independent of both canonical report
           // files, so make the recoverable material the default destination.
           setTab("sources");

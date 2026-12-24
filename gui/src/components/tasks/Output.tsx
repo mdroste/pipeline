@@ -8,6 +8,7 @@ import { router } from "../../lib/router";
 import Button from "../../ui/Button";
 import Spinner from "../../ui/Spinner";
 import { RecordView } from "./TechnicalDetails";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const record = (v: Json | undefined) =>
   v && typeof v === "object" && !Array.isArray(v) ? v : null;
@@ -69,7 +70,7 @@ export default function Output({
         ),
       });
     } catch (e) {
-      onError(String(e));
+      onError(workbenchErrorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -93,7 +94,7 @@ export default function Output({
             onClick={() =>
               void taskClient
                 .artifact(runId, receipt.address, receipt.operation)
-                .catch((e) => onError(String(e)))
+                .catch((e) => onError(workbenchErrorMessage(e)))
             }
           >
             Save paper…

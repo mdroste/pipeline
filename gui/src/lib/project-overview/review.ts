@@ -1,7 +1,8 @@
 import type { OverviewBlock, OverviewRow, ProjectSignals } from "./types";
 import type { ProjectHome } from "../projectClient";
-import { block, clip, plural } from "./presentation";
+import { block, clip } from "./presentation";
 import { currentManuscript } from "./manuscript";
+import { plural } from "../format";
 
 export function syncBlock(data: ProjectHome): OverviewBlock | null {
   const rows: OverviewRow[] = [];

@@ -29,7 +29,7 @@ export const addContextObjectsWhenReady = (
 const key = (o: OpenResearchObject) =>
   `${o.kind}:${o.id}:${o.revision}:${o.start ?? ""}:${o.end ?? ""}`;
 /** How a source is used, in the words a researcher would use. */
-export const sourceRoleLabels: Record<ContextItem["role"], string> = {
+const sourceRoleLabels: Record<ContextItem["role"], string> = {
   main: "Main paper",
   source: "Source",
   data_dictionary: "Data dictionary",

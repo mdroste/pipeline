@@ -824,7 +824,7 @@ export function useWorkspacePageController({
         sessions,
         sessionId,
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- earlierSends stands for the ref
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- earlierSends stands for the ref
     [activeTurns, submissionOwner, earlierSends, requests, sessions, sessionId],
   );
   const backgroundNotices = useMemo(

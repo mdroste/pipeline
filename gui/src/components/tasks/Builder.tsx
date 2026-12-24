@@ -43,12 +43,13 @@ import {
   ReviewScreen,
 } from "./BuilderShell";
 import "./Builder.css";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const LIMITS = { maxActions: 64, deadlineHours: 168, actionTimeoutSecs: 7200 };
 
 export type TemplateKind = "review" | "prompt" | "input" | "blank";
 /** The chooser's names for each starting point. */
-export const TEMPLATE_TITLES: Record<TemplateKind, string> = {
+const TEMPLATE_TITLES: Record<TemplateKind, string> = {
   review: "Review and revise",
   prompt: "Follow up",
   input: "Wait for input",
@@ -348,7 +349,7 @@ export default function Builder({
         setSaved(c);
       })
       .catch((e) => {
-        if (alive) setError(String(e));
+        if (alive) setError(workbenchErrorMessage(e));
       });
     return () => {
       alive = false;
@@ -460,7 +461,7 @@ export default function Builder({
       setStartError("");
       setReviewing(true);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -474,7 +475,7 @@ export default function Builder({
       onDirtyChange?.(false);
       onStarted(run);
     } catch (e) {
-      setStartError(String(e));
+      setStartError(workbenchErrorMessage(e));
     } finally {
       setStarting(false);
     }
@@ -490,7 +491,7 @@ export default function Builder({
       setSaved(await taskClient.chains());
       setNotice(`Saved “${chain.name}” to My templates.`);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -818,7 +819,7 @@ export default function Builder({
                     .text()
                     .then(taskClient.validate)
                     .then((c) => setChain(c))
-                    .catch((err) => setError(String(err)));
+                    .catch((err) => setError(workbenchErrorMessage(err)));
                   e.target.value = "";
                 }}
               />

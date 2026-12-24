@@ -35,7 +35,7 @@ export type Feed = Connection & {
 };
 const TASK_LINK =
   /^https:\/\/(app\.todoist\.com\/app\/task|trello\.com\/c)\/[\w-]+$/;
-export function tasks(text: string): Task[] {
+function tasks(text: string): Task[] {
   return rowsOf(text)
     .filter(
       (t) =>
@@ -53,7 +53,7 @@ export function tasks(text: string): Task[] {
       list: typeof t.list === "string" ? t.list.slice(0, 120) : "",
     }));
 }
-export function works(text: string): Work[] {
+function works(text: string): Work[] {
   return rowsOf(text).filter(
     (w) =>
       typeof w?.id === "string" &&
