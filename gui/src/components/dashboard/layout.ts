@@ -6,8 +6,8 @@
  * keeps exactly the size it was given. Layouts saved before sizes were
  * explicit let a lone half-width section fill its row; reading one marks
  * those sections wide once, so the page looks as it did. */
-import { invoke } from "@tauri-apps/api/core";
 import type { IconName } from "../../ui/icons";
+import { dashboardClient } from "../../lib/dashboardClient";
 import { storageClient } from "../../lib/storageClient";
 
 export const modules = {
@@ -141,7 +141,7 @@ export async function dashboardKey() {
   if (!location.activeDirectory)
     throw Error(location.error || "Research data folder unavailable.");
   const earlier = "pipeline.dashboard.v1." + location.activeDirectory;
-  const library = await invoke<string>("dashboard_library");
+  const library = await dashboardClient.library();
   if (!library) return earlier;
   const key = "pipeline.dashboard.v1.library:" + library;
   const adopter = earlier + ".library";
