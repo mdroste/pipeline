@@ -79,6 +79,8 @@ export function rowsOf(text: string): any[] {
 
 export const dashboardClient = {
   feed: (id: string) => invoke<string>("dashboard_feed", { id }),
+  /** Which library the research data folder holds, or "" when it can't say. */
+  library: () => invoke<string>("dashboard_library"),
   papers: (query: string) => invoke<Papers>("dashboard_papers", { query }),
   connections: (change: Change) =>
     invoke<Connection[]>("dashboard_connections", { change }),

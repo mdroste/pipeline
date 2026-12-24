@@ -8,7 +8,8 @@
  */
 import { isAutoReview, reviewStepLabel } from "./autoReview";
 import { makesOverview } from "./callsModel";
-import { effortOptions, nearestLevel, providerTransport } from "./providers";
+import { effortOptions, providerTransport } from "./providers";
+import { nearestLevel } from "./thinkingLevels";
 import type {
   ModelCatalog,
   ModelSelection,

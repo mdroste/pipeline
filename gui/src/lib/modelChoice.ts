@@ -14,7 +14,7 @@ import {
   reviewConnectionId,
   reviewConnectionLabel,
 } from "./connections";
-import { nearestLevel } from "./providers";
+import { nearestLevel } from "./thinkingLevels";
 import type {
   ModelCatalog,
   ModelSelection,
