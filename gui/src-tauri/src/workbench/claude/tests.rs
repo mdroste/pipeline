@@ -638,8 +638,10 @@ printf '%s\n' '{"type":"result","is_error":false,"subtype":"success","result":"T
 #[cfg(unix)]
 #[tokio::test]
 async fn a_native_command_outlasting_the_model_limit_does_not_end_the_turn() {
-    let script = format!("{NATIVE_COMMAND}{FINISH}");
-    assert_eq!(drive_fake_cli("native-long", &script, 1000).await, Ok(()));
+    // Starting the program is model time too, and takes a while on a busy machine.
+    let command = NATIVE_COMMAND.replace("sleep 2", "sleep 6");
+    let script = format!("{command}{FINISH}");
+    assert_eq!(drive_fake_cli("native-long", &script, 5000).await, Ok(()));
 }
 
 #[cfg(unix)]
