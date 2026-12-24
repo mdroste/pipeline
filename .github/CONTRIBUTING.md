@@ -222,7 +222,7 @@ npm run prune -- --apply
 ```
 
 Pruning keeps the newest build of each configuration (tests, the dev app,
-Clippy, `e2e`), anything built in the last 3 days, and everything those builds
+Clippy), anything built in the last 3 days, and everything those builds
 link against, so the next build doesn't start over. It also removes stale
 incremental caches and compiler leftovers. A configuration nobody has built
 for 14 days is removed, except the latest build of each test, binary, and
