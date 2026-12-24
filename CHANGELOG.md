@@ -3,7 +3,7 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
-## 1.8.5 — 2026-12-23
+## 1.8.5 — 2026-12-24
 
 - Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares
   page images the way the model expects and no longer fails a page over one
