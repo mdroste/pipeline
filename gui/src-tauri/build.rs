@@ -366,7 +366,7 @@ const CHECK_CODE: [(&str, &[&str]); 5] = [
         "REFERENCES",
         &["pipeline/analyzers/references", "pipeline/analyzers/fold"],
     ),
-    ("REPLICATION", &["pipeline/analyzers/replication", "stata"]),
+    ("REPLICATION", &["replication", "stata"]),
     (
         "PAPER_CODE",
         &["pipeline/analyzers/paper_code", "workbench/project/map"],
