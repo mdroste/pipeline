@@ -5,6 +5,7 @@ use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
 use serde_json::json;
 use std::fs;
+#[cfg(unix)]
 use std::path::Path;
 use std::path::PathBuf;
 

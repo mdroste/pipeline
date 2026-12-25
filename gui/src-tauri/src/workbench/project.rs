@@ -99,7 +99,7 @@ pub use file_workspace::{
 mod studio;
 mod task_pages;
 mod tasks;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use documents::annotate;
 pub use documents::{
     map_anchor, preview_snapshot, preview_working_file, read_document, AnchorMapping,

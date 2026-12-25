@@ -166,9 +166,9 @@ pub mod jobs;
 pub(crate) use execution::artifact as artifact_runs;
 #[cfg(test)]
 pub(crate) use execution::list_executions_with_baseline;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use execution::run_execution;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use execution::safe_relative_path;
 pub use execution::{
     authorize_host_execution, authorize_planned_execution, automatic_python, cancel_execution,

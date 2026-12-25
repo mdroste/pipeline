@@ -48,9 +48,11 @@ pub(crate) use claims::{
 };
 #[cfg(test)]
 pub(crate) use claims::{hold_folder_for_test, workspace_active};
-pub(crate) use instance::{execution_live, hold_instance, process_instance};
+#[cfg(all(test, unix))]
+pub(crate) use instance::instance_alive;
 #[cfg(test)]
-pub(crate) use instance::{instance_alive, instance_lock_path};
+pub(crate) use instance::instance_lock_path;
+pub(crate) use instance::{execution_live, hold_instance, process_instance};
 use instance::{probe_instance, Instance, JOB_INSTANCE};
 #[cfg(test)]
 use logs::page_end;
