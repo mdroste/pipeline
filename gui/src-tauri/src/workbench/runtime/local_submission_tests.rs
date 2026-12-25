@@ -161,7 +161,7 @@ async fn a_lease_this_process_holds_is_waited_for_and_named() {
         .id;
     // Released while the turn waits, as a reconciliation would be: the turn
     // gets the lease.
-    let held = crate::workbench::submission::session_lease(&store, &session)
+    let held = crate::workbench::runtime::lease::session_lease(&store, &session)
         .unwrap()
         .unwrap();
     let release = tokio::spawn(async move {
@@ -173,7 +173,7 @@ async fn a_lease_this_process_holds_is_waited_for_and_named() {
     drop(lease);
     // Held for longer: the refusal says Pipeline is checking it, not that
     // another instance owns it.
-    let _held = crate::workbench::submission::session_lease(&store, &session)
+    let _held = crate::workbench::runtime::lease::session_lease(&store, &session)
         .unwrap()
         .unwrap();
     let error = turn_lease(&session).await.err().unwrap();

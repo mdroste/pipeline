@@ -41,7 +41,7 @@ pub(crate) struct ActiveTurnState {
     pub(crate) connection_closed_during_setup: bool,
     pub(crate) account_lease: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
     /// Other processes must leave this native turn open until it ends.
-    pub(crate) session_lease: Option<crate::workbench::submission::SessionLease>,
+    pub(crate) session_lease: Option<crate::workbench::runtime::lease::SessionLease>,
     /// An Automation's turn counts toward the app's limit until it ends.
     pub(crate) model_call: Option<crate::model_calls::Slots>,
     pub(crate) owner: Option<TurnOwner>,

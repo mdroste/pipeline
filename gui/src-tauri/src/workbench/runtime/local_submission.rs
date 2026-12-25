@@ -4,11 +4,11 @@
 //! leaves the conversation as it was: its previous binding, no turn and no
 //! message. Nothing here is ever replayed.
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::runtime::lease::{LeaseAttempt, SessionLease};
 use crate::workbench::store::run_store;
 use crate::workbench::store::{
     LocalTurnRecord, SessionBinding, Store, WorkbenchError, WorkbenchResult,
 };
-use crate::workbench::submission::{LeaseAttempt, SessionLease};
 use std::time::Duration;
 
 /// How long a new turn waits while this process itself holds the
@@ -24,7 +24,7 @@ pub(crate) async fn turn_lease(session: &str) -> WorkbenchResult<SessionLease> {
     loop {
         let session = session.to_owned();
         let attempt = run_store(move |store| {
-            crate::workbench::submission::try_session_lease(&store, &session)
+            crate::workbench::runtime::lease::try_session_lease(&store, &session)
         })
         .await?;
         attempts += 1;

@@ -10,6 +10,8 @@ pub(crate) mod admission;
 pub(crate) mod chat_approval;
 pub(crate) mod codex;
 pub(crate) mod contracts;
+pub(crate) mod control;
+pub(crate) mod lease;
 pub(crate) mod limits;
 pub(crate) mod local_submission;
 pub(crate) mod local_turns;

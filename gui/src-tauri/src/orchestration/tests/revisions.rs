@@ -215,7 +215,7 @@ async fn an_assistant_step_gets_its_review_copy_when_its_turn_starts() {
                 None,
                 request,
                 Some(adapters::task_binding(&scope).unwrap()),
-                crate::workbench::submission::Control(Some(stopped)),
+                crate::workbench::runtime::control::Control(Some(stopped)),
             ))
             .await
             .unwrap_err();

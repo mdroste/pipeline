@@ -676,7 +676,7 @@ fn recovery_interrupts_api_turn_without_replay_and_preserves_history() {
             },
         )
         .unwrap();
-    let lease = crate::workbench::submission::session_lease(&store, &session)
+    let lease = crate::workbench::runtime::lease::session_lease(&store, &session)
         .unwrap()
         .unwrap();
     assert!(reconcile(&store, &session).unwrap());

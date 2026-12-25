@@ -336,7 +336,7 @@ async fn execute_inner(
                         queued: None,
                     },
                     Some(binding),
-                    crate::workbench::submission::Control(Some(stop.clone())),
+                    crate::workbench::runtime::control::Control(Some(stop.clone())),
                 )
                 .await
                 .map_err(|error| {

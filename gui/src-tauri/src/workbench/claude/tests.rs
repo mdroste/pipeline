@@ -182,7 +182,7 @@ fn claude_recovery_keeps_history_and_interrupts_without_replay() {
     assert!(prompt.contains("Prior question"));
     assert!(prompt.contains("Prior answer"));
     assert!(protocol::prompt(&f.store, &f.session, " ", None).is_err());
-    let lease = crate::workbench::submission::session_lease(&f.store, &f.session)
+    let lease = crate::workbench::runtime::lease::session_lease(&f.store, &f.session)
         .unwrap()
         .unwrap();
     reconcile(&f.store, &f.session).unwrap();

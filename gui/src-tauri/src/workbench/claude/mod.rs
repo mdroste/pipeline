@@ -92,7 +92,7 @@ pub(crate) async fn submit(
     automated: bool,
     approval_mode: ApprovalMode,
     auth_mode: crate::agent_runtime::claude::AuthMode,
-    control: super::submission::Control,
+    control: crate::workbench::runtime::control::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
     let session = request.session_id.clone();
     let text = request.text.clone();

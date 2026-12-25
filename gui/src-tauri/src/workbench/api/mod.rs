@@ -110,7 +110,7 @@ pub(crate) async fn submit(
     automated: bool,
     asks_first: bool,
     provider: Provider,
-    control: super::submission::Control,
+    control: crate::workbench::runtime::control::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
     if request.text.trim().is_empty()
         || request.text.len() > 1_000_000

@@ -617,7 +617,7 @@ async fn stopping_during_the_harness_write_prevents_a_native_send() {
     let (supervisor, requests) = fake_app_server("/", |_| Ok(json!({"turn":{"id":"unexpected"}})));
     let supervisor = Arc::new(supervisor);
     let (stop, receiver) = tokio::sync::watch::channel(false);
-    let control = crate::workbench::submission::Control(Some(receiver));
+    let control = crate::workbench::runtime::control::Control(Some(receiver));
     let mut dispatched = None;
     let request = crate::workbench::codex::StartTurnRequest {
         workbench_binding_id: binding.id,

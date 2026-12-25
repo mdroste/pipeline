@@ -315,7 +315,7 @@ pub(crate) fn close_unowned_turns(
     binding: &str,
     thread: &str,
 ) -> WorkbenchResult<bool> {
-    let Some(_lease) = crate::workbench::submission::session_lease(store, session)? else {
+    let Some(_lease) = crate::workbench::runtime::lease::session_lease(store, session)? else {
         return Ok(false);
     };
     let mut closed = false;

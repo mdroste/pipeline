@@ -755,7 +755,7 @@ mod tests {
             None,
             send(&busy, "submission-task", "Scheduled question"),
             Some(task(&busy, "")),
-            crate::workbench::submission::Control(Some(stopped)),
+            crate::workbench::runtime::control::Control(Some(stopped)),
         ))
         .await
         .unwrap_err();
@@ -834,7 +834,7 @@ mod tests {
                 None,
                 request,
                 binding,
-                crate::workbench::submission::Control(automated.then_some(stopped)),
+                crate::workbench::runtime::control::Control(automated.then_some(stopped)),
             )));
             let mut origin = None;
             while origin.is_none() && !sending.is_finished() {

@@ -64,7 +64,7 @@ fn refused(automated: bool, busy: Busy) -> RuntimeCommandError {
 pub(super) async fn admit_message(
     session_id: &str,
     wait: Duration,
-    control: &crate::workbench::submission::Control,
+    control: &crate::workbench::runtime::control::Control,
 ) -> Result<TurnAdmission, RuntimeCommandError> {
     let deadline = Instant::now() + wait;
     loop {
@@ -132,7 +132,7 @@ pub(crate) async fn submit_turn(
     app: Option<tauri::AppHandle>,
     request: SendTurnRequest,
     task_binding: Option<crate::workbench::tasks::TaskBinding>,
-    control: crate::workbench::submission::Control,
+    control: crate::workbench::runtime::control::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
     control.check()?;
     let mut request = request;
@@ -524,7 +524,7 @@ pub(crate) async fn submit_turn(
 pub(crate) async fn dispatch_codex_turn(
     supervisor: &Arc<AppServerSupervisor>,
     session: &str,
-    control: &crate::workbench::submission::Control,
+    control: &crate::workbench::runtime::control::Control,
     request: StartTurnRequest,
     fingerprint: String,
     instruction_sources: Vec<String>,
