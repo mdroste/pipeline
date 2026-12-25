@@ -6,6 +6,7 @@ use tokio::sync::watch;
 
 mod answers;
 mod sandbox;
+#[cfg(unix)]
 mod stand_in;
 
 /// A turn on a saved binding.
