@@ -29,11 +29,6 @@ pub mod triggers;
 pub use coordinator::{background_enabled, running_count, shutdown, start_if_present, Coordinator};
 pub(crate) use coordinator::{manager, window_listening};
 pub(crate) use definition::APPROVE_CHECK;
-#[cfg(test)]
-use serde_json::Value;
-#[cfg(test)]
-use state::{Advance, Receipt};
-use store::*;
 
 #[cfg(test)]
 pub(crate) mod tests;

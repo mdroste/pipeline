@@ -72,7 +72,7 @@
       "workbench::runtime"
     ],
     "exceptions": {
-      "orchestration/commands.rs": "Estimates a review's cost before an automation is saved.",
+      "orchestration/commands/results.rs": "Estimates a review's cost before an automation is saved.",
       "orchestration/coordinator/retries.rs": "Asks when a used-up plan resets."
     }
   },
