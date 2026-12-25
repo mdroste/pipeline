@@ -155,3 +155,55 @@ fn subscription_exhaustion_never_chooses_an_api_billed_backup() {
     }
     assert!(ConnectionId::ClaudeCodeApi.permits_usage_fallback(ConnectionId::AnthropicApi));
 }
+
+/// Every saved choice of provider, access and key, with the connection a Review
+/// uses for it. A saved setting must never start to mean another connection.
+#[test]
+fn every_saved_access_choice_names_one_connection() {
+    let expected = |provider: &str, mode: &str, key: bool| -> Option<&'static str> {
+        let api = mode == "api" || (mode.is_empty() && key);
+        match provider {
+            "" | "claude" if mode == "code_api" => Some("claude-code-api"),
+            "" | "claude" => Some(if api { "anthropic-api" } else { "claude" }),
+            "codex" => Some(if api { "openai-api" } else { "codex" }),
+            "antigravity" => Some("google-api"),
+            "local" => Some("local"),
+            _ => None,
+        }
+    };
+    for provider in ["", "claude", "codex", "antigravity", "local", "other"] {
+        for mode in ["", "api", "subscription", "code_api"] {
+            for key in ["", "  ", "set"] {
+                let settings = Settings {
+                    claude_access_mode: mode.into(),
+                    codex_access_mode: mode.into(),
+                    anthropic_api_key: key.into(),
+                    openai_api_key: key.into(),
+                    ..Default::default()
+                };
+                let row = format!("{provider:?} {mode:?} {key:?}");
+                let found = ConnectionId::for_review(provider, &settings)
+                    .map(|connection| serde_json::to_value(connection).unwrap());
+                let transport = match expected(provider, mode, key == "set") {
+                    Some(id) => {
+                        assert_eq!(found.unwrap(), id, "{row}");
+                        if id.ends_with("-api") && id != "claude-code-api" || id == "local" {
+                            "api"
+                        } else {
+                            "cli"
+                        }
+                    }
+                    None => {
+                        assert_eq!(
+                            found.unwrap_err(),
+                            "Choose a connection in Settings.",
+                            "{row}"
+                        );
+                        "cli"
+                    }
+                };
+                assert_eq!(settings.model_transport(provider), transport, "{row}");
+            }
+        }
+    }
+}
