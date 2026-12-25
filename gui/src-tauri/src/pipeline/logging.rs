@@ -212,24 +212,13 @@ fn classify(line: &str) -> &'static str {
 /// Fold a call's token usage into the active per-call accumulator (if any) and
 /// the run-wide total. Split out from `emit_usage` so it can be tested without
 /// an `AppHandle`.
-fn record_usage(usage: CallUsage) {
+pub(super) fn record_usage(usage: CallUsage) {
     let _ = USAGE_ACCUM.try_with(|cell| {
         cell.lock()
             .unwrap_or_else(|e| e.into_inner())
             .add_usage(usage);
     });
     crate::run_scope::current().add_usage(usage);
-}
-
-/// Record one provider invocation before dispatch. Keeping this separate from
-/// token reporting counts failed calls and CLI calls that expose no usage.
-pub fn record_provider_attempt() -> Result<(), String> {
-    super::budget::review::before_attempt()?;
-    record_usage(CallUsage {
-        provider_attempts: 1,
-        ..Default::default()
-    });
-    Ok(())
 }
 
 /// Map provider-specific tool names into the stable categories persisted in a

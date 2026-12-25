@@ -12,9 +12,9 @@ async fn warmups_and_internal_retries_reserve_additional_calls() {
         let permit = admit().unwrap();
         let (result, usage) = permit
             .scope(crate::pipeline::logging::measure_usage(async {
-                crate::pipeline::logging::record_provider_attempt()?;
-                crate::pipeline::logging::record_provider_attempt()?;
-                crate::pipeline::logging::record_provider_attempt()
+                crate::pipeline::budget::review::record_provider_attempt()?;
+                crate::pipeline::budget::review::record_provider_attempt()?;
+                crate::pipeline::budget::review::record_provider_attempt()
             }))
             .await;
         assert!(stopped(&result.unwrap_err()));
@@ -44,8 +44,8 @@ async fn dropping_an_invocation_releases_all_of_its_internal_reservations() {
         let permit = admit().unwrap();
         permit
             .scope(async {
-                crate::pipeline::logging::record_provider_attempt().unwrap();
-                crate::pipeline::logging::record_provider_attempt().unwrap();
+                crate::pipeline::budget::review::record_provider_attempt().unwrap();
+                crate::pipeline::budget::review::record_provider_attempt().unwrap();
             })
             .await;
         drop(permit);
@@ -58,7 +58,7 @@ async fn dropping_an_invocation_releases_all_of_its_internal_reservations() {
         );
         final_call
             .scope(async {
-                crate::pipeline::logging::record_provider_attempt().unwrap();
+                crate::pipeline::budget::review::record_provider_attempt().unwrap();
             })
             .await;
         assert!(admit().is_err());

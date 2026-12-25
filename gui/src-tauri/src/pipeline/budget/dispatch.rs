@@ -314,7 +314,7 @@ fn finish_reservation(
         }
     }
     if logical_start {
-        if let Err(error) = crate::pipeline::logging::record_provider_attempt() {
+        if let Err(error) = crate::pipeline::budget::review::record_provider_attempt() {
             reservation.refuse(model);
             return Err(error);
         }

@@ -158,8 +158,8 @@ async fn a_review_limit_reached_before_any_wave_skips_every_wave_first() {
     };
     let (result, events) = crate::run_scope::scoped(scope.scope().clone(), async {
         // Orientation and one retry happen before the first wave.
-        crate::pipeline::logging::record_provider_attempt().unwrap();
-        crate::pipeline::logging::record_provider_attempt().unwrap();
+        crate::pipeline::budget::review::record_provider_attempt().unwrap();
+        crate::pipeline::budget::review::record_provider_attempt().unwrap();
         run(&workflow, "", &settings).await
     })
     .await;

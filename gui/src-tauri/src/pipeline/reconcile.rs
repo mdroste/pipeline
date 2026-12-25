@@ -303,7 +303,7 @@ mod tests {
             let _budget =
                 crate::pipeline::budget::review::begin(&settings, std::time::Instant::now());
             if consumed {
-                crate::pipeline::logging::record_provider_attempt().unwrap();
+                crate::pipeline::budget::review::record_provider_attempt().unwrap();
             }
             let _settings = crate::settings::freeze_for_run(settings);
             reconcile(&app, &report("2026-01-01"), &report("2026-02-01")).await

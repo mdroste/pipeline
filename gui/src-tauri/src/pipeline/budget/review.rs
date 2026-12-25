@@ -123,7 +123,7 @@ pub(crate) fn admit() -> Result<Permit, String> {
 
 /// The first attempt uses the dispatch reservation. Internal warm-ups and
 /// capability retries need additional capacity, reserved atomically too.
-pub(crate) fn before_attempt() -> Result<(), String> {
+fn before_attempt() -> Result<(), String> {
     INVOCATION
         .try_with(|reservation| {
             let Some(reservation) = reservation else {
@@ -141,6 +141,17 @@ pub(crate) fn before_attempt() -> Result<(), String> {
             Ok(())
         })
         .unwrap_or(Ok(()))
+}
+
+/// Record one provider invocation before dispatch. Keeping this separate from
+/// token reporting counts failed calls and CLI calls that expose no usage.
+pub fn record_provider_attempt() -> Result<(), String> {
+    before_attempt()?;
+    crate::pipeline::logging::record_usage(CallUsage {
+        provider_attempts: 1,
+        ..Default::default()
+    });
+    Ok(())
 }
 
 impl Permit {
