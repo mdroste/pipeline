@@ -33,6 +33,8 @@ const MAX_SOURCE_EVIDENCE_FILES: usize = 200;
 const MAX_SOURCE_EVIDENCE_FILE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SOURCE_EVIDENCE_TOTAL_BYTES: usize = 50 * 1024 * 1024;
 const CURRENT_ARTIFACT_SCHEMA_VERSION: u32 = 1;
+/// The workflow a run executed, as saved.
+pub(crate) const WORKFLOW_SNAPSHOT_PATH: &str = "context/workflow.json";
 pub(crate) const DOCUMENT_TEXT_PATH: &str = "context/document.md";
 pub(crate) const ORIENTATION_INDEX_PATH: &str = "context/orientation_index.json";
 const LEGACY_EXTRACTED_TEXT_PATH: &str = "context/extracted_text.md";

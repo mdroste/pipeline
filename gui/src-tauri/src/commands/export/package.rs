@@ -204,7 +204,7 @@ fn custom_artifact_selected(
     if path == "report.md" || path == "findings.json" || path == "manifest.json" {
         return false;
     }
-    if path == "context/workflow.json" {
+    if path == crate::runs::WORKFLOW_SNAPSHOT_PATH {
         return selection.workflow;
     }
     if path == "report.json" || artifact.group == "step" || artifact.group == "agent_response" {

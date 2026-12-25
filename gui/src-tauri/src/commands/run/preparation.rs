@@ -75,20 +75,32 @@ fn stopped_report(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What had been prepared when a limit stopped the review.
+pub(in crate::commands) struct StoppedPreparation<'a> {
+    pub config: &'a crate::pipeline_config::PipelineConfig,
+    pub extraction: &'a ExtractionResult,
+    pub settings: &'a crate::settings::Settings,
+    pub completion: RunCompletion,
+    pub elapsed: std::time::Duration,
+    pub usage: Vec<StageUsage>,
+}
+
 pub(in crate::commands) fn finish(
     app: &crate::emit::EventBus,
     writer: crate::runs::RunWriter,
-    config: &crate::pipeline_config::PipelineConfig,
-    extraction: &ExtractionResult,
-    settings: &crate::settings::Settings,
-    completion: RunCompletion,
-    elapsed: std::time::Duration,
+    stopped: StoppedPreparation<'_>,
     error: &str,
-    stage_usage: Vec<StageUsage>,
 ) -> Result<serde_json::Value, String> {
+    let StoppedPreparation {
+        config,
+        extraction,
+        settings,
+        completion,
+        elapsed,
+        usage,
+    } = stopped;
     let mut report = stopped_report(config, extraction, error);
-    report.stage_usage = stage_usage;
+    report.stage_usage = usage;
     let markdown =
         crate::output::render_markdown(&report, &completion.profile_name, None, elapsed, settings);
     complete_run(
@@ -180,13 +192,15 @@ mod tests {
             finish(
                 &bus,
                 writer,
-                &workflow.config,
-                &extraction,
-                &settings,
-                completion,
-                std::time::Duration::from_secs(1),
+                StoppedPreparation {
+                    config: &workflow.config,
+                    extraction: &extraction,
+                    settings: &settings,
+                    completion,
+                    elapsed: std::time::Duration::from_secs(1),
+                    usage,
+                },
                 &report.failed_steps[0].error,
-                usage,
             )
         })
         .await

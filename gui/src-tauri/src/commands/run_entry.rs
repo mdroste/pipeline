@@ -24,6 +24,56 @@ pub(super) struct RunCompletion {
     pub(super) parent_run_id: Option<String>,
 }
 
+impl RunCompletion {
+    /// What the run's record says as soon as its folder exists. The captured
+    /// inputs are added once they have been read.
+    pub(super) fn start_meta(
+        &self,
+        settings: &crate::settings::Settings,
+    ) -> crate::runs::RunFinishMeta {
+        crate::runs::RunFinishMeta {
+            author_note: self.author_note.clone(),
+            input_path: self.input_path.clone(),
+            input_mode: self.input_mode.clone(),
+            input_interpretation: self.input_interpretation.clone(),
+            input_identity: self.input_identity.clone(),
+            profile_id: settings.active_profile.clone(),
+            profile_name: self.profile_name.clone(),
+            workflow_source: self.workflow_source.clone(),
+            workflow_fingerprint: self.workflow_fingerprint.clone(),
+            specialist_catalog_revision: self.specialist_catalog_revision.clone(),
+            provider: settings.preferred_provider.clone(),
+            variables: self.variables.clone(),
+            parent_run_id: self.parent_run_id.clone(),
+            ..Default::default()
+        }
+    }
+
+    /// What the finished run's record says.
+    fn finish_meta(
+        &self,
+        settings: &crate::settings::Settings,
+        status: &str,
+        elapsed: std::time::Duration,
+        report: &PipelineReport,
+    ) -> crate::runs::RunFinishMeta {
+        crate::runs::RunFinishMeta {
+            status: status.to_string(),
+            duration_secs: elapsed.as_secs(),
+            usage: crate::pipeline::logging::run_usage(),
+            step_count: report.output_count() as u32,
+            failed_steps: report
+                .failed_steps
+                .iter()
+                .map(|failure| failure.step_label.clone())
+                .collect(),
+            extra_inputs: self.extra_inputs.clone(),
+            extra_input_sources: self.extra_input_sources.clone(),
+            ..self.start_meta(settings)
+        }
+    }
+}
+
 /// Finalize persistence, retention, events, and the public response in one
 /// place so fresh runs and re-runs cannot drift in status or metadata rules.
 #[allow(clippy::too_many_arguments)]
@@ -46,32 +96,7 @@ pub(super) fn complete_run(
     } else {
         report.quality.status.clone()
     };
-    let meta = crate::runs::RunFinishMeta {
-        author_note: completion.author_note,
-        input_path: completion.input_path,
-        input_mode: completion.input_mode,
-        input_interpretation: completion.input_interpretation,
-        input_identity: completion.input_identity,
-        profile_id: settings.active_profile.clone(),
-        profile_name: completion.profile_name,
-        workflow_source: completion.workflow_source,
-        workflow_fingerprint: completion.workflow_fingerprint,
-        specialist_catalog_revision: completion.specialist_catalog_revision,
-        provider: settings.preferred_provider.clone(),
-        status: status.clone(),
-        duration_secs: elapsed.as_secs(),
-        usage: crate::pipeline::logging::run_usage(),
-        step_count: report.output_count() as u32,
-        failed_steps: report
-            .failed_steps
-            .iter()
-            .map(|failure| failure.step_label.clone())
-            .collect(),
-        variables: completion.variables,
-        extra_inputs: completion.extra_inputs,
-        extra_input_sources: completion.extra_input_sources,
-        parent_run_id: completion.parent_run_id,
-    };
+    let meta = completion.finish_meta(settings, &status, elapsed, report);
     // Another review's retention must not trash this run while it finishes,
     // and neither must its own: a later-started review can sit ahead of it.
     let _retention_hold = crate::runs::hold_from_retention(writer.run_id());

@@ -741,3 +741,19 @@ pub(crate) struct ScopedSourceContext {
     pub(crate) source_path: Option<PathBuf>,
     pub(crate) read_root: Option<PathBuf>,
 }
+
+impl ScopedSourceContext {
+    /// The source file and the folder a step may read, as a provider command
+    /// line needs them.
+    pub(crate) fn cli_roots(&self) -> (String, Option<String>) {
+        let root =
+            |path: &Path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy());
+        (
+            self.source_path
+                .as_deref()
+                .and_then(root)
+                .unwrap_or_default(),
+            self.read_root.as_deref().and_then(root),
+        )
+    }
+}

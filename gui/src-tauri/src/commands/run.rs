@@ -10,6 +10,7 @@ use super::{
 
 mod document;
 pub(super) mod execute;
+mod extraction;
 mod inputs;
 pub(super) mod orientation;
 pub(super) mod preparation;
@@ -144,139 +145,29 @@ async fn run_new_review(
         .prefix("pipeline_run_inputs_")
         .tempdir()
         .map_err(|e| format!("Failed to create run input directory: {e}"))?;
-    let staged = extract::stage_selected_source(paper, input_mode, run_input_dir.path())?;
-    let folder_files = super::reuse_artifacts::folder_file_limit(
-        &config,
-        &settings,
-        input_mode == "folder",
-        &provided_inputs,
-    );
-    let scoped_source = super::reuse_artifacts::capture_source(
-        staged,
-        input_mode,
-        run_input_dir.path(),
+    let extraction::Captured {
+        mut extraction,
+        scoped_source,
         folder_files,
+        visual_pdf,
+        document_path,
+        slide_render,
+        stopped,
+        usage: extraction_usage,
+    } = extraction::capture_and_extract(
+        app,
+        extraction::Selection {
+            config: &config,
+            settings: &settings,
+            paper_path,
+            input_mode,
+            stage_label: input_processing_label,
+            named_inputs: &provided_inputs,
+            preprocessing_log: preprocessing_log.as_deref(),
+        },
+        run_input_dir.path(),
     )
     .await?;
-    let captured_path = scoped_source.source_path.as_deref().unwrap_or(paper);
-    let captured_path_text = captured_path.to_string_lossy();
-    let mut captured_visual_pdf = if captured_path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-    {
-        Some(captured_path.to_path_buf())
-    } else {
-        None
-    };
-
-    // Extract paper text
-    app.emit_event(
-        "pipeline:stage",
-        serde_json::json!({
-            "stage": "extracting",
-            "id": "extracting",
-            "label": input_processing_label,
-            "stepIds": [],
-            "stepLabels": [],
-        }),
-    )
-    .ok();
-    let extract_start = std::time::Instant::now();
-    let extraction_result = match input_mode {
-        "folder" => extract::ingest_folder_async(&captured_path_text).await,
-        "none" => Ok(extract::ingest_none()),
-        _ => extract::extract(app, &captured_path_text, &config.extraction).await,
-    };
-    if is_cancelled() {
-        return Err("Pipeline cancelled".into());
-    }
-    let mut preparation_stop = None;
-    let mut extraction = match extraction_result {
-        Ok(value) => value,
-        Err(error) if crate::pipeline::budget::review::stopped(&error) => {
-            preparation_stop = Some(error.clone());
-            crate::models::ExtractionResult {
-                text: String::new(),
-                method: "incomplete".into(),
-                source_path: captured_path_text.to_string(),
-                paper_hash: extract::compute_hash(captured_path)?,
-                quality_notes: vec![format!(
-                    "Extraction stopped before a complete transcription was available: {error}"
-                )],
-            }
-        }
-        Err(error) => {
-            crate::pipeline::logging::emit(
-                app,
-                format!("ERROR: document preparation failed: {error}"),
-            );
-            if let Some(path) = preprocessing_log.as_ref() {
-                crate::pipeline::logging::emit(
-                    app,
-                    format!(
-                        "Preprocessing log retained at {}",
-                        crate::external_path::display_path(path)
-                    ),
-                );
-            }
-            return Err(error);
-        }
-    };
-    let extraction_usage = report::take_stage_usage(
-        "extracting",
-        input_processing_label,
-        extract_start.elapsed(),
-    );
-    let slide_render = if preparation_stop.is_none()
-        && input_mode == "document"
-        && extract::slides::is_slide_source(&extraction)
-    {
-        crate::pipeline::logging::emit(app, "Rendering slide deck to PDF".into());
-        let source = extraction.clone();
-        let workspace = run_input_dir.path().join("slide-render");
-        let rendered = crate::run_scope::spawn_blocking(move || {
-            extract::slides::render_slide_pdf(&source, &workspace)
-        })
-        .await
-        .map_err(|error| format!("Slide rendering task failed: {error}"))?;
-        match rendered {
-            Ok(rendered) => {
-                captured_visual_pdf = rendered.pdf.clone();
-                visuals::apply_slide_render_note(&mut extraction, &rendered);
-                Some(rendered)
-            }
-            Err(error) if crate::pipeline::budget::review::stopped(&error) => {
-                preparation_stop = Some(error);
-                None
-            }
-            Err(error) => return Err(error),
-        }
-    } else {
-        // Only document runs render page images from the companion PDF.
-        if captured_visual_pdf.is_none() && input_mode == "document" {
-            captured_visual_pdf = visuals::capture_companion_pdf(
-                paper_path,
-                &run_input_dir.path().join("visual-companion.pdf"),
-                &mut extraction.quality_notes,
-            );
-        }
-        None
-    };
-    let captured_document_path = std::path::PathBuf::from(&extraction.source_path);
-    extraction.source_path = paper_path.to_string();
-    let extract_secs = extract_start.elapsed().as_secs();
-    crate::pipeline::logging::emit(
-        app,
-        format!(
-            "Extracted via {} ({} chars, {}s)",
-            extraction.method,
-            extraction.text.len(),
-            extract_secs
-        ),
-    );
-    for note in &extraction.quality_notes {
-        crate::pipeline::logging::emit(app, format!("WARNING: {note}"));
-    }
     let mut input_identity = crate::runs::input_identity(
         paper_path,
         input_interpretation,
@@ -286,27 +177,29 @@ async fn run_new_review(
 
     input_identity.review_handoff_id = review_handoff_id;
 
+    let mut completion = RunCompletion {
+        author_note: author_note.clone(),
+        input_path: paper_path.to_string(),
+        input_mode: input_mode.to_string(),
+        input_interpretation: input_interpretation.to_string(),
+        input_identity,
+        profile_name,
+        workflow_source,
+        workflow_fingerprint,
+        specialist_catalog_revision,
+        variables: durable_variables,
+        extra_inputs: Default::default(),
+        extra_input_sources: provided_inputs.clone(),
+        parent_run_id: None,
+    };
+
     // Close/flush the preprocessing sink before copying it into the newly
     // addressable run directory.
     crate::pipeline::logging::set_log_sink(None);
     let (mut writer, artifact_write_dir) = create_run_workspace(
         app,
         &extraction.paper_hash,
-        crate::runs::RunFinishMeta {
-            author_note: author_note.clone(),
-            input_path: paper_path.to_string(),
-            input_mode: input_mode.to_string(),
-            input_interpretation: input_interpretation.to_string(),
-            input_identity: input_identity.clone(),
-            profile_id: settings.active_profile.clone(),
-            profile_name: profile_name.clone(),
-            workflow_source: workflow_source.clone(),
-            workflow_fingerprint: workflow_fingerprint.clone(),
-            specialist_catalog_revision: specialist_catalog_revision.clone(),
-            provider: settings.preferred_provider.clone(),
-            variables: durable_variables.clone(),
-            ..Default::default()
-        },
+        completion.start_meta(&settings),
         preprocessing_log.as_deref(),
     )?;
     if let Some(rendered) = &slide_render {
@@ -316,7 +209,7 @@ async fn run_new_review(
     crate::pipeline::style_examples::save(&mut writer, style_examples.as_deref())?;
     writer
         .add_text(
-            "context/workflow.json",
+            crate::runs::WORKFLOW_SNAPSHOT_PATH,
             "Workflow snapshot",
             "context",
             &workflow_json,
@@ -356,43 +249,25 @@ async fn run_new_review(
         }
     }
 
-    let mut completion = RunCompletion {
-        author_note: author_note.clone(),
-        input_path: paper_path.to_string(),
-        input_mode: input_mode.to_string(),
-        input_interpretation: input_interpretation.to_string(),
-        input_identity,
-        profile_name,
-        workflow_source,
-        workflow_fingerprint,
-        specialist_catalog_revision,
-        variables: durable_variables,
-        extra_inputs: Default::default(),
-        extra_input_sources: provided_inputs.clone(),
-        parent_run_id: None,
-    };
-    if let Some(error) = preparation_stop {
+    if let Some(error) = stopped {
         return preparation::finish(
             app,
             writer,
-            &config,
-            &extraction,
-            &settings,
-            completion,
-            pipeline_start.elapsed(),
+            preparation::StoppedPreparation {
+                config: &config,
+                extraction: &extraction,
+                settings: &settings,
+                completion,
+                elapsed: pipeline_start.elapsed(),
+                usage: extraction_usage.into_iter().collect(),
+            },
             &error,
-            extraction_usage.into_iter().collect(),
         );
     }
 
-    let writer = visuals::collect_visual_artifacts(
-        app,
-        input_mode,
-        captured_visual_pdf,
-        &mut extraction,
-        writer,
-    )
-    .await;
+    let writer =
+        visuals::collect_visual_artifacts(app, input_mode, visual_pdf, &mut extraction, writer)
+            .await;
 
     if is_cancelled() {
         return Err("Pipeline cancelled".into());
@@ -403,7 +278,7 @@ async fn run_new_review(
     let (mut writer, persisted) = document::build_and_persist_document_bundle(
         app,
         shared_extraction.clone(),
-        captured_document_path,
+        document_path,
         writer,
     )
     .await;
@@ -416,15 +291,7 @@ async fn run_new_review(
     } = persisted?;
 
     super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
-    let scoped_source_path = scoped_source
-        .source_path
-        .as_deref()
-        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()))
-        .unwrap_or_default();
-    let scoped_source_read_root = scoped_source
-        .read_root
-        .as_deref()
-        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()));
+    let (scoped_source_path, scoped_source_read_root) = scoped_source.cli_roots();
     let inputs::NamedInputs {
         resolved_inputs,
         persisted_inputs,
@@ -455,13 +322,15 @@ async fn run_new_review(
             return preparation::finish(
                 app,
                 writer,
-                &config,
-                &extraction,
-                &settings,
-                completion,
-                pipeline_start.elapsed(),
+                preparation::StoppedPreparation {
+                    config: &config,
+                    extraction: &extraction,
+                    settings: &settings,
+                    completion,
+                    elapsed: pipeline_start.elapsed(),
+                    usage,
+                },
                 &error,
-                usage,
             );
         }
         Err(error) => return Err(error),
@@ -509,13 +378,15 @@ async fn run_new_review(
             return preparation::finish(
                 app,
                 writer,
-                &config,
-                &extraction,
-                &settings,
-                completion,
-                pipeline_start.elapsed(),
+                preparation::StoppedPreparation {
+                    config: &config,
+                    extraction: &extraction,
+                    settings: &settings,
+                    completion,
+                    elapsed: pipeline_start.elapsed(),
+                    usage,
+                },
                 &error,
-                usage,
             );
         }
         Err(error) => return Err(error),

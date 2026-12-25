@@ -14,8 +14,6 @@
 use crate::pipeline_config::{self, WorkflowDocument};
 use crate::runs::RunManifest;
 
-pub(super) const WORKFLOW_SNAPSHOT_PATH: &str = "context/workflow.json";
-
 pub(super) struct RerunWorkflow {
     pub(super) document: WorkflowDocument,
     pub(super) profile_id: String,
@@ -143,8 +141,8 @@ pub(super) fn load_rerun_workflow(
     let saved = SavedWorkflow::read(
         &crate::runs::runs_dir()?
             .join(run_id)
-            .join(WORKFLOW_SNAPSHOT_PATH),
-        super::read_run_file(run_id, WORKFLOW_SNAPSHOT_PATH),
+            .join(crate::runs::WORKFLOW_SNAPSHOT_PATH),
+        super::read_run_file(run_id, crate::runs::WORKFLOW_SNAPSHOT_PATH),
     );
     resolve_rerun_workflow(
         parent,

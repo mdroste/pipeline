@@ -354,7 +354,7 @@ pub(super) fn recover_resumable_run_dir(
     register_recovered_artifact(
         manifest,
         dir,
-        "context/workflow.json",
+        super::WORKFLOW_SNAPSHOT_PATH,
         "Workflow snapshot",
         "context",
     );
@@ -607,7 +607,7 @@ pub(super) fn recover_orphan_manifest(dir: &Path) -> Option<RunManifest> {
     register_recovered_artifact(
         &mut manifest,
         dir,
-        "context/workflow.json",
+        super::WORKFLOW_SNAPSHOT_PATH,
         "Workflow snapshot",
         "context",
     );

@@ -369,35 +369,27 @@ async fn rerun_review(
     let source_required = super::reuse_artifacts::requires_primary_source(&config);
     let scoped_source =
         super::reuse_artifacts::restore_source(&parent_dir, run_input_dir.path(), source_required)?;
-    let scoped_source_path = scoped_source
-        .source_path
-        .as_deref()
-        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()))
-        .unwrap_or_default();
-    let scoped_source_read_root = scoped_source
-        .read_root
-        .as_deref()
-        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()));
+    let (scoped_source_path, scoped_source_read_root) = scoped_source.cli_roots();
 
+    let mut completion = RunCompletion {
+        author_note: author_note.clone(),
+        input_path: parent.input_path.clone(),
+        input_mode: parent.input_mode.clone(),
+        input_interpretation: parent.input_interpretation.clone(),
+        input_identity,
+        profile_name,
+        workflow_source,
+        workflow_fingerprint,
+        specialist_catalog_revision,
+        variables: durable_variables,
+        extra_inputs: Default::default(),
+        extra_input_sources: extra_input_sources.clone(),
+        parent_run_id: Some(parent_run_id.to_string()),
+    };
     let (mut writer, artifact_write_dir) = create_run_workspace(
         app,
         &parent_report.paper_hash,
-        crate::runs::RunFinishMeta {
-            author_note: author_note.clone(),
-            input_path: parent.input_path.clone(),
-            input_mode: parent.input_mode.clone(),
-            input_interpretation: parent.input_interpretation.clone(),
-            input_identity: input_identity.clone(),
-            profile_id: settings.active_profile.clone(),
-            profile_name: profile_name.clone(),
-            workflow_source: workflow_source.clone(),
-            workflow_fingerprint: workflow_fingerprint.clone(),
-            specialist_catalog_revision: specialist_catalog_revision.clone(),
-            provider: settings.preferred_provider.clone(),
-            variables: durable_variables.clone(),
-            parent_run_id: Some(parent_run_id.to_string()),
-            ..Default::default()
-        },
+        completion.start_meta(&settings),
         None,
     )?;
     crate::pipeline::author_note::save(&mut writer, author_note.as_deref())?;
@@ -405,7 +397,7 @@ async fn rerun_review(
     super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
     writer
         .add_text(
-            workflow::WORKFLOW_SNAPSHOT_PATH,
+            crate::runs::WORKFLOW_SNAPSHOT_PATH,
             "Workflow snapshot",
             "context",
             &workflow_json,
@@ -475,21 +467,7 @@ async fn rerun_review(
     let orientation_error = orientation_error
         .or_else(|| (!same_recipe).then(|| "the orientation inputs or instructions changed, or the parent predates execution contracts".to_string()))
         .filter(|_| makes_overview);
-    let completion = RunCompletion {
-        author_note: author_note.clone(),
-        input_path: parent.input_path,
-        input_mode: parent.input_mode,
-        input_interpretation: parent.input_interpretation,
-        input_identity,
-        profile_name,
-        workflow_source,
-        workflow_fingerprint,
-        specialist_catalog_revision,
-        variables: durable_variables,
-        extra_inputs: persisted_inputs,
-        extra_input_sources,
-        parent_run_id: Some(parent_run_id.to_string()),
-    };
+    completion.extra_inputs = persisted_inputs;
 
     let orientation_rebuilt = orientation_error.is_some();
     let mut orientation_usage = None;
@@ -542,13 +520,15 @@ async fn rerun_review(
                 return super::run::preparation::finish(
                     app,
                     writer,
-                    &config,
-                    &extraction,
-                    &settings,
-                    completion,
-                    start.elapsed(),
+                    super::run::preparation::StoppedPreparation {
+                        config: &config,
+                        extraction: &extraction,
+                        settings: &settings,
+                        completion,
+                        elapsed: start.elapsed(),
+                        usage,
+                    },
                     &error,
-                    usage,
                 );
             }
             Err(error) => return Err(error),
