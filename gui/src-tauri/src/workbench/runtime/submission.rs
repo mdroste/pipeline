@@ -330,7 +330,10 @@ pub(crate) async fn submit_turn(
         if let Some(auth_mode) = claude_sign_in(chosen) {
             crate::workbench::claude::plan_notice_confirmed(auth_mode)
                 .map_err(WorkbenchError::invalid)?;
-            crate::usage_allowance::claude_dispatch(auth_mode).map_err(WorkbenchError::invalid)?;
+            crate::usage_allowance::claude_dispatch(
+                auth_mode == crate::agent_runtime::claude::AuthMode::Api,
+            )
+            .map_err(WorkbenchError::invalid)?;
             return crate::workbench::claude::submit(
                 desktop(app)?,
                 request,

@@ -22,8 +22,8 @@ pub(crate) fn current() -> Option<Allowance> {
 /// Mark them unpriced, so a caller's dollar cap fails closed before dispatch.
 pub(crate) const CLAUDE_CODE_API_BILLING: &str = "Claude Code API (native billing)";
 
-pub(crate) fn claude_dispatch(mode: crate::agent_runtime::claude::AuthMode) -> Result<(), String> {
-    let class = if mode == crate::agent_runtime::claude::AuthMode::Api {
+pub(crate) fn claude_dispatch(api_billed: bool) -> Result<(), String> {
+    let class = if api_billed {
         Class::Api
     } else {
         Class::Subscription
@@ -83,13 +83,12 @@ mod tests {
     }
     #[tokio::test]
     async fn claude_native_api_is_never_counted_as_subscription_quota() {
-        use crate::agent_runtime::claude::AuthMode;
         assert!(crate::output::estimate_cost(CLAUDE_CODE_API_BILLING, 0, 0, 0, 0).is_none());
         CURRENT
             .scope(Some(Arc::new(CappedMeter) as Allowance), async {
-                assert!(claude_dispatch(AuthMode::Subscription).is_ok());
+                assert!(claude_dispatch(false).is_ok());
                 assert_eq!(
-                    claude_dispatch(AuthMode::Api).unwrap_err(),
+                    claude_dispatch(true).unwrap_err(),
                     "API cost cannot be bounded"
                 );
             })

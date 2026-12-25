@@ -189,7 +189,9 @@ pub async fn run(
                 crate::agent_runtime::claude::AuthMode::Subscription
             };
             claude::plan_notice_confirmed(mode)?;
-            crate::usage_allowance::claude_dispatch(mode)?;
+            crate::usage_allowance::claude_dispatch(
+                mode == crate::agent_runtime::claude::AuthMode::Api,
+            )?;
             claude::idea_team::run(mode, prompt, model, effort, count, Some(progress)).await?
         }
         _ => return Err("Idea subagents require ChatGPT or Claude Code".into()),
