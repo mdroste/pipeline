@@ -39,13 +39,9 @@ const LONG_FUNCTIONS = [
 /** App files of more than 1,000 lines. */
 const LONG_FILES = [
   "agent_runtime/api/wire.rs",
-  "commands/rerun.rs",
-  "commands/run_queue.rs",
   "engines/installer_io.rs",
   "pipeline/api_common/loops.rs",
-  "pipeline/call.rs",
   "pipeline/extract/latex.rs",
-  "pipeline/merge.rs",
   "pipeline/structured.rs",
   "projects/ledger.rs",
   "workbench/commands/project.rs",
