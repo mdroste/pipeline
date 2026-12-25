@@ -1,6 +1,5 @@
 //! Run-level mutable execution state and completion ordering.
 use super::analyzer_step::{analyzer_result, crossref_api, AnalyzerInputs};
-use super::budget::BudgetLedger;
 use super::checkpoints::{
     checkpoint_failures, checkpoint_output, checkpoint_wave, reuse_outputs, set_aside_step_files,
 };
@@ -16,7 +15,7 @@ use super::schedule::{
 use super::sequential::run_sequential_step;
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
-use crate::pipeline::review_budget;
+use crate::pipeline::budget::BudgetLedger;
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig, StepKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -135,7 +134,7 @@ pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionRes
         preloaded: request.preloaded,
         crossref_api: crossref_api(),
         schedule: Schedule::new(request.config),
-        ledger: BudgetLedger::new(&run.settings, super::budget::run_start()),
+        ledger: BudgetLedger::new(&run.settings, crate::pipeline::budget::run_start()),
         run,
         outputs: Arc::default(),
         failed: Vec::new(),
@@ -239,8 +238,8 @@ impl<'a> Execution<'a> {
 
     fn limit_reached(&mut self) -> Option<String> {
         self.ledger.observe(&crate::pipeline::logging::run_usage());
-        if review_budget::active() {
-            review_budget::reason()
+        if crate::pipeline::budget::review::active() {
+            crate::pipeline::budget::review::reason()
         } else {
             self.ledger.exhausted()
         }
@@ -251,7 +250,7 @@ impl<'a> Execution<'a> {
         let steps = self.schedule.remaining();
         let failures = not_started(
             steps.iter().copied(),
-            &format!("{} {reason}.", super::budget::BUDGET_STOP_PREFIX),
+            &format!("{} {reason}.", crate::pipeline::budget::BUDGET_STOP_PREFIX),
         );
         for step in &steps {
             emit_pass(&self.run.app, step, "error");

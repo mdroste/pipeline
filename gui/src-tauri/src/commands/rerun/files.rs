@@ -82,10 +82,9 @@ pub(super) fn read_captured_text(
     parent: &crate::runs::RunManifest,
     rel: &str,
 ) -> Result<String, String> {
-    use sha2::{Digest, Sha256};
     let text = read_run_file_in(parent_dir, rel)?;
     if let Some(entry) = parent.artifacts.iter().find(|e| e.rel_path == rel) {
-        let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+        let digest = crate::sha256::hex(text.as_bytes());
         if entry.bytes != text.len() as u64
             || (!entry.sha256.is_empty() && entry.sha256 != digest[..16])
         {

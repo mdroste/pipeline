@@ -552,12 +552,12 @@ async fn a_message_that_never_left_during_an_outage_is_tried_again() {
         let receipt = run.progress.receipts.get_mut("ask").unwrap();
         receipt.state = "running".into();
         receipt.output = None;
-        receipt.action_kind = Some(contract::Kind::Workspace);
+        receipt.action_kind = Some(definition::Kind::Workspace);
         receipt.operation = store::id();
         let operation = receipt.operation.clone();
         run.state = "running".into();
         m.store.save(&mut run, "stepStarted", "Started").unwrap();
-        contract::mark(&m.store, &operation, contract::Kind::Workspace).unwrap();
+        contract::mark(&m.store, &operation, definition::Kind::Workspace).unwrap();
         contract::mark_unsent(&m.store, &operation, unreachable).unwrap();
 
         let refused = Err("Pipeline couldn't reach ChatGPT. Check your connection.".to_string());

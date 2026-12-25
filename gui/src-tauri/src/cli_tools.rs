@@ -1,7 +1,6 @@
 //! Optional per-user command installation. Only the tiny launcher is copied;
 //! the app remains the single owner of the execution engine and PDF resources.
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -80,9 +79,8 @@ fn digest(path: &Path) -> Result<String, String> {
     if !regular(path, MAX_LAUNCHER_BYTES) {
         return Err("Invalid command launcher".into());
     }
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(std::fs::read(path).map_err(|e| e.to_string())?)
+    Ok(crate::sha256::hex(
+        std::fs::read(path).map_err(|e| e.to_string())?,
     ))
 }
 

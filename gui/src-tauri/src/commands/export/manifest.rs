@@ -27,11 +27,6 @@ struct ExportManifest {
     files: Vec<ExportFileRecord>,
 }
 
-fn full_sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 pub(in crate::commands) fn enumerate_export_files(
     root: &std::path::Path,
 ) -> Result<Vec<ExportFileRecord>, String> {
@@ -66,30 +61,15 @@ pub(in crate::commands) fn enumerate_export_files(
 }
 
 fn file_record(root: &std::path::Path, path: &std::path::Path) -> Result<ExportFileRecord, String> {
-    use sha2::{Digest as _, Sha256};
-    use std::io::Read as _;
-    let mut file = crate::safety::open_regular_file(path).map_err(|error| {
+    let unreadable = |error: String| {
         format!(
             "Could not checksum '{}': {error}",
             crate::file_viewer::display_path(path)
         )
-    })?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut byte_count = 0u64;
-    loop {
-        let read = file.read(&mut buffer).map_err(|error| {
-            format!(
-                "Could not checksum '{}': {error}",
-                crate::file_viewer::display_path(path)
-            )
-        })?;
-        if read == 0 {
-            break;
-        }
-        byte_count = byte_count.saturating_add(read as u64);
-        digest.update(&buffer[..read]);
-    }
+    };
+    let file = crate::safety::open_regular_file(path).map_err(unreadable)?;
+    let (sha256, bytes) =
+        crate::sha256::reader(file).map_err(|error| unreadable(error.to_string()))?;
     let relative = path
         .strip_prefix(root)
         .map_err(|_| "Export path escaped its package".to_string())?
@@ -97,8 +77,8 @@ fn file_record(root: &std::path::Path, path: &std::path::Path) -> Result<ExportF
         .replace('\\', "/");
     Ok(ExportFileRecord {
         path: relative,
-        bytes: byte_count,
-        sha256: format!("{:x}", digest.finalize()),
+        bytes,
+        sha256,
     })
 }
 
@@ -121,7 +101,7 @@ pub(in crate::commands) fn finalize_export_metadata(
         .map(|file| format!("{}  {}", file.sha256, file.path))
         .collect::<Vec<_>>()
         .join("\n");
-    let payload_checksum = full_sha256(ledger.as_bytes());
+    let payload_checksum = crate::sha256::hex(ledger.as_bytes());
     let includes_source_material = mode == ExportMode::Forensic || selection.source_documents;
     let includes_raw_responses = mode == ExportMode::Forensic || selection.raw_responses;
     let includes_logs = mode == ExportMode::Forensic || selection.logs;
@@ -176,7 +156,7 @@ pub(in crate::commands) fn finalize_export_metadata(
     );
     std::fs::write(root.join("checksums.sha256"), checksums.as_bytes())
         .map_err(|error| format!("Could not write checksums: {error}"))?;
-    let checksum = full_sha256(checksums.as_bytes());
+    let checksum = crate::sha256::hex(checksums.as_bytes());
     let bytes = all_files
         .iter()
         .map(|file| file.bytes)

@@ -13,7 +13,7 @@ use super::profiles::get_execution_profile;
 use super::types::{
     AuthorizePlannedExecutionRequest, ExecutionProfile, HostExecutionPreview, PlannedInput,
 };
-use crate::workbench::research::{hash_bytes, now, open_connection};
+use crate::workbench::research::{now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
 use serde_json::{json, Value};
@@ -56,7 +56,7 @@ pub(crate) fn input_manifest(
         })?;
     Ok((
         manifest,
-        hash_bytes(&encoded),
+        crate::sha256::hex(&encoded),
         if complete { "uncertain" } else { "partial" }.to_string(),
     ))
 }
@@ -188,7 +188,7 @@ fn preview_with_inputs(
     let launch = launch_manifest(&profile)?;
     let root_identity = crate::workbench::store::root_identity(&root)?;
     let fingerprint_of = |launch: &Value| -> WorkbenchResult<String> {
-        Ok(hash_bytes(&serde_json::to_vec(&json!({"profileId":profile.id,"revision":profile.revision,"argv":profile.argv,"cwd":cwd,"rootIdentity":root_identity,"environment":profile.environment,"launch":launch,"inputs":inputs,"outputs":profile.outputs,"timeout":profile.timeout_seconds})).map_err(|e|WorkbenchError::storage("Failed to fingerprint host execution",e))?))
+        Ok(crate::sha256::hex(&serde_json::to_vec(&json!({"profileId":profile.id,"revision":profile.revision,"argv":profile.argv,"cwd":cwd,"rootIdentity":root_identity,"environment":profile.environment,"launch":launch,"inputs":inputs,"outputs":profile.outputs,"timeout":profile.timeout_seconds})).map_err(|e|WorkbenchError::storage("Failed to fingerprint host execution",e))?))
     };
     let fingerprint = fingerprint_of(&launch)?;
     let connection = open_connection(store)?;

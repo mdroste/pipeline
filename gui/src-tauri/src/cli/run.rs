@@ -69,7 +69,7 @@ pub(super) async fn cmd_run(args: RunArgs) -> i32 {
 }
 
 /// One-line rough usage estimate for `check`.
-fn usage_line(estimate: &crate::pipeline::executor::budget::UsageEstimate) -> String {
+fn usage_line(estimate: &crate::pipeline::executor::estimate::UsageEstimate) -> String {
     let calls = if estimate.calls_low == estimate.calls_high {
         estimate.calls_low.to_string()
     } else {

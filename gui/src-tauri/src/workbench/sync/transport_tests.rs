@@ -1,11 +1,10 @@
-use super::super::protocol::digest;
 use super::*;
 
 #[test]
 fn publication_is_complete_idempotent_and_preserves_conflicting_content() {
     let dir = tempfile::tempdir().unwrap();
     let bytes = b"complete immutable contents";
-    let path = dir.path().join(digest(bytes));
+    let path = dir.path().join(crate::sha256::hex(bytes));
     publish(&path, bytes).unwrap();
     publish(&path, bytes).unwrap();
     assert_eq!(fs::read(&path).unwrap(), bytes);
@@ -18,7 +17,7 @@ fn publication_is_complete_idempotent_and_preserves_conflicting_content() {
 fn simultaneous_identical_publications_leave_one_complete_file() {
     let dir = tempfile::tempdir().unwrap();
     let bytes = vec![42; 256 * 1024];
-    let path = dir.path().join(digest(&bytes));
+    let path = dir.path().join(crate::sha256::hex(&bytes));
     let barrier = std::sync::Barrier::new(8);
     std::thread::scope(|scope| {
         let mut workers = Vec::new();

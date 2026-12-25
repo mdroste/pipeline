@@ -3,7 +3,6 @@
 //! Missing or damaged receipts disable reuse without hiding the parent report.
 use crate::{models::StepOutput, pipeline::executor::step_slug, safety::WalkBudget};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -13,7 +12,7 @@ struct StepReceipt {
 }
 
 fn receipt(root: &Path, step: &str, outputs: &[StepOutput]) -> Result<StepReceipt, String> {
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     for output in outputs
         .iter()
         .filter(|o| o.step_id.split('/').next() == Some(step))
@@ -29,7 +28,7 @@ fn receipt(root: &Path, step: &str, outputs: &[StepOutput]) -> Result<StepReceip
         Err(_) => None,
     };
     Ok(StepReceipt {
-        output: format!("{:x}", digest.finalize()),
+        output: digest.hex(),
         files,
     })
 }
@@ -59,7 +58,7 @@ pub(crate) fn matches(parent: &Path, actual: &Path, step: &str, outputs: &[StepO
 
 pub(crate) fn source_fingerprint(root: &Path) -> Result<String, String> {
     use std::io::Read;
-    let mut hash = Sha256::new();
+    let mut hash = crate::sha256::Hasher::new();
     let mut pending = vec![root.to_path_buf()];
     let mut walk = WalkBudget::new("Captured source verification").without_time_limit();
     let mut remaining = crate::safety::MAX_RUN_OUTPUT_BYTES as u64;
@@ -102,7 +101,7 @@ pub(crate) fn source_fingerprint(root: &Path) -> Result<String, String> {
             }
         }
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hash.hex())
 }
 
 #[cfg(test)]

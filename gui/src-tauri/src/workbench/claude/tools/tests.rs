@@ -1,12 +1,11 @@
 use super::*;
 use crate::workbench::tool_calls::tests::{assert_told, unreadable_run};
 use crate::workbench::turn_loop::RecordedEvents;
-use sha2::{Digest, Sha256};
 
 #[tokio::test]
 async fn claude_is_told_that_a_finished_run_cannot_be_read() {
     let (thread, id) = ("claude-thread-lost-run", "claude-turn-lost-run");
-    let call = format!("claude-{:x}", Sha256::digest(format!("{id}:7")));
+    let call = format!("claude-{}", crate::sha256::hex(format!("{id}:7")));
     let run = unreadable_run("claude", CLAUDE_NAMESPACE, thread, id, &call);
     let turn = super::super::tests::turn(thread, id, &run.binding);
     let request = json!({"server_name":"pipeline","message":{"id":7,"method":"tools/call",

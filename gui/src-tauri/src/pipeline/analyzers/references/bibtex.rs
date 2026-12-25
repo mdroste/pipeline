@@ -327,7 +327,7 @@ fn bibitem_key(after_command: &str) -> Option<String> {
 /// Keys defined by `\bibitem`, skipping commented-out items.
 pub fn bibitem_keys(source: &str) -> Vec<String> {
     const COMMAND: &str = "\\bibitem";
-    let visible = crate::pipeline::extract::latex_without_comments(source);
+    let visible = crate::latex_text::latex_without_comments(source);
     visible
         .match_indices(COMMAND)
         .filter_map(|(start, _)| bibitem_key(&visible[start + COMMAND.len()..]))
@@ -460,7 +460,7 @@ const CITATION_GROUP: &str = r"(?:\s*\[[^\]]*\]){0,2}\s*\{([^}]*)\}";
 /// Citation keys used by citation commands in LaTeX source. Comments are not
 /// source LaTeX sees, and a macro's `#1` names no key.
 pub fn cited_keys(source: &str) -> Vec<String> {
-    let visible = crate::pipeline::extract::latex_without_comments(source);
+    let visible = crate::latex_text::latex_without_comments(source);
     // Multicite commands come first so they claim every group, including the
     // global `(pre)(post)` notes; leftmost-first matching keeps that order.
     let pattern = regex::Regex::new(&format!(

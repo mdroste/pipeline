@@ -126,7 +126,7 @@ fn retry_retains_attempts_and_operation_scoped_outputs_after_reload() {
             .join(&original.operation)
             .join("result.json");
         if status == "failed" {
-            adapters::atomic_json(&original_path, &old_result).unwrap();
+            crate::orchestration::durable::atomic_json(&original_path, &old_result).unwrap();
         }
         s.retry(&mut run).unwrap();
         assert!(s.retry(&mut stale).is_err());
@@ -135,7 +135,7 @@ fn retry_retains_attempts_and_operation_scoped_outputs_after_reload() {
         assert_eq!(run.state, "queued");
         // An uncertain result can arrive after the retry and still be inspected.
         if status == "unknown" {
-            adapters::atomic_json(&original_path, &old_result).unwrap();
+            crate::orchestration::durable::atomic_json(&original_path, &old_result).unwrap();
         }
         let mut replacement = original.clone();
         replacement.sequence = 2;

@@ -14,7 +14,7 @@ use std::{
     sync::LazyLock,
 };
 
-pub(crate) const PATH: &str = "context/orientation_index.json";
+pub(crate) use crate::runs::ORIENTATION_INDEX_PATH as PATH;
 pub(crate) const PROMPT_BYTES: usize = 80_000;
 pub(crate) const FOLLOW_UP_BYTES: usize = 40_000;
 const MAX_TARGETS: usize = 4;

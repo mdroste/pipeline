@@ -4,14 +4,13 @@ use super::super::turn_loop::ModelClock;
 use super::tests::fake_cli;
 use super::*;
 use crate::orchestration::tests::exclusive_turn_state;
-use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 /// A stand-in Claude Code that asks for one edit and then runs `after`.
 fn edits(f: &Conversation, after: &str) -> String {
     let arguments = json!({
         "path": "notes.md",
-        "expectedHash": format!("{:x}", Sha256::digest(f.notes())),
+        "expectedHash": crate::sha256::hex(f.notes()),
         "content": "Changed by Claude\n",
     });
     let request = json!({"type":"control_request","request_id":"r1","request":{

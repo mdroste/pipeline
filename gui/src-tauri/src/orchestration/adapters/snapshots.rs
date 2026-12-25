@@ -201,8 +201,7 @@ pub fn capture(
     if bytes.len() > 64 * 1024 * 1024 {
         return Err(Input("Snapshot exceeds 64 MiB".into()));
     }
-    use sha2::{Digest, Sha256};
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::sha256::hex(&bytes);
     let dir = store.root.join("blobs").join(&digest);
     let path = dir.join(filename);
     crate::orchestration::durable::publish(&path, &bytes).map_err(Host)?;
@@ -258,7 +257,7 @@ fn verified(store: &Store, value: &Value) -> Result<(PathBuf, Contents)> {
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(err)?;
-    if bytes.len() as u64 > MAX_BYTES || crate::workbench::desk::hash(&bytes) != digest {
+    if bytes.len() as u64 > MAX_BYTES || crate::sha256::hex(&bytes) != digest {
         return Err("Snapshot is missing or changed after capture".into());
     }
     Ok((path, Contents::File(bytes)))
@@ -296,8 +295,7 @@ pub(in crate::orchestration) fn export_file(store: &Store, value: &Value) -> Res
 }
 
 fn tree_manifest(files: &[(String, Vec<u8>)]) -> Value {
-    use sha2::{Digest, Sha256};
-    json!(files.iter().map(|(path,bytes)|json!({"path":path,"hash":format!("{:x}",Sha256::digest(bytes)),"bytes":bytes.len()})).collect::<Vec<_>>())
+    json!(files.iter().map(|(path,bytes)|json!({"path":path,"hash":crate::sha256::hex(bytes),"bytes":bytes.len()})).collect::<Vec<_>>())
 }
 
 fn snapshot_tree(store: &Store, files: Vec<(String, Vec<u8>)>) -> Result<Value> {

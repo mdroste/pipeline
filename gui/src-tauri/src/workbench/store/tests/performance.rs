@@ -1,7 +1,6 @@
 //! Opt-in, no-model timings of the real read and serialization paths.
 //! Run with cargo test --lib conversation_read_profile -- --ignored --nocapture.
 use super::{super::pool, fixture};
-use sha2::{Digest, Sha256};
 use std::time::Instant;
 
 #[test]
@@ -62,8 +61,8 @@ fn conversation_read_profile() {
             }
         }
         eprintln!(
-            "turns={n} bindings={bindings} pool={pooled} bytes={} sha={:x} samples_us(read,total)={times:?}",
-            bytes.len(),Sha256::digest(&bytes)
+            "turns={n} bindings={bindings} pool={pooled} bytes={} sha={} samples_us(read,total)={times:?}",
+            bytes.len(),crate::sha256::hex(&bytes)
         );
     }
     if pooled {

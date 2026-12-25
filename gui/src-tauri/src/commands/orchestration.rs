@@ -2,6 +2,7 @@
 //! A prepared Review keeps no keys: dispatch binds this device's keys with the
 //! same rule as a queued re-run, so a local key never reaches another address.
 use super::*;
+use crate::review_run::ReviewRun as _;
 mod pins;
 #[cfg(test)]
 mod tests;
@@ -67,7 +68,7 @@ pub fn pin(profile_id: &str) -> Result<PinnedReview, String> {
     })
 }
 pub fn available() -> bool {
-    !pipeline_is_running()
+    !crate::runs::pipeline_is_running()
 }
 pub fn cancel(operation: &str) -> bool {
     let owned = owner().lock().unwrap_or_else(|e| e.into_inner());
@@ -82,12 +83,12 @@ pub fn cancel(operation: &str) -> bool {
 pub(super) fn mark_run(dir: &std::path::Path) -> Result<(), String> {
     if let Ok(operation) = OPERATION.try_with(Clone::clone) {
         std::fs::write(dir.join(".task-pin"), &operation).map_err(|e| e.to_string())?;
-        crate::orchestration::adapters::atomic_json(
+        crate::orchestration::durable::atomic_json(
             &dir.join("task-operation.json"),
             &json!({"operation":operation}),
         )?;
         let root = crate::orchestration::store::Store::default_root()?;
-        crate::orchestration::adapters::atomic_json(
+        crate::orchestration::durable::atomic_json(
             &root
                 .join("actions")
                 .join(&operation)
@@ -261,7 +262,7 @@ pub async fn execute(
     })?;
     let run = crate::run_scope::ActiveScope::begin(super::run_queue::next_run_key());
     if let Some(meter) = crate::usage_allowance::current() {
-        let _ = run.scope().allowance.set(meter);
+        let _ = run.scope().review().allowance.set(meter);
     }
     *owner().lock().unwrap_or_else(|e| e.into_inner()) =
         Some((operation.clone(), run.scope().clone()));

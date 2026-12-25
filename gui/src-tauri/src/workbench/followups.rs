@@ -89,7 +89,7 @@ pub fn review_context(
     }
     let settings = json!({"preset":effective.preset.name,"permissions":effective.permission_profile,
         "commandNetwork":effective.command_network,"modules":effective.enabled_modules,"instructions":effective.preset.instructions});
-    let fingerprint = desk::hash(
+    let fingerprint = crate::sha256::hex(
         serde_json::to_string(&(id, revision, &request, &settings))
             .map_err(err)?
             .as_bytes(),
@@ -127,7 +127,7 @@ pub fn refresh_context(
     let changed = store.connection()?.execute(
         "UPDATE research_followups SET request_json=?4,preceding_turn=?5,scope_hash=?6,revision=revision+1,updated_at=?7
          WHERE session_id=?1 AND id=?2 AND revision=?3 AND state='queued'",
-        params![session, id, revision, body, review.request.binding.cursor, desk::hash(body.as_bytes()), desk::now()],
+        params![session, id, revision, body, review.request.binding.cursor, crate::sha256::hex(body.as_bytes()), desk::now()],
     ).map_err(err)?;
     if changed != 1 {
         return Err(WorkbenchError::conflict(
@@ -140,7 +140,7 @@ pub fn refresh_context(
 pub fn row_id(session: &str, operation: &str) -> String {
     format!(
         "followup_{}",
-        desk::hash(format!("{session}:{operation}").as_bytes())
+        crate::sha256::hex(format!("{session}:{operation}").as_bytes())
     )
 }
 pub fn enqueue(
@@ -165,7 +165,7 @@ pub fn enqueue(
     };
     let body = serde_json::to_string(&request).map_err(err)?;
     let id = row_id(session, operation);
-    let scope = desk::hash(body.as_bytes());
+    let scope = crate::sha256::hex(body.as_bytes());
     let c = store.connection()?;
     if let Some(old) = c
         .query_row(
@@ -192,7 +192,7 @@ pub fn enqueue(
             "At most 20 pending follow-ups per conversation",
         ));
     }
-    c.execute("INSERT INTO research_followups(id,session_id,position,request_json,state,preceding_turn,scope_hash,operation_id,created_at,updated_at) SELECT ?1,?2,COALESCE(MAX(position),0)+1,?3,'queued',?4,?5,?6,?7,?7 FROM research_followups WHERE session_id=?2",params![id,session,body,binding.cursor,scope,format!("followup-{}",desk::hash(id.as_bytes())),desk::now()]).map_err(err)?;
+    c.execute("INSERT INTO research_followups(id,session_id,position,request_json,state,preceding_turn,scope_hash,operation_id,created_at,updated_at) SELECT ?1,?2,COALESCE(MAX(position),0)+1,?3,'queued',?4,?5,?6,?7,?7 FROM research_followups WHERE session_id=?2",params![id,session,body,binding.cursor,scope,format!("followup-{}",crate::sha256::hex(id.as_bytes())),desk::now()]).map_err(err)?;
     list(store, session)
 }
 pub fn list(store: &Store, session: &str) -> WorkbenchResult<Value> {

@@ -41,19 +41,6 @@ export interface PerformanceBudget {
   budgetValue: number;
   rationale: string;
 }
-export interface ResearchEvaluation {
-  id: string;
-  fixtureId: string;
-  fixtureVersion: number;
-  variant: "recipe" | "plain_workspace" | "ordinary_codex";
-  model: string | null;
-  settings: Record<string, unknown>;
-  outcome: Record<string, unknown>;
-  latencyMs: number | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  createdAt: string;
-}
 
 export interface ReviewHandoff {
   version: number;

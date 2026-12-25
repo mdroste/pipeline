@@ -30,7 +30,6 @@ type SubmissionRuntime = Pick<
   | "hydrationGeneration"
   | "sessionId"
   | "snapshotRef"
-  | "draft"
   | "active"
   | "submittingRef"
   | "submissionRef"
@@ -43,7 +42,7 @@ type SubmissionRuntime = Pick<
   | "setNotice"
   | "setWarnings"
   | "setPendingUser"
-  | "setDraft"
+  | "draftStore"
   | "draftEditRevision"
   | "runtime"
   | "model"
@@ -67,7 +66,6 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     hydrationGeneration,
     sessionId,
     snapshotRef,
-    draft,
     active,
     submittingRef,
     submissionRef,
@@ -80,7 +78,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
     setNotice,
     setWarnings,
     setPendingUser,
-    setDraft,
+    draftStore,
     draftEditRevision,
     runtime,
     model,
@@ -95,6 +93,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
   } = conversation;
   return {
     begin(contextBusy: boolean, options: SendOptions = {}) {
+      const draft = draftStore.get(sessionId);
       if (
         options.spokenText !== undefined &&
         (draft ||
@@ -135,7 +134,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       setWarnings([]);
       setPendingUser(quiet ? null : text);
       if (!keepDraft) {
-        setDraft("");
+        draftStore.set(sessionId, "");
         try {
           localStorage.removeItem(`pipeline.pendingDraft.${sessionId}`);
         } catch {
@@ -189,7 +188,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
               sessionRef.current === sessionId &&
               draftEditRevision.current === editRevisionAtSend
             )
-              setDraft(latest.session.draft);
+              draftStore.set(sessionId, latest.session.draft);
           })
           .catch((error) => setError(workbenchErrorMessage(error)));
       const key = terminalKey(result.epoch, result.threadId, result.turnId);
@@ -267,7 +266,7 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
             draftEditRevision.current === editRevisionAtSend);
         if (sessionRef.current === sessionId) {
           setPendingUser(null);
-          if (restore) setDraft(text);
+          if (restore) draftStore.set(sessionId, text);
         }
         if (restore)
           try {

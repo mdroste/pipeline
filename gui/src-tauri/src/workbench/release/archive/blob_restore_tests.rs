@@ -4,7 +4,6 @@ use super::{import_archive, ArchiveReport, ImportArchiveRequest};
 use crate::workbench::store::{CreateWorkspaceRequest, Store, WorkbenchResult};
 use rusqlite::Connection;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::Path;
@@ -66,7 +65,7 @@ fn source_with_paper() -> (tempfile::TempDir, Store, String, Vec<u8>) {
             let bytes = fs::read(entry.path()).unwrap();
             (entry.file_name().to_string_lossy().into_owned(), bytes)
         })
-        .find(|(name, bytes)| name.starts_with(&format!("{:x}", Sha256::digest(bytes))))
+        .find(|(name, bytes)| name.starts_with(&crate::sha256::hex(bytes)))
         .unwrap();
     (root, store, name, bytes)
 }

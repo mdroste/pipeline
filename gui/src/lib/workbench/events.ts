@@ -1,6 +1,7 @@
 /** Conversation event transport. Raw extension payloads remain available; known
  * variants are projected only after their identity and required fields match. */
-import { listen, type EventCallback } from "@tauri-apps/api/event";
+import type { EventCallback } from "@tauri-apps/api/event";
+import { listenNative } from "../nativeEvents";
 import type { WorkbenchEvent } from "./runtimeTypes";
 
 interface TurnIdentity {
@@ -66,4 +67,4 @@ export function decodeConversationEvent(
 
 export const listenConversationEvents = (
   handler: EventCallback<WorkbenchEvent>,
-) => listen<WorkbenchEvent>("workbench:event", handler);
+) => listenNative("workbench:event", handler);

@@ -55,7 +55,7 @@ export interface LogEntry {
   stage?: string;
   /** Present on the first line for an LLM session. */
   request?: LlmRequestDetails;
-  /** Bounded, provider-decoded response snapshot; independent of verbose logs. */
+  /** Bounded, provider-decoded response text; independent of verbose logs. */
   response?: SessionResponse;
 }
 
@@ -63,6 +63,12 @@ export interface SessionResponse {
   text: string;
   state: "streaming" | "complete" | "error";
   truncated?: boolean;
+  /** The live answer this text belongs to. A retry or a later message has
+   *  another number. */
+  stream?: number;
+  /** In an event, the length of the text that comes before this piece. Without
+   *  it, or at zero, the text is the whole answer so far. */
+  offset?: number;
 }
 
 /** Start/end times (ms epoch) of a single pass, for elapsed-time display. */

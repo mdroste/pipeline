@@ -138,7 +138,7 @@ pub async fn extract(
                 if text.trim().is_empty() {
                     return Err("LaTeX extraction produced empty output".to_string());
                 }
-                let hash = content_hash(text.as_bytes());
+                let hash = crate::sha256::short(text.as_bytes());
                 return Ok(ExtractionResult {
                     text,
                     method: "latex".to_string(),
@@ -178,7 +178,7 @@ pub async fn extract(
             if text.trim().is_empty() {
                 return Err("LaTeX extraction produced empty output".to_string());
             }
-            let hash = content_hash(text.as_bytes());
+            let hash = crate::sha256::short(text.as_bytes());
             Ok(ExtractionResult {
                 text,
                 method: "latex".to_string(),
@@ -201,7 +201,7 @@ pub async fn extract(
             if bytes.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES {
                 return Err("Text document exceeds the 8 MiB extraction limit".into());
             }
-            let hash = content_hash(&bytes);
+            let hash = crate::sha256::short(&bytes);
             let text = String::from_utf8(bytes)
                 .map_err(|e| format!("Text document must be UTF-8: {e}"))?;
             if text.trim().is_empty() || text.contains('\0') {

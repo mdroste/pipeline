@@ -10,7 +10,7 @@ mod local_turn;
 
 use super::cli_process::{mark_call_deadline, with_call_deadline};
 use super::providers::call_llm;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU64;
@@ -326,7 +326,7 @@ async fn execute_provider_once(
     label: &str,
     timeout_secs: u64,
 ) -> ProviderCallResult {
-    let permit = match super::review_budget::admit() {
+    let permit = match super::budget::review::admit() {
         Ok(permit) => permit,
         Err(error) => {
             return ProviderCallResult {
@@ -345,7 +345,7 @@ async fn execute_provider_once(
         // Heap-pin the cross-provider state machine. In debug builds, placing
         // it beneath generic task-local wrappers caused large nested poll
         // frames on the orchestration worker stack.
-        let mut call = Box::pin(with_call_deadline(
+        let mut call: BoxCallFuture<'_> = Box::pin(with_call_deadline(
             deadline.clone(),
             call_llm(
                 &request.app,

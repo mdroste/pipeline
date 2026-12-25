@@ -7,12 +7,12 @@
 
 use super::{load_manifest, runs_dir, ArtifactContent, RunManifest, DOCUMENT_TEXT_PATH};
 use crate::document_bundle::DocumentBundle;
+use crate::latex_text::{
+    latex_floats, latex_without_comments, tex_file_name, TEX_GRAPHICS_PATTERN,
+};
 use crate::pipeline::analyzers::prose::latex::exhibit_notes;
 use crate::pipeline::extract::exhibits::{self, plain_text, Exhibit, ExhibitKind, Region};
-use crate::pipeline::extract::{
-    latex_floats, latex_without_comments, tex_file_name, PaddleStructure, PaddleStructuredBlock,
-    PaddleStructuredPage, TEX_GRAPHICS_PATTERN,
-};
+use crate::pipeline::extract::{PaddleStructure, PaddleStructuredBlock, PaddleStructuredPage};
 use regex::Regex;
 use serde::Serialize;
 use std::collections::HashSet;

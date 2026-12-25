@@ -104,34 +104,16 @@ pub(super) fn hash_file(path: &Path) -> WorkbenchResult<(String, u64)> {
     let size = ensure_safe_regular_file(path)?;
     // Opened without following a link or blocking on a FIFO swapped in since
     // the check above.
-    let mut file = crate::safety::open_regular_file(path)
+    let file = crate::safety::open_regular_file(path)
         .map_err(|error| WorkbenchError::storage("Failed to open paper input", error))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = [0u8; 64 * 1024];
-    let mut read = 0u64;
-    loop {
-        let count = file
-            .read(&mut buffer)
-            .map_err(|error| WorkbenchError::storage("Failed to hash paper input", error))?;
-        if count == 0 {
-            break;
-        }
-        read += count as u64;
-        if read > MAX_IMPORT_BYTES {
-            return Err(WorkbenchError::invalid(
-                "Paper input changed beyond the 200 MiB limit while reading",
-            ));
-        }
-        hasher.update(&buffer[..count]);
+    let (hash, read) = crate::sha256::reader(file.take(MAX_IMPORT_BYTES + 1))
+        .map_err(|error| WorkbenchError::storage("Failed to hash paper input", error))?;
+    if read > MAX_IMPORT_BYTES {
+        return Err(WorkbenchError::invalid(
+            "Paper input changed beyond the 200 MiB limit while reading",
+        ));
     }
-    Ok((
-        hasher
-            .finalize()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-        size,
-    ))
+    Ok((hash, size))
 }
 
 pub(super) fn copy_immutable(
@@ -199,7 +181,7 @@ pub(super) fn copy_immutable_within(
     let staged = Staged(Some(pending.clone()));
     let mut output = fs::File::create(&pending)
         .map_err(|error| WorkbenchError::storage("Failed to create snapshot", error))?;
-    let mut hasher = Sha256::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut total = 0u64;
     let mut buffer = [0u8; 64 * 1024];
     loop {
@@ -229,11 +211,7 @@ pub(super) fn copy_immutable_within(
             "The file changed while it was being saved; try again",
         ));
     }
-    let actual: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let actual: String = hasher.hex();
     if actual != expected_hash {
         return Err(WorkbenchError::invalid(
             "The file changed while it was being saved; try again",
@@ -432,18 +410,14 @@ fn capture_paper_input(store: &Store, requested: &str) -> WorkbenchResult<Captur
             "Source tree contains no regular files",
         ));
     }
-    let mut identity = Sha256::new();
+    let mut identity = crate::sha256::Hasher::new();
     for (relative, _, hash, size) in &files {
         identity.update(relative.to_string_lossy().as_bytes());
         identity.update([0]);
         identity.update(hash.as_bytes());
         identity.update(size.to_le_bytes());
     }
-    let content_hash = identity
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let content_hash = identity.hex();
     let storage_reference = store
         .root_path()
         .join("blobs")
@@ -669,7 +643,7 @@ pub(crate) fn import_paper_with_source(
         captured.manifest["outputSource"] = json!(source);
     }
     let text_reference = if let Some(text) = captured.text.as_ref() {
-        let text_hash = hash_bytes(text.as_bytes());
+        let text_hash = crate::sha256::hex(text.as_bytes());
         let path = store
             .root_path()
             .join("blobs")

@@ -88,7 +88,7 @@ pub(super) fn is_miktex(
     workspace: &Path,
     started: Instant,
 ) -> Result<bool, String> {
-    crate::pipeline::review_budget::check()?;
+    crate::pipeline::budget::review::check()?;
     if crate::cancellation::is_cancelled() {
         return Err("Pipeline cancelled".into());
     }

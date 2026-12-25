@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest, Sha256};
 
 /// Runs in use by a review in this process: the run it is finishing and the
 /// parent it is re-running from. Reviews share the run lock, so automatic
@@ -190,7 +189,7 @@ fn retention_preview_token(
     remaining_count: u32,
     remaining_bytes: u64,
 ) -> String {
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     digest.update(b"pipeline-run-purge-preview-v1\0");
     digest.update(u64::try_from(keep).unwrap_or(u64::MAX).to_le_bytes());
     digest.update(max_bytes.to_le_bytes());
@@ -210,7 +209,7 @@ fn retention_preview_token(
     }
     digest.update(remaining_count.to_le_bytes());
     digest.update(remaining_bytes.to_le_bytes());
-    format!("{:x}", digest.finalize())
+    digest.hex()
 }
 
 pub(super) fn retention_plan_from_state(

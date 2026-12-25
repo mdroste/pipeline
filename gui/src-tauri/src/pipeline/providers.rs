@@ -1,8 +1,7 @@
 //! Provider dispatch.
 
+use super::request::LlmOverrides;
 use artifacts::{event_text_preview, supervise_artifact_writes};
-mod request;
-pub use request::LlmOverrides;
 pub(super) mod artifacts;
 use std::{future::Future, pin::Pin};
 pub(super) type BoxedProviderFuture<'a> =

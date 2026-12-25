@@ -99,7 +99,7 @@ settings and saved runs. It also checks a project folder, in a terminal or a
 CI job, as the project Overview does. See the
 [command-line guide](docs/cli.md) for its location and usage.
 
-To run from source, install Node.js 24.18.0 and Rust 1.97.1, then:
+To run from source, install Node.js 24.18.0 and Rust 1.101.0, then:
 
 ```bash
 git clone https://github.com/mdroste/pipeline.git

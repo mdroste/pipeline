@@ -394,7 +394,7 @@ fn missing_or_corrupt_document_bytes_wait_without_replacing_existing_research() 
     a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','text',8,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
     a.run();
     let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
-    let transport_blob = root.join("blobs").join(protocol::digest(b"document"));
+    let transport_blob = root.join("blobs").join(crate::sha256::hex(b"document"));
     fs::remove_file(&transport_blob).unwrap();
     let result = b.run();
     assert!(!result.pending.is_empty());
@@ -735,4 +735,23 @@ fn a_projects_further_folder_arrives_without_its_place_and_can_be_set_up_there()
     // A library synced before projects had folders has nothing to send again.
     a.sql("UPDATE sync_applied SET value_json=json_remove(value_json,'$.parent_id'),value_hash=NULL WHERE kind='workspaces' AND entity_id='project'");
     assert_eq!(a.run().published, 0);
+}
+
+#[test]
+fn publishing_stops_when_its_turn_is_over_and_goes_on_from_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    seed(&a);
+    let incoming = gather(&a.store).unwrap();
+    pass(&a.store, incoming, None, None).unwrap();
+    // The project and its conversation, one file in each turn.
+    let first = outbox::publish_for(&a.store, false, std::time::Duration::ZERO).unwrap();
+    assert_eq!((first.published, first.remaining), (1, 1));
+    assert!(first.last_sync_at.is_none(), "not everything is sent yet");
+    let last = outbox::publish_for(&a.store, false, std::time::Duration::ZERO).unwrap();
+    assert_eq!((last.published, last.remaining), (1, 0));
+    assert!(last.last_sync_at.is_some());
+    let b = Device::new(folder.path(), "B");
+    b.run();
+    assert_eq!(b.title(), "Analysis");
 }

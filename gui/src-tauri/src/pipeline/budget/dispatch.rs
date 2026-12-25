@@ -5,7 +5,8 @@
 //! estimates of requests whose outcome is unknown. `in_flight` holds the
 //! estimates of requests still running. Only settled spend can refuse a
 //! request outright; a request that fits once running ones settle waits.
-use super::budget::{RunBudget, BUDGET_STOP_PREFIX};
+use super::{RunBudget, BUDGET_STOP_PREFIX};
+use crate::review_run::ReviewRun as _;
 use crate::{output, run_scope};
 use std::sync::Arc;
 use std::time::Duration;
@@ -146,6 +147,7 @@ impl Reservation {
         let released = {
             let mut budget = self
                 .scope
+                .review()
                 .dispatch_budget
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -162,6 +164,7 @@ impl Reservation {
         let released = {
             let mut budget = self
                 .scope
+                .review()
                 .dispatch_budget
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -184,6 +187,7 @@ impl Drop for Reservation {
 
 pub(crate) fn admitted_attempts() -> u64 {
     run_scope::current()
+        .review()
         .dispatch_budget
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -213,6 +217,7 @@ pub(crate) fn reserve_as(
     let scope = run_scope::current();
     let admitted = {
         let mut budget = scope
+            .review()
             .dispatch_budget
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -241,6 +246,7 @@ pub(crate) async fn reserve_waiting(
     loop {
         let released = {
             let mut budget = scope
+                .review()
                 .dispatch_budget
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
@@ -295,7 +301,7 @@ fn finish_reservation(
     };
     let (model, input, output) = api.unwrap_or(("", 0, 0));
     match crate::usage_allowance::Hold::reserve(
-        reservation.scope.allowance.get(),
+        reservation.scope.review().allowance.get(),
         class,
         model,
         input,
@@ -324,7 +330,11 @@ mod tests {
     async fn parallel_dispatch_cannot_exceed_the_calls_left_after_orientation() {
         let active = run_scope::ActiveScope::begin("dispatch-admission");
         run_scope::scoped(active.scope().clone(), async {
-            *run_scope::current().dispatch_budget.lock().unwrap() = DispatchBudget::new(
+            *run_scope::current()
+                .review()
+                .dispatch_budget
+                .lock()
+                .unwrap() = DispatchBudget::new(
                 RunBudget {
                     max_calls: Some(2),
                     ..Default::default()
@@ -376,7 +386,11 @@ mod tests {
         let active = run_scope::ActiveScope::begin("dispatch-wait");
         run_scope::scoped(active.scope().clone(), async {
             let per_request = output::estimate_cost("claude-sonnet", 10_000, 4_000, 0, 0).unwrap();
-            *run_scope::current().dispatch_budget.lock().unwrap() = DispatchBudget::new(
+            *run_scope::current()
+                .review()
+                .dispatch_budget
+                .lock()
+                .unwrap() = DispatchBudget::new(
                 RunBudget {
                     max_cost_usd: Some(per_request * 2.5),
                     ..Default::default()
@@ -455,16 +469,20 @@ mod tests {
             refuse: true,
             ..Default::default()
         });
-        let _ = active.scope().allowance.set(ledger.clone());
+        let _ = active.scope().review().allowance.set(ledger.clone());
         run_scope::scoped(active.scope().clone(), async {
-            *run_scope::current().dispatch_budget.lock().unwrap() = limited_budget();
+            *run_scope::current()
+                .review()
+                .dispatch_budget
+                .lock()
+                .unwrap() = limited_budget();
             let error = reserve(Some(("claude-sonnet", 1_000, 1_000)), true)
                 .err()
                 .unwrap();
             assert!(error.contains("cost cap"), "{error}");
             assert_eq!(admitted_attempts(), 0);
             let scope = run_scope::current();
-            let budget = scope.dispatch_budget.lock().unwrap();
+            let budget = scope.review().dispatch_budget.lock().unwrap();
             assert_eq!((budget.in_flight, budget.settled), (0.0, 0.0));
             drop(budget);
             assert_eq!(run_scope::current().usage().provider_attempts, 0);
@@ -476,16 +494,20 @@ mod tests {
     async fn a_second_attempt_the_review_limit_refuses_releases_its_holds() {
         let active = run_scope::ActiveScope::begin("dispatch-review-refusal");
         let ledger = Arc::new(Ledger::default());
-        let _ = active.scope().allowance.set(ledger.clone());
+        let _ = active.scope().review().allowance.set(ledger.clone());
         run_scope::scoped(active.scope().clone(), async {
-            *run_scope::current().dispatch_budget.lock().unwrap() = limited_budget();
+            *run_scope::current()
+                .review()
+                .dispatch_budget
+                .lock()
+                .unwrap() = limited_budget();
             let settings = crate::settings::Settings {
                 review_max_calls: 1,
                 ..Default::default()
             };
             let _review =
-                crate::pipeline::review_budget::begin(&settings, std::time::Instant::now());
-            let permit = crate::pipeline::review_budget::admit().unwrap();
+                crate::pipeline::budget::review::begin(&settings, std::time::Instant::now());
+            let permit = crate::pipeline::budget::review::admit().unwrap();
             permit
                 .scope(async {
                     let api = Some(("claude-sonnet", 1_000, 1_000));
@@ -497,7 +519,7 @@ mod tests {
                     let scope = run_scope::current();
                     let estimate = output::estimate_cost("claude-sonnet", 1_000, 1_000, 0, 0);
                     assert_eq!(
-                        Some(scope.dispatch_budget.lock().unwrap().in_flight),
+                        Some(scope.review().dispatch_budget.lock().unwrap().in_flight),
                         estimate
                     );
                     first.settle("claude-sonnet", 10, 10, 0, 0);
@@ -512,7 +534,11 @@ mod tests {
         let active = run_scope::ActiveScope::begin("dispatch-drop");
         run_scope::scoped(active.scope().clone(), async {
             let per_request = output::estimate_cost("claude-sonnet", 1_000, 1_000, 0, 0).unwrap();
-            *run_scope::current().dispatch_budget.lock().unwrap() = DispatchBudget::new(
+            *run_scope::current()
+                .review()
+                .dispatch_budget
+                .lock()
+                .unwrap() = DispatchBudget::new(
                 RunBudget {
                     max_cost_usd: Some(per_request * 1.5),
                     ..Default::default()

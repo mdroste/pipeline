@@ -164,13 +164,16 @@ Each module's header comment has the details.
 | `commands/run_context/`, `commands/review_setup.rs` | Immutable launch snapshots, input checks, and execution previews |
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |
+| `pipeline/budget.rs`, `budget/` | A review's limits on cost, calls, and time |
+| `run_scope.rs`, `review_run.rs` | What belongs to one running job: stopping it, its child processes, and its log; and what only a review adds, such as its usage and frozen settings |
 | `pipeline/call.rs` | The supervised model-call boundary |
 | `model_calls.rs` | The app-wide limit on review calls and Automation turns |
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
 | `local_models/`, `connections/local_apps.rs` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
-| `agent_runtime/api/` | API request and response formats, streaming, HTTP clients, and tool-result encoding |
+| `agent_runtime/api/` | API request and response formats, streaming, and tool-result encoding |
+| `http_client.rs`, `http_client/api.rs` | Where every HTTP client starts, and the ones that carry keys to a model API |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |
 | `gui/connections.json` | Connection names and saved IDs shared by Rust and TypeScript |
@@ -179,6 +182,7 @@ Each module's header comment has the details.
 | `pangram.rs`, `pangram/` | Pangram Check: the researcher's encrypted API key, the text a check sends and its price, one receipt for each approved check, and Pangram's labels placed on the document. The module header has the rules on approval and on who may see a result |
 | `scholarly.rs`, `scholarly/` | OpenAlex and arXiv request addresses and parsers for Dashboard, Automations, and paper search, plus the shared arXiv request pacing; callers fetch through their own clients |
 | `pipeline/codex_server/` | Review connection to the Codex app server |
+| `latex_text.rs` | LaTeX as text: comments, file names, figures, and tables |
 | `pipeline/extract/`, `document_bundle.rs` | Extraction and the `DocumentBundle` format |
 | `pipeline/extract/exhibits.rs` | Figures and tables: captions, panels, and the page region that shows each whole |
 | `runs/exhibits.rs` | The list of figures and tables in **Sources**, worked out from the saved document on each read |
@@ -221,6 +225,7 @@ Each module's header comment has the details.
 | `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
+| `sha256.rs` | SHA-256 hashing of bytes, readers, and copies. Saved hashes must keep matching, so callers keep what they feed it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
 | `workbench/release/` | Backups, project packages, retention, recipes |
 | `workbench/desk/`, `workbench/data/`, `workbench/followups.rs` | Saved research records, data files, and follow-ups and branches of a conversation. `data/dictionary.rs` reads what a Stata or Parquet file in the project declares, without its rows; the assistant's `project_read` and **Ask about this** return that dictionary in place of the file, and only the viewer pages rows |

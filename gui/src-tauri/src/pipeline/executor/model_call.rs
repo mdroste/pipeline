@@ -159,7 +159,7 @@ pub(super) async fn run_model_call(
         Err(failure) => {
             // The call records a kept output would carry, so failed attempts
             // are priced like successful ones.
-            let calls = record(failure.spent.clone(), false).calls;
+            let calls = record((*failure.spent).clone(), false).calls;
             let settled = if defer_at_tool_limit {
                 validation::handle_exhaustion(
                     app,

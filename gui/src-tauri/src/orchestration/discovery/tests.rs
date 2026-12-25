@@ -241,10 +241,7 @@ fn aggregate_admission_is_atomic_and_long_prompts_use_bounded_bindings() {
         child.inputs["discoveryPrompt"].as_str().unwrap().len(),
         90000
     );
-    assert_eq!(
-        storage::owner(&s, &child.id).unwrap(),
-        Some(p.run.id.clone())
-    );
+    assert_eq!(s.discovery_of(&child.id).unwrap(), Some(p.run.id.clone()));
     assert!(s.list("active", None, 0).unwrap().is_empty());
     assert!(storage::admit(&s, &mut p, chain, store::Scope::default()).is_err());
     p.run.active_child = None;
@@ -569,7 +566,7 @@ async fn recovered_failure_is_durable_before_discovery_classifies_it() {
         },
     );
     c.save(&mut child, "fixture", "fixture").await.unwrap();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &c.store
             .root
             .join("actions")

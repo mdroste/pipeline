@@ -247,7 +247,7 @@ pub(super) fn enforce_merge_output_schemas(
         let budget_stop = output
             .coverage_note
             .take()
-            .filter(|note| note.starts_with(super::budget::BUDGET_STOP_PREFIX));
+            .filter(|note| note.starts_with(crate::pipeline::budget::BUDGET_STOP_PREFIX));
         if one_answer {
             output.raw_text = first_unit.raw_text.clone();
             output.structured_json = first_unit.structured_json;

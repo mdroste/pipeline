@@ -210,7 +210,6 @@ fn read_cache(provider: &str, transport: &str, settings: &Settings) -> Option<Ca
 }
 
 fn catalog_credential_fingerprint(provider: &str, transport: &str, settings: &Settings) -> String {
-    use sha2::{Digest as _, Sha256};
     let credential = if transport == "api" {
         match provider {
             "claude" => settings.anthropic_api_key.as_str(),
@@ -222,14 +221,14 @@ fn catalog_credential_fingerprint(provider: &str, transport: &str, settings: &Se
     } else {
         "installed-cli-account"
     };
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     digest.update(b"pipeline model catalog credential v1\0");
     digest.update(provider.as_bytes());
     digest.update(b"\0");
     digest.update(transport.as_bytes());
     digest.update(b"\0");
     digest.update(credential.as_bytes());
-    format!("{:x}", digest.finalize())
+    digest.hex()
 }
 
 fn cache_matches_context(
@@ -271,8 +270,7 @@ fn bundled_policy() -> Policy {
 }
 
 fn bundled_policy_fingerprint() -> String {
-    use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(BUNDLED_POLICY.as_bytes()))
+    crate::sha256::hex(BUNDLED_POLICY.as_bytes())
 }
 
 async fn response_bytes_limited(
@@ -567,7 +565,7 @@ async fn api_catalog_within(
 }
 
 async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<ModelCatalog, String> {
-    let client = crate::agent_runtime::api::http::client(false, Some(API_DISCOVERY_LIMIT))?;
+    let client = crate::http_client::api::client(false, Some(API_DISCOVERY_LIMIT))?;
     let mut catalog = base_catalog(provider, "api", "provider_api");
     match provider {
         "claude" => {
@@ -657,7 +655,7 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             // also passes validation for.
             let url = format!("{}/models", local_models_base(&settings.local_base_url));
             let mut request =
-                crate::agent_runtime::api::http::custom_endpoint_client(&settings.local_base_url)
+                crate::http_client::api::custom_endpoint_client(&settings.local_base_url)
                     .get(url)
                     .timeout(Duration::from_secs(15));
             if !settings.local_api_key.trim().is_empty() {

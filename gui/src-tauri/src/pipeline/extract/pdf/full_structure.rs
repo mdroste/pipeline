@@ -8,6 +8,7 @@ use super::page_quality::{
     SUSPECT_BASELINE_MIN_CHARS,
 };
 use crate::models::ExtractionResult;
+use crate::output::{BLANK_PAGES_NOTE, WITHHELD_IMAGE_TEXT_NOTE};
 use std::path::Path;
 
 /// Mirrors `FIGURE_ONLY_MIN_PAGE_SHARE` in the parser sidecar, which applies
@@ -24,20 +25,6 @@ const PARTIAL_PAGE_MIN_COVERAGE_PERCENT: usize = 80;
 /// recognition that looks made up out of its block's text and into this key of
 /// the block's raw record.
 const UNVERIFIED_IMAGE_TEXT_KEY: &str = "unverified_image_text";
-const BLANK_PAGES_NOTE: &str = "Blank pages with nothing to read: ";
-const WITHHELD_IMAGE_TEXT_NOTE: &str = "Image text withheld as unverified";
-
-/// Withheld image text leaves a figure as complete as any `chart` region, which
-/// is never recognized, so this note is reported without degrading the run.
-fn is_withheld_image_text_note(note: &str) -> bool {
-    note.starts_with(WITHHELD_IMAGE_TEXT_NOTE)
-}
-
-/// A blank page has nothing to lose, so its note limits no coverage.
-pub(crate) fn is_informational_extraction_note(note: &str) -> bool {
-    is_withheld_image_text_note(note) || note.starts_with(BLANK_PAGES_NOTE)
-}
-
 fn withheld_image_text_note(structure: &PaddleStructure) -> Option<String> {
     let pages = structure
         .pages

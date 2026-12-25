@@ -200,7 +200,7 @@ pub(super) fn handle_exhaustion(
         let text = crate::pipeline::structured::canonicalize(schema, &product.to_string())?;
         return Ok(StepCallResult {
             text,
-            ..failure.spent
+            ..*failure.spent
         });
     }
     let Some(expected) = expected else {
@@ -240,7 +240,7 @@ pub(super) fn handle_exhaustion(
     );
     Ok(StepCallResult {
         text,
-        ..failure.spent
+        ..*failure.spent
     })
 }
 

@@ -104,9 +104,9 @@ fn walk(
 /// Copies one file into staging, or removes the partial copy and returns None
 /// when it can't be read or has grown past `limit` since the walk measured it.
 pub(super) fn copy_within(source: &Path, target: &Path, limit: u64) -> Option<(u64, String)> {
-    let copied = (|| -> WorkbenchResult<(u64, String)> {
+    let copied = (|| -> WorkbenchResult<(String, u64)> {
         fs::create_dir_all(target.parent().unwrap()).map_err(io)?;
-        super::copy_and_hash(
+        crate::sha256::copy(
             &mut crate::safety::open_regular_file(source)
                 .map_err(WorkbenchError::invalid)?
                 .take(limit.saturating_add(1)),
@@ -115,7 +115,7 @@ pub(super) fn copy_within(source: &Path, target: &Path, limit: u64) -> Option<(u
         .map_err(io)
     })();
     match copied {
-        Ok((count, hash)) if count <= limit => Some((count, hash)),
+        Ok((hash, count)) if count <= limit => Some((count, hash)),
         _ => {
             let _ = fs::remove_file(target);
             None

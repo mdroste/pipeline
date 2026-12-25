@@ -1,30 +1,6 @@
-//! Synthetic provider responses for deterministic tests and explicitly enabled disposable Tauri development runs.
+//! Synthetic provider responses for deterministic tests.
 use super::model::*;
-#[cfg(all(feature = "e2e", debug_assertions))]
-use super::{storage, store};
 use serde_json::{json, Value};
-
-#[cfg(all(feature = "e2e", debug_assertions))]
-pub(crate) fn scripted(s: &store::Store, child: &store::TaskRun) -> store::Result<Option<Value>> {
-    if std::env::var("PIPELINE_E2E_DISCOVERY").as_deref() != Ok("synthetic-history-fixture") {
-        return Ok(None);
-    }
-    if std::env::var_os("PIPELINE_WORKBENCH_DEV_ROOT").is_none()
-        || std::env::var_os("PIPELINE_E2E_TASK_ROOT").is_none()
-    {
-        return Err("Discovery qualification requires disposable stores".into());
-    }
-    let Some(id) = storage::owner(s, &child.id)? else {
-        return Ok(None);
-    };
-    let p = storage::load(s, &id)?;
-    let result = response(&p).to_string();
-    let mut output = json!({"state":"completed","text":result,"finalText":result,"qualification":"synthetic-native-development"});
-    if p.run.phase == Phase::Brainstorm {
-        output["completedIdeaAgents"] = json!(p.run.definition.idea_agents);
-    }
-    Ok(Some(output))
-}
 
 pub(super) fn assessment(id: u32) -> Value {
     json!({"candidateId":id,"eligible":true,"contribution":4,"feasibility":4,"informationValue":3,"cluster":format!("cluster-{id}"),"duplicateOf":null,"strongestObjection":"The relation between sources remains uncertain","resolution":"Compare the preserved variants and provenance","uncertainty":"Incomplete archive coverage"})

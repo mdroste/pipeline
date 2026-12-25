@@ -8,7 +8,7 @@ use super::cli_process::{
     verbose_log, wait_for_child,
 };
 use crate::agent_runtime::process::build_provider_command;
-use crate::pipeline::providers::LlmOverrides;
+use crate::pipeline::request::LlmOverrides;
 
 mod args;
 mod events;
@@ -336,7 +336,7 @@ async fn call_codex_inner(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
+    crate::pipeline::budget::dispatch::reserve(None, true)?;
     let (mut child, registration, start_time) = spawn_tracked(&mut cmd, app, label)
         .map_err(|e| format!("Failed to spawn codex: {e}. Is Codex CLI installed?"))?;
     let mut prompt_stdin = child
@@ -380,9 +380,11 @@ async fn call_codex_inner(
         let mut stdout_bytes = 0usize;
         if let Some(stdout) = stdout {
             let mut reader = BufReader::new(stdout);
-            while let Ok(Some(record)) =
-                super::logging::next_bounded_line(&mut reader, super::logging::MAX_CLI_LINE_BYTES)
-                    .await
+            while let Ok(Some(record)) = crate::agent_runtime::io::next_bounded_line(
+                &mut reader,
+                super::logging::MAX_CLI_LINE_BYTES,
+            )
+            .await
             {
                 if record.truncated {
                     if !overflowed {

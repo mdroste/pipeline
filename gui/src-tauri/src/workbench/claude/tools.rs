@@ -45,8 +45,7 @@ pub(super) async fn message(
                 ));
             }
             // MCP request IDs are untrusted and not suitable database IDs.
-            use sha2::{Digest, Sha256};
-            let call_id = format!("claude-{:x}", Sha256::digest(format!("{}:{id}", turn.id)));
+            let call_id = format!("claude-{}", crate::sha256::hex(format!("{}:{id}", turn.id)));
             let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":call_id,"tool":name,"arguments":input});
             let response = tool_calls::answer(params, None, events)
                 .await

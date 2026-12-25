@@ -206,7 +206,7 @@ async fn retry_adopts_a_journaled_child_without_reserving_another_action() {
         .write(&mut child, "recovery", "Interrupted")
         .unwrap();
     let result = json!({"state":"completed","finalText":qualification::response(&p).to_string()});
-    crate::orchestration::adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &c.store.root.join("actions").join(&op).join("result.json"),
         &result,
     )
@@ -237,7 +237,7 @@ async fn a_recovered_reply_too_long_still_gets_its_repair_turn() {
     receipt.state = "unknown".into();
     let operation = receipt.operation.clone();
     c.store.save(&mut child, "fixture", "Lost").unwrap();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &c.store
             .root
             .join("actions")

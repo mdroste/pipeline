@@ -528,7 +528,7 @@ async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner
     child.progress.receipts.insert(
         address.clone(),
         Receipt {
-            action_kind: Some(adapters::contract::Kind::Workspace),
+            action_kind: Some(crate::orchestration::definition::Kind::Workspace),
             sequence: 1,
             address: address.clone(),
             step_id: address.clone(),
@@ -593,7 +593,7 @@ async fn pausing_during_an_action_holds_its_next_attempt_until_resume() {
         child.progress.receipts.insert(
             address.clone(),
             Receipt {
-                action_kind: Some(adapters::contract::Kind::Workspace),
+                action_kind: Some(crate::orchestration::definition::Kind::Workspace),
                 sequence: 1,
                 address: address.clone(),
                 step_id: address.clone(),

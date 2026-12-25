@@ -258,7 +258,7 @@ fn review_quality_prompt_migration_updates_exact_prior_defaults_only() {
             "",
         );
     assert_eq!(
-        prompt_digest(&profile.parallel_context_template),
+        crate::sha256::hex(&profile.parallel_context_template),
         "b5343b777ec44f21af434dbea2daff76e6ef352ac58cf2a928b16e204b04b709"
     );
 
@@ -272,7 +272,7 @@ fn review_quality_prompt_migration_updates_exact_prior_defaults_only() {
             "For each formal result (theorem, proposition, lemma, corollary):",
         );
     assert_eq!(
-        prompt_digest(&technical.prompt),
+        crate::sha256::hex(&technical.prompt),
         "e7574cc654ce76e21ea254d517e7cdd1e9991fd691249226b6c6a5745664e03e"
     );
 

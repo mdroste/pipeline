@@ -1,4 +1,5 @@
 //! History listing, latest-report lookup and user metadata.
+use super::known::{Known, Listed, Replies, Rows, Stamp};
 use super::recovery::{
     manifest_is_foreign_but_valid, recover_broken_manifest, run_has_resume_files,
 };
@@ -8,6 +9,9 @@ use super::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+static KNOWN: LazyLock<Known> = LazyLock::new(Known::default);
 
 /// List every run on disk as a summary row, newest first. Unreadable or
 /// malformed manifests are skipped rather than failing the whole listing.
@@ -22,8 +26,8 @@ pub fn list_runs() -> Result<Vec<RunSummary>, String> {
 /// process holds the lock, History lists without recovering.
 pub(super) fn list_with_recovery() -> Result<Vec<RunSummary>, String> {
     let root = runs_dir()?;
-    let maintenance = crate::commands::try_enter_maintenance();
-    list_runs_impl(&root, listing_walk(), maintenance.is_some())
+    let maintenance = super::run_lock::try_enter_maintenance();
+    list_runs_impl(&root, listing_walk(), maintenance.is_some(), &KNOWN)
 }
 
 #[cfg(test)]
@@ -33,7 +37,7 @@ pub(super) fn list_with_recovery_at(
 ) -> Result<Vec<RunSummary>, String> {
     let lock = super::open_run_lock(lock_path).ok();
     let recover = lock.as_ref().is_some_and(|lock| lock.try_lock().is_ok());
-    let result = list_runs_impl(root, listing_walk(), recover);
+    let result = list_runs_impl(root, listing_walk(), recover, &KNOWN);
     if recover {
         let _ = std::fs::File::unlock(lock.as_ref().expect("recovery lock"));
     }
@@ -51,18 +55,21 @@ pub(super) fn list_runs_in(
     dir: &Path,
     walk: crate::safety::WalkBudget,
 ) -> Result<Vec<RunSummary>, String> {
-    list_runs_impl(dir, walk, false)
+    list_runs_impl(dir, walk, false, &KNOWN)
 }
 
 fn list_runs_impl(
     dir: &Path,
     mut walk: crate::safety::WalkBudget,
     recover: bool,
+    known: &Known,
 ) -> Result<Vec<RunSummary>, String> {
     let mut summaries = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
         return Ok(summaries);
     };
+    let before = known.rows(dir);
+    let mut rows = Rows::new();
     for entry in entries.flatten() {
         walk.entry()?;
         if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
@@ -78,6 +85,15 @@ fn list_runs_impl(
             continue;
         }
         let manifest_path = entry.path().join("manifest.json");
+        // Taken before the read, so a write in between makes the row look old.
+        let stamp = Stamp::of_file(&manifest_path);
+        if let (Some(listed), Some(stamp)) = (before.get(&entry.file_name()), &stamp) {
+            if let Some(summary) = listed.row(&entry.path(), stamp, recover) {
+                summaries.push(summary);
+                rows.insert(entry.file_name(), listed.clone());
+                continue;
+            }
+        }
         let manifest_too_large = fs::symlink_metadata(&manifest_path)
             .map(|metadata| metadata.len() > MAX_MANIFEST_BYTES as u64)
             .unwrap_or(false);
@@ -121,9 +137,13 @@ fn list_runs_impl(
                 })
         };
         if let Some(mut manifest) = manifest {
-            if recover
-                && super::recovery::recover_resumable_run_dir(&entry.path(), &mut manifest).is_err()
-            {
+            let replies = recover.then(|| Replies::of_run(&entry.path())).flatten();
+            let recovered = if recover {
+                super::recovery::recover_resumable_run_dir(&entry.path(), &mut manifest)
+            } else {
+                Ok(false)
+            };
+            if recovered.is_err() {
                 // Recovery can mutate its input before publication fails. Only
                 // the durable manifest belongs in History; retry this one read.
                 let Some(content) = read_manifest_content_for_listing(&manifest_path) else {
@@ -136,9 +156,16 @@ fn list_runs_impl(
             }
             let mut summary = manifest.to_summary();
             summary.resumable = run_has_resume_files(&entry.path(), &manifest);
+            // Recovery that failed is tried again next time. One that rewrote
+            // the manifest leaves it with another stamp, so it is read again.
+            if let (Some(stamp), Ok(_)) = (stamp, recovered) {
+                let listed = Listed::new(stamp, replies, &summary, &manifest);
+                rows.insert(entry.file_name(), Arc::new(listed));
+            }
             summaries.push(summary);
         }
     }
+    known.keep(dir, rows);
     sort_newest_first(&mut summaries, |summary| &summary.created);
     Ok(summaries)
 }
@@ -371,6 +398,10 @@ pub fn update_run_meta(run_id: &str, title: &str, tags: &[String]) -> Result<(),
     let dir = runs_dir()?.join(run_id);
     write_manifest(&dir, &manifest)
 }
+
+#[cfg(test)]
+#[path = "tests/known.rs"]
+mod known_tests;
 
 #[cfg(test)]
 mod lineage_tests {

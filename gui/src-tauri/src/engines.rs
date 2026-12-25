@@ -12,7 +12,6 @@
 //! `engines:download`, and `engines:log` events.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Read as _;
 use std::io::Write as _;

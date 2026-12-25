@@ -35,3 +35,26 @@ pub use report::{PipelineReport, ReportQuality, StepFailure};
 
 #[cfg(test)]
 mod tests;
+
+/// Whether an exhibit is a figure or a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ExhibitKind {
+    Figure,
+    Table,
+}
+
+impl ExhibitKind {
+    pub fn noun(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Figure => "figure",
+            Self::Table => "table",
+        }
+    }
+}

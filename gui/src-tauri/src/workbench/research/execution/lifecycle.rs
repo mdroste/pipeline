@@ -24,7 +24,7 @@ use super::{
     validate_execution_outputs, ExecutionOutput, ResearchExecution,
 };
 use crate::workbench::research::{
-    append_change, hash_bytes, new_id, now, open_connection, provider_identifier, validate_id,
+    append_change, new_id, now, open_connection, provider_identifier, validate_id,
 };
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
@@ -234,7 +234,7 @@ pub(crate) fn prepare_owned_execution(
         staged_folder = Some(folder);
         profile = captured;
         authorization = Some(grant);
-        let dependency = hash_bytes(
+        let dependency = crate::sha256::hex(
             &serde_json::to_vec(&manifest)
                 .map_err(|e| WorkbenchError::storage("Plan manifest", e))?,
         );
@@ -247,7 +247,7 @@ pub(crate) fn prepare_owned_execution(
             .as_ref()
             .map(|preview| preview.inputs.clone())
             .ok_or_else(|| WorkbenchError::invalid("Missing execution authorization"))?;
-        let dependency = hash_bytes(
+        let dependency = crate::sha256::hex(
             &serde_json::to_vec(&json!({"profile": profile, "manifest": inputs})).map_err(|e| {
                 WorkbenchError::storage("Failed to encode execution dependency manifest", e)
             })?,

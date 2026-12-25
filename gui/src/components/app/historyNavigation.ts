@@ -5,7 +5,7 @@
 // dialog stay there: they neither navigate nor reach the menu.
 
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { isMac } from "../../lib/platform";
 import { router } from "../../lib/router";
 
@@ -76,8 +76,8 @@ export function useHistoryShortcuts() {
     window.addEventListener("mouseup", onMouse);
     const menu = isMac
       ? [
-          listen("menu:history-back", fromMenu("back")),
-          listen("menu:history-forward", fromMenu("forward")),
+          listenNative("menu:history-back", fromMenu("back")),
+          listenNative("menu:history-forward", fromMenu("forward")),
         ].map((registration) => registration.catch(() => undefined))
       : [];
     return () => {

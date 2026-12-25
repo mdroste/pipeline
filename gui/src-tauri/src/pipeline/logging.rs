@@ -13,6 +13,7 @@
 //! (extraction, orchestration) emit with `session: null` and land in the
 //! frontend's shared "General" bucket / master view.
 
+use crate::review_run::ReviewRun as _;
 use std::future::Future;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,8 +22,6 @@ mod response;
 pub use response::{emit_finished, emit_response, ResponsePreview};
 
 pub const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
-
-pub use crate::agent_runtime::io::next_bounded_line;
 
 /// The active log session: a process-unique id plus the call's display label
 /// (e.g. "Orientation map", "Step: Technical (Claude)").
@@ -93,22 +92,9 @@ tokio::task_local! {
     // (or be the only record of it when the CLI chose the model itself).
     static REPORTED_MODEL: Arc<Mutex<Option<String>>>;
     static RESOLVED_MODEL: Arc<Mutex<Option<String>>>;
-    // The pipeline pass (step key, e.g. "technical/claude") currently running on
-    // this task. `register_child_pid` reads it so a specific pass's subprocess
-    // can be cancelled by name. Set by the executor around each `call_llm`.
-    static PASS_KEY: String;
 }
 
-/// Run `fut` tagged with a pass key so child processes it spawns can be
-/// attributed to (and cancelled by) that pass.
-pub async fn with_pass<F: Future>(key: String, fut: F) -> F::Output {
-    PASS_KEY.scope(key, fut).await
-}
-
-/// The pass key active on the current task, if any.
-pub fn current_pass() -> Option<String> {
-    PASS_KEY.try_with(|k| k.clone()).ok()
-}
+pub use crate::run_scope::{current_pass, with_pass};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 
@@ -238,7 +224,7 @@ fn record_usage(usage: CallUsage) {
 /// Record one provider invocation before dispatch. Keeping this separate from
 /// token reporting counts failed calls and CLI calls that expose no usage.
 pub fn record_provider_attempt() -> Result<(), String> {
-    super::review_budget::before_attempt()?;
+    super::budget::review::before_attempt()?;
     record_usage(CallUsage {
         provider_attempts: 1,
         ..Default::default()
@@ -486,10 +472,16 @@ mod tests {
                     writer.write_all(b"\nnext\n").await.unwrap();
                 });
                 let mut reader = tokio::io::BufReader::new(reader);
-                let first = next_bounded_line(&mut reader, 16).await.unwrap().unwrap();
+                let first = crate::agent_runtime::io::next_bounded_line(&mut reader, 16)
+                    .await
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(first.text.len(), 16);
                 assert!(first.truncated);
-                let second = next_bounded_line(&mut reader, 16).await.unwrap().unwrap();
+                let second = crate::agent_runtime::io::next_bounded_line(&mut reader, 16)
+                    .await
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(second.text, "next");
                 assert!(!second.truncated);
                 writer_task.await.unwrap();

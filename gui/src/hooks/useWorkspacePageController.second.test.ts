@@ -1,4 +1,5 @@
 import useSecondModel from "./workspace/useSecondModel";
+import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
@@ -136,7 +137,7 @@ it("sends a spoken question to the primary model and restores it on refusal", as
     message: "Choose a connection.",
   });
   await act(async () => {
-    await result.current.conversation.send(question);
+    await result.current.sends.send(question);
   });
   expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith({
     sessionId: "A",
@@ -146,16 +147,16 @@ it("sends a spoken question to the primary model and restores it on refusal", as
     effort: null,
     expectedPrimary: { runtime: "codex", revision: 1 },
   });
-  expect(result.current.persistence.draft).toBe(question.spokenText);
+  expect(openDraft(result.current)).toBe(question.spokenText);
   await act(async () => {
     expect(
-      await result.current.conversation.send({
+      await result.current.sends.send({
         ...question,
         spokenText: "A late transcription",
       }),
     ).toBe(false);
   });
-  expect(result.current.persistence.draft).toBe(question.spokenText);
+  expect(openDraft(result.current)).toBe(question.spokenText);
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   unmount();
 });
@@ -164,7 +165,7 @@ it("asks for a second opinion without sending or clearing what is being typed", 
   const { result, saved, unmount } = await fixture();
   act(() => result.current.persistence.editDraft("half a thought"));
   await act(async () => {
-    await result.current.conversation.send({
+    await result.current.sends.send({
       text: OPINION_REQUEST,
       second: { kind: "opinion", subjectItemId: "answer-1" },
     });
@@ -184,12 +185,12 @@ it("asks for a second opinion without sending or clearing what is being typed", 
   });
   // No message from the researcher appears, and the draft stays theirs.
   expect(result.current.conversation.pendingUser).toBeNull();
-  expect(result.current.persistence.draft).toBe("half a thought");
+  expect(openDraft(result.current)).toBe("half a thought");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBe(
     "half a thought",
   );
   expect(saved().session.draft).not.toBe(OPINION_REQUEST);
-  expect(result.current.conversation.liveSecond).toBe("opinion");
+  expect(result.current.sends.liveSecond).toBe("opinion");
   unmount();
 });
 
@@ -201,15 +202,15 @@ it("leaves the draft alone when a second opinion cannot be sent", async () => {
     message: "Choose a second model for this conversation first.",
   });
   await act(async () => {
-    await result.current.conversation.send({
+    await result.current.sends.send({
       text: OPINION_REQUEST,
       second: { kind: "opinion" },
     });
   });
-  expect(result.current.persistence.draft).toBe("half a thought");
-  expect(result.current.feedback.error).toContain("Request not sent");
-  expect(result.current.feedback.error).toContain("Choose a second model");
-  expect(result.current.conversation.liveSecond).toBeNull();
+  expect(openDraft(result.current)).toBe("half a thought");
+  expect(result.current.conversation.error).toContain("Request not sent");
+  expect(result.current.conversation.error).toContain("Choose a second model");
+  expect(result.current.sends.liveSecond).toBeNull();
   unmount();
 });
 
@@ -217,7 +218,7 @@ it("addresses a typed message to the second model as an ordinary send", async ()
   const { result, unmount } = await fixture();
   act(() => result.current.persistence.editDraft("Do you agree?"));
   await act(async () => {
-    await result.current.conversation.send({ second: { kind: "reply" } });
+    await result.current.sends.send({ second: { kind: "reply" } });
   });
   expect(mocks.sendTurn).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
@@ -227,7 +228,7 @@ it("addresses a typed message to the second model as an ordinary send", async ()
     }),
   );
   expect(result.current.conversation.pendingUser).toBe("Do you agree?");
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   unmount();
 });
 
@@ -235,7 +236,7 @@ it("has the second model answer a message for both once the first has", async ()
   const { result, finish, unmount } = await fixture();
   act(() => result.current.persistence.editDraft("Is the estimate robust?"));
   await act(async () => {
-    await result.current.conversation.sendBoth();
+    await result.current.sends.sendBoth();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   const first = mocks.sendTurn.mock.calls[0][0];
@@ -256,7 +257,7 @@ it("has the second model answer a message for both once the first has", async ()
   );
   // The question is on screen once, from the first send.
   await waitFor(() =>
-    expect(result.current.conversation.liveSecond).toBe("independent"),
+    expect(result.current.sends.liveSecond).toBe("independent"),
   );
   expect(result.current.conversation.pendingUser).toBeNull();
   // The second answer does not start a third.
@@ -272,7 +273,7 @@ it("does not ask the second model when the first answer was stopped", async () =
   const { result, finish, unmount } = await fixture();
   act(() => result.current.persistence.editDraft("Is the estimate robust?"));
   await act(async () => {
-    await result.current.conversation.sendBoth();
+    await result.current.sends.sendBoth();
   });
   await finish(
     "turn-1",
@@ -336,12 +337,12 @@ function mountComposer() {
     const page = useWorkspacePageController({});
     const model = useSecondModel({
       destination: page.persistence.destination,
-      sessionId: page.navigation.sessionId,
+      sessionId: page.selection.sessionId,
       snapshot: page.conversation.snapshot,
       runtime: page.conversation.runtime,
-      live: page.conversation.liveSecond,
-      send: page.conversation.send,
-      sendBoth: page.conversation.sendBoth,
+      live: page.sends.liveSecond,
+      send: page.sends.send,
+      sendBoth: page.sends.sendBoth,
       saveSecondModel: page.persistence.saveSecondModel,
     });
     return { page, model };
@@ -357,7 +358,9 @@ it("a refused destination cannot route a later opinion to the previously saved c
     result.current.model.change({ runtime: "local", model: "", effort: "" });
   });
   await waitFor(() =>
-    expect(result.current.page.feedback.error).toContain("could not be saved"),
+    expect(result.current.page.conversation.error).toContain(
+      "could not be saved",
+    ),
   );
   expect(result.current.model.second).toBeNull();
   await act(async () => {
@@ -388,9 +391,9 @@ it("an unsent addressed draft keeps its recipient on retry", async () => {
     result.current.model.sendMessage();
   });
   await waitFor(() =>
-    expect(result.current.page.feedback.error).toContain("not sent"),
+    expect(result.current.page.conversation.error).toContain("not sent"),
   );
-  expect(result.current.page.persistence.draft).toBe("Please check my data.");
+  expect(openDraft(result.current.page)).toBe("Please check my data.");
   await act(async () => {
     result.current.model.sendMessage();
   });
@@ -432,7 +435,7 @@ it("keeps Both on a busy refusal and honors a new address before retry", async (
     result.current.model.sendMessage();
   });
   await waitFor(() =>
-    expect(result.current.page.persistence.draft).toBe("Two answers please."),
+    expect(openDraft(result.current.page)).toBe("Two answers please."),
   );
   expect(result.current.model.view!.recipient).toBe("both");
   act(() => result.current.model.view!.setRecipient("second"));
@@ -462,9 +465,9 @@ it.each(["second", "both"] as const)(
       result.current.model.sendMessage();
     });
     await waitFor(() =>
-      expect(result.current.page.feedback.error).toContain("not sent"),
+      expect(result.current.page.conversation.error).toContain("not sent"),
     );
-    expect(result.current.page.persistence.draft).toBe("Please check my data.");
+    expect(openDraft(result.current.page)).toBe("Please check my data.");
     await act(async () => {
       await result.current.page.persistence.saveCurrentDraft();
     });
@@ -475,9 +478,7 @@ it.each(["second", "both"] as const)(
     const hook = mountComposer();
     result = hook.result;
     await waitFor(() =>
-      expect(result.current.page.persistence.draft).toBe(
-        "Please check my data.",
-      ),
+      expect(openDraft(result.current.page)).toBe("Please check my data."),
     );
     expect(result.current.model.view!.recipient).toBe(to);
     await act(async () => {
@@ -514,7 +515,7 @@ it("requires a new choice if a second model changed while an addressed draft was
   original.saved().session.overrides.secondModel = { runtime: "local" };
   const reopened = mountComposer();
   await waitFor(() =>
-    expect(reopened.result.current.page.persistence.draft).toBe("New version"),
+    expect(openDraft(reopened.result.current.page)).toBe("New version"),
   );
   expect(reopened.result.current.model.view!.name).toBeNull();
   await act(async () => {

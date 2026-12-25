@@ -4,12 +4,25 @@ use crate::agent_runtime::codex::AccountState;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
 
 pub(super) const PROFILE: &str = "pipeline-workflow-host-tools";
 static EPOCH: AtomicU64 = AtomicU64::new(1);
-static CONNECTION: OnceLock<Mutex<Option<Arc<Connection>>>> = OnceLock::new();
+static CONNECTION: LazyLock<Mutex<Slot>> = LazyLock::new(Default::default);
+/// How long the connection may go unused before its process stops, and how
+/// often that is checked: the same as for a conversation's.
+const IDLE: Duration = Duration::from_secs(5 * 60);
+const IDLE_CHECK: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Slot {
+    connection: Option<Arc<Connection>>,
+    /// The connection that was last stopped for going unused. A status read
+    /// from it still holds until another one starts.
+    rested: Option<u64>,
+}
 
 pub(super) struct Connection {
     pub native: NativeSession,
@@ -21,6 +34,8 @@ pub(super) struct Connection {
     /// Settled receipts' native threads still to delete after startup.
     pub(super) stale_threads: Mutex<Vec<super::journal::StaleThread>>,
     pub account: Option<Arc<chatgpt::ChatgptAccount>>,
+    /// When the connection was last handed out or seen in use.
+    used: std::sync::Mutex<Instant>,
     _lock: std::fs::File,
 }
 
@@ -81,8 +96,22 @@ impl Connection {
             recovery: Mutex::new(Vec::new()),
             stale_threads: Mutex::new(Vec::new()),
             account: None,
-            _lock: std::fs::File::create(root.join("runtime.lock")).unwrap(),
+            used: std::sync::Mutex::new(Instant::now()),
+            _lock: {
+                let lock = std::fs::File::create(root.join("runtime.lock")).unwrap();
+                lock.try_lock().unwrap();
+                lock
+            },
         })
+    }
+
+    fn touch(&self) {
+        *self.used.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+
+    fn unused_for(&self) -> Duration {
+        let used = *self.used.lock().unwrap_or_else(|e| e.into_inner());
+        used.elapsed()
     }
 
     pub async fn launch(root: PathBuf) -> Result<Arc<Self>, String> {
@@ -135,19 +164,23 @@ impl Connection {
             recovery: Mutex::new(startup.unresolved),
             stale_threads: Mutex::new(startup.stale_threads),
             account: None,
+            used: std::sync::Mutex::new(Instant::now()),
             _lock: lock,
         }))
     }
 }
 
 pub(super) async fn connect() -> Result<Arc<Connection>, String> {
-    connect_reporting().await.map(|(connection, _)| connection)
+    connect_reporting()
+        .await
+        .map(|connected| connected.connection)
 }
 
 /// The live connection, if one is running. Never starts one.
 async fn live_connection() -> Option<Arc<Connection>> {
-    let slot = CONNECTION.get()?.lock().await;
-    slot.as_ref()
+    let slot = CONNECTION.lock().await;
+    slot.connection
+        .as_ref()
         .filter(|connection| !connection.native.client.is_closed())
         .cloned()
 }
@@ -158,19 +191,75 @@ fn workflows_root() -> Result<PathBuf, String> {
         .join(".pipeline/providers/workflows"))
 }
 
-/// [`connect`], also saying whether this call started the connection.
-async fn connect_reporting() -> Result<(Arc<Connection>, bool), String> {
-    let mut slot = CONNECTION.get_or_init(|| Mutex::new(None)).lock().await;
-    if let Some(connection) = slot.as_ref() {
+/// Watches `epoch`'s connection until it has gone unused and is stopped, or
+/// until something else ends it.
+async fn stop_when_unused(epoch: u64) {
+    loop {
+        tokio::time::sleep(IDLE_CHECK).await;
+        if !check_unused(&CONNECTION, epoch, IDLE).await {
+            return;
+        }
+    }
+}
+
+/// Stops `epoch`'s connection if it has gone unused for `idle`, and says
+/// whether to keep watching it.
+///
+/// A call holds the connection from before it waits for its turn until its
+/// thread is cleaned up, and so do a thread kept for a correction and a
+/// recovery action. All of them take it under this lock, so one that nobody
+/// else holds has no work and can't gain any while it stops. The next call
+/// waits here and starts a new one.
+async fn check_unused(slot: &Mutex<Slot>, epoch: u64, idle: Duration) -> bool {
+    let mut slot = slot.lock().await;
+    let Some(connection) = slot.connection.as_ref().filter(|connection| {
+        let client = &connection.native.client;
+        client.epoch() == epoch && !client.is_closed()
+    }) else {
+        return false;
+    };
+    if Arc::strong_count(connection) > 1 {
+        connection.touch();
+        return true;
+    }
+    if connection.unused_for() < idle {
+        return true;
+    }
+    slot.rested = Some(epoch);
+    // Dropped before the slot is free, which releases `runtime.lock`.
+    let connection = slot.connection.take();
+    if let Some(connection) = &connection {
+        connection.native.shutdown().await;
+    }
+    false
+}
+
+/// A connection, and how it relates to what was shown before.
+struct Connected {
+    connection: Arc<Connection>,
+    /// Whether this call started it.
+    started: bool,
+    /// The unused connection it replaced, if one was stopped before it.
+    rested: Option<u64>,
+}
+
+async fn connect_reporting() -> Result<Connected, String> {
+    let mut slot = CONNECTION.lock().await;
+    if let Some(connection) = slot.connection.as_ref() {
         if !connection.native.client.is_closed() {
-            return Ok((connection.clone(), false));
+            connection.touch();
+            return Ok(Connected {
+                connection: connection.clone(),
+                started: false,
+                rested: None,
+            });
         }
         if Arc::strong_count(connection) > 1 {
             return Err("[codex-outcome-unknown] The previous ChatGPT connection for reviews is still finishing. Try again after its calls stop.".into());
         }
         connection.native.shutdown().await;
     }
-    slot.take();
+    slot.connection.take();
     let root = workflows_root()?;
     let account = chatgpt::connect().await?;
     let mut connection = Connection::launch(root).await?;
@@ -178,20 +267,35 @@ async fn connect_reporting() -> Result<(Arc<Connection>, bool), String> {
     Arc::get_mut(&mut connection)
         .ok_or("New Review connection has unexpected owners")?
         .account = Some(account);
-    *slot = Some(connection.clone());
+    slot.connection = Some(connection.clone());
+    let rested = slot.rested.take();
     tokio::spawn(forget_stale_threads(connection.clone()));
-    Ok((connection, true))
+    tokio::spawn(stop_when_unused(connection.native.client.epoch()));
+    Ok(Connected {
+        connection,
+        started: true,
+        rested,
+    })
 }
 
 /// The connection a recovery action runs on. `epoch` is the one the shown
-/// status came from; `None` means the status was read from disk with no live
-/// connection, which is only still true if this action started it.
+/// status came from; `None` means the status was read from disk.
 async fn connect_for_action(epoch: Option<u64>) -> Result<Arc<Connection>, String> {
-    let (connection, started) = connect_reporting().await?;
-    match epoch {
-        Some(epoch) if connection.native.client.epoch() == epoch => Ok(connection),
-        None if started => Ok(connection),
-        _ => Err("The ChatGPT connection for reviews changed. Refresh its status.".into()),
+    let connected = connect_reporting().await?;
+    if connected.matches(epoch) {
+        Ok(connected.connection)
+    } else {
+        Err("The ChatGPT connection for reviews changed. Refresh its status.".into())
+    }
+}
+
+impl Connected {
+    /// Whether a status shown earlier still describes this connection. One read
+    /// with no live connection, or from one that has since stopped unused, does
+    /// only if this action started the next.
+    fn matches(&self, shown: Option<u64>) -> bool {
+        shown == Some(self.connection.native.client.epoch())
+            || (self.started && (shown.is_none() || shown == self.rested))
     }
 }
 
@@ -219,10 +323,9 @@ pub(super) async fn forget_stale_threads(c: Arc<Connection>) {
 }
 
 pub async fn shutdown() {
-    if let Some(slot) = CONNECTION.get() {
-        if let Some(connection) = slot.lock().await.take() {
-            connection.native.shutdown().await;
-        }
+    let mut slot = CONNECTION.lock().await;
+    if let Some(connection) = slot.connection.take() {
+        connection.native.shutdown().await;
     }
 }
 
@@ -408,4 +511,100 @@ pub(super) async fn reconcile(c: &Connection, id: &str) -> Result<serde_json::Va
     Ok(
         json!({"status":found["status"],"resolved":resolved,"preview":output.chars().take(32000).collect::<String>(),"recordPath":path}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent_runtime::codex::AppServerClient;
+
+    fn slot(epoch: u64) -> (tempfile::TempDir, tokio::io::DuplexStream, Mutex<Slot>) {
+        let root = tempfile::tempdir().unwrap();
+        let (client, server) = tokio::io::duplex(1024);
+        let (read, write) = tokio::io::split(client);
+        let connection =
+            Connection::simulated(root.path(), AppServerClient::from_io(epoch, read, write));
+        let slot = Mutex::new(Slot {
+            connection: Some(connection),
+            rested: None,
+        });
+        (root, server, slot)
+    }
+
+    fn lock_is_free(root: &tempfile::TempDir) -> bool {
+        let file = std::fs::File::open(root.path().join("runtime.lock")).unwrap();
+        file.try_lock().is_ok()
+    }
+
+    #[tokio::test]
+    async fn an_unused_connection_stops_and_leaves_its_folder_to_the_next() {
+        let (root, _server, slot) = slot(31);
+        let client = slot
+            .lock()
+            .await
+            .connection
+            .as_ref()
+            .unwrap()
+            .native
+            .client
+            .clone();
+        assert!(check_unused(&slot, 31, IDLE).await, "used a moment ago");
+        assert!(!client.is_closed());
+        assert!(!lock_is_free(&root));
+
+        assert!(!check_unused(&slot, 31, Duration::ZERO).await);
+        assert!(client.is_closed());
+        assert!(lock_is_free(&root), "a new connection can start");
+        let slot = slot.lock().await;
+        assert!(slot.connection.is_none());
+        assert_eq!(slot.rested, Some(31));
+    }
+
+    #[tokio::test]
+    async fn a_connection_in_use_never_stops() {
+        let (_root, _server, slot) = slot(32);
+        // A call that is running, waiting its turn or cleaning up holds this.
+        let call = slot.lock().await.connection.clone().unwrap();
+        assert!(check_unused(&slot, 32, Duration::ZERO).await);
+        assert!(!call.native.client.is_closed());
+        // The time in use doesn't count once the call ends.
+        *call.used.lock().unwrap() = Instant::now() - IDLE;
+        assert!(check_unused(&slot, 32, Duration::ZERO).await);
+        drop(call);
+        assert!(check_unused(&slot, 32, IDLE).await);
+        assert!(!check_unused(&slot, 32, Duration::ZERO).await);
+    }
+
+    #[tokio::test]
+    async fn a_watch_ends_with_its_own_connection() {
+        let (_root, _server, slot) = slot(33);
+        assert!(!check_unused(&slot, 30, Duration::ZERO).await);
+        let connection = slot.lock().await.connection.clone().unwrap();
+        assert!(!connection.native.client.is_closed());
+        connection.native.client.fail("signed out", false);
+        assert!(!check_unused(&slot, 33, Duration::ZERO).await);
+        assert!(
+            slot.lock().await.connection.is_some(),
+            "left to the next connect"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_shown_status_survives_only_an_unused_stop() {
+        let (_root, _server, slot) = slot(34);
+        let connection = slot.lock().await.connection.clone().unwrap();
+        let connected = |started, rested| Connected {
+            connection: connection.clone(),
+            started,
+            rested,
+        };
+        assert!(connected(false, None).matches(Some(34)));
+        assert!(connected(true, Some(31)).matches(Some(31)));
+        assert!(connected(true, None).matches(None));
+        // Something else started this connection, or the shown one was replaced.
+        assert!(!connected(false, None).matches(None));
+        assert!(!connected(false, None).matches(Some(31)));
+        assert!(!connected(true, None).matches(Some(31)));
+        assert!(!connected(true, Some(33)).matches(Some(31)));
+    }
 }

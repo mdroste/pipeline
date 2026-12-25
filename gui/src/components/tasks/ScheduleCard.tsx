@@ -1,3 +1,4 @@
+import useAction from "../../hooks/useAction";
 import WorkspaceMenu from "../WorkspaceMenu";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
@@ -96,18 +97,12 @@ export default function ScheduleCard({
 }) {
   const [editing, setEditing] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
-  const [busy, setBusy] = useState(false);
-  async function act(action: () => Promise<unknown>) {
-    setBusy(true);
-    try {
+  const { busy, run } = useAction(onError);
+  const act = (action: () => Promise<unknown>) =>
+    run(async () => {
       await action();
       onUpdated();
-    } catch (e) {
-      onError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   const update = (enabled: boolean, refresh = false) =>
     act(() => taskClient.updateSchedule(schedule, enabled, null, refresh));
   const runNow = () => void act(() => taskClient.runSchedule(schedule));

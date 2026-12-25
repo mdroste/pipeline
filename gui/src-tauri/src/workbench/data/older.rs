@@ -56,7 +56,7 @@ pub(crate) fn import_bytes(
     let mut version = DatasetVersion {
         schema_version: 1,
         artifact_id: None,
-        content_hash: desk::hash(bytes),
+        content_hash: crate::sha256::hex(bytes),
         external_reference: None,
         rows: 0,
         columns: Vec::new(),
@@ -102,7 +102,10 @@ fn store_blob(
 ) -> WorkbenchResult<String> {
     // The media kind is part of the id, as it is of the unique key: the same
     // bytes imported as .csv and as .tsv are two artifacts.
-    let artifact = format!("data_{content_hash}_{ext}_{}", desk::hash(ws.as_bytes()));
+    let artifact = format!(
+        "data_{content_hash}_{ext}_{}",
+        crate::sha256::hex(ws.as_bytes())
+    );
     let destination = store
         .root_path()
         .join("blobs")

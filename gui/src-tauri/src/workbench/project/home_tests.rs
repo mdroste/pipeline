@@ -259,7 +259,7 @@ fn save(f: &test_support::Fixture, author: tasks::Author, path: &str, content: &
         tasks::Author::Assistant => "conversation",
         _ => "editor",
     };
-    let expected = hash(&fs::read(f.root.join(path)).unwrap());
+    let expected = hash(fs::read(f.root.join(path)).unwrap());
     let saved = studio::studio_mutate_as(
         &f.store,
         author,

@@ -1,7 +1,7 @@
 import type { DecodedConversationEvent } from "../../lib/workbench/events";
 import { conversationProvider } from "../../lib/workspaceProviders";
 import { useCallback, useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { turnFailureReason, withReason } from "../../lib/workspaceTurnLabels";
@@ -39,6 +39,7 @@ export type WorkbenchEventBridge = Pick<
   | "clearStream"
   | "completedTurnsRef"
   | "draftEditRevision"
+  | "draftStore"
   | "draftOwedRef"
   | "hydrate"
   | "missedProblemsRef"
@@ -49,7 +50,6 @@ export type WorkbenchEventBridge = Pick<
   | "requestEventsRef"
   | "sessionRef"
   | "setActive"
-  | "setDraft"
   | "setError"
   | "setFileChanges"
   | "setModels"
@@ -85,6 +85,7 @@ export function useConversationTransitions({
   completedTurnsRef,
   draftEditRevision,
   draftOwedRef,
+  draftStore,
   hydrate,
   missedProblemsRef,
   observeActiveTurn,
@@ -95,7 +96,6 @@ export function useConversationTransitions({
   requestEventsRef,
   sessionRef,
   setActive,
-  setDraft,
   setError,
   setFileChanges,
   setModels,
@@ -121,7 +121,7 @@ export function useConversationTransitions({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen("chatgpt:account-changed", () => {
+    void listenNative("chatgpt:account-changed", () => {
       if (
         conversationProvider(snapshotRef.current?.session.overrides.runtime) !==
         "codex"
@@ -168,7 +168,7 @@ export function useConversationTransitions({
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen("workbench:event-lagged", () => {
+    void listenNative("workbench:event-lagged", () => {
       if (disposed) return;
       void refreshRequests(() => !disposed).catch(() => undefined);
       void hydrate();
@@ -243,7 +243,7 @@ export function useConversationTransitions({
         /* Optional cache. */
       }
       void persistDraft(owner.sessionId, owner.text).catch(() => undefined);
-      if (selected) setDraft(owner.text);
+      if (selected) draftStore.set(owner.sessionId, owner.text);
       reportProblem(
         { missedProblemsRef, sessionRef, setError },
         owner.sessionId,
@@ -256,7 +256,7 @@ export function useConversationTransitions({
       draftEditRevision,
       setError,
       persistDraft,
-      setDraft,
+      draftStore,
     ],
   );
 

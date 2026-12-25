@@ -5,10 +5,10 @@
 //! context, which carries the whole document, so its input grows with the
 //! number of round trips rather than with the document alone. Rounds after
 //! the first are counted as cached input and priced at the cached rate.
-use super::RunBudget;
 use crate::auto_review::{adaptive_agent_count_range, specialist_policy};
 use crate::findings::review;
 use crate::local_models::speed;
+use crate::pipeline::budget::RunBudget;
 use crate::pipeline_config::{ArtifactSelector, Phase, PipelineConfig, StepConfig};
 use crate::settings::{ModelSelection, Settings};
 use serde::Serialize;
@@ -451,8 +451,8 @@ pub fn estimate_usage(
                 .map_or(1, |fan_out| u64::from(fan_out.max.max(1)))
         } else if stage == Some(review::CHECK) {
             review::MAX_GROUPS as u64
-        } else if super::super::validation::batches_enabled(step) {
-            super::super::validation::MAX_BATCHES as u64
+        } else if super::validation::batches_enabled(step) {
+            super::validation::MAX_BATCHES as u64
         } else {
             1
         };
@@ -699,3 +699,7 @@ mod billing_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "estimate_tests.rs"]
+mod tests;

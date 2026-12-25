@@ -40,7 +40,7 @@ pub(super) fn copy_project(root: &Path, destination: &Path) -> Result<(), String
 
 pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), String> {
     let mut pending = vec![destination.to_path_buf()];
-    let reference = Regex::new(&format!(r"{}|\\(?:input|include|subfile|addbibresource|lstinputlisting|verbatiminput)(?:\s*\[[^\]]*\])?\s*\{{([^}}]+)\}}|\\input\s+([^\s{{}}%\\]+)", latex::TEX_GRAPHICS_PATTERN)).unwrap();
+    let reference = Regex::new(&format!(r"{}|\\(?:input|include|subfile|addbibresource|lstinputlisting|verbatiminput)(?:\s*\[[^\]]*\])?\s*\{{([^}}]+)\}}|\\input\s+([^\s{{}}%\\]+)", crate::latex_text::TEX_GRAPHICS_PATTERN)).unwrap();
     let imports =
         Regex::new(r"\\(?:import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}")
             .unwrap();
@@ -70,7 +70,7 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                 continue;
             };
             let mapped = |kind: staged::Resource, name: &str| -> Option<String> {
-                let name = latex::tex_file_name(name);
+                let name = crate::latex_text::tex_file_name(name);
                 let captured = captured
                     .reference(kind, root, &original_dir, &name)
                     .flatten()
@@ -114,8 +114,8 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
             for capture in imports.captures_iter(&source) {
                 let name = format!(
                     "{}/{}",
-                    latex::tex_file_name(&capture[1]).trim_end_matches('/'),
-                    latex::tex_file_name(&capture[2]).trim_start_matches('/')
+                    crate::latex_text::tex_file_name(&capture[1]).trim_end_matches('/'),
+                    crate::latex_text::tex_file_name(&capture[2]).trim_start_matches('/')
                 );
                 if let Some(target) = mapped(staged::Resource::Source, &name) {
                     let found = capture.get(0).unwrap();

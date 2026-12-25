@@ -37,6 +37,7 @@ const MAX_SOURCE_EVIDENCE_FILE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_SOURCE_EVIDENCE_TOTAL_BYTES: usize = 50 * 1024 * 1024;
 const CURRENT_ARTIFACT_SCHEMA_VERSION: u32 = 1;
 pub(crate) const DOCUMENT_TEXT_PATH: &str = "context/document.md";
+pub(crate) const ORIENTATION_INDEX_PATH: &str = "context/orientation_index.json";
 const LEGACY_EXTRACTED_TEXT_PATH: &str = "context/extracted_text.md";
 
 mod artifacts;
@@ -46,11 +47,13 @@ mod history;
 pub(crate) mod history_reads;
 mod identity;
 mod inspection;
+mod known;
 mod persistence;
 pub(crate) mod receipts;
 mod records;
 mod recovery;
 mod retention;
+pub(crate) mod run_lock;
 mod stored;
 mod trash;
 mod unlisted;
@@ -66,9 +69,7 @@ pub use compaction::enable_background_compaction;
 pub use exhibits::{list_exhibits, read_page_region, PageRegionImage, RunExhibit};
 pub use history::{created_before, list_runs, update_run_meta};
 pub(crate) use history::{creation_order, load_prior_report, PriorReport, WorkflowIdentity};
-pub use identity::{
-    input_identity, new_run_id, open_run_lock, run_lock_path, runs_dir, validate_run_id,
-};
+pub use identity::{input_identity, new_run_id, runs_dir, validate_run_id};
 pub use inspection::detect_kind;
 pub(crate) use inspection::sync_run_file;
 pub use persistence::load_manifest;
@@ -85,6 +86,7 @@ pub use retention::{
     purge_runs_with_expected_preview, purge_runs_with_limits, read_annotations, write_annotations,
     RetentionHold,
 };
+pub use run_lock::{open_run_lock, pipeline_is_running, run_lock_path};
 pub(crate) use stored::{
     exists as run_file_exists, expand_copy as expand_compressed_copy, locate as locate_run_file,
     read_run_file_bytes, restore_pages_in_copy, RebuiltPages, StoredFile, GZIP_SUFFIX,
@@ -100,9 +102,7 @@ pub use writer::RunWriter;
 use crate::file_viewer::normalize_external_path;
 #[cfg(test)]
 use history::sort_newest_first;
-use inspection::{
-    agent_response_label, inspect_file, read_at_most, read_utf8_at_most, short_sha256,
-};
+use inspection::{agent_response_label, inspect_file, read_at_most, read_utf8_at_most};
 use persistence::{
     recovery_failure, register_recovered_artifact, register_recovered_directory, write_manifest,
     write_text_atomic,

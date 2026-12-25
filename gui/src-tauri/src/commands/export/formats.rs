@@ -95,11 +95,6 @@ fn read_bounded(path: &Path, limit: u64, label: &str) -> Result<Vec<u8>, String>
     Ok(bytes)
 }
 
-fn short_hash(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))[..16].to_string()
-}
-
 fn file_name(path: &str) -> String {
     Path::new(path)
         .file_name()
@@ -240,9 +235,9 @@ fn is_reviewed_docx(
         .iter()
         .find(|origin| origin.role == "primary" && !origin.sha256.is_empty());
     if let Some(origin) = primary {
-        return Ok(short_hash(bytes) == origin.sha256);
+        return Ok(crate::sha256::short(bytes) == origin.sha256);
     }
-    Ok(expected.is_empty() || short_hash(docx_text(bytes)?.as_bytes()) == expected)
+    Ok(expected.is_empty() || crate::sha256::short(docx_text(bytes)?.as_bytes()) == expected)
 }
 
 /// The reviewed manuscript, verified to be the exact version the run read.
@@ -284,7 +279,7 @@ fn original_document(run: &LoadedRun, extension: &str) -> Result<(PathBuf, Vec<u
         run.report.paper_hash.as_str()
     };
     let unchanged = if extension == "pdf" {
-        expected.is_empty() || short_hash(&bytes) == expected
+        expected.is_empty() || crate::sha256::short(&bytes) == expected
     } else {
         is_reviewed_docx(run, &path, from_snapshot, &bytes, expected)?
     };

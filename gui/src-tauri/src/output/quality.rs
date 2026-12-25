@@ -1,12 +1,22 @@
 use crate::document_bundle::DocumentBundle;
 use crate::models::{ExtractionResult, ReportQuality, RunProducts, StepFailure, StepOutput};
-use crate::pipeline::extract::is_informational_extraction_note;
 use crate::pipeline::orient::{
     OrientationSample, INDEXED_ORIENTATION_NOTICE, ORIENTATION_EXCERPTS_NOTICE,
 };
 use crate::pipeline_config::PipelineConfig;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
+
+/// How two notes from reading a PDF start. Neither limits what a review covers:
+/// a blank page has nothing to lose, and withheld image text leaves a figure as
+/// complete as any chart, whose text is never recognized.
+pub(crate) const BLANK_PAGES_NOTE: &str = "Blank pages with nothing to read: ";
+pub(crate) const WITHHELD_IMAGE_TEXT_NOTE: &str = "Image text withheld as unverified";
+
+pub(crate) fn is_informational_extraction_note(note: &str) -> bool {
+    [BLANK_PAGES_NOTE, WITHHELD_IMAGE_TEXT_NOTE]
+        .iter()
+        .any(|start| note.starts_with(start))
+}
 
 /// The researcher-facing name of a stored run status. `degraded` stays the
 /// stored value, but it also covers a single misquotation or a retry that
@@ -331,7 +341,7 @@ fn reproducibility_hash(
         "products": products,
     });
     let bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    format!("{:x}", Sha256::digest(bytes))
+    crate::sha256::hex(bytes)
 }
 
 #[cfg(test)]

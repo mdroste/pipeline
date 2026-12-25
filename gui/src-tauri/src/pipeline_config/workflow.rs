@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 
 /// A validated, normalized, portable workflow. The canonical JSON is the
 /// immutable representation embedded in run artifacts and hashed for
@@ -46,8 +45,7 @@ impl WorkflowDocument {
 }
 
 fn workflow_fingerprint(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    format!("sha256:{digest:x}")
+    format!("sha256:{}", crate::sha256::hex(bytes))
 }
 
 fn sort_json(value: &mut serde_json::Value) {
@@ -411,7 +409,7 @@ pub(crate) fn parse_saved_workflow_document(json: &str) -> Result<WorkflowDocume
     let mut budget_config = document.config.clone();
     let default_settings = crate::settings::Settings::default();
     apply_agent_defaults(&mut budget_config, &default_settings);
-    crate::safety::validate_run_budget(&budget_config, &default_settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&budget_config, &default_settings)?;
     Ok(document)
 }
 

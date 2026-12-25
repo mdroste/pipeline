@@ -1,5 +1,6 @@
-//! Share overlapping native History scans. Completed values are not cached:
-//! later requests see other processes' writes, Trash/restore and external copies.
+//! Share overlapping native History scans. A finished list is not handed out
+//! again: later requests see other processes' writes, Trash/restore and external
+//! copies. `known.rs` keeps the rows of runs that haven't changed.
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, LazyLock,

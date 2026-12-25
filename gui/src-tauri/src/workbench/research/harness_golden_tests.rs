@@ -285,13 +285,13 @@ impl World {
                 },
             );
             arrange(&session);
-            let mut digest = Sha256::new();
+            let mut digest = crate::sha256::Hasher::new();
             for (name, case) in self.cases(&session, at) {
                 self.write_out(&format!("{label}/{name}"), &case);
                 digest.update(name.as_bytes());
                 digest.update(case.as_bytes());
             }
-            writeln!(lines, "{label} {:.32}", format!("{:x}", digest.finalize())).unwrap();
+            writeln!(lines, "{label} {:.32}", digest.hex()).unwrap();
         }
     }
 
@@ -415,7 +415,7 @@ fn expected_fingerprint(effective: &EffectiveHarness, overrides: &Value) -> Stri
         bytes.extend_from_slice(provider.runtime().as_bytes());
     }
     bytes.extend_from_slice(copy.unwrap_or_default().as_bytes());
-    format!("{:x}", Sha256::digest(&bytes))
+    crate::sha256::hex(&bytes)
 }
 
 /// Compares one world's lines with the recorded ones.

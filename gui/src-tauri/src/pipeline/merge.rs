@@ -552,7 +552,7 @@ pub async fn merge_step_outputs(
                 spent_calls.extend(failed_merge_records(merge_call, fallback));
                 let stops = rejection.is_none()
                     && (super::provider_error::Failure::from_legacy(&failure).stops_retries()
-                        || super::review_budget::stopped(&failure));
+                        || super::budget::review::stopped(&failure));
                 if stops || attempt >= run_settings.max_retries {
                     let _ = app_handle.emit_event(
                         "pipeline:pass",
@@ -612,7 +612,7 @@ pub async fn merge_step_outputs(
         let res = match crate::run_scope::join_next_until_stopped(
             &mut tasks,
             &mut stop_by,
-            crate::pipeline::executor::UNIT_STOP_GRACE,
+            crate::cancellation::UNIT_STOP_GRACE,
         )
         .await
         {
@@ -788,12 +788,10 @@ fn use_unmerged_outputs(
                     step_id: base_id,
                     step_label: topic,
                     fan_out_item,
-                    coverage_note: Some(
-                        match err.find(super::executor::budget::BUDGET_STOP_PREFIX) {
-                            Some(start) => err[start..].to_string(),
-                            None => kept_apart_note(&original_outputs[0].step_label),
-                        },
-                    ),
+                    coverage_note: Some(match err.find(super::budget::BUDGET_STOP_PREFIX) {
+                        Some(start) => err[start..].to_string(),
+                        None => kept_apart_note(&original_outputs[0].step_label),
+                    }),
                     phase: "parallel".to_string(),
                     agent: agents_joined,
                     raw_text: combined_text,

@@ -35,7 +35,7 @@ fn fixture() -> (tempfile::TempDir, DevelopmentLock) {
         },
         license_text: Artifact {
             url: "https://example.invalid/LICENSE".into(),
-            sha256: format!("{:x}", Sha256::digest(license)),
+            sha256: crate::sha256::hex(license),
         },
         development_integrity_sha256: write_install_integrity(&expected, &["runtime"]).unwrap(),
     };

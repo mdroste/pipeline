@@ -60,7 +60,7 @@ pub(crate) fn deliver(
         }
         for file in files {
             let size = i64::try_from(file.bytes.len()).map_err(error)?;
-            let digest = crate::workbench::desk::hash(&file.bytes);
+            let digest = crate::sha256::hex(&file.bytes);
             let path = root.join(format!("{digest}.delivery"));
             crate::workbench::desk::write_blob_atomic(&path, &file.bytes, &digest)
                 .map_err(error)?;
@@ -157,7 +157,7 @@ pub(crate) fn read(
         .take(size as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(error)?;
-    if bytes.len() as i64 != size || crate::workbench::desk::hash(&bytes) != digest {
+    if bytes.len() as i64 != size || crate::sha256::hex(&bytes) != digest {
         return Err(WorkbenchError::invalid(
             "Delivered file failed its integrity check",
         ));

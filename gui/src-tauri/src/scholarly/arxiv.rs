@@ -58,7 +58,7 @@ pub(crate) fn entries(xml: &str) -> Result<Vec<Work>, String> {
     loop {
         match reader.read_event().map_err(|_| INVALID)? {
             Event::Start(tag) => {
-                let name = String::from_utf8_lossy(tag.name().as_ref()).into_owned();
+                let name = tag.name().as_ref().to_owned();
                 match name.as_str() {
                     "feed" => feed = true,
                     "entry" => entry = Some(Default::default()),
@@ -71,13 +71,13 @@ pub(crate) fn entries(xml: &str) -> Result<Vec<Work>, String> {
                     _ => (),
                 }
             }
-            Event::Empty(tag) if entry.is_some() && tag.name().as_ref() == b"link" => {
+            Event::Empty(tag) if entry.is_some() && tag.name().as_ref() == "link" => {
                 let mut alternate = false;
                 let mut href = String::new();
                 for attribute in tag.attributes().flatten() {
                     match attribute.key.as_ref() {
-                        b"rel" => alternate = attribute.value.as_ref() == b"alternate",
-                        b"href" => href = String::from_utf8_lossy(&attribute.value).into_owned(),
+                        "rel" => alternate = attribute.value.as_ref() == "alternate",
+                        "href" => href = attribute.value.into_owned(),
                         _ => (),
                     }
                 }
@@ -88,17 +88,16 @@ pub(crate) fn entries(xml: &str) -> Result<Vec<Work>, String> {
                 }
             }
             Event::Text(t) if !field.is_empty() => {
-                text.push_str(&t.xml10_content().map_err(|_| INVALID)?);
+                text.push_str(&t.xml10_content());
             }
             Event::GeneralRef(reference) if !field.is_empty() => {
-                let name = reference.decode().map_err(|_| INVALID)?;
-                let entity = format!("&{name};");
+                let entity = format!("&{};", &*reference);
                 let decoded = quick_xml::escape::unescape(&entity).map_err(|_| INVALID)?;
                 text.push_str(&decoded);
             }
             Event::End(tag) => {
                 let name = tag.name();
-                if name.as_ref() == b"entry" {
+                if name.as_ref() == "entry" {
                     if let Some((id, title, published, names, venue, link)) = entry.take() {
                         let id = id.rsplit("/abs/").next().unwrap_or("").to_string();
                         if !id.is_empty() && id.len() <= 40 && works.len() < 50 {
@@ -115,7 +114,7 @@ pub(crate) fn entries(xml: &str) -> Result<Vec<Work>, String> {
                             });
                         }
                     }
-                } else if !field.is_empty() && name.as_ref() == field.as_bytes() {
+                } else if !field.is_empty() && name.as_ref() == field {
                     if let Some(e) = &mut entry {
                         match field.as_str() {
                             "id" => e.0 = text.trim().to_string(),
@@ -178,5 +177,17 @@ mod tests {
         );
         assert!(!serde_json::to_string(&works).unwrap().contains("PRIVATE"));
         assert!(entries("<html><body>busy</body></html>").is_err());
+    }
+
+    #[test]
+    fn atom_titles_read_entities_and_refuse_unknown_ones() {
+        let feed = |title: &str| {
+            format!(
+                "<feed><entry><id>http://arxiv.org/abs/1</id><title>{title}</title></entry></feed>"
+            )
+        };
+        let works = entries(&feed("Erd&#x151;s &lt;\r\n  &quot;größe&quot;")).unwrap();
+        assert_eq!(works[0].title, "Erdős < \"größe\"");
+        assert!(entries(&feed("&unknown;")).is_err());
     }
 }

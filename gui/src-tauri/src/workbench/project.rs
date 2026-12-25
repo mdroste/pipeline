@@ -2,6 +2,7 @@
 //! No Workflow state or provider DTOs cross this boundary.
 use super::research;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
+use crate::sha256::hex as hash;
 use base64::Engine as _;
 #[cfg(test)]
 pub use home::home;
@@ -12,7 +13,6 @@ pub use index::project_index;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
@@ -144,9 +144,6 @@ fn err(e: impl std::fmt::Display) -> WorkbenchError {
 }
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
-}
-fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 fn id(prefix: &str) -> WorkbenchResult<String> {
     let mut bytes = [0; 16];

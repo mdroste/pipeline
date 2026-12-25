@@ -2,6 +2,7 @@
 
 use crate::models::{PipelineReport, StageUsage};
 use crate::output;
+use crate::review_run::ReviewRun as _;
 
 /// The model calls held since the previous stage, as this stage's usage.
 /// A stage that called no model, such as local extraction, keeps only its

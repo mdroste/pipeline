@@ -1,5 +1,5 @@
 use super::*;
-use crate::runs::{short_sha256, RunFinishMeta, RunWriter};
+use crate::runs::{RunFinishMeta, RunWriter};
 
 /// Numbers in the shape of real data: they compress to about half, so the
 /// compressed copies are still large enough to be linked.
@@ -430,7 +430,7 @@ fn compaction_probe() {
             .ok()
             .flatten()
             .is_some_and(|bytes| {
-                bytes.len() as u64 == entry.bytes && short_sha256(&bytes) == entry.sha256
+                bytes.len() as u64 == entry.bytes && crate::sha256::short(&bytes) == entry.sha256
             })
     };
     let baseline: Vec<Vec<bool>> = runs
@@ -683,7 +683,7 @@ fn pages_a_newer_poppler_renders_differently_still_restore_from_a_verified_pdf()
     assert_eq!(restored.assets.len(), 1);
     assert_eq!(
         restored.assets[0].identity.as_ref().unwrap().sha256,
-        crate::runs::short_sha256(&image)
+        crate::sha256::short(&image)
     );
     assert!(restored.quality.iter().any(|note| note.message
         == "Page images were rendered again from the verified PDF with a different version \

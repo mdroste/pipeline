@@ -324,7 +324,7 @@ pub async fn workbench_github_inspect(workspace_id: String) -> WorkbenchResult<d
             WorkbenchError::worker(format!("GitHub worker stopped: {error}"), true)
         })??;
     run_store(move |store| {
-        let operation = format!("github-{}", desk::hash(body.to_string().as_bytes()));
+        let operation = format!("github-{}", crate::sha256::hex(body.to_string().as_bytes()));
         desk::insert(
             &store,
             &workspace_id,

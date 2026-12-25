@@ -19,6 +19,7 @@ mod file_stream;
 mod file_viewer;
 mod findings;
 mod http_client;
+mod latex_text;
 mod local_models;
 mod main_window;
 mod model_calls;
@@ -36,11 +37,13 @@ mod prompts;
 mod public_web;
 mod regex_cache;
 mod researcher;
+mod review_run;
 mod run_scope;
 mod runs;
 mod safety;
 mod scholarly;
 mod settings;
+mod sha256;
 mod single_instance;
 mod stata;
 mod storage;
@@ -91,10 +94,6 @@ pub fn run() {
         return;
     };
     let builder = tauri::Builder::default();
-    #[cfg(feature = "e2e")]
-    let builder = builder
-        .plugin(tauri_plugin_wdio::init())
-        .plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(app_menu::build)

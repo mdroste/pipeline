@@ -1,5 +1,5 @@
-// The live message is parsed in full on every flush. Reuse only KaTeX's
-// expansion of a plain inline formula, under the same macro environment.
+// The open block of a live message is parsed again on every flush. Reuse only
+// KaTeX's expansion of a plain inline formula, under the same macro environment.
 // Let the regular plugin handle displays, fences and unusual trees intact.
 import rehypeKatex from "rehype-katex";
 import type { Root, Element, RootContent } from "hast";

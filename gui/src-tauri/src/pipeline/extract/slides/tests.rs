@@ -276,7 +276,7 @@ fn converter_stops_on_the_review_deadline_and_on_cancellation() {
             review_max_minutes: 1,
             ..Default::default()
         };
-        let _budget = crate::pipeline::review_budget::begin(
+        let _budget = crate::pipeline::budget::review::begin(
             &settings,
             Instant::now() - Duration::from_millis(59_800),
         );
@@ -293,7 +293,7 @@ fn converter_stops_on_the_review_deadline_and_on_cancellation() {
             &mut String::new(),
         )
         .unwrap_err();
-        assert!(crate::pipeline::review_budget::stopped(&error), "{error}");
+        assert!(crate::pipeline::budget::review::stopped(&error), "{error}");
         assert!(started.elapsed() < Duration::from_secs(3));
     });
     let active = crate::run_scope::ActiveScope::begin("slide-cancel-test");

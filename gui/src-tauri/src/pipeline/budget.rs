@@ -1,6 +1,6 @@
-//! Per-Review spending and effort limits, and the preflight usage estimate.
+//! Per-Review spending and effort limits.
 //!
-//! Normal runs use `review_budget` to admit every provider invocation, from
+//! Normal runs use `review` to admit every provider invocation, from
 //! extraction through revision comparison. The scheduler also checks before
 //! each wave and records unstarted steps in a labeled partial report. Calls
 //! already in flight finish. Direct-API usage is charged at known list prices;
@@ -11,6 +11,9 @@ use crate::models::{StepCallRecord, StepOutput};
 use crate::pipeline::logging::CallUsage;
 use crate::settings::Settings;
 use std::time::Instant;
+
+pub(crate) mod dispatch;
+pub(crate) mod review;
 
 /// Prefix of every failure recorded for a step the limit prevented.
 pub const BUDGET_STOP_PREFIX: &str = "Not started: this Review reached its";
@@ -196,7 +199,7 @@ impl BudgetLedger {
         self.provider_attempts = self
             .provider_attempts
             .max(run_usage.provider_attempts)
-            .max(super::budget_dispatch::admitted_attempts());
+            .max(dispatch::admitted_attempts());
     }
 
     /// The limit reached, phrased to complete [`BUDGET_STOP_PREFIX`].
@@ -238,10 +241,5 @@ pub(crate) fn limit_reason(
     None
 }
 
-#[path = "budget_estimate.rs"]
-mod estimate;
-pub use estimate::*;
-
 #[cfg(test)]
-#[path = "budget_tests.rs"]
 mod tests;

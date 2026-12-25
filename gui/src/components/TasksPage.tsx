@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { appEvents } from "../lib/appEvents";
 import { taskClient } from "../lib/taskClient";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
@@ -352,12 +352,10 @@ export default function TasksPage({
           if (!disposed) void latestRefresh.current();
         }, 180);
     };
-    const listeners = [
-      "tasks:changed",
-      "missions:changed",
-      "discovery:changed",
-    ].map((event) => listen(event, queue));
-    const errors = listen<string>("tasks:error", (e) => setError(e.payload));
+    const listeners = (
+      ["tasks:changed", "missions:changed", "discovery:changed"] as const
+    ).map((event) => listenNative(event, queue));
+    const errors = listenNative("tasks:error", (e) => setError(e.payload));
     return () => {
       disposed = true;
       refreshVersion.current++;

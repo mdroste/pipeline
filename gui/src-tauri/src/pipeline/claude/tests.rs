@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(unix)]
+use crate::review_run::ReviewRun as _;
 
 #[test]
 fn transient_warmup_failures_leave_sibling_units_free_to_verify_again() {

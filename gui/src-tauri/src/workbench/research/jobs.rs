@@ -396,7 +396,7 @@ pub(crate) fn queue(
     }
     validate_id("operation id", &request.operation_id)?;
     hold_instance(store)?;
-    let fingerprint = hash_bytes(
+    let fingerprint = crate::sha256::hex(
         &serde_json::to_vec(&json!({"request":request,"owner":owner,"origin":origin}))
             .map_err(|e| WorkbenchError::storage("Failed to encode job request", e))?,
     );

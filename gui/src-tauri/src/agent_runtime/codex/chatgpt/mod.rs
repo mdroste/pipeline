@@ -35,6 +35,7 @@ pub(crate) mod web;
 
 use super::session::private_directory;
 use super::{AccountState, AccountStatus, AppServerClient, LoginStart, ModelCatalog};
+use crate::review_run::ReviewRun as _;
 pub(crate) use available::plan_ready;
 use callback::{Listener, Reply};
 pub(crate) use commands::*;
@@ -829,7 +830,11 @@ fn refused(code: Option<&str>) -> String {
 /// reviews both carry the automation's allowance.
 fn automated() -> bool {
     crate::usage_allowance::current().is_some()
-        || crate::run_scope::current().allowance.get().is_some()
+        || crate::run_scope::current()
+            .review()
+            .allowance
+            .get()
+            .is_some()
 }
 
 /// Saved accounts other than the one in use.

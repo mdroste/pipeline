@@ -21,11 +21,7 @@ pub fn id() -> String {
     bytes.iter().map(|v| format!("{v:02x}")).collect()
 }
 pub fn hash(value: &impl Serialize) -> Result<String> {
-    use sha2::{Digest, Sha256};
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(value).map_err(err)?)
-    ))
+    Ok(crate::sha256::hex(serde_json::to_vec(value).map_err(err)?))
 }
 pub fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -57,10 +53,6 @@ pub struct Store {
 }
 impl Store {
     pub fn default_root() -> Result<PathBuf> {
-        #[cfg(feature = "e2e")]
-        if let Some(root) = std::env::var_os("PIPELINE_E2E_TASK_ROOT") {
-            return Ok(PathBuf::from(root));
-        }
         Ok(crate::storage::data_root()?.join("orchestration"))
     }
     pub fn open(root: &Path) -> Result<Self> {

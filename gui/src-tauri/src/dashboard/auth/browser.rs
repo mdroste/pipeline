@@ -1,7 +1,6 @@
 //! GitHub App device flow and Google Desktop authorization code + PKCE.
 //! The loopback listener only accepts a matching, single-use state on IPv4.
 use super::*;
-use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -125,7 +124,7 @@ pub(super) async fn google(
     let redirect = format!("http://{host}/");
     let state = random()?;
     let verifier = random()?;
-    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+    let challenge = URL_SAFE_NO_PAD.encode(crate::sha256::digest(verifier.as_bytes()));
     let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth").unwrap();
     let scopes = concat!(
         "https://www.googleapis.com/auth/calendar.calendarlist.readonly ",

@@ -35,7 +35,7 @@ ignore = [
   "RUSTSEC-2026-0372", # zvariant_derive
   # chrono and chrono-tz have maintenance notices, not reported vulnerabilities,
   # with no patched versions. Pipeline uses their persisted timezone/scheduling
-  # behavior; Tauri, serde_with, trash, and mxc-sdk also require chrono.
+  # behavior; mxc-sdk also requires chrono.
   # Retain these for 1.7 pending a tested migration to a maintained date/time
   # library and upstream dependency updates. Do not suppress security findings.
   "RUSTSEC-2026-0543", # chrono

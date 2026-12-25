@@ -29,7 +29,7 @@ pub(crate) fn is_slide_source(extraction: &ExtractionResult) -> bool {
         || (extraction.method == "latex"
             && Regex::new(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{beamer\}")
                 .unwrap()
-                .is_match(&latex_without_comments(&extraction.text)))
+                .is_match(&crate::latex_text::latex_without_comments(&extraction.text)))
 }
 
 pub(crate) fn render_slide_pdf(
@@ -54,7 +54,7 @@ pub(crate) fn render_slide_pdf(
             "PowerPoint was rendered with LibreOffice. The generated PDF and page images show the converted layout, including hidden slides; speaker notes remain separate. Font substitution or unsupported PowerPoint features may change appearance.".to_string(),
         Ok(_) => "Beamer was compiled to PDF. Use the generated PDF and page images for visual findings; cite PDF pages separately from source frames because overlays can change pagination.".to_string(),
         Err(error) => {
-            if crate::cancellation::is_cancelled() || crate::pipeline::review_budget::stopped(error) {
+            if crate::cancellation::is_cancelled() || crate::pipeline::budget::review::stopped(error) {
                 return Err(error.clone());
             }
             format!("Automatic slide rendering failed: {error}. This review has source content only; visual layout could not be verified. See the slide-render log.")
@@ -75,7 +75,7 @@ fn render(
     workspace: &Path,
     transcript: &mut String,
 ) -> Result<PathBuf, String> {
-    crate::pipeline::review_budget::check()?;
+    crate::pipeline::budget::review::check()?;
     if crate::cancellation::is_cancelled() {
         return Err("Pipeline cancelled".into());
     }
@@ -172,7 +172,7 @@ fn run_converter(
     started: Instant,
     transcript: &mut String,
 ) -> Result<(), String> {
-    crate::pipeline::review_budget::check()?;
+    crate::pipeline::budget::review::check()?;
     if crate::cancellation::is_cancelled() {
         return Err("Pipeline cancelled".into());
     }
@@ -187,7 +187,7 @@ fn run_converter(
     if result.stdout_truncated || result.stderr_truncated {
         transcript.push_str("\n[converter output truncated]\n");
     }
-    crate::pipeline::review_budget::check()?;
+    crate::pipeline::budget::review::check()?;
     if crate::cancellation::is_cancelled() {
         return Err("Pipeline cancelled".into());
     }

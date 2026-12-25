@@ -64,12 +64,12 @@ pub(super) fn add_tex_nodes(
     graphics: &[(String, String, String)],
 ) {
     // What a comment holds isn't in the paper.
-    let source = crate::pipeline::extract::latex_without_comments(source);
+    let source = crate::latex_text::latex_without_comments(source);
     let source = source.as_str();
     let without_label = |text: &str| TEX_LABEL.replace_all(text, "").trim().to_string();
     let section_re = crate::regex_cache::regex(r"\\(?:section|subsection|subsubsection)\*?");
     for command in section_re.find_iter(source) {
-        let Some(title) = crate::pipeline::extract::braced(&source[command.end()..])
+        let Some(title) = crate::latex_text::braced(&source[command.end()..])
             .map(without_label)
             .filter(|title| (1..=500).contains(&title.len()))
         else {
@@ -128,7 +128,7 @@ pub(super) fn add_tex_nodes(
         }
     }
 
-    for float in crate::pipeline::extract::latex_floats(source) {
+    for float in crate::latex_text::latex_floats(source) {
         let kind = float.kind.slug();
         let caption = without_label(&float.caption);
         let caption = if caption.len() <= 4_000 {
@@ -193,11 +193,11 @@ fn extract_tex_label(source: &str) -> Option<String> {
 }
 
 fn tex_graphic_names(source: &str) -> Vec<String> {
-    let regex = crate::regex_cache::regex(crate::pipeline::extract::TEX_GRAPHICS_PATTERN);
+    let regex = crate::regex_cache::regex(crate::latex_text::TEX_GRAPHICS_PATTERN);
     regex
         .captures_iter(source)
         .filter_map(|capture| capture.get(1))
-        .map(|value| crate::pipeline::extract::tex_file_name(value.as_str()))
+        .map(|value| crate::latex_text::tex_file_name(value.as_str()))
         .collect()
 }
 
@@ -427,8 +427,8 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
     // bounds costs its section, not the document — with an inline note, since
     // this stage has no other quality-note channel.
     for (name, heading, element) in [
-        ("word/footnotes.xml", "Footnotes", b"w:footnote".as_slice()),
-        ("word/endnotes.xml", "Endnotes", b"w:endnote".as_slice()),
+        ("word/footnotes.xml", "Footnotes", "w:footnote"),
+        ("word/endnotes.xml", "Endnotes", "w:endnote"),
     ] {
         let notes = read_docx_optional_xml(path, name).and_then(|part| {
             part.map(|xml| super::docx_xml::notes(&xml, element))

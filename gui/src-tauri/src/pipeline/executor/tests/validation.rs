@@ -65,7 +65,7 @@ fn tool_limit_defers_group_comments_but_cancellation_still_stops_the_review() {
             &[synthesis(2)],
             StepCallFailure {
                 error: error.into(),
-                spent: StepCallResult::default(),
+                spent: Box::default(),
             },
         )
     };
@@ -95,17 +95,17 @@ fn only_a_terminal_tool_limit_defers_the_batch() {
             &[synthesis(2)],
             StepCallFailure {
                 error: error.into(),
-                spent: StepCallResult {
+                spent: Box::new(StepCallResult {
                     duration_secs: 17,
                     ..Default::default()
-                },
+                }),
             },
         )
     };
     for error in [
         "Pipeline cancelled",
         "[codex-outcome-unknown]",
-        super::super::budget::BUDGET_STOP_PREFIX,
+        crate::pipeline::budget::BUDGET_STOP_PREFIX,
         "invalid schema",
     ] {
         assert!(fail(error).is_err());
@@ -189,7 +189,7 @@ async fn two_validation_calls_reset_the_reader_and_reassemble_ranked_decisions()
     assert_eq!(decisions[8]["before_hash"], decisions[8]["after_hash"]);
     let requests = server.await.unwrap();
     assert_eq!(requests.len(), 4);
-    for (index, pair) in requests.chunks_exact(2).enumerate() {
+    for (index, pair) in requests.as_chunks::<2>().0.iter().enumerate() {
         let prompt = pair[0]["messages"].to_string();
         assert!(prompt.contains("deferred_manual_review") && prompt.contains("runs unattended"));
         assert!(!prompt.contains("outside-batch"));

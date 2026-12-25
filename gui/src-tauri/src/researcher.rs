@@ -23,7 +23,6 @@
 //! and neither the conversation store nor Reviews owns these files.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -252,7 +251,7 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
     // Copy and hash in one pass, so the stored bytes are the hashed bytes.
     let mut copy = tempfile::NamedTempFile::new_in(&directory)
         .map_err(|error| format!("Could not copy the file: {error}"))?;
-    let mut hasher = Sha256::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut buffer = [0u8; 64 * 1024];
     let mut copied = 0u64;
     loop {
@@ -273,11 +272,7 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
         copy.write_all(&buffer[..count])
             .map_err(|error| format!("Could not copy the file: {error}"))?;
     }
-    let content_hash: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let content_hash: String = hasher.hex();
     let id = content_hash[..16].to_string();
     if let Ok(existing) = read_record(&directory, &id) {
         return Ok(existing);

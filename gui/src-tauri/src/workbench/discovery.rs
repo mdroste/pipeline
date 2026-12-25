@@ -20,7 +20,7 @@ fn error(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Research discovery", e)
 }
 fn key(value: &str) -> String {
-    desk::hash(value.as_bytes())
+    crate::sha256::hex(value.as_bytes())
 }
 fn directory(store: &Store, folder: &str) -> WorkbenchResult<PathBuf> {
     if folder.len() != 64 || !folder.bytes().all(|b| b.is_ascii_hexdigit()) {

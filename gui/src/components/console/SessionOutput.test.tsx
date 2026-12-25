@@ -99,7 +99,7 @@ it("bounds large render trees and never activates HTML or remote images", () => 
   fireEvent.click(screen.getByText("Next"));
   expect(screen.getByText(/Page 2 of 5/)).toBeVisible();
 });
-it("replaces streaming snapshots and preserves final responses through activity rollover", () => {
+it("replaces whole live answers and preserves final responses through activity rollover", () => {
   let entries = appendLogs(
     [log(1, "old", "streaming")],
     [log(1, "new", "streaming"), log(2, "parallel"), log(1, "final")],
@@ -122,6 +122,35 @@ it("replaces streaming snapshots and preserves final responses through activity 
     Array.from({ length: 200 }, (_, i) => log(i, "output")),
   );
   expect(many.filter((e) => e.response)).toHaveLength(128);
+});
+it("joins the pieces of a live response and never mixes two answers", () => {
+  const piece = (stream: number, offset: number, text: string): LogEntry => ({
+    ...log(1, text, "streaming"),
+    response: { text, state: "streaming", stream, offset },
+  });
+  const text = (entries: LogEntry[]) =>
+    entries.find((entry) => entry.response)?.response?.text;
+  const first = appendLogs([], [piece(1, 0, "Café 🙂"), piece(1, 7, " is")]);
+  expect(text(first)).toBe("Café 🙂 is");
+  // Later flushes continue from what is held, and leave it untouched.
+  const second = appendLogs(first, [piece(1, 10, " open")]);
+  expect(text(second)).toBe("Café 🙂 is open");
+  expect(text(appendLogs(first, [piece(1, 10, " open")]))).toBe(text(second));
+  // A window that opened late, or missed a piece, waits for the whole text.
+  const late = appendLogs([], [piece(1, 10, " open")]);
+  expect(late).toHaveLength(0);
+  const gap = appendLogs(first, [piece(1, 15, " today")]);
+  expect(text(gap)).toBe("Café 🙂 is");
+  expect(text(appendLogs(gap, [piece(1, 0, "Café 🙂 is open today")]))).toBe(
+    "Café 🙂 is open today",
+  );
+  // A retry replaces the answer, and one whose start was missed isn't joined.
+  expect(text(appendLogs(second, [piece(2, 0, "Again")]))).toBe("Again");
+  expect(text(appendLogs(second, [piece(2, 15, "Again")]))).toBe(text(second));
+  // A finished answer replaces the pieces, and late pieces don't change it.
+  const done = appendLogs(second, [log(1, "Final"), piece(1, 15, " today")]);
+  expect(done).toHaveLength(1);
+  expect(text(done)).toBe("Final");
 });
 it("reads saved responses lazily and ignores a stale response after switching", async () => {
   vi.mocked(artifactClient.manifest).mockResolvedValue({

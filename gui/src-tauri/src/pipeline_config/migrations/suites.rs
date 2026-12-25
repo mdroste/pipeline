@@ -4,7 +4,6 @@ use super::super::{
     auto_review_profile, grant_review_profile, quick_auto_review_profile, restore_profile_bytes,
     validate_profile_data, GRANT_REVIEW_ID, PAPER_REVIEW_FAST_ID, PAPER_REVIEW_ID,
 };
-use super::prompts::prompt_digest;
 use super::retirement::archive_retired_profile;
 use super::{load_for_migration, validated_for_migration};
 use std::path::Path;
@@ -256,7 +255,7 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
         };
         let mut changed = false;
 
-        if prompt_digest(&profile.orientation_prompt) == OLD_AUTO_ORIENTATION {
+        if crate::sha256::hex(&profile.orientation_prompt) == OLD_AUTO_ORIENTATION {
             profile.orientation_prompt = replacement.orientation_prompt.clone();
             changed = true;
         }
@@ -268,7 +267,7 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
                 "auto_validate" => Some(OLD_AUTO_VALIDATE),
                 _ => None,
             };
-            if old_digest.is_some_and(|digest| prompt_digest(&step.prompt) == digest) {
+            if old_digest.is_some_and(|digest| crate::sha256::hex(&step.prompt) == digest) {
                 if let Some(new_step) = replacement
                     .steps
                     .iter()
@@ -304,7 +303,7 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
         let replacement = grant_review_profile();
         let stock_schema = Some(crate::orientation_contract::generic_schema());
         let mut changed = false;
-        if prompt_digest(&profile.orientation_prompt) == OLD_GENERIC_ORIENTATION
+        if crate::sha256::hex(&profile.orientation_prompt) == OLD_GENERIC_ORIENTATION
             && profile.orientation_schema == stock_schema
         {
             profile.orientation_prompt = replacement.orientation_prompt.clone();
@@ -317,7 +316,7 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
                 "grant_consistency" => Some(OLD_GRANT_CONSISTENCY),
                 _ => None,
             };
-            if old_digest.is_some_and(|digest| prompt_digest(&step.prompt) == digest) {
+            if old_digest.is_some_and(|digest| crate::sha256::hex(&step.prompt) == digest) {
                 if let Some(new_step) = replacement
                     .steps
                     .iter()

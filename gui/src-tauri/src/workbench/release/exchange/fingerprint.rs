@@ -1,5 +1,5 @@
 //! Content identity for project exchange objects.
-use super::{hex, sort_json};
+use super::sort_json;
 use serde_json::Value;
 
 /// Content fingerprint that ignores volatile bookkeeping so identical research
@@ -44,7 +44,7 @@ pub fn fingerprint(value: &Value) -> String {
     }
     strip(&mut v);
     sort_json(&mut v);
-    hex(v.to_string().as_bytes())
+    crate::sha256::hex(v.to_string().as_bytes())
 }
 
 #[cfg(test)]

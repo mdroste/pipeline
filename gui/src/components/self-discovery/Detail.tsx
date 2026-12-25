@@ -1,6 +1,7 @@
 /** A discovery's detail pane, in the order every automation type shares:
  * name, status and reason; Results; Pause, Resume, Stop, Open
  * conversation and Delete; activity, proposals and papers; Technical details. */
+import useAction from "../../hooks/useAction";
 import Checkbox from "../../ui/Checkbox";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
@@ -57,8 +58,7 @@ export default function Detail({
   // Bumped on every "Read paper" click so a repeated click on the same
   // paper starts a new load instead of only invalidating the one in flight.
   const [paperLoad, setPaperLoad] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run: perform } = useAction();
   const operation = useRef(crypto.randomUUID());
   const paperRequest = useRef(0);
   const paperSection = useRef<HTMLElement>(null);
@@ -93,6 +93,7 @@ export default function Detail({
     run.selectionHash,
     choosing,
     showCandidates,
+    setError,
   ]);
   useEffect(() => {
     if (paperId == null) return;
@@ -110,7 +111,7 @@ export default function Detail({
     return () => {
       live = false;
     };
-  }, [run.id, run.revision, paperId, paperLoad]);
+  }, [run.id, run.revision, paperId, paperLoad, setError]);
   useEffect(
     () => () => {
       paperRequest.current++;
@@ -126,19 +127,12 @@ export default function Detail({
     });
     paperHeading.current?.focus({ preventScroll: true });
   }, [paper?.candidateId]);
-  async function act(work: () => Promise<DiscoveryRun | unknown>) {
-    setBusy(true);
-    setError("");
-    try {
+  const act = (work: () => Promise<DiscoveryRun | unknown>) =>
+    perform(async () => {
       const result = await work();
       if (result && typeof result === "object" && "revision" in result)
         onUpdated(result as DiscoveryRun);
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
   // The run can move on between events. Pause and Stop mean the same thing on
   // the newer run, so they go through. Anything else is asked again.
   async function control(

@@ -3,7 +3,6 @@
 //! if it goes on, its tools are turned off so that it answers with what it has.
 //! Running the same check after each of several edits is not a circle.
 
-use sha2::{Digest as _, Sha256};
 use std::collections::{HashMap, HashSet};
 
 /// Times a call may give the same result before the model is told.
@@ -40,12 +39,12 @@ impl Repeats {
     /// Counts one finished call. A changed result, as from a file someone is
     /// editing, starts again.
     pub(crate) fn add(&mut self, name: &str, arguments: &str, result: &str) -> Seen {
-        let mut hash = Sha256::new();
+        let mut hash = crate::sha256::Hasher::new();
         for part in [name, arguments, result] {
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part.as_bytes());
         }
-        let key: [u8; 32] = hash.finalize().into();
+        let key: [u8; 32] = hash.digest();
         if self.known.insert(key) {
             self.since_new.clear();
             self.after_told = 0;

@@ -1,6 +1,7 @@
 /** Investigation setup in the shared builder shell: Where, What, When,
  * Limits, then tools and review under What. "Review automation" prepares a
  * draft and shows its plan and permissions; the review screen starts it. */
+import useAction from "../../hooks/useAction";
 import {
   clearAutomationDraft,
   useAutomationDraft,
@@ -113,8 +114,7 @@ export default function MissionBuilder({
     mission: Mission;
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState("");
+  const starting = useAction();
   const [initial] = useState(() => recover(initialSessionId));
   const [draft, setDraft] = useState(initial.draft);
   // Nothing is saved until the first edit; a reopened draft keeps saving.
@@ -123,8 +123,7 @@ export default function MissionBuilder({
   const [choices, setChoices] = useState<MissionChoices | null>(null);
   const [methods, setMethods] = useState<MissionMethod[]>([]);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useAction();
   const choiceVersion = useRef(0);
   const blockedId = useId();
   useEffect(() => {
@@ -147,11 +146,11 @@ export default function MissionBuilder({
     return () => {
       live = false;
     };
-  }, []);
+  }, [setError]);
   const draftError = useAutomationDraft(draftKey, draft, edited);
   // A saved draft survives leaving. Only an unsaved draft or a preparation in
   // flight would be lost.
-  const dirty = Boolean(draftError) || busy || starting;
+  const dirty = Boolean(draftError) || busy || starting.busy;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -176,7 +175,7 @@ export default function MissionBuilder({
     return () => {
       choiceVersion.current++;
     };
-  }, [draft.sessionId]);
+  }, [draft.sessionId, setError]);
   function patch(update: Partial<MissionDefinition>) {
     setEdited(true);
     setDraft((d) => ({
@@ -207,9 +206,7 @@ export default function MissionBuilder({
       setReviewing(true);
       return;
     }
-    setBusy(true);
-    setError("");
-    try {
+    await run(async () => {
       const m = await missionClient.prepare(
         { ...d, criteria },
         draft.sessionId,
@@ -220,35 +217,25 @@ export default function MissionBuilder({
       if (prepared && prepared.mission.id !== m.id)
         void discardDraft("research", prepared.mission.id);
       setPrepared({ operation: draft.operationId, mission: m });
-      setStartError("");
+      starting.setError("");
       setReviewing(true);
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   async function start() {
     if (!prepared) return;
-    setStarting(true);
-    setStartError("");
-    try {
+    await starting.run(async () => {
       const m = await missionClient.control(prepared.mission, "start");
       onDirtyChange?.(false);
       onStarted(m);
-    } catch (e) {
-      setStartError(workbenchErrorMessage(e));
-    } finally {
-      setStarting(false);
-    }
+    });
   }
   if (reviewing && prepared)
     return (
       <ReviewScreen
         type="Investigation"
         headingRef={reviewHeading}
-        error={startError}
-        busy={starting}
+        error={starting.error}
+        busy={starting.busy}
         note="Keep Pipeline running and this computer awake while it works."
         onEdit={() => setReviewing(false)}
         onStart={() => void start()}

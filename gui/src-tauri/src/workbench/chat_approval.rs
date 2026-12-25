@@ -6,7 +6,6 @@ use super::runtime::{kind::chosen_connection, RuntimeKind};
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -45,14 +44,10 @@ impl Mode {
         // Keep legacy fingerprints compatible with the default policy.
         match self {
             Self::Ask => harness.to_owned(),
-            Self::Auto => hash(&format!("{harness}:auto")),
-            Self::Sandbox => hash(&format!("{harness}:sandbox-only")),
+            Self::Auto => crate::sha256::hex(format!("{harness}:auto")),
+            Self::Sandbox => crate::sha256::hex(format!("{harness}:sandbox-only")),
         }
     }
-}
-
-fn hash(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value))
 }
 
 pub(crate) fn command_key(method: &str, p: &Value) -> Option<String> {
@@ -109,7 +104,7 @@ pub(crate) fn command_key(method: &str, p: &Value) -> Option<String> {
         super::claude::approval::METHOD => json!([method, cwd, p["inputKey"].as_str()?]),
         _ => return None,
     };
-    Some(hash(&identity.to_string()))
+    Some(crate::sha256::hex(identity.to_string()))
 }
 
 pub(crate) fn input_key(input: &Value) -> String {
@@ -117,7 +112,7 @@ pub(crate) fn input_key(input: &Value) -> String {
     if let Some(fields) = input.as_object_mut() {
         fields.remove("description");
     }
-    hash(&input.to_string())
+    crate::sha256::hex(input.to_string())
 }
 
 fn scope(store: &Store, session: &str, thread: &str) -> WorkbenchResult<Option<String>> {
@@ -190,7 +185,7 @@ mod tests {
         let binding = store
             .bind_session(&session, "codex-test", "thread-one")
             .unwrap();
-        let fingerprint = hash("project and permissions");
+        let fingerprint = crate::sha256::hex("project and permissions");
         store
             .set_binding_harness(&binding.id, &fingerprint, &[])
             .unwrap();
@@ -214,7 +209,7 @@ mod tests {
         params["additionalPermissions"] = json!({"network":{"enabled":true}});
         assert!(command_key(method, &params).is_none());
         store
-            .set_binding_harness(&binding.id, &hash("changed permissions"), &[])
+            .set_binding_harness(&binding.id, &crate::sha256::hex("changed permissions"), &[])
             .unwrap();
         assert!(!allowed(&store, &session, "thread-one", &key).unwrap());
         clear(&store, &session).unwrap();

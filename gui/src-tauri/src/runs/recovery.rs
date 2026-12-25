@@ -15,7 +15,7 @@ use std::path::Path;
 /// run to recoverable Trash; startup recovery still honors old tombstones.
 pub(super) const DELETE_TOMBSTONE: &str = "manifest.deleting.json";
 
-fn resumable_status(status: &str) -> bool {
+pub(super) fn resumable_status(status: &str) -> bool {
     matches!(status, "partial" | "failed" | "cancelled" | "interrupted")
 }
 
@@ -347,7 +347,7 @@ pub(super) fn recover_resumable_run_dir(
     register_recovered_artifact(
         manifest,
         dir,
-        crate::pipeline::orient::ORIENTATION_INDEX_PATH,
+        super::ORIENTATION_INDEX_PATH,
         "Orientation document index",
         "context",
     );
@@ -477,7 +477,7 @@ pub fn recover_resumable_runs() -> Result<usize, String> {
     // Through this process's run lock: never while it executes a run itself
     // (the OS lock is per file, not per process), and a run that starts
     // during the scan is told History is busy rather than another process.
-    let Some(_maintenance) = crate::commands::try_enter_maintenance() else {
+    let Some(_maintenance) = super::run_lock::try_enter_maintenance() else {
         return Ok(0);
     };
     recover_runs_in(&runs_dir()?, store_walk())

@@ -108,7 +108,7 @@ fn cancels(frame: &Value, request: &Value) -> bool {
 }
 
 async fn read_frame(stdout: &mut BufReader<ChildStdout>) -> Frame {
-    let line = crate::pipeline::logging::next_bounded_line(stdout, FRAME_LIMIT)
+    let line = crate::agent_runtime::io::next_bounded_line(stdout, FRAME_LIMIT)
         .await
         .map_err(|e| e.to_string())?
         .ok_or(CLOSED)?;

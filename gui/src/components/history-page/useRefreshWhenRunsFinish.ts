@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { listen } from "@tauri-apps/api/event";
-import type { RunQueueSnapshot } from "../../lib/reviewTypes";
+import { listenNative } from "../../lib/nativeEvents";
 
 /** Reloads history whenever the review queue moves on, so a review appears once
  *  its run exists and its row changes when it ends. Matches queue entries by
@@ -11,7 +10,7 @@ export default function useRefreshWhenRunsFinish(refresh: () => unknown) {
     let live = true;
     let unlisten: (() => void) | undefined;
     const progress = new Map<string, string>();
-    listen<RunQueueSnapshot>("runs:queue", ({ payload }) => {
+    listenNative("runs:queue", ({ payload }) => {
       const reached = payload.runs.map(
         (run) => [run.key, `${run.status}:${run.stage}`] as const,
       );

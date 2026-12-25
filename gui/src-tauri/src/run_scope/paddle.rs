@@ -19,21 +19,27 @@ struct State {
 }
 
 #[derive(Default)]
-pub(crate) struct PaddlePause(Mutex<State>);
+pub struct PaddlePause(Mutex<State>);
 
 impl PaddlePause {
-    pub(crate) fn status(&self) -> Option<bool> {
+    pub fn status(&self) -> Option<bool> {
         let state = lock(&self.0);
         state.marker.as_ref().map(|_| state.since.is_some())
     }
 
-    pub(crate) fn marker(&self) -> Option<PathBuf> {
+    pub fn marker(&self) -> Option<PathBuf> {
         lock(&self.0).marker.clone()
     }
 
-    pub(crate) fn paused_time(&self) -> Duration {
+    pub fn paused_time(&self) -> Duration {
         let state = lock(&self.0);
         state.paused + state.since.map_or(Duration::ZERO, |start| start.elapsed())
+    }
+
+    /// Make the pause in progress look as if it began at `since`.
+    #[cfg(test)]
+    pub fn began(&self, since: Instant) {
+        lock(&self.0).since = Some(since);
     }
 
     fn set(&self, paused: bool) -> Result<(), String> {
@@ -61,7 +67,7 @@ impl PaddlePause {
 }
 
 impl RunScope {
-    pub(crate) fn set_paddle_paused(&self, paused: bool) -> Result<(), String> {
+    pub fn set_paddle_paused(&self, paused: bool) -> Result<(), String> {
         if self.is_cancelled() {
             return Err("This review has stopped.".into());
         }
@@ -70,7 +76,7 @@ impl RunScope {
         Ok(())
     }
 
-    pub(crate) fn paddle_session<'a>(&'a self, app: &'a EventBus, path: PathBuf) -> Session<'a> {
+    pub fn paddle_session<'a>(&'a self, app: &'a EventBus, path: PathBuf) -> Session<'a> {
         let session = Session { scope: self, app };
         if !self.is_fallback() {
             lock(&self.paddle.0).marker = Some(path);
@@ -80,7 +86,7 @@ impl RunScope {
     }
 }
 
-pub(crate) struct Session<'a> {
+pub struct Session<'a> {
     scope: &'a RunScope,
     app: &'a EventBus,
 }
@@ -92,7 +98,7 @@ impl Session<'_> {
             .emit_event("pipeline:parser", serde_json::json!({}));
     }
 
-    pub(crate) async fn checkpoint(&self) -> Result<(), String> {
+    pub async fn checkpoint(&self) -> Result<(), String> {
         self.wait(false).await
     }
 
@@ -104,7 +110,7 @@ impl Session<'_> {
     /// holding what it returns while paused. A pause that lands while
     /// `acquire` waits drops the result and waits for resume before trying
     /// again, so a paused review never blocks other documents or Settings.
-    pub(crate) async fn acquire_unpaused<T, F, Fut>(&self, mut acquire: F) -> Result<T, String>
+    pub async fn acquire_unpaused<T, F, Fut>(&self, mut acquire: F) -> Result<T, String>
     where
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = Result<T, String>>,
@@ -119,7 +125,7 @@ impl Session<'_> {
         }
     }
 
-    pub(crate) async fn finish<T>(&self, result: Result<T, String>) -> Result<T, String> {
+    pub async fn finish<T>(&self, result: Result<T, String>) -> Result<T, String> {
         if self.scope.is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
@@ -165,29 +171,29 @@ impl Drop for Session<'_> {
 
 /// Elapsed time for a limit that can span one or more pauses. Each timer
 /// discounts only pauses since it began, including a pause still in progress.
-pub(crate) struct Clock {
+pub struct Clock {
     started: Instant,
     previous: Duration,
 }
 
 impl Clock {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         Self::from_start(Instant::now())
     }
 
-    pub(crate) fn from_start(started: Instant) -> Self {
+    pub fn from_start(started: Instant) -> Self {
         Self::of(started, &super::current())
     }
 
     /// The clock of `scope`, for a caller that may run outside it.
-    pub(crate) fn of(started: Instant, scope: &RunScope) -> Self {
+    pub fn of(started: Instant, scope: &RunScope) -> Self {
         Self {
             started,
             previous: scope.paddle.paused_time(),
         }
     }
 
-    pub(crate) fn adjusted_start(&self) -> Instant {
+    pub fn adjusted_start(&self) -> Instant {
         self.started
             + super::current()
                 .paddle
@@ -195,7 +201,7 @@ impl Clock {
                 .saturating_sub(self.previous)
     }
 
-    pub(crate) fn elapsed(&self) -> Duration {
+    pub fn elapsed(&self) -> Duration {
         self.adjusted_start().elapsed()
     }
 }
@@ -203,7 +209,7 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run_scope::{scoped, ActiveScope};
+    use crate::run_scope::ActiveScope;
     use std::sync::Arc;
 
     #[tokio::test]
@@ -305,42 +311,5 @@ mod tests {
         assert_eq!(held.load(Ordering::SeqCst), 1);
         drop(lease);
         session.finish(Ok(())).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn paused_time_does_not_consume_parser_or_review_limits() {
-        let run = ActiveScope::begin("paused-time");
-        scoped(run.scope().clone(), async {
-            let scope = run.scope();
-            let bus: EventBus = Arc::new(crate::emit::NullEvents);
-            let input = tempfile::tempdir().unwrap();
-            let settings = crate::settings::Settings {
-                review_max_minutes: 1,
-                ..Default::default()
-            };
-            let started = Instant::now() - Duration::from_secs(70);
-            let _budget = crate::pipeline::review_budget::begin(&settings, started);
-            scope.freeze_settings(settings.clone());
-            lock(&scope.dispatch_budget).started = Some(Clock::from_start(started));
-            let first_call =
-                || crate::pipeline::executor::budget_dispatch::reserve(None, true).map(|_| ());
-            let clock = Clock::from_start(started);
-            let session = scope.paddle_session(&bus, input.path().join(".pause"));
-            scope.set_paddle_paused(true).unwrap();
-            lock(&scope.paddle.0).since = Some(started + Duration::from_secs(5));
-            assert!(clock.elapsed() < Duration::from_secs(10));
-            crate::pipeline::review_budget::check().unwrap();
-            scope.set_paddle_paused(false).unwrap();
-            session.finish(Ok(())).await.unwrap();
-            assert!(clock.elapsed() < Duration::from_secs(10));
-            crate::pipeline::review_budget::check().unwrap();
-            first_call().unwrap();
-            // Time that was not paused still counts.
-            lock(&scope.dispatch_budget).started =
-                Some(Clock::from_start(started - Duration::from_secs(60)));
-            assert!(first_call().unwrap_err().contains("time limit"));
-            assert!(Clock::start().adjusted_start() <= Instant::now());
-        })
-        .await;
     }
 }

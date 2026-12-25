@@ -65,7 +65,7 @@ pub(super) fn tex_engine(source: &str) -> Result<String, String> {
             "Unsupported TeX engine '{engine}'; use pdflatex, xelatex, or lualatex"
         ));
     }
-    let visible = latex_without_comments(source);
+    let visible = crate::latex_text::latex_without_comments(source);
     let unicode =
         Regex::new(r"\\usepackage(?:\s*\[[^\]]*\])?\s*\{[^}]*\b(?:fontspec|unicode-math)\b")
             .unwrap();

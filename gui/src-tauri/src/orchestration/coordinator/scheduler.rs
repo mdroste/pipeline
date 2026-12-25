@@ -1,15 +1,13 @@
 //! Ordered scheduling, admission, durable receipts and worker dispatch.
 use super::adapters::execute;
 use super::definition::Action;
-use super::state::{Advance, Receipt};
+use super::state::{Advance, Receipt, TIME_LIMIT_REACHED};
 use super::store::{err, now, Result};
 use super::{adapters, discovery, missions, retries, state, store, Coordinator};
 use serde_json::json;
 use std::sync::{atomic::Ordering, Arc};
 use tauri::Emitter;
 use tokio::sync::watch;
-
-pub(super) const TIME_LIMIT_REACHED: &str = "This step reached its time limit";
 
 /// A conversation step takes its own conversation's slot: two steps in one
 /// conversation take turns, and steps in different conversations run side by
@@ -408,7 +406,9 @@ impl Coordinator {
                         break;
                     }
                     let receipt = Receipt {
-                        action_kind: Some(adapters::contract::Kind::of(&pending.step.action)),
+                        action_kind: Some(crate::orchestration::definition::Kind::of(
+                            &pending.step.action,
+                        )),
                         sequence: run.progress.actions + 1,
                         address: pending.address.clone(),
                         step_id: pending.step.id.clone(),

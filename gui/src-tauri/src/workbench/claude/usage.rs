@@ -2,7 +2,6 @@
 //! timestamp and reset; expired reports remain evidence, never a fresh balance.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     sync::{Mutex, OnceLock},
@@ -88,17 +87,14 @@ pub(super) fn account_key(status: &Value) -> Option<String> {
     if user.is_empty() {
         return None;
     }
-    Some(format!(
-        "{:x}",
-        Sha256::digest(format!(
-            "{}\0{}",
-            user,
-            status["orgId"]
-                .as_str()
-                .or_else(|| status["organizationId"].as_str())
-                .unwrap_or_default()
-        ))
-    ))
+    Some(crate::sha256::hex(format!(
+        "{}\0{}",
+        user,
+        status["orgId"]
+            .as_str()
+            .or_else(|| status["organizationId"].as_str())
+            .unwrap_or_default()
+    )))
 }
 
 fn path(key: &str) -> Option<std::path::PathBuf> {

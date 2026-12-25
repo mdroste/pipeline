@@ -14,7 +14,6 @@
 //! until Trash deletes them permanently. Only runs/ decides what is in Trash.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -644,13 +643,13 @@ fn input_name(input_path: &str) -> String {
 }
 
 fn occurrence_key(run_id: &str, step_id: &str, issue_id: &str, index: usize) -> String {
-    let digest = Sha256::digest(format!("{run_id}\0{step_id}\0{issue_id}\0{index}").as_bytes());
-    format!("occ-{}", hex_prefix(&digest, 24))
+    let hash = crate::sha256::hex(format!("{run_id}\0{step_id}\0{issue_id}\0{index}"));
+    format!("occ-{}", &hash[..24])
 }
 
 fn issue_id(project_id: &str, occurrence_key: &str, used: &HashSet<String>) -> String {
-    let digest = Sha256::digest(format!("{project_id}\0{occurrence_key}").as_bytes());
-    let base = format!("issue-{}", hex_prefix(&digest, 20));
+    let hash = crate::sha256::hex(format!("{project_id}\0{occurrence_key}"));
+    let base = format!("issue-{}", &hash[..20]);
     if !used.contains(&base) {
         return base;
     }
@@ -660,19 +659,7 @@ fn issue_id(project_id: &str, occurrence_key: &str, used: &HashSet<String>) -> S
             return candidate;
         }
     }
-    format!(
-        "issue-{}",
-        hex_prefix(&Sha256::digest(now().as_bytes()), 32)
-    )
-}
-
-fn hex_prefix(bytes: &[u8], characters: usize) -> String {
-    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
-    for byte in bytes {
-        output.push_str(&format!("{byte:02x}"));
-    }
-    output.truncate(characters.min(output.len()));
-    output
+    format!("issue-{}", &crate::sha256::hex(now())[..32])
 }
 
 impl ProjectIssue {

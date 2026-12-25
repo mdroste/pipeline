@@ -5,7 +5,7 @@ use super::config::{find_preset, load_config, merge_config, ABOUT_YOU_KEY};
 use super::context::context_for_session;
 use super::tool_catalog::dynamic_tools;
 use super::{
-    harness_modules, hash_bytes, open_connection, validate_id, EffectiveHarness, HarnessModule,
+    harness_modules, open_connection, validate_id, EffectiveHarness, HarnessModule,
     InstructionSection, ModuleAvailability, WorkspaceConfig, DEFAULT_CONTEXT_BYTES,
     FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_CONTEXT_BYTES, MAX_FIELD_CONVENTIONS_BYTES,
     MAX_INSTRUCTIONS_BYTES, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
@@ -674,7 +674,7 @@ fn resolve(
     if let Some(copy) = &copy {
         fingerprint_body.extend_from_slice(copy.as_bytes());
     }
-    effective.fingerprint = hash_bytes(&fingerprint_body);
+    effective.fingerprint = crate::sha256::hex(&fingerprint_body);
     // Derived views are attached only after hashing so that a harness whose
     // semantic inputs are unchanged keeps the fingerprint recorded on its
     // existing native binding.

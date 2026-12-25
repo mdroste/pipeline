@@ -25,9 +25,8 @@ use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
 use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
 use crate::pipeline::correction::CorrectionSlot;
-use crate::pipeline::{logging, providers::LlmOverrides};
+use crate::pipeline::{logging, request::LlmOverrides};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,10 +36,6 @@ const MAX_OUTPUT: usize = 50 * 1024 * 1024;
 const UNKNOWN: &str = "[codex-outcome-unknown]";
 /// The server refused to continue or fork a thread, so nothing was submitted.
 const NOT_CONTINUED: &str = "[codex-not-continued]";
-
-fn hash(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text.as_bytes()))
-}
 
 #[allow(clippy::too_many_arguments)] // Matches the existing provider dispatcher contract.
 pub async fn call_codex(
@@ -350,14 +345,14 @@ impl Call<'_> {
         // material isn't an attempt at this step, though, and a copy the
         // server refuses was never one, so neither may read as a retry.
         if !matches!(origin, Origin::Fork(_)) {
-            crate::pipeline::executor::budget_dispatch::reserve(None, !loads)?;
+            crate::pipeline::budget::dispatch::reserve(None, !loads)?;
         }
         let mut attempt = Attempt {
             connection: c.clone(),
             lease: Some(lease),
             account_lease,
             path: c.attempts.join(format!("{id}.json")),
-            record: json!({"schema_version":1,"id":id,"state":"prepared","state_before_drop":"prepared","pass":logging::current_pass(),"label":label,"backend":"codex_app_server","runtime_version":c.native.version,"epoch":c.native.client.epoch(),"model_requested":model,"effort":effort,"instructions":instructions,"instructions_sha256":hash(instructions.unwrap_or("")),"prompt_sha256":hash(prompt),"prompt":prompt,"read_roots":roots,"write_root":overrides.write_dir,"allowed_tools":allowed_tools,"output_schema":overrides.output_schema,"native_schema":schema.is_some(),"native_context_reuse":matches!(origin, Origin::Continue(_) | Origin::Fork(_)),"created_at":chrono::Utc::now().to_rfc3339()}),
+            record: json!({"schema_version":1,"id":id,"state":"prepared","state_before_drop":"prepared","pass":logging::current_pass(),"label":label,"backend":"codex_app_server","runtime_version":c.native.version,"epoch":c.native.client.epoch(),"model_requested":model,"effort":effort,"instructions":instructions,"instructions_sha256":crate::sha256::hex(instructions.unwrap_or("")),"prompt_sha256":crate::sha256::hex(prompt),"prompt":prompt,"read_roots":roots,"write_root":overrides.write_dir,"allowed_tools":allowed_tools,"output_schema":overrides.output_schema,"native_schema":schema.is_some(),"native_context_reuse":matches!(origin, Origin::Continue(_) | Origin::Fork(_)),"created_at":chrono::Utc::now().to_rfc3339()}),
             thread: None,
             turn: None,
             terminal: false,
@@ -401,7 +396,7 @@ impl Call<'_> {
                 let forked = fork_thread(c, &mut attempt, &loaded, model, bytes)
                     .await
                     .map_err(|error| format!("{NOT_CONTINUED} {error}"))?;
-                crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
+                crate::pipeline::budget::dispatch::reserve(None, true)?;
                 spent = loaded.spent();
                 parent = Some(loaded);
                 forked
@@ -584,7 +579,7 @@ impl Call<'_> {
                     .as_str()
                     .ok_or("[codex-capability] Tool request omitted call identity")?
                     .to_string();
-                let fingerprint = hash(&json!([params["tool"], params["arguments"]]).to_string());
+                let fingerprint = crate::sha256::hex(json!([params["tool"], params["arguments"]]).to_string());
                 let response = if let Some((previous, result)) = tool_results.get(&call_id) {
                     if previous != &fingerprint {
                         return Err("[codex-capability] Tool call identity was reused with different arguments".into());

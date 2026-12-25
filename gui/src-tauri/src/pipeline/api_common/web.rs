@@ -125,7 +125,7 @@ async fn openai_search(
     spent: &mut super::Usage,
 ) -> Result<Value, String> {
     let [input, output] = hosted_search::EXPECTED_TOKENS;
-    let receipt = crate::pipeline::executor::budget_dispatch::reserve_waiting(
+    let receipt = crate::pipeline::budget::dispatch::reserve_waiting(
         Some((route.model, input, output)),
         false,
         crate::usage_allowance::Class::Api,

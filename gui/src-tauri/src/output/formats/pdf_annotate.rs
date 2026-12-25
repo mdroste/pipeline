@@ -103,7 +103,7 @@ enum Placement {
 }
 
 fn number(value: f32) -> Object {
-    Object::Real((value * 100.0).round() / 100.0)
+    ((value * 100.0).round() / 100.0).into()
 }
 
 fn rect_object(rect: [f32; 4]) -> Object {
@@ -117,7 +117,7 @@ fn color(severity: &str) -> Object {
         "low" => [0.62, 0.8, 1.0],
         _ => [1.0, 0.95, 0.4],
     };
-    Object::Array(rgb.iter().map(|value| Object::Real(*value)).collect())
+    Object::Array(rgb.map(Object::from).to_vec())
 }
 
 /// PDF text string; control characters are dropped, line breaks kept.

@@ -370,6 +370,5 @@ fn package_totals_and_checksums_match_a_full_rescan() {
         .collect::<String>();
     let written = std::fs::read(destination.path().join("checksums.sha256")).unwrap();
     assert_eq!(String::from_utf8_lossy(&written), listed);
-    use sha2::{Digest as _, Sha256};
-    assert_eq!(checksum, format!("{:x}", Sha256::digest(&written)));
+    assert_eq!(checksum, crate::sha256::hex(&written));
 }

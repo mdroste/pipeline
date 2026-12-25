@@ -1,7 +1,6 @@
 //! Bounded native tool observations, kept distinct from assistant messages.
 //! Completion is reported only when Claude emits the matching tool result.
 use super::*;
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -32,7 +31,7 @@ impl Activity {
             let Some(native_id) = native_id.filter(|id| !id.is_empty() && id.len() <= 512) else {
                 continue;
             };
-            let item_id = format!("{}-tool-{:x}", turn.id, Sha256::digest(native_id));
+            let item_id = format!("{}-tool-{}", turn.id, crate::sha256::hex(native_id));
             let item = if completed {
                 let Some(mut item) = self.calls.remove(native_id) else {
                     continue;

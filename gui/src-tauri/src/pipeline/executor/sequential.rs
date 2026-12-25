@@ -129,7 +129,7 @@ pub(super) async fn run_sequential_step(
                     if let Some(error) = super::step_call::cancellation_error(&step.id) {
                         return Err(CallFailure::from(error));
                     }
-                    crate::pipeline::review_budget::check()?;
+                    crate::pipeline::budget::review::check()?;
                     let unit = format!("{}/group_{}", step.id, index + 1);
                     // Groups start together, so a start line each would only
                     // repeat the request lines; completions report progress.
@@ -164,7 +164,7 @@ pub(super) async fn run_sequential_step(
             let joined = match crate::run_scope::join_next_until_stopped(
                 &mut tasks,
                 &mut stop_by,
-                super::UNIT_STOP_GRACE,
+                crate::cancellation::UNIT_STOP_GRACE,
             )
             .await
             {
@@ -197,7 +197,9 @@ pub(super) async fn run_sequential_step(
                         if !is_cancellation_error(&e.error) {
                             crate::run_scope::current().cancel_pass(&step.id);
                         }
-                        stop_by.get_or_insert(tokio::time::Instant::now() + super::UNIT_STOP_GRACE);
+                        stop_by.get_or_insert(
+                            tokio::time::Instant::now() + crate::cancellation::UNIT_STOP_GRACE,
+                        );
                         failure = Some(e.error);
                     }
                 }
@@ -236,7 +238,7 @@ pub(super) async fn run_sequential_step(
                 label.push_str(&format!(" (batch {} of {count})", index + 1));
                 crate::pipeline::logging::emit(app, label.clone());
             }
-            crate::pipeline::review_budget::check()?;
+            crate::pipeline::budget::review::check()?;
             let (mut resolved, shared_context) =
                 prepare(run, step, outputs, run.context_cache_enabled).await?;
             run_sequential_call(

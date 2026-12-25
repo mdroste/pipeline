@@ -1,5 +1,4 @@
 use super::RunSnapshot;
-use crate::pipeline::extract;
 use crate::pipeline_config::{self, PipelineConfig};
 
 pub(in crate::commands) async fn check_snapshot_dependencies(
@@ -254,7 +253,7 @@ pub(in crate::commands) fn resolved_input_interpretation<'a>(
     if let Some(requested) = requested.map(str::trim).filter(|value| !value.is_empty()) {
         return requested;
     }
-    match extract::effective_input_mode(configured, input_path) {
+    match crate::pipeline_config::effective_input_mode(configured, input_path) {
         "folder" => "source_tree",
         "none" => "none",
         _ => "document",

@@ -115,7 +115,7 @@ pub(super) async fn response_for(
     request_id: &Value,
 ) -> Result<Value, String> {
     for _ in 0..MAX_FRAMES_PER_RESPONSE {
-        let Some(record) = crate::pipeline::logging::next_bounded_line(reader, FRAME_LIMIT)
+        let Some(record) = crate::agent_runtime::io::next_bounded_line(reader, FRAME_LIMIT)
             .await
             .map_err(|error| format!("Failed to read Workbench probe response: {error}"))?
         else {
@@ -162,7 +162,7 @@ pub(super) async fn response_pair(
     let mut first = None;
     let mut second = None;
     for _ in 0..MAX_FRAMES_PER_RESPONSE.saturating_mul(2) {
-        let Some(record) = crate::pipeline::logging::next_bounded_line(reader, FRAME_LIMIT)
+        let Some(record) = crate::agent_runtime::io::next_bounded_line(reader, FRAME_LIMIT)
             .await
             .map_err(|error| format!("Failed to read Workbench probe response: {error}"))?
         else {
@@ -210,7 +210,7 @@ pub(super) async fn streamed_command_pid(
 ) -> Result<u32, String> {
     let mut stdout = Vec::new();
     for _ in 0..MAX_FRAMES_PER_RESPONSE {
-        let Some(record) = crate::pipeline::logging::next_bounded_line(reader, FRAME_LIMIT)
+        let Some(record) = crate::agent_runtime::io::next_bounded_line(reader, FRAME_LIMIT)
             .await
             .map_err(|error| format!("Failed to read Workbench command stream: {error}"))?
         else {

@@ -151,7 +151,7 @@ fn a_damaged_file_cannot_monopolize_the_upload_budget() {
     add_artifact(&device, "a", damaged);
     add_artifact(&device, "b", healthy);
     let remote = root(&device).join("blobs");
-    let location = |bytes: &[u8]| remote.join(super::super::protocol::digest(bytes));
+    let location = |bytes: &[u8]| remote.join(crate::sha256::hex(bytes));
     fs::write(location(damaged), b"corrupted").unwrap();
     // Each pass permits one verification. The next pass must start at b
     // even if Pipeline closed and reopened between attempts.
@@ -238,7 +238,7 @@ fn a_pass_reads_no_file_that_was_not_copied_ahead() {
 
     let result = cycle(&a.store, json!({}), None).unwrap();
     assert_eq!(count(&a, "SELECT COUNT(*) FROM sync_blob_exports"), 2);
-    let two = super::super::protocol::digest("two".repeat(10_000).as_bytes());
+    let two = crate::sha256::hex("two".repeat(10_000).as_bytes());
     assert!(!root(&a).join("blobs").join(&two).exists());
     // Routine catching up is progress, not a problem needing attention.
     assert!(result.pending.is_empty(), "{:?}", result.pending);
@@ -355,13 +355,13 @@ fn received_tree(root: &Path, paths: &[&str]) -> String {
         .iter()
         .map(|path| {
             let bytes = path.as_bytes();
-            let sha256 = super::super::protocol::digest(bytes);
+            let sha256 = crate::sha256::hex(bytes);
             fs::write(blobs.join(&sha256), bytes).unwrap();
             json!({"path": path, "sha256": sha256, "size": bytes.len()})
         })
         .collect::<Vec<_>>();
     let manifest = serde_json::to_vec(&json!({ "files": files })).unwrap();
-    let hash = super::super::protocol::digest(&manifest);
+    let hash = crate::sha256::hex(&manifest);
     fs::write(blobs.join(&hash), manifest).unwrap();
     hash
 }

@@ -14,7 +14,7 @@ const RATCHET = {
   // value can make an effect run at the wrong time, so decide each by hand.
   // Where leaving it out is right, say why in an oxlint-disable-next-line
   // comment.
-  "react-hooks(exhaustive-deps)": 148,
+  "react-hooks(exhaustive-deps)": 144,
 };
 
 const { stdout, stderr, error } = spawnSync(

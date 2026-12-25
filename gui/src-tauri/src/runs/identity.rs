@@ -1,6 +1,5 @@
 //! Run identities, storage root and the existing cross-process lock path.
 use super::records::InputIdentity;
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -43,14 +42,7 @@ pub fn input_identity(
         if selection_key.is_empty() {
             String::new()
         } else {
-            let digest = Sha256::digest(selection_key.as_bytes());
-            format!(
-                "lineage-{}",
-                digest[..8]
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<String>()
-            )
+            format!("lineage-{}", crate::sha256::short(&selection_key))
         }
     });
     InputIdentity {
@@ -79,26 +71,4 @@ pub fn validate_run_id(id: &str) -> Result<(), String> {
         return Err("Invalid run id".into());
     }
     Ok(())
-}
-
-/// The one OS-level lock shared by the pipeline guard, incomplete-run
-/// recovery, and pin release. It lives next to the active `runs/` directory so
-/// a custom data folder never splits the lock between two files.
-pub fn run_lock_path() -> Result<PathBuf, String> {
-    Ok(crate::storage::data_root()?.join("run.lock"))
-}
-
-/// Open (creating if needed) the shared run lock without locking it.
-pub fn open_run_lock(path: &Path) -> Result<fs::File, String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create Pipeline data directory: {e}"))?;
-    }
-    fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(|e| format!("Failed to open the Pipeline run lock: {e}"))
 }

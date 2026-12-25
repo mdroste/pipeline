@@ -138,7 +138,7 @@ const QUOTE: &str = "the estimate is biased upward";
 
 fn docx_fixture() -> Fixture {
     let bytes = docx(PARAGRAPHS);
-    let hash = short_hash(docx_text(&bytes).unwrap().as_bytes());
+    let hash = crate::sha256::short(docx_text(&bytes).unwrap().as_bytes());
     fixture("draft.docx", &bytes, &hash, QUOTE)
 }
 
@@ -254,7 +254,7 @@ fn comments_on_a_captured_manuscript_survive_an_extractor_change() {
 #[test]
 fn a_captured_manuscript_that_changed_is_refused_even_with_matching_text() {
     let bytes = docx(PARAGRAPHS);
-    let hash = short_hash(docx_text(&bytes).unwrap().as_bytes());
+    let hash = crate::sha256::short(docx_text(&bytes).unwrap().as_bytes());
     let fixture = fixture("draft.docx", &bytes, &hash, QUOTE);
     capture_source(&fixture);
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
@@ -331,7 +331,7 @@ fn annotated_pdf_uses_the_verified_original() {
         return;
     }
     let bytes = pdf("We find that the estimate is biased upward in small samples.");
-    let fixture = fixture("paper.pdf", &bytes, &short_hash(&bytes), QUOTE);
+    let fixture = fixture("paper.pdf", &bytes, &crate::sha256::short(&bytes), QUOTE);
     let before = snapshot(&fixture.run_dir);
     let run = load_run(&fixture.run_dir, fixture.manifest.clone()).unwrap();
     let annotated = generate(&run, ReportFormat::AnnotatedPdf, None).unwrap();

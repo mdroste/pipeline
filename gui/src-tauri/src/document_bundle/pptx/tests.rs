@@ -118,6 +118,16 @@ fn pptx_soft_line_breaks_with_run_properties_keep_words_apart() {
 }
 
 #[test]
+fn pptx_text_keeps_its_spaces_and_refuses_unknown_entities() {
+    let slide = |text: &str| {
+        format!(r#"<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>{text}</a:t></a:r></a:p></p:sld>"#)
+    };
+    let shown = text(&slide("x  &#945;&lt;y\r\nz<![CDATA[ &amp; ]]>ふ")).unwrap();
+    assert_eq!(shown, "x  α<y\r\nz &amp; ふ");
+    assert!(text(&slide("&unknown;")).is_err());
+}
+
+#[test]
 fn pptx_rejects_escaping_targets_and_malformed_or_excessive_xml() {
     let dir = tempfile::tempdir().unwrap();
     let path = deck(dir.path(), "../../secret.xml");

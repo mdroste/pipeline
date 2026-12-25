@@ -4,7 +4,6 @@
 //! The upgrade is to the contract as it was then; the launch refresh brings an
 //! untouched built-in from there to the shipped definition.
 use super::super::{declaude::first_declaude_profile, restore_profile_bytes, ProfileData};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 pub(super) const MARKER: &str = ".declaude-editorial-contract-v1";
@@ -28,13 +27,11 @@ pub(super) fn upgrade(profile: &mut ProfileData) -> bool {
             .all(|((step, new), digest)| {
                 let value =
                     serde_json::json!({"prompt":step.prompt, "output_schema":step.output_schema});
-                let hash = format!(
-                    "{:x}",
-                    Sha256::digest(serde_json::to_vec(&value).expect("JSON value serializes"))
-                );
+                let hash =
+                    crate::sha256::hex(serde_json::to_vec(&value).expect("JSON value serializes"));
                 step.id == new.id
                     && hash == digest
-                    && format!("{:x}", Sha256::digest(step.system_prompt.as_bytes())) == SYSTEM_HASH
+                    && crate::sha256::hex(step.system_prompt.as_bytes()) == SYSTEM_HASH
             });
     let mut changed = false;
     for (new, old_label) in current.steps.iter().zip(old_labels) {

@@ -5,7 +5,7 @@
 //! its OpenAI-compatible route cuts a long prompt without saying so and its own
 //! route doesn't. This module sends no prompts and decides no retries.
 
-use crate::agent_runtime::api::http::custom_endpoint_client;
+use crate::http_client::api::custom_endpoint_client;
 use crate::local_models::{engine, lm_studio};
 use crate::settings::Settings;
 use serde_json::{json, Value};

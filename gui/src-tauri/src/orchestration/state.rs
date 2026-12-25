@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// The error of a step its time limit stopped.
+pub(super) const TIME_LIMIT_REACHED: &str = "This step reached its time limit";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
@@ -15,7 +18,7 @@ pub struct Receipt {
     pub operation: String,
     /// Absent on receipts written before the dispatch-marker contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action_kind: Option<super::adapters::contract::Kind>,
+    pub action_kind: Option<super::definition::Kind>,
     pub started_at: i64,
     pub finished_at: Option<i64>,
     pub wake_at: Option<i64>,
@@ -92,7 +95,7 @@ pub enum Advance {
 }
 
 pub fn advance(chain: &Chain, progress: &mut Progress, inputs: &Value) -> Advance {
-    advance_at(chain, progress, inputs, super::store::now())
+    advance_at(chain, progress, inputs, chrono::Utc::now().timestamp())
 }
 
 pub(crate) fn advance_at(

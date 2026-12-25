@@ -6,6 +6,7 @@ import {
 } from "../../lib/workspaceProviders";
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -18,6 +19,7 @@ import {
   mergeSessionSnapshot,
 } from "../../lib/workspaceSessionState";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { createDraftStore } from "./draftStore";
 import { createStreamStore } from "./streamStore";
 import { readPendingRequests } from "./pendingRequests";
 import {
@@ -55,7 +57,7 @@ function useConversationState(
   const [model, setModel] = useState("");
   const [runtime, setRuntime] = useState<ConversationProvider>("codex");
   const [effort, setEffort] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draftStore] = useState(createDraftStore);
   const [streamStore] = useState(createStreamStore);
   const setStream = streamStore.set;
   const [pendingUser, setPendingUser] = useState<string | null>(null);
@@ -128,8 +130,8 @@ function useConversationState(
       readPendingRequests(requestEventsRef, setRequests, live),
     [],
   );
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
+  // After the commit that opens it, so a save on the way out still has the text.
+  useEffect(() => draftStore.opened(sessionId), [draftStore, sessionId]);
   const clearStream = useCallback(() => {
     if (streamFlushRef.current !== null)
       window.clearTimeout(streamFlushRef.current);
@@ -243,7 +245,8 @@ function useConversationState(
         draftEditRevision.current === editRevision
       ) {
         draftOwedRef.current = null;
-        setDraft(
+        draftStore.set(
+          selectedSession,
           // Local text written after dispatch is a follow-up, not the sent prompt.
           recoveredDraft ??
             ((pendingHere && !owner.keepDraft) || sentHere
@@ -277,7 +280,7 @@ function useConversationState(
         setStream(text);
       }
     },
-    [clearStream, refreshActiveTurn, setStream, submissionIn],
+    [clearStream, draftStore, refreshActiveTurn, setStream, submissionIn],
   );
 
   // Refresh records without replacing the composer draft.
@@ -355,7 +358,8 @@ function useConversationState(
     hydrationGeneration.current++;
     setSnapshot(null);
     snapshotRef.current = null;
-    setDraft("");
+    // The same conversation can be opened again in another project.
+    if (selected) draftStore.set(selected, "");
     sessionRef.current = selected;
     routedRead.current = selected;
     if (selected) void hydrate(selected);
@@ -374,8 +378,7 @@ function useConversationState(
     setRuntime,
     effort,
     setEffort,
-    draft,
-    setDraft,
+    draftStore,
     streamStore,
     setStream,
     pendingUser,
@@ -420,7 +423,6 @@ function useConversationState(
     draftEditRevision,
     hydrationGeneration,
     draftOwedRef,
-    draftRef,
     clearStream,
     hydrate,
     refreshSessionRecord,

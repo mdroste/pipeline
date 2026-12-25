@@ -45,9 +45,11 @@ interface Results {
   more: boolean;
   loading: boolean;
 }
+// The same empty list each time, so app search ranks once for a key.
+const NO_ENTRIES: ResearchSearchEntry[] = [];
 const empty = (key: string, loading = false): Results => ({
   key,
-  entries: [],
+  entries: NO_ENTRIES,
   notices: [],
   documents: 0,
   files: 0,
@@ -84,7 +86,10 @@ export default function useFullTextSearch(
   );
   useEffect(() => {
     let current = true;
-    const next = empty(key, enabled && valid);
+    const next = {
+      ...empty(key, enabled && valid),
+      entries: [] as ResearchSearchEntry[],
+    };
     setResult(empty(key, enabled && valid));
     if (!enabled || !valid || sourcesLoading)
       return () => {

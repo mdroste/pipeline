@@ -1,11 +1,10 @@
 use super::*;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 fn context(source: &str, stage: &str, upstream: Vec<Candidates>) -> Context {
     Context {
         source: source.into(),
-        hash: format!("{:x}", Sha256::digest(source.as_bytes())),
+        hash: crate::sha256::hex(source.as_bytes()),
         namespace: "editor".into(),
         stage: stage.into(),
         referees: vec!["general_topic".into()],

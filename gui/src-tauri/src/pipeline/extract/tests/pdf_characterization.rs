@@ -158,7 +158,7 @@ fn full_parser_reports_withheld_image_text_once_per_document() {
                 .to_string()
         ]
     );
-    assert!(crate::pipeline::extract::is_informational_extraction_note(
+    assert!(crate::output::is_informational_extraction_note(
         &extraction.quality_notes[0]
     ));
 
@@ -547,7 +547,7 @@ fn a_blank_page_keeps_its_place_and_an_empty_unread_page_still_fails() {
     .unwrap();
     assert!(extraction.text.contains("<!-- PAGE 2 -->"));
     assert_eq!(extraction.quality_notes.len(), 1);
-    assert!(is_informational_extraction_note(
+    assert!(crate::output::is_informational_extraction_note(
         &extraction.quality_notes[0]
     ));
     assert!(extraction.quality_notes[0].ends_with(" 2."));

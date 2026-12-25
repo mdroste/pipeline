@@ -5,7 +5,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import { appClient } from "../lib/appClient";
 import { isMac } from "../lib/platform";
 
@@ -71,9 +71,9 @@ export default function useNavRailCollapse() {
 
   useEffect(() => {
     if (!isMac) return;
-    const off = listen("menu:toggle-sidebar", () => toggleFromMenu()).catch(
-      () => undefined,
-    );
+    const off = listenNative("menu:toggle-sidebar", () =>
+      toggleFromMenu(),
+    ).catch(() => undefined);
     return () => {
       void off.then((unlisten) => unlisten?.());
     };

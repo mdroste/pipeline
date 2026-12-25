@@ -10,7 +10,6 @@
 use super::oauth::{issued, Tokens, PLAN_SCOPE};
 use crate::agent_runtime::codex::session::{private_directory, private_write};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -194,10 +193,10 @@ impl Store {
     // The ciphertext is bound to this use, so a file copied from another of
     // Pipeline's encrypted stores can't be read here.
     fn file_key(&self) -> Result<[u8; 32], String> {
-        let mut hash = Sha256::new();
+        let mut hash = crate::sha256::Hasher::new();
         hash.update((self.key)()?);
         hash.update(b"chatgpt-account-v1");
-        Ok(hash.finalize().into())
+        Ok(hash.digest())
     }
 
     pub fn read(&self) -> Result<Record, String> {

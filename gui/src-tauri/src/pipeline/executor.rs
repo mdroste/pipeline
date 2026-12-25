@@ -11,10 +11,9 @@
 
 mod analyzer_step;
 mod artifact_context;
-pub mod budget;
-pub(crate) mod budget_dispatch;
 mod checkpoints;
 mod contracts;
+pub mod estimate;
 mod evidence;
 mod findings;
 mod merging;
@@ -34,15 +33,12 @@ mod units;
 mod validation;
 
 pub(crate) use analyzer_step::fan_out_limit;
-pub(crate) use artifact_context::SelectedOutputs;
 pub use contracts::{ExecutionRequest, ExecutionSources};
-pub(crate) use parallel::UNIT_STOP_GRACE;
 pub(crate) use paths::step_slug;
 pub use run::{execute_steps, ExecutionResult};
 pub use schedule::{
     bookkeeping, dependents_of, execution_plan, input_processing_label, ExecutionPlanStage,
 };
-pub(crate) use units::ITEM_TEXT_KEY;
 
 #[cfg(test)]
 mod tests;

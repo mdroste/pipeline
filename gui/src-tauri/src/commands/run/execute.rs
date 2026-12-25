@@ -83,7 +83,7 @@ fn planned_steps(
     pipeline_config::apply_agent_defaults(&mut steps, settings);
     crate::pipeline::style_examples::apply(&mut steps, style_examples);
     pipeline_config::validate_runtime_config(&steps)?;
-    crate::safety::validate_run_budget(&steps, settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&steps, settings)?;
     Ok(steps)
 }
 
@@ -116,9 +116,12 @@ pub(in crate::commands) async fn execute_review(
         origin,
     } = review;
     // Review limits count document preparation and planning too.
-    let budget_start =
-        executor::budget::BudgetStart::after_orientation(started, &usage_before_planning, settings)
-            .await;
+    let budget_start = crate::pipeline::budget::BudgetStart::after_orientation(
+        started,
+        &usage_before_planning,
+        settings,
+    )
+    .await;
     let execution_config = planned_steps(config, &orientation, settings, style_examples)?;
     if let Origin::Rerun(parent) = &origin {
         parent.require_captured(
@@ -202,7 +205,7 @@ pub(in crate::commands) async fn execute_review(
         .map(|view| view.metadata.paper_type.to_string())
         .unwrap_or_default();
     let survey_hint = crate::models::survey_hint(&orientation);
-    let result = executor::budget::counted_from(
+    let result = crate::pipeline::budget::counted_from(
         budget_start,
         executor::execute_steps(executor::ExecutionRequest {
             app,
@@ -305,7 +308,7 @@ async fn revision_diff(
             return None;
         }
         Ok(crate::runs::PriorReport::Same(prior)) => {
-            match crate::pipeline::review_budget::check() {
+            match crate::pipeline::budget::review::check() {
                 Ok(()) => reconcile::reconcile(app, &prior, report).await,
                 Err(error) => Err(format!("Revision comparison skipped: {error}")),
             }
@@ -327,7 +330,7 @@ fn record_failed_revision_diff(
     error: &str,
 ) {
     crate::pipeline::logging::emit(app, format!("WARNING: revision diff failed: {error}"));
-    report.quality.limitations.push(if crate::pipeline::review_budget::stopped(error) {
+    report.quality.limitations.push(if crate::pipeline::budget::review::stopped(error) {
         format!("Revision comparison stopped because the review limit was reached; this report has no revision diff. {error}")
     } else {
         "The comparison with the previous Review of this paper could not be completed, so this report has no revision diff.".to_string()

@@ -122,7 +122,7 @@ fn declared_input_encoding(source: &str) -> Option<String> {
     let declaration = crate::regex_cache::regex(
         r"\\usepackage\s*\[([^\]]*)\]\s*\{inputenc\}|\\inputencoding\s*\{([^}]*)\}",
     );
-    let visible = super::latex::latex_without_comments(source);
+    let visible = crate::latex_text::latex_without_comments(source);
     let declared = declaration
         .captures_iter(&visible)
         .filter_map(|capture| capture.get(1).or(capture.get(2)))
@@ -419,7 +419,7 @@ fn run_bounded(
                 break Err(format!("{label} timed out after {}s", timeout.as_secs()));
             }
             Ok(None) => {
-                if let Err(error) = crate::pipeline::review_budget::check() {
+                if let Err(error) = crate::pipeline::budget::review::check() {
                     if pid > 0 {
                         crate::process_tree::kill_process(pid);
                     }
@@ -574,7 +574,7 @@ pub(super) fn ext_eq(path: &Path, expected: &str) -> bool {
 pub(crate) fn compute_hash(path: &Path) -> Result<String, String> {
     let file = open_regular_file(path)?;
     let mut reader = std::io::BufReader::new(file);
-    let mut hasher = Sha256::new();
+    let mut hasher = crate::sha256::Hasher::new();
     let mut chunk = [0u8; 64 * 1024];
     loop {
         let count = std::io::Read::read(&mut reader, &mut chunk).map_err(|e| {
@@ -591,11 +591,7 @@ pub(crate) fn compute_hash(path: &Path) -> Result<String, String> {
         }
         hasher.update(&chunk[..count]);
     }
-    Ok(format!("{:x}", hasher.finalize())[..16].to_string())
-}
-
-pub(super) fn content_hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))[..16].to_string()
+    Ok(hasher.hex()[..16].to_string())
 }
 
 /// PDFs get their own staging budget and message — the LaTeX source-closure
@@ -617,9 +613,9 @@ pub(super) fn stage_pdf_input(source: &Path, root: &Path) -> Result<PathBuf, Str
 /// Return exactly the existing short SHA-256 representation, computed over
 /// the bytes delivered to the private parser workspace.
 pub(super) fn stage_hashed_pdf(source: &Path, root: &Path) -> Result<(PathBuf, String), String> {
-    let mut hash = Sha256::new();
+    let mut hash = crate::sha256::Hasher::new();
     let path = copy_pdf(source, root, Some(&mut hash))?;
-    Ok((path, format!("{:x}", hash.finalize())[..16].to_string()))
+    Ok((path, hash.hex()[..16].to_string()))
 }
 
 fn same_pdf(before: &fs::Metadata, after: &fs::Metadata) -> bool {
@@ -643,7 +639,11 @@ fn same_pdf(before: &fs::Metadata, after: &fs::Metadata) -> bool {
             .is_ok_and(|time| after.modified().ok() == Some(time))
 }
 
-fn copy_pdf(source: &Path, root: &Path, hash: Option<&mut Sha256>) -> Result<PathBuf, String> {
+fn copy_pdf(
+    source: &Path,
+    root: &Path,
+    hash: Option<&mut crate::sha256::Hasher>,
+) -> Result<PathBuf, String> {
     use std::io::{Read as _, Write as _};
     let mut file = open_regular_file(source)?;
     let before = file.metadata().map_err(|error| {
