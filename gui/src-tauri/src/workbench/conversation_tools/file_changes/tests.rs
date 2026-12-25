@@ -1,6 +1,6 @@
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
-use crate::orchestration::tests::{disposable_workspace, exclusive_turn_state};
+use crate::test_support::{disposable_workspace, exclusive_turn_state};
 use crate::workbench::runtime::{self, with_session, with_turn};
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
 use crate::workbench::turn_loop::RecordedEvents;

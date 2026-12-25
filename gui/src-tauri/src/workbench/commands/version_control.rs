@@ -140,7 +140,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_running_turn_refuses_every_action_that_changes_files() {
-        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let _turns = crate::test_support::exclusive_turn_state().await;
         let session = "vc-running-session";
         let admission = admit_turn(session).unwrap();
         bind_turn_project(session, Some("vc-busy-project")).unwrap();
@@ -185,7 +185,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_holds_the_turn_for_as_long_as_it_runs() {
-        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let _turns = crate::test_support::exclusive_turn_state().await;
         let held = file_turn(&action(json!({ "kind": "pull" })), "vc-held-project").unwrap();
         assert!(held.is_some());
         let session = "vc-waiting-session";

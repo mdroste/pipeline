@@ -3,7 +3,7 @@ use super::super::conversation_tools::file_changes::tests::{conversation, Conver
 use super::super::turn_loop::ModelClock;
 use super::tests::fake_cli;
 use super::*;
-use crate::orchestration::tests::exclusive_turn_state;
+use crate::test_support::exclusive_turn_state;
 use std::time::Duration;
 
 /// A stand-in Claude Code that asks for one edit and then runs `after`.

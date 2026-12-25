@@ -1,7 +1,7 @@
 //! No app runs here, so a send gets as far as a runtime would start and comes
 //! back as "not sent": proof that the host tried, and that it tried once.
 use super::*;
-use crate::orchestration::tests::{disposable_workspace, exclusive_turn_state};
+use crate::test_support::{disposable_workspace, exclusive_turn_state};
 use crate::workbench::runtime::codex::codex_interrupt_turn;
 use crate::workbench::runtime::turns::run_test_turn;
 use crate::workbench::runtime::{

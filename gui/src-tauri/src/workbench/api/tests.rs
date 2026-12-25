@@ -722,7 +722,7 @@ fn scripted_reply(calls: &[(&str, &str)]) -> String {
 
 /// A saved conversation with a recorded API turn, on the store turns write to.
 pub(super) fn scripted_turn(label: &str) -> (Store, String, Turn) {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let session = store
         .create_session(super::super::store::CreateSessionRequest {
             workspace_id: None,

@@ -368,7 +368,7 @@ fn unfiled_conversations_never_receive_project_write_tools() {
 async fn a_closed_connection_stops_only_what_it_owns() {
     use crate::workbench::runtime::turns::run_test_turn;
     use crate::workbench::runtime::{finish_local_turn, stop_connection_tools};
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turn = crate::test_support::exclusive_turn_state().await;
     let watching = |thread: &str, turn: &str| {
         cancellations()
             .lock()

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
-use crate::orchestration::tests::{disposable_workspace, exclusive_turn_state};
+use crate::test_support::{disposable_workspace, exclusive_turn_state};
 use crate::workbench::codex::{AppServerClient, AppServerSupervisor, SupervisorManager};
 use crate::workbench::runtime::turns::run_test_turn;
 use std::sync::Mutex as StdMutex;

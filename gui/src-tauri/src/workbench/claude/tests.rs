@@ -403,7 +403,7 @@ pub(super) fn fake_cli(script: &str) -> transport::Process {
 
 #[cfg(unix)]
 pub(super) fn recorded_turn(label: &str) -> Turn {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let session = store
         .create_session(CreateSessionRequest {
             workspace_id: None,

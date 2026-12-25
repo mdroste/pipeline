@@ -124,7 +124,7 @@ pub(crate) fn clear(store: &Store, session: &str) -> WorkbenchResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::orchestration::tests::disposable_workspace;
+    use crate::test_support::disposable_workspace;
     use crate::workbench::store::CreateSessionRequest;
 
     #[test]

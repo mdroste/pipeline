@@ -2,7 +2,7 @@
 //! Claude Code cases are in `api/loop_tests.rs` and `claude/tools/tests.rs`.
 
 use super::*;
-use crate::orchestration::tests::disposable_workspace;
+use crate::test_support::disposable_workspace;
 use crate::workbench::research::prepare_turn;
 use crate::workbench::runtime::codex::turn_events::answer_tool_call;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};

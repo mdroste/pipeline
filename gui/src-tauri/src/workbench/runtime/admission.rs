@@ -453,7 +453,7 @@ mod tests {
         }
         assert_eq!(TurnOrigin::of(false, true), TurnOrigin::FollowUp);
     }
-    use crate::orchestration::tests::{disposable_workspace, exclusive_turn_state};
+    use crate::test_support::{disposable_workspace, exclusive_turn_state};
     use crate::workbench::store::{CreateSessionRequest, Store};
     use std::time::Duration;
 

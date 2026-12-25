@@ -162,7 +162,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_running_response_keeps_the_folder_and_the_project_in_place() {
-        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let _turns = crate::test_support::exclusive_turn_state().await;
         let p = project("busy-folder");
         let session = "folder-change-running-session";
         let admission = admit_turn(session).unwrap();
@@ -204,7 +204,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_local_job_keeps_the_folder_and_the_project_in_place() {
-        let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+        let _turns = crate::test_support::exclusive_turn_state().await;
         let p = project("job-folder");
         let held = crate::workbench::research::jobs::hold_folder_for_test(&p.workspace.id, &p.root);
         let refused = move_to_second(&p, "move-during-job").unwrap_err();

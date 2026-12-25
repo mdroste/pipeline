@@ -149,7 +149,7 @@ fn a_failure_before_the_turn_is_recorded_creates_no_turn() {
 
 #[tokio::test]
 async fn a_lease_this_process_holds_is_waited_for_and_named() {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let session = store
         .create_session(CreateSessionRequest {
             workspace_id: None,

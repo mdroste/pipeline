@@ -11,7 +11,7 @@ use crate::workbench::store::{
 
 #[tokio::test]
 async fn storage_maintenance_and_native_setup_exclude_each_other() {
-    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turns = crate::test_support::exclusive_turn_state().await;
     let setup = admit_turn("storage-setup").unwrap();
     assert!(storage_turn_hold().is_err());
     drop(setup);
@@ -28,8 +28,8 @@ async fn storage_maintenance_and_native_setup_exclude_each_other() {
 
 #[tokio::test]
 async fn quitting_sends_the_last_changes_even_after_a_response_was_cut_off() {
-    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
-    let store = crate::orchestration::tests::disposable_workspace();
+    let _turns = crate::test_support::exclusive_turn_state().await;
+    let store = crate::test_support::disposable_workspace();
     let dropbox = tempfile::tempdir().unwrap();
     let sent = || {
         std::fs::read_dir(dropbox.path().join("Pipeline Sync/revisions"))
@@ -171,7 +171,7 @@ fn approval_card_epoch_is_claimed_once_even_when_ids_are_reused() {
 
 #[tokio::test]
 async fn acknowledged_turn_keeps_its_conversation_on_bookkeeping_failure() {
-    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turns = crate::test_support::exclusive_turn_state().await;
     let session = "bookkeeping-session";
     let admission = admit_turn(session).unwrap();
     begin_turn_setup(session.into(), TurnOrigin::Composer, admission);
@@ -435,7 +435,7 @@ fn started_thread(request: &Value) -> Value {
 
 #[tokio::test]
 async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "approval-mode", None);
     let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
     store
@@ -491,7 +491,7 @@ async fn an_automated_turn_continues_a_sandbox_conversation_s_own_thread() {
         assert_eq!(mode(saved, false, false), saved.unwrap_or_default());
         assert_eq!(mode(saved, true, true), ApprovalMode::Sandbox);
     }
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "automated-sandbox", None);
     let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
     let harness = &prepared.effective.fingerprint;
@@ -528,7 +528,7 @@ async fn an_automated_turn_continues_a_sandbox_conversation_s_own_thread() {
 
 #[tokio::test]
 async fn a_thread_codex_holds_no_history_for_moves_to_one_seeded_successor() {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "no-rollout", None);
     let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
     store
@@ -576,7 +576,7 @@ async fn a_thread_codex_holds_no_history_for_moves_to_one_seeded_successor() {
 
 #[tokio::test]
 async fn a_resume_that_fails_for_any_other_reason_never_starts_a_successor() {
-    let store = crate::orchestration::tests::disposable_workspace();
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "resume-busy", None);
     let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
     let root = store.runtime_root(&session).unwrap();
@@ -611,8 +611,8 @@ fn turn_state(store: &Store, session: &str, turn: &str) -> (String, bool) {
 
 #[tokio::test]
 async fn stopping_during_the_harness_write_prevents_a_native_send() {
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
-    let store = crate::orchestration::tests::disposable_workspace();
+    let _turn = crate::test_support::exclusive_turn_state().await;
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "stop-before-send", None);
     let (supervisor, requests) = fake_app_server("/", |_| Ok(json!({"turn":{"id":"unexpected"}})));
     let supervisor = Arc::new(supervisor);
@@ -661,8 +661,8 @@ async fn stopping_during_the_harness_write_prevents_a_native_send() {
 
 #[tokio::test]
 async fn an_open_turn_nothing_owns_closes_under_any_harness_or_selected_connection() {
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
-    let store = crate::orchestration::tests::disposable_workspace();
+    let _turn = crate::test_support::exclusive_turn_state().await;
+    let store = crate::test_support::disposable_workspace();
 
     // No harness in common and no reachable thread, as after an update.
     let (session, binding) = codex_conversation(&store, "stale", Some("turn-stale"));
@@ -705,8 +705,8 @@ async fn an_open_turn_nothing_owns_closes_under_any_harness_or_selected_connecti
 
 #[tokio::test]
 async fn an_open_turn_with_a_live_owner_is_left_running() {
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
-    let store = crate::orchestration::tests::disposable_workspace();
+    let _turn = crate::test_support::exclusive_turn_state().await;
+    let store = crate::test_support::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "owned", Some("turn-owned"));
     let thread = binding.provider_thread_id.clone();
     crate::workbench::runtime::turns::run_test_turn(&session, 11, &thread, "turn-owned");
@@ -808,7 +808,7 @@ fn a_revision_conflict_on_the_acknowledgement_gets_one_more_attempt() {
 
 #[tokio::test]
 async fn a_running_response_refuses_delete_and_move_in_conversation_terms() {
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turn = crate::test_support::exclusive_turn_state().await;
     crate::workbench::runtime::turns::run_test_turn(
         "busy-conversation",
         31,
@@ -1060,7 +1060,7 @@ async fn a_request_no_screen_can_answer_is_refused_at_once() {
 
 #[tokio::test]
 async fn exit_interrupts_the_running_turn_and_stops_app_server() {
-    let _turn = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turn = crate::test_support::exclusive_turn_state().await;
     let (supervisor, requests) = fake_app_server("/fixture", |request| {
         if request["method"] == "turn/interrupt" {
             complete_active_turn(8, "thread-exit", "turn-exit");

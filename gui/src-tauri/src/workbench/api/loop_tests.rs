@@ -145,7 +145,7 @@ async fn a_real_small_model_remembers_a_long_conversation_and_reads_a_file() {
     let Ok(url) = std::env::var("PIPELINE_TOY_SERVER") else {
         return;
     };
-    let _turns = crate::orchestration::tests::exclusive_turn_state().await;
+    let _turns = crate::test_support::exclusive_turn_state().await;
     let mut past = vec![
         json!({"role":"user","text":"I am studying county minimum wages. Our do-file is code/table2.do."}),
         json!({"role":"assistant","text":"Decision: we cluster the standard errors by county, because treatment varies by county."}),

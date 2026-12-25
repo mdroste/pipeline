@@ -5,7 +5,7 @@ use super::super::admission::{
     begin_turn_setup, close_active_connection, complete_active_turn, TurnOrigin,
 };
 use super::*;
-use crate::orchestration::tests::exclusive_turn_state;
+use crate::test_support::exclusive_turn_state;
 
 fn running(session: &str, epoch: u64, project: Option<&str>) {
     let admission = admit_turn(session).unwrap();
