@@ -67,6 +67,10 @@ handles the interface. Pipeline has three parts that keep separate state:
 projects and conversations, reviews, and automations. They share the ChatGPT
 sign-in and some presentation code. Read [Architecture](../docs/architecture.md)
 before you change a feature, and the header comment of each module you touch.
+Each Rust file starts with a `//!` line that says what it owns, and
+`npm run check` asks for one in a new file. To list those lines for a folder, or to
+find the file that owns something, run `node scripts/dev/where.mjs <folder or word>`
+from the repository root.
 
 Saved settings, workflows, and reports must stay readable after an upgrade.
 Give new saved fields defaults, and test them against older records. Add a new
