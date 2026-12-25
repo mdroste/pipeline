@@ -1,6 +1,8 @@
 //! Exercise the paged history reads that replace `thread/read` with turns,
 //! with no authenticated model turn.
-use super::*;
+use super::{response_for, send};
+use serde_json::{json, Value};
+use tokio::io::BufReader;
 
 pub(super) async fn verify(
     stdin: &mut tokio::process::ChildStdin,

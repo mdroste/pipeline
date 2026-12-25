@@ -1,6 +1,7 @@
 //! Long turns against the request limit, and text a stopped turn had streamed.
 use super::tests::{connection, read_tool, scripted_server, scripted_turn};
 use super::*;
+use tokio::sync::watch;
 
 /// A tool result carrying one image of about `bytes`, as a rendered page has.
 fn page(number: usize, bytes: usize) -> Value {

@@ -1,5 +1,5 @@
 //! Network adapters run outside the bounded database workers.
-use super::*;
+use super::{run_store, WorkbenchError, WorkbenchResult};
 use crate::workbench::project;
 use crate::workbench::{
     desk,

@@ -1,7 +1,8 @@
 //! Claude's success result identifies the final answer. Until it arrives, the
 //! latest assistant item remains open; a following assistant completes it as
 //! commentary. Each item is completed once, matching the projector's replay key.
-use super::*;
+use super::{NormalizedEvent, Turn};
+use serde_json::{json, Value};
 
 /// Whether a `result` carries Claude's answer. Claude Code marks a finished
 /// answer as an error when Automatic review could not check some of its actions.

@@ -1,6 +1,7 @@
 //! MCP bridge to existing Workspace services; callers cannot choose their scope.
 use super::super::runtime::tool_calls;
-use super::*;
+use super::{Turn, TurnEvents};
+use serde_json::{json, Value};
 
 #[cfg(test)]
 mod tests;

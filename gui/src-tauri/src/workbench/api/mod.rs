@@ -41,7 +41,6 @@ use crate::workbench::store::run_store;
 pub(crate) use drive::{side_call, title};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
-use tokio::sync::watch;
 
 /// Tool results of earlier answers that a turn may carry.
 const RESULTS_BYTES: usize = 32 * 1024;

@@ -44,8 +44,7 @@ use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::store::run_store;
-use serde_json::{json, Value};
-use tokio::sync::watch;
+use serde_json::json;
 
 /// A message added to a running turn is written to its process.
 static TURNS: LocalTurns<input::Input> = LocalTurns::new(

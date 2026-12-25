@@ -3,6 +3,7 @@
 use super::tests::{connection, read_tool, scripted_turn};
 use super::*;
 use crate::connections::local_server::{tests::serve, LocalServer};
+use tokio::sync::watch;
 
 /// A refusal in Ollama's own words, for a prompt of so many tokens.
 fn too_long(needed: usize, window: usize) -> (u16, &'static str, String) {

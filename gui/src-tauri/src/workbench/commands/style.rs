@@ -1,5 +1,5 @@
 //! Drafting style notes for About you from the researcher's own papers.
-use super::*;
+use super::{sessions, RuntimeCommandError};
 use crate::workbench::runtime::style_draft::StyleDraft;
 
 /// Drafts style notes with the connection and model new conversations use.

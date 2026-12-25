@@ -1,7 +1,7 @@
 //! Version control Tauri commands. Git runs on blocking threads outside the
 //! database workers: a slow repository or remote must not hold one of them.
 
-use super::*;
+use super::{hold_turns_or, run_store, TurnHold, TurnScope, WorkbenchError, WorkbenchResult};
 use crate::workbench::project::repository;
 use crate::workbench::project::version_control::{self, Action, DiffRequest};
 
@@ -132,7 +132,10 @@ pub async fn workbench_version_control_cancel(workspace_id: String) -> Workbench
 
 #[cfg(test)]
 mod tests {
+    use super::super::turns;
+    use super::super::{admit_turn, bind_turn_project, conversation_available, Busy};
     use super::*;
+    use serde_json::{json, Value};
 
     fn action(value: Value) -> Action {
         serde_json::from_value(value).unwrap()

@@ -4,9 +4,10 @@
 //! Claude Code's commands use. Changes to project files ask where they are
 //! written, in `conversation_tools/file_changes.rs`.
 
-use super::*;
+use super::{wire, Turn, TurnEvents};
 use crate::agent_runtime::events::COMMAND_APPROVAL;
 use crate::workbench::host_requests::{self, Answer, Request};
+use serde_json::json;
 
 /// Whether the call may run. Only a command asks here.
 pub(super) async fn allowed(
@@ -43,8 +44,10 @@ pub(super) const DECLINED: &str = "The researcher declined this command, so it d
 
 #[cfg(test)]
 mod tests {
+    use super::super::NormalizedEvent;
     use super::*;
     use crate::workbench::turn_loop::RecordedEvents;
+    use serde_json::Value;
     use std::time::Duration;
 
     fn call(name: &str, arguments: Value) -> wire::Call {

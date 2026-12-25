@@ -1,7 +1,11 @@
 //! A discovery lead and its native children share a disposable server. Its
 //! process group and private home are reclaimed on success, timeout or Stop.
-use super::*;
+use super::{
+    required_string, AppServerSupervisor, NormalizedEvent, RequestError, StartThreadRequest,
+    TextTurnStart,
+};
 use crate::workbench::idea_agents::{Children, INSTRUCTIONS};
+use serde_json::{json, Value};
 
 pub(crate) fn config(count: u8) -> Value {
     json!({"web_search":"disabled","features.multi_agent":true,"agents.max_threads":count,
@@ -235,7 +239,7 @@ async fn live_codex_idea_team() {
     let prompt = "Use exactly two native subagents. Assign one historical and one mathematical angle on calendars. Ask each for one short research question. Wait for both and return JSON with an ideas array of two strings.";
     let main = super::supervisor_manager().connect().await.unwrap();
     let (text, children) = tokio::time::timeout(
-        Duration::from_secs(180),
+        std::time::Duration::from_secs(180),
         main.run_idea_team(prompt.into(), None, None, 2, None),
     )
     .await

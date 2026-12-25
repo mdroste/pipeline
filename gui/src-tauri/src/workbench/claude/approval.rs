@@ -2,9 +2,10 @@
 //! in `host_requests`, so each conversation waits on its own, and Stop or a
 //! timeout withdraws that turn's request and no other.
 
-use super::*;
+use super::{Turn, TurnEvents};
 use crate::agent_runtime::events::COMMAND_APPROVAL;
 use crate::workbench::host_requests::{self, Answer, Request};
+use serde_json::{json, Value};
 
 const UNCHECKED: &str =
     "Automatic review can't check commands in this conversation, so this one needs your decision.";
@@ -69,6 +70,7 @@ pub(super) async fn answer(
 
 #[cfg(test)]
 mod tests {
+    use super::super::NormalizedEvent;
     use super::*;
     use crate::workbench::host_requests::pending;
     use crate::workbench::turn_loop::RecordedEvents;

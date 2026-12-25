@@ -1,6 +1,7 @@
 //! Bounded native tool observations, kept distinct from assistant messages.
 //! Completion is reported only when Claude emits the matching tool result.
-use super::*;
+use super::{NormalizedEvent, Turn};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
 #[derive(Default)]

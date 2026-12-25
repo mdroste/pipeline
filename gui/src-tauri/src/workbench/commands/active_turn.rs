@@ -1,5 +1,5 @@
 // Tauri wrappers; runtime services own mutable turn state.
-use super::*;
+use super::ActiveTurn;
 /// Every running turn, one for each conversation that has one.
 #[tauri::command]
 pub async fn workbench_active_turns() -> Vec<ActiveTurn> {

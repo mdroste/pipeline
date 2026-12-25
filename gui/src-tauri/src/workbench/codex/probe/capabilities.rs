@@ -1,6 +1,9 @@
 //! Verify conversation-local web/network overrides on start and resume without
 //! sending a model prompt or using the researcher's credentials.
-use super::*;
+use super::{command_exec_request, response_for, send, thread_start_request};
+use serde_json::json;
+use std::path::Path;
+use tokio::io::BufReader;
 
 pub(super) async fn verify(
     stdin: &mut tokio::process::ChildStdin,

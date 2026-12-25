@@ -3,7 +3,9 @@
 use super::tests::{fake_cli, recorded_turn};
 use super::*;
 use crate::workbench::turn_loop::{ModelClock, RecordedEvents};
+use serde_json::Value;
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// Shell helpers: `say TEXT`, `result TEXT`, `state STATE`, and `added`, which
 /// waits for the added message and keeps its ID.

@@ -4,14 +4,12 @@ use super::store::{WorkbenchError, WorkbenchResult};
 
 #[cfg(test)]
 use serde_json::json;
-use serde_json::Value;
 #[cfg(test)]
 use std::collections::HashMap;
 #[cfg(test)]
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::Mutex as StdMutex;
-use tauri_plugin_shell::ShellExt;
 
 mod active_turn;
 pub(crate) mod activity;

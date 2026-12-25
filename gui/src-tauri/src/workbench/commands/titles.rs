@@ -1,6 +1,6 @@
 use crate::workbench::titles::TitlePreferences;
 // Tauri wrappers; runtime services own mutable turn state.
-use super::*;
+use super::{RuntimeCommandError, WorkbenchResult};
 #[tauri::command]
 pub async fn workbench_get_title_preferences() -> WorkbenchResult<TitlePreferences> {
     crate::workbench::runtime::titles::get_title_preferences().await

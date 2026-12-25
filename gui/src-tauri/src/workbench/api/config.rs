@@ -1,6 +1,6 @@
 //! Device settings for one conversation request. Shared resolution takes this
 //! snapshot directly and never reads Review run settings.
-use super::*;
+use super::{Connection, Provider};
 pub(crate) async fn load(
     provider: Provider,
     model: Option<&str>,

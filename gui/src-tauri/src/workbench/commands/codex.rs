@@ -2,7 +2,7 @@ mod account;
 pub(crate) mod requests;
 pub use account::*;
 // Tauri wrappers; runtime services own mutable turn state.
-use super::*;
+use super::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
 
 #[tauri::command]
 pub async fn workbench_codex_send_turn(

@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::atomic::Ordering;
+use tokio::sync::watch;
 
 /// A turn with no saved conversation behind it.
 pub(super) fn turn(thread: &str) -> Turn {

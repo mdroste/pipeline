@@ -1,8 +1,14 @@
 //! Exercise discovery profiles and chat approval settings without a model turn.
-use super::*;
+use super::{
+    command_exec_request, read_file_command, response_for, same_directory, send,
+    write_file_command, PROBE_PERMISSION_PROFILE,
+};
 use crate::agent_runtime::codex::invocation::NativeThreadStart;
 use crate::orchestration::store::Scope;
 use crate::workbench::{discovery, research, store::Store};
+use serde_json::json;
+use std::path::Path;
+use tokio::io::BufReader;
 
 pub(super) async fn verify(
     stdin: &mut tokio::process::ChildStdin,

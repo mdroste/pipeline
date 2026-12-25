@@ -1,7 +1,8 @@
 //! One tool-free Claude Code process for a request outside any conversation:
 //! automatic titles, and drafts of the researcher's style notes. It shares no
 //! process, history, tools, or turn slot with any conversation.
-use super::*;
+use super::{protocol, transport, usage};
+use serde_json::json;
 use std::time::Duration;
 
 /// Cheapest first, as documented `--model` aliases; then the account default.

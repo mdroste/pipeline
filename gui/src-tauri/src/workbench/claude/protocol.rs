@@ -1,5 +1,6 @@
 //! Bounded Claude stream-json contract and application-owned history.
-use super::*;
+use super::{ApprovalMode, Store, WorkbenchError, WorkbenchResult};
+use serde_json::{json, Value};
 
 /// The prompt for one turn: the conversation so far, then the new message.
 pub(super) fn prompt(

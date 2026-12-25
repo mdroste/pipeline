@@ -8,6 +8,7 @@ use crate::workbench::store::SessionBinding;
 use crate::workbench::store::{
     CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest, Store, UpdateSessionRequest,
 };
+use serde_json::Value;
 
 #[tokio::test]
 async fn storage_maintenance_and_native_setup_exclude_each_other() {

@@ -1,3 +1,4 @@
+use super::super::CLAUDE_NAMESPACE;
 use super::*;
 use crate::workbench::runtime::tool_calls::tests::{assert_told, unreadable_run};
 use crate::workbench::turn_loop::RecordedEvents;

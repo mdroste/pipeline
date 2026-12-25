@@ -5,6 +5,7 @@ use super::tests::fake_cli;
 use super::*;
 use crate::test_support::exclusive_turn_state;
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// A stand-in Claude Code that asks for one edit and then runs `after`.
 fn edits(f: &Conversation, after: &str) -> String {

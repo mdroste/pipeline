@@ -4,8 +4,11 @@
 //! worker of the thread it belongs to. Events of threads nothing projects are
 //! dropped without a copy. A conversation that moves to a successor thread
 //! retires its previous thread's route, so routes do not pile up per thread.
-use super::*;
+use super::{event_thread_id, turns, NormalizedEvent};
 use crate::workbench::codex::AppServerClient;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex as StdMutex};
+use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -201,6 +204,7 @@ pub(super) async fn project_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn started(thread_id: &str) -> NormalizedEvent {
         NormalizedEvent::TurnStarted {

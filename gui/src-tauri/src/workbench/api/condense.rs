@@ -8,10 +8,12 @@
 //! message take its place. A summary is kept while the app is open and extended as the
 //! conversation grows, so each older message is summarized once.
 
-use super::*;
+use super::{drive, Connection, Provider};
 use crate::workbench::history;
+use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// History an API model gets word for word. A larger one is condensed.

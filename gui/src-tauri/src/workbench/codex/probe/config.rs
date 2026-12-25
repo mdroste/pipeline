@@ -1,6 +1,7 @@
 //! Isolated qualification config plus the production permission profiles.
 use super::super::process::{launcher_read_grants, toml_basic_string};
-use super::*;
+use super::PROBE_PERMISSION_PROFILE;
+use std::path::Path;
 
 pub(super) fn write_probe_config(
     codex_home: &Path,
