@@ -6,7 +6,7 @@
  * one can't put back the state from before an action.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listenNative } from "../../lib/nativeEvents";
+import { subscribeNative } from "../../lib/nativeEvents";
 import {
   chatgptAccountClient,
   type AccountStatus,
@@ -86,19 +86,11 @@ export default function useChatgptAccount({
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") poll();
     }, 5000);
-    // This effect's own flag: under StrictMode a second setup has already set
-    // `mounted` again by the time the first listener arrives.
-    let live = true;
-    let dispose: (() => void) | undefined;
-    void listenNative("chatgpt:account-changed", poll).then((stop) => {
-      if (live) dispose = stop;
-      else stop();
-    });
+    const stop = subscribeNative("chatgpt:account-changed", poll);
     return () => {
-      live = false;
       mounted.current = false;
       window.clearInterval(timer);
-      dispose?.();
+      stop();
     };
   }, [poll, enabled]);
 

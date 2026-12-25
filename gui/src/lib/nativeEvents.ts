@@ -1,6 +1,7 @@
 /** Every event Pipeline's native side sends to this window, by name and
- * payload. Listen through `listenNative`, so a misspelled name or a payload
- * that isn't sent fails to compile. scripts/event-surface.test.mjs checks that
+ * payload. Listen through `listenNative`, `subscribeNative` in an effect, or
+ * the `useNativeEvent` hook, so a misspelled name or a payload that isn't sent
+ * fails to compile. scripts/event-surface.test.mjs checks that
  * the native side sends each one. Events within the window are in appEvents. */
 import {
   listen,
@@ -85,7 +86,33 @@ export interface NativeEventMap {
   "project-check-completed": { workspaceId: string; error?: string };
 }
 
+export type NativeEventHandler<K extends keyof NativeEventMap> = EventCallback<
+  NativeEventMap[K]
+>;
+
 export const listenNative = <K extends keyof NativeEventMap>(
   event: K,
-  handler: EventCallback<NativeEventMap[K]>,
+  handler: NativeEventHandler<K>,
 ): Promise<UnlistenFn> => listen<NativeEventMap[K]>(event, handler);
+
+/** Subscribes now. The returned stop is synchronous and safe to call before
+ *  the subscription resolves. A registration that fails is swallowed. */
+export function subscribeNative<K extends keyof NativeEventMap>(
+  event: K,
+  handler: NativeEventHandler<K>,
+): () => void {
+  let stopped = false;
+  let unlisten: UnlistenFn | undefined;
+  void listenNative(event, handler).then(
+    (stop) => {
+      if (stopped) stop();
+      else unlisten = stop;
+    },
+    () => undefined,
+  );
+  return () => {
+    stopped = true;
+    unlisten?.();
+    unlisten = undefined;
+  };
+}

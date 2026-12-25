@@ -1,6 +1,6 @@
 import { listenConversationEvents } from "../../lib/workbench/events";
 import { useEffect, useRef, useState } from "react";
-import { listenNative } from "../../lib/nativeEvents";
+import { useNativeEvent } from "../useNativeEvent";
 import type { AppPage } from "../../components/NavRail";
 import type {
   ActiveTurn,
@@ -21,20 +21,12 @@ export function useAppAttention(page: AppPage) {
   const [tasksAttention, setTasksAttention] = useState(false);
   const pageRef = useRef(page);
   pageRef.current = page;
-  useEffect(() => {
-    const changed = () => {
-      if (pageRef.current !== "tasks") setTasksAttention(true);
-    };
-    const pending = [
-      listenNative("tasks:notice", changed),
-      listenNative("missions:notice", changed),
-      listenNative("discovery:notice", changed),
-    ];
-    return () => {
-      for (const off of pending)
-        void off.then((f) => f()).catch(() => undefined);
-    };
-  }, []);
+  const changed = () => {
+    if (pageRef.current !== "tasks") setTasksAttention(true);
+  };
+  useNativeEvent("tasks:notice", changed);
+  useNativeEvent("missions:notice", changed);
+  useNativeEvent("discovery:notice", changed);
   const { activeTurns, refreshActiveTurn, observeActiveTurn } =
     useActiveTurn(readActiveTurn);
   const [waiting, setWaiting] = useState<ReadonlyMap<string, string | null>>(

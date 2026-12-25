@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { listenNative } from "../lib/nativeEvents";
+import { subscribeNative } from "../lib/nativeEvents";
 import { appEvents } from "../lib/appEvents";
 import { taskClient } from "../lib/taskClient";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
@@ -354,15 +354,17 @@ export default function TasksPage({
     };
     const listeners = (
       ["tasks:changed", "missions:changed", "discovery:changed"] as const
-    ).map((event) => listenNative(event, queue));
-    const errors = listenNative("tasks:error", (e) => setError(e.payload));
+    ).map((event) => subscribeNative(event, queue));
+    const stopErrors = subscribeNative("tasks:error", (e) =>
+      setError(e.payload),
+    );
     return () => {
       disposed = true;
       refreshVersion.current++;
       if (queuedRefresh.current) clearTimeout(queuedRefresh.current);
       queuedRefresh.current = null;
-      for (const unlisten of listeners) void unlisten.then((f) => f());
-      void errors.then((f) => f());
+      for (const stop of listeners) stop();
+      stopErrors();
     };
   }, []);
   useEffect(() => {

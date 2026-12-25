@@ -1,7 +1,7 @@
 import type { DecodedConversationEvent } from "../../lib/workbench/events";
 import { conversationProvider } from "../../lib/workspaceProviders";
 import { useCallback, useEffect } from "react";
-import { listenNative } from "../../lib/nativeEvents";
+import { subscribeNative } from "../../lib/nativeEvents";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { turnFailureReason, withReason } from "../../lib/workspaceTurnLabels";
@@ -120,8 +120,7 @@ export function useConversationTransitions({
 }: WorkbenchEventBridge) {
   useEffect(() => {
     let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listenNative("chatgpt:account-changed", () => {
+    const stop = subscribeNative("chatgpt:account-changed", () => {
       if (
         conversationProvider(snapshotRef.current?.session.overrides.runtime) !==
         "codex"
@@ -153,13 +152,10 @@ export function useConversationTransitions({
           }
         })
         .catch(() => undefined);
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      stop();
     };
   }, [setModels, setError]);
 
@@ -167,18 +163,14 @@ export function useConversationTransitions({
   // already recovered the turn itself by the time this is sent.
   useEffect(() => {
     let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listenNative("workbench:event-lagged", () => {
+    const stop = subscribeNative("workbench:event-lagged", () => {
       if (disposed) return;
       void refreshRequests(() => !disposed).catch(() => undefined);
       void hydrate();
-    }).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
     });
     return () => {
       disposed = true;
-      unlisten?.();
+      stop();
     };
   }, [hydrate, refreshRequests]);
 
