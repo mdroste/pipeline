@@ -68,3 +68,39 @@ impl<'a> LlmOverrides<'a> {
         }
     }
 }
+
+/// The thinking level to send a model for the one chosen. A level that came
+/// with another model, such as the default one, must not end the step.
+pub(crate) fn thinking_for(
+    app: &crate::emit::EventBus,
+    label: &str,
+    resolution: &crate::model_catalog::ResolvedModel,
+    chosen: String,
+) -> String {
+    let wanted = chosen.trim();
+    // A Gemini request carries only a level this build knows for the model, so
+    // that decides here too, and what is recorded is what was sent.
+    let gemini = resolution.connection == Some(crate::connections::ConnectionId::GeminiApi);
+    let listed = if gemini {
+        crate::connections::thinking::google_efforts(&resolution.resolved_model)
+    } else {
+        resolution.supported_efforts.clone()
+    };
+    if wanted.is_empty()
+        || (listed.is_empty() && !gemini)
+        || listed.iter().any(|level| level == wanted)
+    {
+        return chosen;
+    }
+    let sent = crate::connections::thinking::nearest(listed.iter().map(String::as_str), wanted)
+        .unwrap_or_default();
+    super::logging::emit(
+        app,
+        format!(
+            "{label}: {} doesn't list {wanted} thinking; using {}",
+            resolution.resolved_model,
+            if sent.is_empty() { "its default" } else { sent }
+        ),
+    );
+    sent.to_string()
+}

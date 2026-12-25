@@ -226,7 +226,7 @@ async fn build_survey(
         .await
         .map_err(|error| format!("Could not resolve the orientation model: {error}"))?;
     let effort = settings.orientation_effort(&provider);
-    let effort = crate::pipeline::call::thinking_for(app, "Orientation", &resolution, effort);
+    let effort = crate::pipeline::request::thinking_for(app, "Orientation", &resolution, effort);
     let timeout = settings.step_timeout_secs.max(60);
     for attempt in 0..=MAX_RETRIES {
         let mut request = OwnedRequest::new(

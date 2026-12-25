@@ -327,7 +327,7 @@ pub async fn merge_step_outputs(
                 return Err(early_error(error));
             }
             let model_policy = resolution.selection.label();
-            let effort = super::call::thinking_for(&app_handle, &log_label, &resolution, effort);
+            let effort = super::request::thinking_for(&app_handle, &log_label, &resolution, effort);
             let mut attempt = 0;
             let mut attempt_prompt = std::borrow::Cow::Borrowed(prompt.as_str());
             // What tries that brought no usable report spent.

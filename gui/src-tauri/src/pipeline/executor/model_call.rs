@@ -95,7 +95,7 @@ pub(super) async fn run_model_call(
         Some(key),
     )
     .await??;
-    let effort = crate::pipeline::call::thinking_for(
+    let effort = crate::pipeline::request::thinking_for(
         app,
         log_label,
         &resolution,

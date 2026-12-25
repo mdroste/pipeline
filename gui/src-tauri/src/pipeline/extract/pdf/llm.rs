@@ -223,7 +223,7 @@ pub(in crate::pipeline::extract) async fn request_llm_pages(
         None,
     )
     .await??;
-    let effort = crate::pipeline::call::thinking_for(
+    let effort = crate::pipeline::request::thinking_for(
         &request.app,
         &request.log_label,
         &resolution,

@@ -196,8 +196,12 @@ pub async fn call_llm(
             effective_overrides.model = resolution.command_model.as_deref();
             effective_overrides.model_resolved = true;
             if let Some(effort) = effective_overrides.effort {
-                fitted =
-                    crate::pipeline::call::thinking_for(app, label, resolution, effort.to_string());
+                fitted = crate::pipeline::request::thinking_for(
+                    app,
+                    label,
+                    resolution,
+                    effort.to_string(),
+                );
                 effective_overrides.effort = Some(fitted.as_str());
             }
         }

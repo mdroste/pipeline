@@ -310,7 +310,7 @@ pub(super) async fn build(
     } else {
         settings.orientation_effort(&provider)
     };
-    let effort = crate::pipeline::call::thinking_for(app, "Orientation", &resolution, effort);
+    let effort = crate::pipeline::request::thinking_for(app, "Orientation", &resolution, effort);
     let timeout = settings.step_timeout_secs.max(60);
     let mut repairs = 0;
     let mut failed_calls = 0;
