@@ -155,14 +155,24 @@ fn deleted_restored_and_copied_runs_show_at_once() {
 #[cfg(unix)]
 #[test]
 fn a_write_that_keeps_the_size_and_time_is_still_noticed() {
+    use std::os::unix::fs::MetadataExt as _;
     let history = History::new();
     let run = saved(history.runs.path(), "first", "done");
     let path = run.join("manifest.json");
+    let changed = || {
+        let metadata = fs::metadata(&path).unwrap();
+        (metadata.ctime(), metadata.ctime_nsec())
+    };
     let time = fs::metadata(&path).unwrap().modified().unwrap();
+    let before = changed();
     history.list(true);
     let json = fs::read_to_string(&path).unwrap();
-    fs::write(&path, json.replace("First", "Other")).unwrap();
-    set_time(&path, time);
+    // Linux takes the time of a change from a clock that moves only every few
+    // milliseconds, so a write straight after the first can carry its time.
+    while changed() == before {
+        fs::write(&path, json.replace("First", "Other")).unwrap();
+        set_time(&path, time);
+    }
     assert_eq!(history.titles(true)[0].1, "Other");
 }
 
