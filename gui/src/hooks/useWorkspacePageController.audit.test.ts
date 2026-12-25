@@ -2,6 +2,7 @@ import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 const mocks = vi.hoisted(() => ({
   createSession: vi.fn(),
   resolveServerRequest: vi.fn(),
@@ -28,42 +29,15 @@ vi.mock("@tauri-apps/api/event", () => ({
     return () => {};
   }),
 }));
+const fixture = createWorkspacePageFixture(mocks);
 async function draftFixture(initial: Record<string, unknown> = {}) {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
-  let saved: any = {
-    workspace: null,
-    session: {
-      id: "A",
-      title: "A",
-      workspaceId: null,
-      paperId: null,
-      presetId: null,
-      overrides: {},
-      draft: "",
-      revision: 1,
-      archivedAt: null,
-      createdAt: "now",
-      updatedAt: "now",
-    },
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
-    items: [],
+  let saved: any = fixture.snapshot({
+    session: fixture.session({ id: "A", title: "A" }),
     ...initial,
-  };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [saved.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => saved);
-  mocks.sessionSnapshot.mockImplementation(async () => saved);
-  mocks.reconcileSession.mockResolvedValue(false);
+  });
+  fixture.reset(() => saved);
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.updateSession.mockImplementation(async (r: any) => {
     saved = {
       ...saved,
@@ -291,10 +265,7 @@ const recordedTurn = (saved: any, answer: string) => ({
 });
 
 it("a slow reconcile of a conversation the user left neither blanks nor reports into the next one", async () => {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
   const make = (id: string) => ({
     workspace: null,
     session: {
@@ -317,9 +288,8 @@ it("a slow reconcile of a conversation the user left neither blanks nor reports 
   });
   const reconcileA = deferred<boolean>();
   const snapshotB = deferred<any>();
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
+  fixture.reset(() => make("A"));
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.listSessions.mockResolvedValue({
     sessions: [make("A").session, make("B").session],
   });
@@ -529,10 +499,7 @@ it("describes a closed connection in plain words", async () => {
 });
 
 it("shows approvals for a response running in a conversation the user left and still sends here", async () => {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
   const make = (id: string, providerThreadId: string) => ({
     workspace: null,
     session: {
@@ -554,13 +521,11 @@ it("shows approvals for a response running in a conversation the user left and s
     items: [],
   });
   const snaps: any = { A: make("A", "thread-A"), B: make("B", "thread-B") };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
+  fixture.reset(() => snaps.A);
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.listSessions.mockResolvedValue({
     sessions: [snaps.A.session, snaps.B.session],
   });
-  mocks.reconcileSession.mockResolvedValue(false);
   mocks.conversationSnapshot.mockImplementation(
     async (id: string) => snaps[id],
   );

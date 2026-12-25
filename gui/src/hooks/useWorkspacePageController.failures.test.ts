@@ -2,6 +2,7 @@ import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 
 const mocks = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@tauri-apps/api/event", () => ({
     return () => {};
   }),
 }));
+const fixture = createWorkspacePageFixture(mocks);
 
 const make = (id: string) => ({
   workspace: null,
@@ -76,23 +78,17 @@ const type = (result: Result, text: string) =>
   act(() => result.current.persistence.editDraft(text));
 
 beforeEach(() => {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
   const snaps: Record<string, ReturnType<typeof make>> = {
     A: make("A"),
     B: make("B"),
   };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
+  fixture.reset(() => snaps.A);
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.activeTurns.mockResolvedValue([]);
   mocks.listSessions.mockResolvedValue({
     sessions: [snaps.A.session, snaps.B.session],
   });
-  mocks.reconcileSession.mockResolvedValue(false);
   mocks.conversationSnapshot.mockImplementation(
     async (id: string) => snaps[id],
   );

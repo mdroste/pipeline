@@ -8,10 +8,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
-import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type {
   ConversationSnapshot,
   WorkbenchSession,
@@ -69,32 +68,22 @@ const workspace = {
   root: "/research",
   revision: 1,
 } as Workspace;
+const fixture = createWorkspacePageFixture(mocks);
+const { RailHost } = fixture;
 const session = (
   id: string,
   title: string,
   started: boolean,
-): WorkbenchSession => ({
-  id,
-  title,
-  workspaceId: workspace.id,
-  paperId: null,
-  presetId: null,
-  overrides: {},
-  draft: "",
-  revision: 1,
-  archivedAt: null,
-  createdAt: "now",
-  updatedAt: "2026-12-01T10:00:00Z",
-  started,
-});
-const snapshotOf = (record: WorkbenchSession): ConversationSnapshot => ({
-  workspace,
-  sequence: 1,
-  turns: [],
-  items: [],
-  session: record,
-  activeBinding: null,
-});
+): WorkbenchSession =>
+  fixture.session({
+    id,
+    title,
+    workspaceId: workspace.id,
+    updatedAt: "2026-12-01T10:00:00Z",
+    started,
+  });
+const snapshotOf = (record: WorkbenchSession): ConversationSnapshot =>
+  fixture.snapshot({ workspace, session: record });
 const sessions = [
   session("conversation", "Policy discussion", true),
   session("blank", "Opened and never used", false),
@@ -102,13 +91,9 @@ const sessions = [
 ];
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
+  fixture.reset(() => snapshotOf(sessions[0]));
   mocks.listWorkspaces.mockResolvedValue({ workspaces: [workspace] });
-  mocks.pendingRequests.mockResolvedValue([]);
   mocks.modelCatalog.mockResolvedValue({ models: [] });
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
   mocks.listSessions.mockResolvedValue({ sessions });
   mocks.conversationSnapshot.mockImplementation(async (id: string) =>
     snapshotOf(sessions.find((s) => s.id === id)!),
@@ -116,22 +101,9 @@ beforeEach(() => {
   mocks.sessionSnapshot.mockImplementation(async (id: string) =>
     snapshotOf(sessions.find((s) => s.id === id)!),
   );
-  mocks.reconcileSession.mockResolvedValue(false);
   mocks.index.mockResolvedValue({ items: [], nextCursor: null });
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
-
-function RailHost({ children }: { children: ReactNode }) {
-  const Slot = () => (
-    <div ref={useNavRailSlot()?.setSlot} aria-label="Sidebar" />
-  );
-  return (
-    <NavRailSlotProvider>
-      <Slot />
-      {children}
-    </NavRailSlotProvider>
-  );
-}
 
 it("lists the project's used conversations in its Conversations section and opens one", async () => {
   localStorage.setItem("pipeline.workspace.sessionId", "conversation");

@@ -2,10 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { Profiler, type ComponentType } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type {
   ConversationSnapshot,
   TranscriptItem,
-  WorkbenchSession,
 } from "../lib/workbench/sessionTypes";
 
 const mocks = vi.hoisted(() => ({
@@ -77,41 +77,14 @@ const item = (index: number): TranscriptItem => ({
   createdAt: "2026-03-01T09:00:00Z",
   updatedAt: "2026-03-01",
 });
+const fixture = createWorkspacePageFixture(mocks);
 let snapshot: ConversationSnapshot;
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
-  const session = {
-    id: "talk",
-    title: "Standard errors",
-    workspaceId: null,
-    overrides: {},
-    draft: "",
-    revision: 1,
-    archivedAt: null,
-  } as unknown as WorkbenchSession;
-  snapshot = {
-    workspace: null,
-    session,
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
+  snapshot = fixture.snapshot({
+    session: fixture.session({ id: "talk", title: "Standard errors" }),
     items: Array.from({ length: 40 }, (_, index) => item(index)),
-  };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [snapshot.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => snapshot);
-  mocks.sessionSnapshot.mockImplementation(async () => snapshot);
-  mocks.reconcileSession.mockResolvedValue(false);
-  mocks.updateSession.mockImplementation(async () => ({
-    record: snapshot.session,
-    sequence: 2,
-  }));
+  });
+  fixture.reset(() => snapshot);
 });
 
 it("draws only the message box again for each key typed", async () => {

@@ -2,6 +2,7 @@ import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 const mocks = vi.hoisted(() => ({
   listWorkspaces: vi.fn(),
   pendingRequests: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@tauri-apps/api/event", () => ({
     return () => {};
   }),
 }));
+const fixture = createWorkspacePageFixture(mocks);
 it.each(
   ["failed", "completed", "connectionClosed"].flatMap((status) =>
     [false, true].map((beforeAck) => ({ status, beforeAck })),
@@ -33,10 +35,7 @@ it.each(
 )(
   "does not restore a failed turn from conversation A into newly selected conversation B ($status, beforeAck=$beforeAck)",
   async ({ status, beforeAck }) => {
-    vi.clearAllMocks();
     mocks.listeners.length = 0;
-    localStorage.clear();
-    localStorage.setItem("pipeline.workspace.sessionId", "A");
     const make = (id: string, draft: string) => ({
       workspace: null,
       session: {
@@ -58,10 +57,8 @@ it.each(
       items: [],
     });
     const snaps: any = { A: make("A", ""), B: make("B", "B important draft") };
-    mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-    mocks.pendingRequests.mockResolvedValue([]);
-    mocks.connectCodex.mockResolvedValue({});
-    mocks.accountState.mockResolvedValue({ status: "signedOut" });
+    fixture.reset(() => snaps.A);
+    localStorage.setItem("pipeline.workspace.sessionId", "A");
     mocks.listSessions.mockImplementation(async () => ({
       sessions: Object.values(snaps).map((s: any) => s.session),
     }));
@@ -69,7 +66,6 @@ it.each(
       async (id: string) => snaps[id],
     );
     mocks.sessionSnapshot.mockImplementation(async (id: string) => snaps[id]);
-    mocks.reconcileSession.mockResolvedValue(false);
     const acknowledgement = {
       epoch: 1,
       threadId: "thread-A",
@@ -155,41 +151,13 @@ it.each(
 );
 
 async function draftFixture(initial: Record<string, unknown> = {}) {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
-  let saved: any = {
-    workspace: null,
-    session: {
-      id: "A",
-      title: "A",
-      workspaceId: null,
-      paperId: null,
-      presetId: null,
-      overrides: {},
-      draft: "",
-      revision: 1,
-      archivedAt: null,
-      createdAt: "now",
-      updatedAt: "now",
-    },
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
-    items: [],
+  let saved: any = fixture.snapshot({
+    session: fixture.session({ id: "A", title: "A" }),
     ...initial,
-  };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [saved.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => saved);
-  mocks.sessionSnapshot.mockImplementation(async () => saved);
-  mocks.reconcileSession.mockResolvedValue(false);
+  });
+  fixture.reset(() => saved);
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.updateSession.mockImplementation(async (r: any) => {
     saved = {
       ...saved,

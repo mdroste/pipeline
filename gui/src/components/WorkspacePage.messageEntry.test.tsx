@@ -1,10 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type {
   ConversationSnapshot,
   TranscriptItem,
-  WorkbenchSession,
 } from "../lib/workbench/sessionTypes";
 
 const mocks = vi.hoisted(() => ({
@@ -46,40 +46,18 @@ const item = (id: string, itemKind: string, text: string): TranscriptItem => ({
   updatedAt: "2026-03-01",
 });
 const older = { createdAt: "2026-03-02", id: "latest" };
+const fixture = createWorkspacePageFixture(mocks);
 let snapshot: ConversationSnapshot;
 const scrolled = vi.fn();
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
   Element.prototype.scrollIntoView = scrolled;
-  const session = {
-    id: "talk",
-    title: "Standard errors",
-    workspaceId: null,
-    overrides: {},
-    draft: "",
-    revision: 1,
-    archivedAt: null,
-  } as unknown as WorkbenchSession;
-  snapshot = {
-    workspace: null,
-    session,
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
+  snapshot = fixture.snapshot({
+    session: fixture.session({ id: "talk", title: "Standard errors" }),
     items: [item("latest", "agentMessage", "The tables are rebuilt.")],
     olderCursor: older,
-  };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
+  });
+  fixture.reset(() => snapshot);
   mocks.activeTurn.mockResolvedValue(null);
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [snapshot.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => snapshot);
-  mocks.sessionSnapshot.mockImplementation(async () => snapshot);
   mocks.transcriptPage.mockResolvedValue({
     items: [
       item("asked", "userMessage", "Where did we settle clustering?"),
@@ -87,11 +65,6 @@ beforeEach(() => {
     ],
     nextCursor: null,
   });
-  mocks.reconcileSession.mockResolvedValue(false);
-  mocks.updateSession.mockImplementation(async () => ({
-    record: snapshot.session,
-    sequence: 2,
-  }));
 });
 afterEach(() => {
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");

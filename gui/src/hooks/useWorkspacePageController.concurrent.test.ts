@@ -1,6 +1,7 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type { EventCallback } from "@tauri-apps/api/event";
 import type { ActiveTurn, WorkbenchEvent } from "../lib/workbench/runtimeTypes";
 
@@ -35,6 +36,7 @@ vi.mock("@tauri-apps/api/event", () => ({
     return registered;
   }),
 }));
+const fixture = createWorkspacePageFixture(mocks);
 
 const emit = async (payload: WorkbenchEvent) => {
   await act(async () => {
@@ -82,20 +84,14 @@ const running = (id: string, epoch: number): ActiveTurn => ({
 });
 
 beforeEach(() => {
-  vi.clearAllMocks();
   events.reset();
-  localStorage.clear();
   host = [];
   saved = { A: conversation("A"), B: conversation("B") };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
+  fixture.reset(() => saved.A);
   mocks.activeTurns.mockImplementation(async () => host);
   mocks.listSessions.mockImplementation(async () => ({
     sessions: Object.values(saved).map((item) => item.session),
   }));
-  mocks.reconcileSession.mockResolvedValue(false);
   mocks.conversationSnapshot.mockImplementation(
     async (id: string) => saved[id],
   );

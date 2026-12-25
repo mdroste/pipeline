@@ -10,15 +10,13 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import WorkspacePage from "./WorkspacePage";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import { selectOptionLabels, selectValue } from "../test/selectHelpers";
-import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
 import type {
   ConversationSnapshot,
-  WorkbenchSession,
   Workspace,
 } from "../lib/workbench/sessionTypes";
 
@@ -92,34 +90,14 @@ const workspace: Workspace = {
   createdAt: "now",
   updatedAt: "now",
 };
+const fixture = createWorkspacePageFixture(mocks);
+const { RailHost } = fixture;
 let snapshot: ConversationSnapshot;
 const scrollIntoView = vi.fn();
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
-  const session: WorkbenchSession = {
-    id: "conversation",
-    title: "Policy discussion",
-    workspaceId: null,
-    paperId: null,
-    presetId: null,
-    overrides: {},
-    draft: "",
-    revision: 1,
-    archivedAt: null,
-    createdAt: "now",
-    updatedAt: "now",
-  };
-  snapshot = {
-    workspace: null,
-    session,
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
-    items: [],
-  };
+  snapshot = fixture.snapshot();
+  fixture.reset(() => snapshot);
   mocks.listWorkspaces.mockResolvedValue({ workspaces: [workspace] });
-  mocks.pendingRequests.mockResolvedValue([]);
   mocks.modelCatalog.mockResolvedValue({
     models: [
       {
@@ -132,12 +110,6 @@ beforeEach(() => {
       },
     ],
   });
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [snapshot.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => snapshot);
   mocks.sessionSnapshot.mockImplementation(async (id: string) =>
     mocks.conversationSnapshot(id),
   );
@@ -153,7 +125,6 @@ beforeEach(() => {
     truncated: false,
     externalPath: null,
   });
-  mocks.reconcileSession.mockResolvedValue(false);
   mocks.updateSession.mockImplementation(async (request) => {
     snapshot = {
       ...snapshot,
@@ -170,18 +141,6 @@ beforeEach(() => {
     value: scrollIntoView,
   });
 });
-/** The app shell's sidebar slot, so the page's navigation has somewhere to go. */
-function RailSlot() {
-  return <div ref={useNavRailSlot()?.setSlot} aria-label="Sidebar" />;
-}
-function RailHost({ children }: { children: ReactNode }) {
-  return (
-    <NavRailSlotProvider>
-      <RailSlot />
-      {children}
-    </NavRailSlotProvider>
-  );
-}
 const mount = async () => {
   const view = render(<WorkspacePage />, { wrapper: RailHost });
   await screen.findByRole("heading", { name: "Policy discussion" });

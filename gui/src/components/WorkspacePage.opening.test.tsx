@@ -1,11 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspacePage from "./WorkspacePage";
-import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type {
   ConversationSnapshot,
-  WorkbenchSession,
   Workspace,
 } from "../lib/workbench/sessionTypes";
 
@@ -39,57 +37,19 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const workspace = { id: "project", name: "Monetary policy" } as Workspace;
+const fixture = createWorkspacePageFixture(mocks);
+const { RailHost } = fixture;
 let snapshot: ConversationSnapshot;
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
-  const session = {
-    id: "conversation",
-    title: "Policy discussion",
-    workspaceId: null,
-    overrides: {},
-    draft: "",
-    revision: 1,
-    archivedAt: null,
-  } as unknown as WorkbenchSession;
-  snapshot = {
-    workspace: null,
-    session,
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
-    items: [],
-  };
+  snapshot = fixture.snapshot();
+  fixture.reset(() => snapshot);
   mocks.listWorkspaces.mockResolvedValue({ workspaces: [workspace] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
   mocks.activeTurns.mockResolvedValue([]);
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [snapshot.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => snapshot);
   mocks.sessionSnapshot.mockImplementation(async (id: string) =>
     mocks.conversationSnapshot(id),
   );
-  mocks.reconcileSession.mockResolvedValue(false);
-  mocks.updateSession.mockImplementation(async () => ({
-    record: snapshot.session,
-    sequence: 2,
-  }));
 });
-/** The app shell's sidebar slot, so the page's navigation has somewhere to go. */
-function RailSlot() {
-  return <div ref={useNavRailSlot()?.setSlot} aria-label="Sidebar" />;
-}
-function RailHost({ children }: { children: ReactNode }) {
-  return (
-    <NavRailSlotProvider>
-      <RailSlot />
-      {children}
-    </NavRailSlotProvider>
-  );
-}
+
 it("puts the cursor in the composer when a conversation opens", async () => {
   const second = { ...snapshot.session, id: "second", title: "Second chat" };
   mocks.listSessions.mockResolvedValue({

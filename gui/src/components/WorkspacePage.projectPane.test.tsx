@@ -6,12 +6,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import { appEvents } from "../lib/appEvents";
 import WorkspacePage from "./WorkspacePage";
-import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import type {
   ConversationSnapshot,
   Workspace,
@@ -77,29 +76,14 @@ const workspace = {
   root: "/research",
   revision: 1,
 } as Workspace;
+const fixture = createWorkspacePageFixture(mocks);
+const { RailHost } = fixture;
 let snapshot: ConversationSnapshot;
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  localStorage.clear();
-  snapshot = {
+  snapshot = fixture.snapshot({
     workspace,
-    sequence: 1,
-    turns: [],
-    items: [],
-    session: {
-      id: "conversation",
-      title: "Policy discussion",
-      workspaceId: workspace.id,
-      paperId: null,
-      presetId: null,
-      overrides: {},
-      draft: "",
-      revision: 1,
-      archivedAt: null,
-      createdAt: "now",
-      updatedAt: "now",
-    },
+    session: fixture.session({ workspaceId: workspace.id }),
     activeBinding: {
       id: "binding",
       sessionId: "conversation",
@@ -112,36 +96,12 @@ beforeEach(() => {
       harnessFingerprint: null,
       instructionSources: [],
     },
-  };
+  });
+  fixture.reset(() => snapshot);
   mocks.listWorkspaces.mockResolvedValue({ workspaces: [workspace] });
-  mocks.pendingRequests.mockResolvedValue([]);
   mocks.modelCatalog.mockResolvedValue({ models: [] });
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [snapshot.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => snapshot);
-  mocks.sessionSnapshot.mockImplementation(async () => snapshot);
-  mocks.reconcileSession.mockResolvedValue(false);
-  mocks.updateSession.mockImplementation(async () => ({
-    record: snapshot.session,
-    sequence: 2,
-  }));
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
-
-function RailHost({ children }: { children: ReactNode }) {
-  const Slot = () => (
-    <div ref={useNavRailSlot()?.setSlot} aria-label="Sidebar" />
-  );
-  return (
-    <NavRailSlotProvider>
-      <Slot />
-      {children}
-    </NavRailSlotProvider>
-  );
-}
 
 describe("entering a project at a named destination", () => {
   const object = { kind: "source", id: "s", revision: "r" };

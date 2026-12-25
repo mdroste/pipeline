@@ -3,6 +3,7 @@ import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
+import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import { OPINION_REQUEST } from "../lib/secondModel";
 
 const mocks = vi.hoisted(() => ({
@@ -30,43 +31,20 @@ vi.mock("@tauri-apps/api/event", () => ({
     return () => {};
   }),
 }));
+const pageFixture = createWorkspacePageFixture(mocks);
 
 /** A conversation with ChatGPT whose second model is Claude. */
 async function fixture() {
-  vi.clearAllMocks();
   mocks.listeners.length = 0;
-  localStorage.clear();
-  localStorage.setItem("pipeline.workspace.sessionId", "A");
-  let saved: any = {
-    workspace: null,
-    session: {
+  let saved: any = pageFixture.snapshot({
+    session: pageFixture.session({
       id: "A",
       title: "A",
-      workspaceId: null,
-      paperId: null,
-      presetId: null,
       overrides: { secondModel: { runtime: "claude" } },
-      draft: "",
-      revision: 1,
-      archivedAt: null,
-      createdAt: "now",
-      updatedAt: "now",
-    },
-    sequence: 1,
-    activeBinding: null,
-    turns: [],
-    items: [],
-  };
-  mocks.listWorkspaces.mockResolvedValue({ workspaces: [] });
-  mocks.pendingRequests.mockResolvedValue([]);
-  mocks.connectCodex.mockResolvedValue({});
-  mocks.accountState.mockResolvedValue({ status: "signedOut" });
-  mocks.listSessions.mockImplementation(async () => ({
-    sessions: [saved.session],
-  }));
-  mocks.conversationSnapshot.mockImplementation(async () => saved);
-  mocks.sessionSnapshot.mockImplementation(async () => saved);
-  mocks.reconcileSession.mockResolvedValue(false);
+    }),
+  });
+  pageFixture.reset(() => saved);
+  localStorage.setItem("pipeline.workspace.sessionId", "A");
   mocks.updateSession.mockImplementation(async (r: any) => {
     saved = {
       ...saved,
