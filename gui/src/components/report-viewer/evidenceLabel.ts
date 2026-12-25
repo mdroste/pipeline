@@ -2,6 +2,7 @@
 // of rendering imports so eager report code can use it. Labels and citations
 // name what a researcher recognizes (a page, a source file and its lines, or
 // the saved file's own label) and never internal node, asset or hash ids.
+import { fileName } from "../../lib/format";
 import { doiUrl, type IssueEvidence } from "../../lib/issues";
 
 /** Labels of a run's saved files, by path, as the run's file list names them. */
@@ -17,7 +18,7 @@ function lineRange(evidence: IssueEvidence): string {
 
 /** A saved file's name without folders or extension, when it has no label. */
 function fileTitle(path: string): string {
-  const name = path.split(/[\\/]/).pop() || path;
+  const name = fileName(path) || path;
   return name.replace(/\.[^.]+$/, "") || name;
 }
 

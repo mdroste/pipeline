@@ -2,6 +2,7 @@ import type { AppRoute } from "./router";
 import type { ProjectHome } from "./projectTypes";
 import type { Workspace } from "./workbench/sessionTypes";
 import type { Issue } from "./issues";
+import { fileName } from "./format";
 import { pathIn, type ProjectFolder } from "./projectFolders";
 import type { PaperRevision } from "./workbench/researchTypes";
 
@@ -84,7 +85,7 @@ export function folderFileEntries(
       return {
         id: `file:${project.id}:${path}`,
         group: "Files" as const,
-        label: file.path.split(/[\\/]/).pop() || file.path,
+        label: fileName(file.path) || file.path,
         hint: `${folder ? `${project.name} / ${folder.name}` : project.name} · File list ${home.inventory!.body.capturedAt}`,
         text: path,
         route: {

@@ -18,6 +18,7 @@ import useReopenCount from "../../hooks/useReopenCount";
 import useReveal from "../../hooks/useReveal";
 import ReportIssueLink from "../ReportIssueLink";
 import { plainLabel } from "../research-panel/format";
+import { fileName } from "../../lib/format";
 import { dateTimeLabel } from "../../lib/time";
 import { Button, Checkbox, EmptyState, Notice, TextField } from "../../ui";
 import {
@@ -167,7 +168,7 @@ export default function Responses({
                 const p = await researchClient.importPaper({
                   workspaceId,
                   paperId: null,
-                  title: path.split(/[\\/]/).pop() ?? "Referee report",
+                  title: fileName(path),
                   role: "other",
                   path,
                   operationId: `report-${crypto.randomUUID()}`,

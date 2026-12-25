@@ -18,7 +18,7 @@ import EmptyState from "../ui/EmptyState";
 import WorkStatus from "../ui/WorkStatus";
 import "../ui/page.css";
 import "./BatchPanel.css";
-import { formatDuration } from "../lib/format";
+import { fileName, formatDuration } from "../lib/format";
 
 interface Props {
   onClose?: () => void;
@@ -41,10 +41,6 @@ interface BatchRow {
   durationSecs: number;
   error: string | null;
   open: (() => void) | null;
-}
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 const ACTIVE = new Set(["queued", "running"]);
@@ -71,7 +67,7 @@ export default function BatchPanel({
   );
   const rows: BatchRow[] = queued.map((run) => ({
     id: run.key,
-    name: fileName(run.inputPath) || run.label,
+    name: fileName(run.inputPath) || run.inputPath || run.label,
     path: run.inputPath,
     state: run.status === "done" && run.partial ? "partial" : run.status,
     durationSecs:

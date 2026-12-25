@@ -24,9 +24,7 @@ import LatexPaperFields, {
   latexProjects,
   type ReportOrigin,
 } from "./LatexPaperFields";
-import { plural } from "../../lib/format";
-
-const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+import { fileName, plural } from "../../lib/format";
 
 interface Props extends ReportOrigin {
   runId: string;
@@ -179,7 +177,7 @@ function ApplyDialog({
     try {
       const editId = await stageOutputEdits(
         project,
-        `${plural(placed, "change")} from the Deslopify review of ${fileName(inputPath)}`,
+        `${plural(placed, "change")} from the Deslopify review of ${fileName(inputPath) || inputPath}`,
         plan.files.map(({ path, content, hash }) => ({
           source: { path, hash, content: "", checkpointId: null },
           content,

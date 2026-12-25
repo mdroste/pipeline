@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { fileName } from "../../lib/format";
 import { displayPath } from "../../lib/displayPath";
 import {
   researcherClient,
@@ -337,7 +338,7 @@ function Writing({
       try {
         onChanged(await researcherClient.addSample({ path }));
       } catch (cause) {
-        const name = path.split(/[\\/]/).pop() ?? path;
+        const name = fileName(path);
         failed.push(`${name}: ${message(cause)}`);
       }
     }

@@ -43,6 +43,11 @@ export function formatClock(seconds: number): string {
     : `${minutes}:${rest}`;
 }
 
+/** The last segment of a path, for either separator. Empty when the path ends in
+ *  one. */
+export const fileName = (path: string): string =>
+  path.split(/[\\/]/).pop() ?? "";
+
 /** "1 file", "1,204 files", or with a word of its own, "2 replies". */
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`;

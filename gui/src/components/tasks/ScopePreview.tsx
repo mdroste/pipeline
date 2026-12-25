@@ -1,6 +1,7 @@
 import useLoaded from "../../hooks/useLoaded";
 import { Fragment } from "react";
 import { ChainPreview, ReviewEstimate } from "./Budget";
+import { fileName } from "../../lib/format";
 import { taskClient } from "../../lib/taskClient";
 import { connections } from "../../lib/connections";
 import { reviewConnectionLabel } from "../../lib/connections";
@@ -89,7 +90,7 @@ export default function ScopePreview({
             <dd>
               {files.map((file) => (
                 <div key={file}>
-                  <strong>{file.split(/[\\/]/).pop()}</strong>
+                  <strong>{fileName(file)}</strong>
                   <br />
                   {file}
                 </div>

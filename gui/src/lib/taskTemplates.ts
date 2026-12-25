@@ -1,3 +1,4 @@
+import { fileName } from "./format";
 import type { Binding, Chain, Step } from "./taskTypes";
 
 export const output = (step: string, pointer = ""): Binding => ({
@@ -7,8 +8,6 @@ export const output = (step: string, pointer = ""): Binding => ({
 });
 /** A paper the assistant revises in its own files, not in its reply. */
 export const isLatex = (path: string) => /\.tex$/i.test(path);
-
-const fileName = (path: string) => path.split(/[\\/]/).pop() || "paper.md";
 
 const REVISE_REPLY =
   "Revise the paper below to address the review. Preserve the argument and flag claims you cannot verify. Return the complete revised paper as Markdown, without a surrounding code fence.\n\nPaper:\n{{output:review#/paperText}}";
@@ -73,7 +72,7 @@ export function template(
           label: "Capture the selected paper",
           kind: "snapshot",
           input: { kind: "literal", value: { path } },
-          filename: fileName(path),
+          filename: fileName(path) || "paper.md",
         },
       ]
     : [
@@ -135,7 +134,7 @@ export function template(
             input: latex
               ? { kind: "literal", value: { path } }
               : output("revise", "/answer"),
-            filename: latex ? fileName(path) : "paper.md",
+            filename: (latex && fileName(path)) || "paper.md",
             requireChange: true,
           },
         ],

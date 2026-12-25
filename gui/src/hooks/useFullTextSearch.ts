@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { fileName } from "../lib/format";
 import { researchClient } from "../lib/workbench/researchClient";
 import { workspaceFileAdapter } from "../lib/fileWorkspaceClient";
 import {
@@ -194,7 +195,7 @@ export default function useFullTextSearch(
                 next.entries.push({
                   id: `file-text:${folder?.id ?? project.id}:${hit.path}:${hit.line}`,
                   group: "Files",
-                  label: hit.path.split(/[\\/]/).pop() || hit.path,
+                  label: fileName(hit.path) || hit.path,
                   hint: `${place} · Current file · ${hit.path}:${hit.line}`,
                   text: hit.text,
                   matchedQuery: phrase.toLocaleLowerCase(),

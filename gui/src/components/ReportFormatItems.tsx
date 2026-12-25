@@ -14,6 +14,7 @@ import { notify } from "./DialogService";
 import type { EditChoice } from "../lib/reviewTypes";
 import type { SavedExport } from "./ExportResultCard";
 import { workbenchErrorMessage } from "../lib/workbenchError";
+import { fileName } from "../lib/format";
 
 type ReviewedFileKind = "docx" | "pdf";
 
@@ -89,10 +90,6 @@ const ITEMS: Record<ReportFormat, FormatItem> = {
     progress: "Highlighting a copy of the PDF…",
   },
 };
-
-function fileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
-}
 
 function placementSummary(
   format: ReportFormat,
@@ -188,7 +185,7 @@ export default function ReportFormatItems({
           edits ? "change" : "finding",
         );
         saved = {
-          heading: `Saved ${fileName(result.path)}`,
+          heading: `Saved ${fileName(result.path) || result.path}`,
           path: result.path,
           details: summary ? [summary] : undefined,
         };

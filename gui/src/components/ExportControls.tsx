@@ -38,7 +38,7 @@ import {
   readNotes,
 } from "./report-workspace/findingNotes";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { formatBytes } from "../lib/format";
+import { fileName, formatBytes } from "../lib/format";
 
 interface Props {
   runId?: string | null;
@@ -88,8 +88,6 @@ const packageName = (mode: ExportMode) =>
   mode === "forensic"
     ? "Complete archive"
     : `${mode[0].toUpperCase()}${mode.slice(1)} package`;
-
-const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
 
 function ExportGroup({
   title,
@@ -231,7 +229,7 @@ export default function ExportControls({
           setProgress(message);
         },
       );
-      if (path) setSaved({ heading: `Saved ${fileName(path)}`, path });
+      if (path) setSaved({ heading: `Saved ${fileName(path) || path}`, path });
     } catch (e: unknown) {
       notify(`Couldn't save the PDF: ${workbenchErrorMessage(e)}`);
     } finally {

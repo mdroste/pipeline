@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatClock, formatDuration, plural } from "./format";
+import {
+  fileName,
+  formatBytes,
+  formatClock,
+  formatDuration,
+  plural,
+} from "./format";
 
 describe("formatBytes", () => {
   it("counts in thousands, as Finder does", () => {
@@ -36,6 +42,17 @@ it("writes a clock time", () => {
   expect(formatClock(0)).toBe("0:00");
   expect(formatClock(65)).toBe("1:05");
   expect(formatClock(3_729)).toBe("1:02:09");
+});
+
+describe("fileName", () => {
+  it("takes the last part of a path from either system", () => {
+    expect(fileName("/papers/draft.tex")).toBe("draft.tex");
+    expect(fileName("C:\\papers\\draft.tex")).toBe("draft.tex");
+  });
+
+  it("is empty when the path ends in a separator", () => {
+    expect(fileName("/papers/")).toBe("");
+  });
 });
 
 it("counts things", () => {

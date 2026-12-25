@@ -3,6 +3,7 @@
 // composer, so both follow one import path.
 
 import { researchClient } from "./workbench/researchClient";
+import { fileName } from "./format";
 import { workbenchErrorMessage } from "./workbenchError";
 import type { ContextItem, OpenResearchObject } from "./deskClient";
 import type { PaperWithRevision } from "./workbench/researchTypes";
@@ -23,8 +24,6 @@ export const RESEARCH_FILE_EXTENSIONS = [
   "tsv",
 ];
 
-const fileName = (path: string) => path.split(/[\\/]/).pop() || "Document";
-
 /** Import each path as a project document; one failure does not stop the rest. */
 export async function importResearchFiles(
   workspaceId: string,
@@ -39,7 +38,7 @@ export async function importResearchFiles(
   const failures: string[] = [];
   const failedPaths: string[] = [];
   for (const path of paths) {
-    const name = fileName(path);
+    const name = fileName(path) || "Document";
     try {
       const item = await researchClient.importPaper({
         workspaceId,
