@@ -64,10 +64,9 @@ use super::{submit_turn, SendTurnRequest, DATABASE_GATE};
 use crate::agent_runtime::events::NormalizedEvent;
 #[cfg(test)]
 use crate::workbench::store::UpdateSessionRequest;
-use crate::workbench::{conversation_tools, research};
+use crate::workbench::{conversation_tools, live_events, research};
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::Emitter;
 
 /// Stops the local jobs one turn started. No other turn's jobs are touched.
 fn cancel_turn_jobs(thread_id: &str, turn_id: &str) {
@@ -379,9 +378,9 @@ pub(crate) fn announce_active_turn(
     failure: Option<(&str, &RuntimeCommandError)>,
 ) {
     let (session_id, send_error) = failure.unzip();
-    let _ = app.emit(
-        "workbench:event",
-        json!({
+    let _ = live_events::send(
+        app,
+        &json!({
             "kind": "activeTurnChanged",
             "epoch": 0,
             "sessionId": session_id,

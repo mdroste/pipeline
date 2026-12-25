@@ -3,14 +3,13 @@
 use super::kind::{chosen_connection, claude_sign_in, API_NAMESPACE, CLAUDE_NAMESPACE};
 use super::{ensure_event_bridge, run_store, RuntimeCommandError};
 use crate::workbench::{
-    api, claude, codex,
+    api, claude, codex, live_events,
     store::{self, UpdateSessionRequest, WorkbenchResult},
     tasks,
     titles::{self, TitlePreferences},
 };
 use serde_json::json;
 use std::sync::Arc;
-use tauri::Emitter;
 
 pub(crate) async fn get_title_preferences() -> WorkbenchResult<TitlePreferences> {
     run_store(|store| titles::load_preferences(&store)).await
@@ -197,9 +196,9 @@ async fn generate_session_title(
     if !applied {
         return Ok(None);
     }
-    let _ = app.emit(
-        "workbench:event",
-        json!({
+    let _ = live_events::send(
+        app,
+        &json!({
             "kind": "sessionTitleUpdated",
             "epoch": runtime.epoch(),
             "sessionId": session_id,
@@ -271,9 +270,9 @@ pub(crate) fn spawn_title_generation(
         };
         if let Err(error) = generate_session_title(&app, &runtime, session_id.clone(), false).await
         {
-            let _ = app.emit(
-                "workbench:event",
-                json!({
+            let _ = live_events::send(
+                &app,
+                &json!({
                     "kind": "sessionTitleFailed",
                     "epoch": runtime.epoch(),
                     "sessionId": session_id,

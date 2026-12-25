@@ -206,6 +206,7 @@ Each module's header comment has the details.
 | `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/runtime/local_turns.rs` | An API or Claude turn from its saved submission to its ending, Stop, and closing what a quit left open |
 | `workbench/runtime/kind.rs` | Which runtime a conversation uses, and which one made a saved binding or thread name |
+| `workbench/live_events.rs` | Every conversation event on its way to the window. The pieces of a reply wait up to 33 ms for each other, and any other event sends them first |
 | `workbench/tool_calls.rs` | The one path a model's tool call takes in every runtime, including the wait for a research command it started |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
@@ -674,10 +675,11 @@ fingerprint starts a new native binding. Bump `TOOL_CATALOG_VERSION` in
 receipt before any side effect. Model-created notes and evidence stay
 proposals until the researcher accepts them.
 
-Plain chat must not load research stores or heavy editors. Streams reach the
-UI in batches of 50 to 300 ms, longer as an answer grows. A transcript mounts
-50 messages, grows by 50 as the reader scrolls toward either end, and trims the
-far end past 150.
+Plain chat must not load research stores or heavy editors. The app sends the
+pieces of a reply to the window in groups of up to 33 ms, and the page draws them
+in batches of 50 to 300 ms, longer as an answer grows. A transcript mounts 50
+messages, grows by 50 as the reader scrolls toward either end, and trims the far
+end past 150.
 
 ## Crash and recovery
 

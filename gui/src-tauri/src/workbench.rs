@@ -14,6 +14,7 @@ pub(crate) mod conversation_tools;
 pub(crate) mod discovery;
 pub(crate) mod history;
 pub(crate) mod host_requests;
+mod live_events;
 pub(crate) mod missions;
 pub mod project;
 mod recall;

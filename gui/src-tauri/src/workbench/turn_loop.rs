@@ -4,7 +4,6 @@ use super::runtime::run_store;
 use crate::agent_runtime::events::NormalizedEvent;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::Emitter;
 
 /// Host time allowed for one turn: two research runs at the longest profile
 /// timeout (7,200 seconds), or one that first waits behind another job.
@@ -115,13 +114,11 @@ pub(crate) async fn persist_and_publish(
 impl TurnEvents for tauri::AppHandle {
     fn publish(&self, event: &NormalizedEvent) -> Result<(), String> {
         super::tasks::activity::observe(event);
-        self.emit("workbench:event", event)
-            .map_err(|error| error.to_string())
+        super::live_events::publish(self, event)
     }
 
     fn publish_request(&self, event: NormalizedEvent) -> Result<(), String> {
-        self.emit("workbench:event", super::runtime::with_session(event))
-            .map_err(|error| error.to_string())
+        super::live_events::send(self, &super::runtime::with_session(event))
     }
 }
 

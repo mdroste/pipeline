@@ -12,13 +12,13 @@
 //! delivery is uncertain is never claimed again.
 use super::{run_store, submit_turn, turns, RuntimeCommandError};
 use crate::workbench::followups;
+use crate::workbench::live_events;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use crate::workbench::tasks;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use tauri::Emitter;
 
 /// How long the first half of a message to both models leaves its conversation
 /// free for the second half, which the page sends. A page that has moved on
@@ -97,9 +97,9 @@ fn set_held(session: &str, held: bool) {
 /// Tells the page to read this conversation's queue again.
 pub(crate) fn announce(app: Option<&tauri::AppHandle>, session: &str) {
     if let Some(app) = app {
-        let _ = app.emit(
-            "workbench:event",
-            json!({"kind":"queueChanged","epoch":0,"sessionId":session}),
+        let _ = live_events::send(
+            app,
+            &json!({"kind":"queueChanged","epoch":0,"sessionId":session}),
         );
     }
 }

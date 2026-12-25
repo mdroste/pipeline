@@ -23,6 +23,7 @@ use super::{
     with_session, RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
+use crate::workbench::live_events;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -496,9 +497,9 @@ pub(crate) fn ensure_event_bridge(
                                     .respond_to_tool_call(request_id, response)
                                     .await;
                                 let success = succeeded && matches!(delivered, Ok(true));
-                                let _ = tool_app.emit(
-                                    "workbench:event",
-                                    json!({"kind":"researchToolCompleted","epoch":epoch,"success":success}),
+                                let _ = live_events::send(
+                                    &tool_app,
+                                    &json!({"kind":"researchToolCompleted","epoch":epoch,"success":success}),
                                 );
                             });
                             continue;
@@ -586,13 +587,14 @@ pub(crate) fn ensure_event_bridge(
                     }
                     let _ = match event {
                         crate::agent_runtime::events::NormalizedEvent::ServerRequest { .. } => {
-                            app.emit("workbench:event", with_session(event))
+                            live_events::send(&app, &with_session(event))
                         }
-                        event => app.emit("workbench:event", event),
+                        event => live_events::publish(&app, &event),
                     };
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     reconcile_active_turn(&app, &supervisor).await;
+                    live_events::flush(&app);
                     let _ = app.emit(
                         "workbench:event-lagged",
                         json!({"epoch":epoch,"skipped":skipped}),
@@ -674,16 +676,14 @@ async fn reconcile_active_turn(
             complete_active_turn(epoch, &thread, &turn);
             // The same loss that hid completion from the permit owner can hide
             // it from the renderer. Re-emit the authoritative terminal identity.
-            let _ = app.emit(
-                "workbench:event",
-                crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
-                    epoch,
-                    thread_id: thread,
-                    turn_id: turn,
-                    status: native_turn["status"].as_str().unwrap().into(),
-                    turn: native_turn.clone(),
-                },
-            );
+            let ended = crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
+                epoch,
+                thread_id: thread,
+                turn_id: turn,
+                status: native_turn["status"].as_str().unwrap().into(),
+                turn: native_turn.clone(),
+            };
+            let _ = live_events::publish(app, &ended);
         }
     }
 }
