@@ -8,7 +8,10 @@ pub(super) fn copy_project(root: &Path, destination: &Path) -> Result<(), String
     let mut pending = vec![root.to_path_buf()];
     let mut total = 0;
     let mut count = 0;
-    let mut walk = crate::safety::WalkBudget::new_cancellable("Beamer build input");
+    let mut walk = crate::safety::WalkBudget::new_cancellable(
+        "Beamer build input",
+        crate::cancellation::is_cancelled,
+    );
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory).map_err(|e| e.to_string())? {
             walk.entry()?;

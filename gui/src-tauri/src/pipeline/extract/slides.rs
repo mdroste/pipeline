@@ -126,7 +126,10 @@ fn render(
 fn input_bytes(workspace: &Path) -> Result<u64, String> {
     directory_bytes_bounded(
         workspace,
-        &mut crate::safety::WalkBudget::new_cancellable("Slide rendering inputs"),
+        &mut crate::safety::WalkBudget::new_cancellable(
+            "Slide rendering inputs",
+            crate::cancellation::is_cancelled,
+        ),
     )
 }
 

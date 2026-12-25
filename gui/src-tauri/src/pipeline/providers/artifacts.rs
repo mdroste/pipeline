@@ -34,7 +34,10 @@ pub(in crate::pipeline) fn check_live_artifact_quota(root: &std::path::Path) -> 
     let mut stack = vec![root.to_path_buf()];
     let mut files = 0usize;
     let mut bytes = 0u64;
-    let mut walk = crate::safety::WalkBudget::new_cancellable("Artifact directory scan");
+    let mut walk = crate::safety::WalkBudget::new_cancellable(
+        "Artifact directory scan",
+        crate::cancellation::is_cancelled,
+    );
     while let Some(directory) = stack.pop() {
         // The scan races the provider's own file churn: an entry deleted or
         // renamed between listing and stat is not a quota violation, and

@@ -369,7 +369,7 @@ pub struct WalkBudget {
     entries: usize,
     directories: usize,
     label: &'static str,
-    cancellable: bool,
+    cancelled: Option<fn() -> bool>,
     timed: bool,
 }
 
@@ -380,14 +380,14 @@ impl WalkBudget {
             entries: 0,
             directories: 1,
             label,
-            cancellable: false,
+            cancelled: None,
             timed: true,
         }
     }
 
-    pub fn new_cancellable(label: &'static str) -> Self {
+    pub fn new_cancellable(label: &'static str, cancelled: fn() -> bool) -> Self {
         Self {
-            cancellable: true,
+            cancelled: Some(cancelled),
             ..Self::new(label)
         }
     }
@@ -434,7 +434,7 @@ impl WalkBudget {
                 self.label
             ));
         }
-        if self.cancellable && crate::cancellation::is_cancelled() {
+        if self.cancelled.is_some_and(|cancelled| cancelled()) {
             return Err("Pipeline cancelled".to_string());
         }
         Ok(())

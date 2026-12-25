@@ -432,6 +432,7 @@ fn run_bounded(
                         last_output_scan = std::time::Instant::now();
                         let mut walk = crate::safety::WalkBudget::new_cancellable(
                             "Extraction output directory",
+                            crate::cancellation::is_cancelled,
                         );
                         match directory_bytes_bounded(dir, &mut walk)
                             .map(|bytes| bytes.saturating_sub(baseline))

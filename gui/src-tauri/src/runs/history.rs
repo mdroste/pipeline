@@ -324,8 +324,11 @@ fn prior_reports(
     handoffs: &[String],
 ) -> Result<impl Iterator<Item = PriorRun>, String> {
     let mut candidates: Vec<PriorRun> = Vec::new();
-    let mut walk =
-        crate::safety::WalkBudget::new_cancellable("Prior report discovery").without_time_limit();
+    let mut walk = crate::safety::WalkBudget::new_cancellable(
+        "Prior report discovery",
+        crate::cancellation::is_cancelled,
+    )
+    .without_time_limit();
     for entry in fs::read_dir(runs).map_err(|e| format!("Failed to list runs: {e}"))? {
         walk.entry()?;
         let Ok(entry) = entry else { continue };
