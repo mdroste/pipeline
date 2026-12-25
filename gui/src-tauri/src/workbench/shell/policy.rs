@@ -1,5 +1,5 @@
 //! Translate Workspace permissions into a deny-by-default OS sandbox. The
-//! subscription CLI policy remains in shell_policy.rs; API commands never use
+//! subscription CLI has its own policy, in `workbench/claude/shell.rs`; API commands never use
 //! CLI defaults or an unconfined fallback. Scratch is private to one command.
 use super::proxy;
 use mxc_sdk::v1::{

@@ -46,6 +46,17 @@ impl TurnEvents for tauri::AppHandle {
 #[cfg(test)]
 mod tests;
 
+/// A message for an API or Claude conversation, with what was settled about its
+/// turn before the provider is asked.
+pub(crate) struct LocalTurnStart {
+    pub request: SendTurnRequest,
+    pub binding: Option<SessionBinding>,
+    pub prepared: PreparedHarness,
+    /// Sent by an automation rather than by the researcher.
+    pub automated: bool,
+    pub control: super::control::Control,
+}
+
 /// One running turn, and the shape of what it saves.
 #[derive(Clone)]
 pub(crate) struct LocalTurn {

@@ -426,15 +426,17 @@ async fn drive_fake_cli(label: &str, script: &str, model_limit: u64) -> Result<(
     let (_cancel, receiver) = watch::channel(false);
     let result = transport::drive(
         &mut process,
-        &super::super::turn_loop::RecordedEvents::default(),
-        &recorded_turn(label),
-        "Run the regressions",
-        Vec::new(),
-        super::super::turn_loop::ModelClock::new(
-            Duration::from_millis(model_limit),
-            Duration::from_secs(30),
-        ),
-        receiver,
+        transport::Drive {
+            app: &super::super::turn_loop::RecordedEvents::default(),
+            turn: &recorded_turn(label),
+            prompt: "Run the regressions",
+            specs: Vec::new(),
+            clock: super::super::turn_loop::ModelClock::new(
+                Duration::from_millis(model_limit),
+                Duration::from_secs(30),
+            ),
+            cancel: receiver,
+        },
     )
     .await;
     process.stop().await;
@@ -493,12 +495,17 @@ async fn drive_with_budget(label: &str, script: &str, limit: usize) -> Result<()
     let (_cancel, receiver) = watch::channel(false);
     let result = transport::drive_within(
         &mut process,
-        &super::super::turn_loop::RecordedEvents::default(),
-        &recorded_turn(label),
-        "Read the page",
-        Vec::new(),
-        super::super::turn_loop::ModelClock::new(Duration::from_secs(20), Duration::from_secs(20)),
-        receiver,
+        transport::Drive {
+            app: &super::super::turn_loop::RecordedEvents::default(),
+            turn: &recorded_turn(label),
+            prompt: "Read the page",
+            specs: Vec::new(),
+            clock: super::super::turn_loop::ModelClock::new(
+                Duration::from_secs(20),
+                Duration::from_secs(20),
+            ),
+            cancel: receiver,
+        },
         budget::OutputBudget::new(limit),
     )
     .await;
@@ -555,12 +562,14 @@ async fn stop_before_the_worker_writes_keeps_the_saved_message() {
     cancel.send(true).unwrap();
     let result = transport::drive(
         &mut process,
-        &events,
-        &turn,
-        "Keep this message",
-        Vec::new(),
-        transport::turn_clock(),
-        receiver,
+        transport::Drive {
+            app: &events,
+            turn: &turn,
+            prompt: "Keep this message",
+            specs: Vec::new(),
+            clock: transport::turn_clock(),
+            cancel: receiver,
+        },
     )
     .await;
     process.stop().await;
@@ -1052,12 +1061,14 @@ async fn stopped_turn(label: &str, script: &str, frames: usize) -> Vec<Value> {
         super::super::turn_loop::ModelClock::new(Duration::from_secs(30), Duration::from_secs(30));
     let run = transport::drive(
         &mut process,
-        &events,
-        &turn,
-        prompt,
-        Vec::new(),
-        clock,
-        receiver,
+        transport::Drive {
+            app: &events,
+            turn: &turn,
+            prompt,
+            specs: Vec::new(),
+            clock,
+            cancel: receiver,
+        },
     );
     let stop = async {
         // The turn's start, then what the script streams.

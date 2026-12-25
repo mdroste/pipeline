@@ -41,12 +41,14 @@ fn drive(
         let clock = ModelClock::new(model, Duration::from_secs(60));
         let result = transport::drive(
             &mut process,
-            events.as_ref(),
-            &turn,
-            prompt,
-            specs,
-            clock,
-            cancel,
+            transport::Drive {
+                app: events.as_ref(),
+                turn: &turn,
+                prompt,
+                specs,
+                clock,
+                cancel,
+            },
         )
         .await;
         process.stop().await;
@@ -226,12 +228,14 @@ sleep 5
         let clock = ModelClock::new(Duration::from_secs(30), Duration::from_secs(60));
         let result = transport::drive(
             &mut process,
-            events.as_ref(),
-            &turn,
-            prompt,
-            vec![],
-            clock,
-            cancel,
+            transport::Drive {
+                app: events.as_ref(),
+                turn: &turn,
+                prompt,
+                specs: vec![],
+                clock,
+                cancel,
+            },
         )
         .await;
         process.stop().await;

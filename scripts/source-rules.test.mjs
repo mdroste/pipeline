@@ -119,7 +119,10 @@ test("Review runtime spawns keep the run scope", () => {
 // saved snapshot must not stop on it.
 test("exports and snapshots flush in a way any volume accepts", () => {
   for (const file of [
-    "workbench/commands/project.rs",
+    "workbench/commands/project_files.rs",
+    "workbench/commands/conversation_files.rs",
+    "workbench/commands/studio.rs",
+    "workbench/commands/studio/studio_export.rs",
     "workbench/commands/research.rs",
     "commands/export/formats.rs",
     "workbench/research/papers.rs",

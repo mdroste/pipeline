@@ -249,7 +249,7 @@ that depend on it.
 | `workbench/voice.rs`, `gui/src-tauri/Entitlements.plist`, `gui/src-tauri/Info.plist` | [Voice chat](#voice-chat) |
 | `public_web.rs`, `public_web/`, `pipeline/api_common/web.rs`, `workbench/web.rs` | [Web access](#web-access) |
 | `workbench/project/`, `workbench/conversation_tools/`, `workbench/missions/`, `workbench/discovery/` | [Assistant edits](#assistant-edits) |
-| `workbench/shell.rs`, `workbench/shell/`, `workbench/shell_policy.rs`, `process_tree.rs`, `workbench/research/execution/` | [Commands](#commands) |
+| `workbench/shell.rs`, `workbench/shell/`, `workbench/claude/shell.rs`, `process_tree.rs`, `workbench/research/execution/` | [Commands](#commands) |
 | `commands/export/`, `output/` | [Saved PDFs](#saved-pdfs) |
 | `workbench/project/file_browser.rs`, `workbench/project/version_control/` | [Files on Windows](#files-on-windows) |
 | `workbench/claude/wsl.rs`, `workbench/claude/transport.rs` | [Claude Code in WSL2](#claude-code-in-wsl2) |

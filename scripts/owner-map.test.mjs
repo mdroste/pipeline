@@ -37,7 +37,7 @@ function section(file, heading) {
 
 test("a path that moved is reported, and shortened paths and patterns are followed", () => {
   const row = (cell) => `| ${cell} | Owns something |`;
-  assert.deepEqual(missingPaths(row("`workbench/shell.rs`, `shell/`, `shell_policy.rs`")), []);
+  assert.deepEqual(missingPaths(row("`workbench/shell.rs`, `shell/`, `web.rs`")), []);
   assert.deepEqual(missingPaths(row("`pipeline/api_*.rs`, `scripts/check.mjs`")), []);
   assert.deepEqual(missingPaths(row("`workbench/shell.rs`, `moved/`, `gui/moved.ts`, `moved_*.rs`")), ["moved/", "gui/moved.ts", "moved_*.rs"]);
   assert.deepEqual(missingPaths(row("`main.rs/`")), ["main.rs/"]);

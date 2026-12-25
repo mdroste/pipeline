@@ -24,7 +24,6 @@ pub mod release;
 pub mod research;
 pub(crate) mod second;
 pub(crate) mod shell;
-mod shell_policy;
 pub mod store;
 pub(crate) mod sync;
 pub(crate) mod tasks;

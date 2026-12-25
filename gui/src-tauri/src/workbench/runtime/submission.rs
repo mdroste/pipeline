@@ -1,4 +1,5 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
+use super::local_turns::LocalTurnStart;
 use super::session_state::update_with_retry;
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
@@ -363,15 +364,17 @@ pub(crate) async fn submit_turn(
         if let Some(provider) = chosen.api() {
             return crate::workbench::api::submit(
                 desktop(app)?,
-                request,
-                turn.binding,
-                turn.prepared,
-                automated,
+                LocalTurnStart {
+                    request,
+                    binding: turn.binding,
+                    prepared: turn.prepared,
+                    automated,
+                    control,
+                },
                 !turn.locked
                     && kept_approval_mode(origin, Some(chosen_approval_mode(&turn.runtime)?))
                         == Some(ApprovalMode::Ask),
                 provider,
-                control,
             )
             .await;
         }
@@ -384,13 +387,15 @@ pub(crate) async fn submit_turn(
             .map_err(WorkbenchError::invalid)?;
             return crate::workbench::claude::submit(
                 desktop(app)?,
-                request,
-                turn.binding,
-                turn.prepared,
-                automated,
+                LocalTurnStart {
+                    request,
+                    binding: turn.binding,
+                    prepared: turn.prepared,
+                    automated,
+                    control,
+                },
                 approval_mode.unwrap_or(ApprovalMode::Sandbox),
                 auth_mode,
-                control,
             )
             .await;
         }

@@ -301,31 +301,36 @@ pub(super) fn turn_clock() -> ModelClock {
     ModelClock::new(MODEL_TIME_LIMIT, HOST_TIME_LIMIT)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn drive(
-    process: &mut Process,
-    app: &impl TurnEvents,
-    turn: &Turn,
-    prompt: &str,
-    specs: Vec<Value>,
-    clock: ModelClock,
-    cancel: watch::Receiver<bool>,
-) -> Result<(), String> {
-    let budget = OutputBudget::default();
-    drive_within(process, app, turn, prompt, specs, clock, cancel, budget).await
+/// What a turn is run with, once its Claude Code process is up.
+pub(super) struct Drive<'a, E> {
+    pub(super) app: &'a E,
+    pub(super) turn: &'a Turn,
+    pub(super) prompt: &'a str,
+    pub(super) specs: Vec<Value>,
+    pub(super) clock: ModelClock,
+    pub(super) cancel: watch::Receiver<bool>,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) async fn drive(
+    process: &mut Process,
+    run: Drive<'_, impl TurnEvents>,
+) -> Result<(), String> {
+    drive_within(process, run, OutputBudget::default()).await
+}
+
 pub(super) async fn drive_within(
     process: &mut Process,
-    app: &impl TurnEvents,
-    turn: &Turn,
-    prompt: &str,
-    specs: Vec<Value>,
-    mut clock: ModelClock,
-    mut cancel: watch::Receiver<bool>,
+    run: Drive<'_, impl TurnEvents>,
     mut budget: OutputBudget,
 ) -> Result<(), String> {
+    let Drive {
+        app,
+        turn,
+        prompt,
+        specs,
+        mut clock,
+        mut cancel,
+    } = run;
     let work = async {
         turn.emit(
             app,

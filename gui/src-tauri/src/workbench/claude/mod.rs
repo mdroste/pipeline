@@ -34,13 +34,12 @@ pub(crate) mod usage;
 mod wsl;
 
 use super::capabilities::ApprovalMode;
-use super::research::PreparedHarness;
 use super::runtime::local_turns::{
-    acknowledge, Added, LocalRuntime, LocalTurn as Turn, LocalTurns,
+    acknowledge, Added, LocalRuntime, LocalTurn as Turn, LocalTurnStart, LocalTurns,
 };
-use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnResult};
 use super::runtime_kind::{RuntimeKind, CLAUDE_NAMESPACE, CLAUDE_THREAD};
-use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
+use super::store::{Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::store::run_store;
@@ -81,18 +80,19 @@ pub(crate) fn fresh_epoch() -> u64 {
     TURNS.next_epoch()
 }
 
-// This provider boundary carries the prepared harness and explicit turn authority.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn submit(
     app: tauri::AppHandle,
-    request: SendTurnRequest,
-    binding: Option<SessionBinding>,
-    prepared: PreparedHarness,
-    automated: bool,
+    start: LocalTurnStart,
     approval_mode: ApprovalMode,
     auth_mode: crate::agent_runtime::claude::AuthMode,
-    control: crate::workbench::runtime::control::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
+    let LocalTurnStart {
+        request,
+        binding,
+        prepared,
+        automated,
+        control,
+    } = start;
     let session = request.session_id.clone();
     let text = request.text.clone();
     let wsl = control
@@ -199,12 +199,14 @@ pub(crate) async fn submit(
         let result = control
             .run(transport::drive(
                 &mut process,
-                &app,
-                &turn,
-                &prompt,
-                tool_specs,
-                transport::turn_clock(),
-                started.cancel,
+                transport::Drive {
+                    app: &app,
+                    turn: &turn,
+                    prompt: &prompt,
+                    specs: tool_specs,
+                    clock: transport::turn_clock(),
+                    cancel: started.cancel,
+                },
             ))
             .await;
         process.stop().await;

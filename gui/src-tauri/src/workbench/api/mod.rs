@@ -27,13 +27,12 @@ mod streaming_tests;
 mod tests;
 #[cfg(test)]
 mod tool_budget_tests;
-use super::research::PreparedHarness;
 use super::runtime::local_turns::{
-    acknowledge, identity, Added, LocalRuntime, LocalTurn, LocalTurns,
+    acknowledge, identity, Added, LocalRuntime, LocalTurn, LocalTurnStart, LocalTurns,
 };
-use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnResult};
 use super::runtime_kind::{RuntimeKind, API_NAMESPACE, API_THREAD};
-use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
+use super::store::{Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::api::wire;
 use crate::agent_runtime::events::NormalizedEvent;
@@ -101,17 +100,19 @@ impl Turn {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn submit(
     app: tauri::AppHandle,
-    request: SendTurnRequest,
-    binding: Option<SessionBinding>,
-    prepared: PreparedHarness,
-    automated: bool,
+    start: LocalTurnStart,
     asks_first: bool,
     provider: Provider,
-    control: crate::workbench::runtime::control::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
+    let LocalTurnStart {
+        request,
+        binding,
+        prepared,
+        automated,
+        control,
+    } = start;
     if request.text.trim().is_empty()
         || request.text.len() > 1_000_000
         || request.text.contains('\0')

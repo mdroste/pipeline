@@ -53,12 +53,14 @@ async fn drive(label: &str, script: &str, supported: bool) -> (Outcome, Result<(
     let clock = ModelClock::new(Duration::from_secs(10), Duration::from_secs(10));
     let run = transport::drive(
         &mut process,
-        &events,
-        &turn,
-        prompt,
-        Vec::new(),
-        clock,
-        receiver,
+        transport::Drive {
+            app: &events,
+            turn: &turn,
+            prompt,
+            specs: Vec::new(),
+            clock,
+            cancel: receiver,
+        },
     );
     let (result, sent) = tokio::join!(run, add);
     let late = input.add("Too late").await;
