@@ -677,8 +677,14 @@ fn a_large_library_is_written_in_batches_outside_the_pass() {
     assert_eq!(first.unpublished, first.remaining);
     assert_eq!(files(), 303 - first.remaining);
     assert!(first.last_sync_at.is_none());
-    let last = publish(&a.store, false).unwrap();
-    assert_eq!((last.remaining, last.unpublished, files()), (0, 0, 303));
+    // How many calls it takes depends on the disk; each one gets further.
+    let mut last = first;
+    while last.remaining > 0 {
+        let next = publish(&a.store, false).unwrap();
+        assert!(next.remaining < last.remaining);
+        last = next;
+    }
+    assert_eq!((last.unpublished, files()), (0, 303));
     assert!(last.last_sync_at.is_some());
 }
 
