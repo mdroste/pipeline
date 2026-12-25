@@ -367,8 +367,8 @@ pub fn role(
 /// Returns the same bounded lookup output whether adopted live or after restart.
 fn lookup_result(record: desk::DeskRecord) -> Value {
     let candidates=record.body["candidates"].as_array().into_iter().flatten().take(10).map(|c|json!({
-        "title":super::search::prefix(c["title"].as_str().unwrap_or(""),500),"doi":c["doi"],"year":c["year"],
-        "abstractText":super::search::prefix(c["abstractText"].as_str().unwrap_or(""),1500)
+        "title":crate::text::prefix(c["title"].as_str().unwrap_or(""),500),"doi":c["doi"],"year":c["year"],
+        "abstractText":crate::text::prefix(c["abstractText"].as_str().unwrap_or(""),1500)
     })).collect::<Vec<_>>();
     json!({"receiptId":record.id,"query":record.body["query"],"access":"Up to 10 metadata records and abstract excerpts per query; full-text claims remain unverified","state":record.body["state"],"error":record.body["error"],"candidates":candidates})
 }

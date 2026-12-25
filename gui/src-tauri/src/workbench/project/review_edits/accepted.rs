@@ -94,14 +94,8 @@ impl<'a> Reviewed<'a> {
                 let start = document.find(original).filter(|_| copies == 1)?;
                 Some((start, start + original.len()))
             })?;
-        let mut from = start.saturating_sub(SURROUNDING);
-        while !document.is_char_boundary(from) {
-            from -= 1;
-        }
-        let mut to = (end + SURROUNDING).min(document.len());
-        while !document.is_char_boundary(to) {
-            to += 1;
-        }
+        let from = document.floor_char_boundary(start.saturating_sub(SURROUNDING));
+        let to = document.ceil_char_boundary(end + SURROUNDING);
         Some((
             document[from..start].to_string(),
             document[end..to].to_string(),

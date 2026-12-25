@@ -53,10 +53,7 @@ impl Budget {
         if let Some(text) = result["text"].as_str() {
             let limit = super::threads::TEXT_RESULT_BYTES - 4 * 1024;
             if text.len() > limit {
-                let mut end = limit;
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
+                let end = text.floor_char_boundary(limit);
                 result["text"] = json!(text[..end]);
                 result["truncated"] = json!(true);
             }

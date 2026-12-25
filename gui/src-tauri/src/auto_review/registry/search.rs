@@ -4,14 +4,6 @@ use super::{cards, RoutingCard};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-fn boundary(text: &str, index: usize) -> usize {
-    let mut index = index.min(text.len());
-    while !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
 fn terms(text: &str) -> BTreeSet<String> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter_map(|word| {
@@ -187,13 +179,13 @@ pub(super) fn is_methods_heading(line: &str) -> bool {
 /// Front matter plus independent methods passages reduces bibliography and
 /// long-introduction bias. The caller supplies its bounded document sample.
 pub(super) fn document_queries(text: &str) -> Vec<String> {
-    let mut queries = vec![text[..boundary(text, FRONT_MATTER_BYTES)].to_owned()];
+    let mut queries = vec![text[..text.floor_char_boundary(FRONT_MATTER_BYTES)].to_owned()];
     let mut offset = 0;
     // Passages start past the front matter and never overlap one another.
     let mut covered = FRONT_MATTER_BYTES;
     for line in text.split_inclusive('\n') {
         if offset >= covered && is_methods_heading(line) {
-            let end = boundary(text, offset + METHODS_PASSAGE_BYTES);
+            let end = text.floor_char_boundary(offset + METHODS_PASSAGE_BYTES);
             queries.push(text[offset..end].to_owned());
             covered = end;
             if queries.len() == 9 {
@@ -205,8 +197,8 @@ pub(super) fn document_queries(text: &str) -> Vec<String> {
     // A compact stratified passage retains a route to late interdisciplinary
     // evidence even when the extractor did not recognize section headings.
     for fraction in [1, 2, 3] {
-        let start = boundary(text, text.len() * fraction / 4);
-        let end = boundary(text, start + 4_000);
+        let start = text.floor_char_boundary(text.len() * fraction / 4);
+        let end = text.floor_char_boundary(start + 4_000);
         queries.push(text[start..end].to_owned());
     }
     queries

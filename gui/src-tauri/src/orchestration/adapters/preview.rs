@@ -10,10 +10,7 @@ pub fn output_preview(value: &Value) -> Value {
         }
         match v {
             Value::String(s) if s.len() > 2048 => {
-                let mut n = 2048;
-                while !s.is_char_boundary(n) {
-                    n -= 1;
-                }
+                let n = s.floor_char_boundary(2048);
                 json!(format!("{}… [Open output for the full response]", &s[..n]))
             }
             Value::Array(a) => {

@@ -626,11 +626,7 @@ fn bounded_text(value: &str, max_bytes: usize) -> String {
     if value.len() <= max_bytes {
         return value.to_string();
     }
-    let mut end = max_bytes;
-    while end > 0 && !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    value[..end].to_string()
+    value[..value.floor_char_boundary(max_bytes)].to_string()
 }
 
 fn input_name(input_path: &str) -> String {

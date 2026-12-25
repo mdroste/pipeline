@@ -348,13 +348,7 @@ fn preview_from_bytes(
         && text.is_some()
         && editable_source(&path)
         && !ignored(&path, &[]);
-    let text = text.map(|s| {
-        let mut end = s.len().min(2 * 1024 * 1024);
-        while !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        s[..end].to_owned()
-    });
+    let text = text.map(|s| s[..s.floor_char_boundary(2 * 1024 * 1024)].to_owned());
     FilePreview {
         scope_root: None,
         path,

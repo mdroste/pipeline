@@ -50,6 +50,7 @@ mod stata;
 mod storage;
 #[cfg(test)]
 mod test_home;
+mod text;
 mod updates;
 mod usage_allowance;
 mod workbench;

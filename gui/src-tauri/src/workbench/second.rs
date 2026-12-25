@@ -194,10 +194,7 @@ fn opinion_instructions(
 
 fn bounded(mut text: String) -> String {
     if text.len() > MAX_QUOTED_BYTES {
-        let mut end = MAX_QUOTED_BYTES;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(MAX_QUOTED_BYTES);
         text.truncate(end);
         text.push_str("\n[Shortened by Pipeline. The full message is in the history.]");
     }

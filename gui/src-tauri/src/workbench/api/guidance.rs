@@ -126,7 +126,7 @@ fn shorten(text: &mut Value, most: usize) {
         return;
     };
     let first = said.find(". ").map_or(said, |end| &said[..=end]);
-    *text = json!(crate::workbench::search::prefix(first, most));
+    *text = json!(crate::text::prefix(first, most));
 }
 
 #[cfg(test)]

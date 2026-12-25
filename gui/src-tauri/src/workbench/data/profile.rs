@@ -75,7 +75,7 @@ pub struct RowPreview {
 
 /// Bounded display text for a preview cell.
 pub(super) fn cell_text(s: &str) -> String {
-    crate::workbench::search::prefix(s, PREVIEW_CELL_BYTES).to_string()
+    crate::text::prefix(s, PREVIEW_CELL_BYTES).to_string()
 }
 
 /// Per-column counts for readers whose missing codes are open-ended text.

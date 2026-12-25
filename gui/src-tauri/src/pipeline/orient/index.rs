@@ -4,6 +4,7 @@
 //! checked against this index and read from the same immutable extraction.
 
 use crate::document_bundle::{split_pages, DocumentBundle, DocumentNode};
+use crate::text::prefix;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -79,10 +80,6 @@ struct Structure<'a> {
     kind: String,
     number: Option<&'a str>,
     preview: String,
-}
-
-fn prefix(text: &str, limit: usize) -> &str {
-    &text[..super::sampling::char_boundary_before(text, limit)]
 }
 
 fn summary(text: &str, limit: usize) -> String {

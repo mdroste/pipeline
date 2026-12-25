@@ -127,7 +127,7 @@ impl Change {
 
     /// The card's record of the change: one file, and as much of it as fits.
     fn shown(&self, preview: Preview) -> Value {
-        use crate::workbench::search::prefix;
+        use crate::text::prefix;
         let (source, bytes) = match self {
             Self::Text { .. } => (None, None),
             Self::Download { file, .. } => (

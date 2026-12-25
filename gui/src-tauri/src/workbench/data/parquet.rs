@@ -515,7 +515,7 @@ pub(super) fn dictionary(reader: impl Read + Seek, size: u64) -> WorkbenchResult
             (3, _) => rows = Some(thrift.int_field(kind)?),
             (6, BINARY) => {
                 let text = String::from_utf8_lossy(thrift.binary()?);
-                let text = crate::workbench::search::prefix(text.trim(), 200);
+                let text = crate::text::prefix(text.trim(), 200);
                 written_by = (!text.is_empty()).then(|| text.to_string());
             }
             _ => thrift.skip(kind, false, 1)?,

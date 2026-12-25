@@ -64,14 +64,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Source> {
 }
 const COLS: &str =
     "object_key,kind,id,revision,title,body,text_reference,provenance,access,completeness";
-/// UTF-8 byte locators remain valid even around multibyte equations and characters.
-pub(crate) fn prefix(text: &str, limit: usize) -> &str {
-    let mut end = limit.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
-}
+pub(crate) use crate::text::prefix;
 fn source_text(
     store: &Store,
     source: &Source,

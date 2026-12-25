@@ -156,10 +156,7 @@ fn truncate(text: Option<String>, note: &mut BTreeSet<String>, label: &str) -> O
             note.insert(format!(
                 "Captured {label} was truncated to 64 KiB in the package; the exporting store keeps the full text."
             ));
-            let mut end = CAPTURED_OUTPUT_LIMIT;
-            while !t.is_char_boundary(end) {
-                end -= 1;
-            }
+            let end = t.floor_char_boundary(CAPTURED_OUTPUT_LIMIT);
             format!("{}\n[truncated]", &t[..end])
         } else {
             t

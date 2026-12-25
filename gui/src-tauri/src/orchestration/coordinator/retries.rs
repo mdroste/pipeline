@@ -163,7 +163,7 @@ pub(super) fn reason(cause: Cause, error: &str, at: i64) -> String {
     match cause {
         Cause::UsageLimit { .. } => format!("Usage limit reached. Trying again {when}."),
         Cause::Unavailable => {
-            let error = crate::workbench::search::prefix(error.trim(), 300);
+            let error = crate::text::prefix(error.trim(), 300);
             let stop = if error.ends_with(['.', '!', '?']) {
                 ""
             } else {

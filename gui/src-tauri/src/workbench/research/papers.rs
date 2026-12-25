@@ -1108,10 +1108,7 @@ pub fn paper_search(
             .iter()
             .position(|byte| *byte == b'\n')
             .map_or(reach, |v| end + v);
-        let mut excerpt_start = line_start.max(start.saturating_sub(160));
-        while !text.is_char_boundary(excerpt_start) {
-            excerpt_start += 1;
-        }
+        let excerpt_start = text.ceil_char_boundary(line_start.max(start.saturating_sub(160)));
         while !text.is_char_boundary(excerpt_end) {
             excerpt_end -= 1;
         }

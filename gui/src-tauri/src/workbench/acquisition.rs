@@ -148,7 +148,7 @@ pub async fn crossref_with_contact(
         .cloned()
         .unwrap_or_else(|| vec![data["message"].clone()]);
     items.into_iter().take(20).map(|m|{let title=m["title"][0].as_str().unwrap_or("Untitled work").to_string();let doi=m["DOI"].as_str().and_then(normalize_doi);let authors=m["author"].as_array().into_iter().flatten().take(100).map(|a|format!("{} {}",a["given"].as_str().unwrap_or(""),a["family"].as_str().unwrap_or(""))).collect();
-        let abstract_text=m["abstract"].as_str().map(|s|crate::workbench::search::prefix(s,16000).to_string());
+        let abstract_text=m["abstract"].as_str().map(|s|crate::text::prefix(s,16000).to_string());
         Ok(Candidate{title,doi,authors,year:m["issued"]["date-parts"][0][0].as_i64(),url:m["URL"].as_str().map(str::to_string),abstract_text,metadata:json!({"type":m["type"],"containerTitle":m["container-title"],"license":m["license"],"relation":m["relation"],"published":m["published"]})})}).collect()
 }
 pub fn record_lookup(
@@ -179,7 +179,7 @@ pub fn record_lookup(
         store,
         ws,
         "acquisition",
-        super::search::prefix(query, 500),
+        crate::text::prefix(query, 500),
         body,
         None,
         operation,
@@ -213,7 +213,7 @@ fn fit_lookup(query: &str, mut candidates: Vec<Candidate>) -> WorkbenchResult<Va
             metadata.remove("license");
         }
         if let Some(text) = &mut candidate.abstract_text {
-            let kept = super::search::prefix(text, TRIMMED_ABSTRACT).len();
+            let kept = crate::text::prefix(text, TRIMMED_ABSTRACT).len();
             text.truncate(kept);
         }
     }

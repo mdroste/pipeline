@@ -114,10 +114,7 @@ pub fn read_document(
     if start > total_bytes || !text.is_char_boundary(start) {
         return Err(WorkbenchError::invalid("Invalid document byte offset"));
     }
-    let mut end = (start + 128 * 1024).min(total_bytes);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary((start + 128 * 1024).min(total_bytes));
     let page_count = if revision.input_kind == "pdf" && !text.is_empty() {
         Some(pdf_page_count(&text))
     } else {

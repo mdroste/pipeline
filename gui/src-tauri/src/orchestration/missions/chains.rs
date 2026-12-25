@@ -7,7 +7,7 @@ use crate::orchestration::{
     definition::{Action, Binding, Chain, Limits, Step},
     store::Result,
 };
-use crate::workbench::search::prefix;
+use crate::text::prefix;
 use std::collections::BTreeMap;
 
 /// A chain's name and step label are each limited to 200 bytes, not characters.

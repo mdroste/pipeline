@@ -249,8 +249,5 @@ fn comment_objective(body: &str, url: &str, source: &str) -> String {
     }
     let marker = "\n… (shortened; the full comment is kept with the linked snapshot)";
     let room = tasks::OBJECTIVE_LIMIT.saturating_sub(suffix.len() + marker.len());
-    format!(
-        "{}{marker}{suffix}",
-        crate::workbench::search::prefix(body, room)
-    )
+    format!("{}{marker}{suffix}", crate::text::prefix(body, room))
 }

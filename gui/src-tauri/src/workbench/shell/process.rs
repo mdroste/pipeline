@@ -125,10 +125,7 @@ fn capture(mut reader: Box<dyn Read + Send>) -> Result<(String, bool), String> {
     }
     let mut output = String::from_utf8_lossy(&bytes).into_owned();
     if output.len() > 64 * 1024 {
-        let mut end = 64 * 1024;
-        while !output.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = output.floor_char_boundary(64 * 1024);
         output.truncate(end);
         truncated = true;
     }

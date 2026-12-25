@@ -22,6 +22,7 @@
 //! sample. Nothing is cached. Conversations read the note when a turn starts,
 //! and neither the conversation store nor Reviews owns these files.
 
+use crate::text::prefix;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -697,13 +698,4 @@ fn introduction(text: &str) -> Option<usize> {
         }
     }
     None
-}
-
-/// As much of the start of `text` as fits in `limit` bytes.
-fn prefix(text: &str, limit: usize) -> &str {
-    let mut end = limit.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }

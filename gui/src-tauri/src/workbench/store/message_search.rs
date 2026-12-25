@@ -297,14 +297,8 @@ pub(super) fn searchable(kind: &str, payload: &str) -> Option<Message> {
 /// The text around a match, cut on character boundaries. Lines stay together:
 /// a chat message breaks lines far more often than a paper does.
 fn excerpt(text: &str, start: usize, end: usize) -> String {
-    let mut from = start.saturating_sub(EXCERPT_BEFORE);
-    while !text.is_char_boundary(from) {
-        from += 1;
-    }
-    let mut to = (end + EXCERPT_AFTER).min(text.len());
-    while !text.is_char_boundary(to) {
-        to -= 1;
-    }
+    let from = text.ceil_char_boundary(start.saturating_sub(EXCERPT_BEFORE));
+    let to = text.floor_char_boundary(end + EXCERPT_AFTER);
     text[from..to].trim().to_string()
 }
 

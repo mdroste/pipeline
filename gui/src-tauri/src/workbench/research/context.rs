@@ -149,10 +149,7 @@ pub(super) fn context_for_session(
     }
     let truncated = body.len() > budget;
     if truncated {
-        let mut end = budget;
-        while end > 0 && !body.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = body.floor_char_boundary(budget);
         body.truncate(end);
         body.push_str("\n[Context truncated at configured byte budget]");
     }

@@ -153,10 +153,6 @@ pub(crate) fn search(
     }))
 }
 
-fn cut(text: &str, limit: usize) -> &str {
-    super::search::prefix(text, limit)
-}
-
 /// Reads one result of `search` in full.
 pub(crate) fn read(store: &Store, project: &str, asking: &str, id: &str) -> WorkbenchResult<Value> {
     let (kind, rest) = id.split_once(':').unwrap_or_default();
@@ -198,14 +194,14 @@ pub(crate) fn read(store: &Store, project: &str, asking: &str, id: &str) -> Work
             value["finding"] = json!({
                 "title": finding.title,
                 "priority": finding.priority,
-                "body": cut(&finding.body, MAX_FINDING_BYTES),
-                "problem": cut(&finding.problem, MAX_FINDING_BYTES),
-                "recommendedAction": cut(&finding.recommended_action, MAX_FINDING_BYTES),
+                "body": crate::text::prefix(&finding.body, MAX_FINDING_BYTES),
+                "problem": crate::text::prefix(&finding.problem, MAX_FINDING_BYTES),
+                "recommendedAction": crate::text::prefix(&finding.recommended_action, MAX_FINDING_BYTES),
                 "evidence": finding
                     .evidence
                     .iter()
                     .take(12)
-                    .map(|evidence| json!({"quote": cut(&evidence.quote, 1_000), "page": evidence.page}))
+                    .map(|evidence| json!({"quote": crate::text::prefix(&evidence.quote, 1_000), "page": evidence.page}))
                     .collect::<Vec<_>>(),
                 "decision": item.decision,
                 "researcherNote": item.note,

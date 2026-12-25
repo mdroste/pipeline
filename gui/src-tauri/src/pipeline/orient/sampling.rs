@@ -42,14 +42,6 @@ impl OrientationSample {
     }
 }
 
-pub(super) fn char_boundary_before(text: &str, mut index: usize) -> usize {
-    index = index.min(text.len());
-    while index > 0 && !text.is_char_boundary(index) {
-        index -= 1;
-    }
-    index
-}
-
 fn normalize_sample_ranges(mut ranges: Vec<OrientationSampleRange>) -> Vec<OrientationSampleRange> {
     ranges.sort_by_key(|range| range.byte_start);
     let mut normalized: Vec<OrientationSampleRange> = Vec::new();
@@ -92,8 +84,8 @@ pub fn orientation_sample(text: &str) -> OrientationSample {
     }
 
     let range = |start: usize, end: usize, reason: String| OrientationSampleRange {
-        byte_start: char_boundary_before(text, start),
-        byte_end: char_boundary_before(text, end).max(char_boundary_before(text, start)),
+        byte_start: text.floor_char_boundary(start),
+        byte_end: text.floor_char_boundary(end.max(start)),
         reasons: vec![reason],
     };
     let mut ranges = vec![
@@ -195,7 +187,7 @@ pub fn orientation_sample(text: &str) -> OrientationSample {
         if remaining == 0 {
             break;
         }
-        let end = char_boundary_before(text, end.min(start + remaining));
+        let end = text.floor_char_boundary(end.min(start + remaining));
         if end > start {
             ranges.push(range(start, end, "surrounding_context".to_string()));
             remaining -= end - start;

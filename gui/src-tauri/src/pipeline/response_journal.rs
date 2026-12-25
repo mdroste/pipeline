@@ -92,10 +92,7 @@ fn bounded_text(text: &str) -> (&str, bool) {
     if text.len() <= MAX_CAPTURE_BYTES {
         return (text, false);
     }
-    let mut end = MAX_CAPTURE_BYTES;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(MAX_CAPTURE_BYTES);
     (&text[..end], true)
 }
 
