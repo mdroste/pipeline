@@ -115,11 +115,7 @@ impl Store {
 
     pub fn step_output(&self, id: &str, address: &str, operation: Option<&str>) -> Result<Value> {
         let receipt = self.step_receipt(id, address, operation)?;
-        let path = self
-            .root
-            .join("actions")
-            .join(&receipt.operation)
-            .join("result.json");
+        let path = self.journal(&receipt.operation).result();
         if path.is_file() {
             serde_json::from_slice(&std::fs::read(path).map_err(err)?).map_err(err)
         } else {

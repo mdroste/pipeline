@@ -53,11 +53,7 @@ pub(crate) fn read(
     if operation.len() != 32 || !operation.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid discovery activity operation".into());
     }
-    let path = store
-        .root
-        .join("actions")
-        .join(operation)
-        .join("progress.json");
+    let path = store.journal(operation).progress();
     if !path.try_exists().map_err(err)? {
         return Ok(None);
     }

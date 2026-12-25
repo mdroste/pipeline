@@ -56,11 +56,7 @@ pub(crate) fn journaled_review(store: &Store, operation: &str) -> Result<Option<
     if !crate::orchestration::store::is_operation(operation) {
         return Err("Invalid Task operation".into());
     }
-    let path = store
-        .root
-        .join("actions")
-        .join(operation)
-        .join("review-run.json");
+    let path = store.journal(operation).review_run();
     if !path.try_exists().map_err(err)? {
         return Ok(None);
     }
@@ -122,8 +118,8 @@ pub(crate) fn release_adopted(
 const MAX_REVIEW_RESULT: usize = 2 * crate::runs::MAX_REPORT_BYTES;
 
 pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
-    let root = store.root.join("actions").join(operation);
-    let input = root.join("review-input.json");
+    let root = store.journal(operation);
+    let input = root.review_input();
     if !input.is_file() {
         return Ok(None);
     }
@@ -131,11 +127,11 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
         super::contract::read(path, limit)?.ok_or_else(|| "Review receipt disappeared".into())
     };
     let artifact = read(&input, super::MAX_ACTION_OUTPUT)?;
-    let raw = root.join("review-raw.json");
+    let raw = root.review_raw();
     let result = if raw.is_file() {
         Some(read(&raw, MAX_REVIEW_RESULT)?)
-    } else if root.join("review-run.json").is_file() {
-        let metadata = read(&root.join("review-run.json"), 4096)?;
+    } else if root.review_run().is_file() {
+        let metadata = read(&root.review_run(), 4096)?;
         crate::commands::orchestration::recovered_result(
             metadata["runId"]
                 .as_str()
@@ -148,7 +144,7 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
     if let Some(value) = result {
         atomic_json(&raw, &value)?;
         let result = super::bounded_output(normalize_review(value, artifact)?);
-        atomic_json(&root.join("result.json"), &result)?;
+        atomic_json(&root.result(), &result)?;
         Ok(Some(result))
     } else {
         Ok(None)

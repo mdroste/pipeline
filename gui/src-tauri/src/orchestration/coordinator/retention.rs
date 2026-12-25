@@ -5,7 +5,7 @@
 //! to a research automation or seed a schedule are never candidates. Blobs are
 //! shared by content, so one goes only when no surviving record names it. A
 //! deleted automation leaves its newest blobs for a later pass to sweep.
-use super::store::{err, is_operation, now, Result, Store, TaskRun};
+use super::store::{err, is_operation, now, ActionJournal, Result, Store, TaskRun};
 use super::{adapters, Coordinator};
 use rusqlite::params;
 use serde_json::json;
@@ -126,9 +126,9 @@ impl Store {
 
     pub(super) fn clear_journals(&self, operations: &[String]) -> Result<()> {
         for operation in operations {
-            let path = self.root.join("actions").join(operation);
-            if path.try_exists().map_err(err)? {
-                std::fs::remove_dir_all(path).map_err(err)?;
+            let path = self.journal(operation);
+            if path.dir().try_exists().map_err(err)? {
+                std::fs::remove_dir_all(path.dir()).map_err(err)?;
             }
         }
         Ok(())
@@ -185,7 +185,7 @@ impl Store {
     }
 
     fn scan_journals(&self, named: &mut HashSet<String>) -> Result<()> {
-        let root = self.root.join("actions");
+        let root = self.root.join(ActionJournal::FOLDER);
         if !root.is_dir() {
             return Ok(());
         }

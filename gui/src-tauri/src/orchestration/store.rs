@@ -30,6 +30,7 @@ mod automations;
 mod chains;
 mod damaged;
 mod group_clocks;
+mod journal;
 mod notices;
 mod receipts;
 mod records;
@@ -38,6 +39,7 @@ mod schedule_events;
 mod schedules;
 mod signals;
 pub use automations::{AutomationFilters, AutomationSummary};
+pub use journal::ActionJournal;
 pub use notices::OwedNotice;
 pub(super) use receipts::retry_event;
 pub use records::{

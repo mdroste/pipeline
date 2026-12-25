@@ -7,7 +7,7 @@ use super::{atomic_json, task_binding, terminal_failure};
 use crate::orchestration::{
     definition::{Action, Kind},
     state::Receipt,
-    store::{err, Result, Scope, Store},
+    store::{err, ActionJournal, Result, Scope, Store},
 };
 use crate::workbench::store::run_store;
 use crate::workbench::tasks;
@@ -50,21 +50,13 @@ pub(super) fn read(path: &Path, limit: usize) -> Result<Option<Value>> {
 }
 pub fn mark_team(store: &Store, operation: &str) -> Result<()> {
     atomic_json(
-        &store
-            .root
-            .join("actions")
-            .join(operation)
-            .join("dispatch.json"),
+        &store.journal(operation).dispatch(),
         &json!({"operation":operation,"kind":Kind::Workspace,"owner":"ideaTeam"}),
     )
 }
 pub fn mark(store: &Store, operation: &str, kind: Kind) -> Result<()> {
     atomic_json(
-        &store
-            .root
-            .join("actions")
-            .join(operation)
-            .join("dispatch.json"),
+        &store.journal(operation).dispatch(),
         &json!({"operation":operation,"kind":kind}),
     )
 }
@@ -74,20 +66,16 @@ pub fn mark(store: &Store, operation: &str, kind: Kind) -> Result<()> {
 /// passes; anything else needs the researcher.
 pub fn mark_unsent(store: &Store, operation: &str, unreachable: bool) -> Result<()> {
     atomic_json(
-        &store
-            .root
-            .join("actions")
-            .join(operation)
-            .join("unsent.json"),
+        &store.journal(operation).unsent(),
         &json!({"operation":operation,"unreachable":unreachable}),
     )
 }
-fn unsent(dir: &Path) -> Result<Option<Value>> {
-    read(&dir.join("unsent.json"), 4096)
+fn unsent(dir: &ActionJournal) -> Result<Option<Value>> {
+    read(&dir.unsent(), 4096)
 }
 /// Whether a step was never sent because its provider couldn't be reached.
 pub fn unreachable(store: &Store, operation: &str) -> bool {
-    unsent(&store.root.join("actions").join(operation))
+    unsent(&store.journal(operation))
         .is_ok_and(|record| record.is_some_and(|record| record["unreachable"] == true))
 }
 
@@ -106,21 +94,21 @@ pub async fn lookup(
         return Err("Action receipt does not match its saved step or attempt".into());
     }
     let op = receipt.operation.clone();
-    let dir = store.root.join("actions").join(&op);
-    if let Some(value) = read(&dir.join("result.json"), 3 * 1024 * 1024)? {
+    let dir = store.journal(&op);
+    if let Some(value) = read(&dir.result(), 3 * 1024 * 1024)? {
         return Ok(Outcome::terminal(value));
     }
     if unsent(&dir)?.is_some() {
         return Ok(Outcome::NotSubmitted);
     }
     if receipt.action_kind.is_some() {
-        match read(&dir.join("dispatch.json"), 4096)? {
+        match read(&dir.dispatch(), 4096)? {
             None => return Ok(Outcome::NotSubmitted),
             Some(marker)
                 if kind == Kind::Workspace
                     && marker == json!({"operation":op,"kind":kind,"owner":"ideaTeam"}) =>
             {
-                return Ok(read(&dir.join("team-result.json"), 3 * 1024 * 1024)?
+                return Ok(read(&dir.team_result(), 3 * 1024 * 1024)?
                     .map_or(Outcome::Unknown, Outcome::terminal))
             }
             Some(marker) if marker != json!({"operation":op,"kind":kind}) => {
@@ -131,7 +119,7 @@ pub async fn lookup(
     }
     let scope = scope.clone();
     let value = match action {
-        Action::Snapshot { .. } => read(&dir.join("snapshot.json"), 3 * 1024 * 1024)?,
+        Action::Snapshot { .. } => read(&dir.snapshot(), 3 * 1024 * 1024)?,
         Action::Workspace { .. } => {
             let Some(session) = scope.session_id else {
                 return Ok(Outcome::Unknown);

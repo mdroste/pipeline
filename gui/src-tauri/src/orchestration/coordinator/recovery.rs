@@ -108,12 +108,7 @@ impl Coordinator {
             .values_mut()
             .filter(|r| r.state == "unknown")
         {
-            let path = self
-                .store
-                .root
-                .join("actions")
-                .join(&receipt.operation)
-                .join("result.json");
+            let path = self.store.journal(&receipt.operation).result();
             use adapters::contract::{lookup, Outcome};
             let action = &steps
                 .iter()

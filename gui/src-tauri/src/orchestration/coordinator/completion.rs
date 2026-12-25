@@ -218,12 +218,7 @@ impl Coordinator {
                 match lookup(&self.store, &run.scope, &step.action, previous).await {
                     Ok(Outcome::Completed(v) | Outcome::Failed(v)) => {
                         crate::orchestration::durable::atomic_json(
-                            &self
-                                .store
-                                .root
-                                .join("actions")
-                                .join(&previous.operation)
-                                .join("result.json"),
+                            &self.store.journal(&previous.operation).result(),
                             &v,
                         )?;
                         if v["state"] == "interrupted"

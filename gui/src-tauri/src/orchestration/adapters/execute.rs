@@ -177,11 +177,7 @@ async fn execute_inner(
     if *stop.borrow() {
         return Err("Task stopped before dispatch".into());
     }
-    let journal = store
-        .root
-        .join("actions")
-        .join(&operation)
-        .join("result.json");
+    let journal = store.journal(&operation).result();
     if let Some(value) = super::contract::read(&journal, MAX_ACTION_OUTPUT)? {
         return Ok(value);
     }
@@ -254,7 +250,7 @@ async fn execute_inner(
                         .into(),
                 );
             }
-            atomic_json(&journal.with_file_name("snapshot.json"), &result)?;
+            atomic_json(&store.journal(&operation).snapshot(), &result)?;
             result
         }
         Action::Workspace {
@@ -284,11 +280,7 @@ async fn execute_inner(
                 }
                 let result = super::idea_team::run(
                     app.clone(),
-                    store
-                        .root
-                        .join("actions")
-                        .join(&operation)
-                        .join("progress.json"),
+                    store.journal(&operation).progress(),
                     binding,
                     text,
                     model.clone(),
@@ -297,7 +289,7 @@ async fn execute_inner(
                     stop.clone(),
                 )
                 .await?;
-                atomic_json(&journal.with_file_name("team-result.json"), &result)?;
+                atomic_json(&store.journal(&operation).team_result(), &result)?;
                 atomic_json(&journal, &result)?;
                 return Ok(result);
             }
@@ -355,11 +347,7 @@ async fn execute_inner(
                 (sent.thread_id, sent.turn_id)
             };
             atomic_json(
-                &store
-                    .root
-                    .join("actions")
-                    .join(&operation)
-                    .join("child.json"),
+                &store.journal(&operation).child(),
                 &json!({"kind":"workspace","sessionId":session,"submissionId":submission,"threadId":thread,"turnId":turn}),
             )?;
             await_turn(
@@ -402,14 +390,7 @@ async fn execute_inner(
             })
             .await
             .map_err(err)??;
-            atomic_json(
-                &store
-                    .root
-                    .join("actions")
-                    .join(&operation)
-                    .join("review-input.json"),
-                &artifact,
-            )?;
+            atomic_json(&store.journal(&operation).review_input(), &artifact)?;
             let pinned = run
                 .scope
                 .profiles
@@ -432,14 +413,7 @@ async fn execute_inner(
             );
             tokio::pin!(future);
             let value = tokio::select! {v=&mut future=>v?,_=stop.changed()=>{crate::commands::orchestration::cancel(&operation);let _=future.await;return Err("Task review stopped".into());}};
-            atomic_json(
-                &store
-                    .root
-                    .join("actions")
-                    .join(&operation)
-                    .join("review-raw.json"),
-                &value,
-            )?;
+            atomic_json(&store.journal(&operation).review_raw(), &value)?;
             normalize_review(value, artifact)?
         }
         Action::Check { .. } | Action::CapturedCheck { .. } => {
@@ -487,11 +461,7 @@ async fn execute_inner(
             crate::workbench::research::jobs::launch_pending();
             let execution = receipt.id.clone();
             atomic_json(
-                &store
-                    .root
-                    .join("actions")
-                    .join(&operation)
-                    .join("child.json"),
+                &store.journal(&operation).child(),
                 &json!({"kind":"check","executionId":execution}),
             )?;
             loop {
