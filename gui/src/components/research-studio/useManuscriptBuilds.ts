@@ -178,3 +178,5 @@ export function useManuscriptBuilds({
     refresh,
   };
 }
+
+export type ManuscriptBuildsState = ReturnType<typeof useManuscriptBuilds>;

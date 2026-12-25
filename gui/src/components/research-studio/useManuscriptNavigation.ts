@@ -119,3 +119,7 @@ export function useManuscriptNavigation({
     fromPdf,
   };
 }
+
+export type ManuscriptNavigationState = ReturnType<
+  typeof useManuscriptNavigation
+>;

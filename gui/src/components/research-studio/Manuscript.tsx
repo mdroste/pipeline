@@ -115,6 +115,15 @@ export default function Manuscript({
   );
   const reopened = useReopenCount(active);
   const draftStorage = manuscriptDraftStorage(workspaceId, documentId);
+  const buildState = useManuscriptBuilds({
+    workspaceId,
+    documentId,
+    data,
+    onRefresh,
+    setError,
+    reopened,
+    active,
+  });
   const {
     buildsLoaded,
     config,
@@ -124,27 +133,15 @@ export default function Manuscript({
     setConfigId,
     advanced,
     setAdvanced,
-    compareBuild,
-    setCompareBuild,
     setSelectedBuild,
     configs,
     receipts,
     chosen,
-    finished,
     latestBuild,
     shownBuild,
     receipt,
-    comparison,
     refresh,
-  } = useManuscriptBuilds({
-    workspaceId,
-    documentId,
-    data,
-    onRefresh,
-    setError,
-    reopened,
-    active,
-  });
+  } = buildState;
   const {
     path,
     setPath,
@@ -198,10 +195,15 @@ export default function Manuscript({
     data.executions.find((e) => e.id === receipt?.executionId)?.cwd,
     configs.map((c) => c.body.config.directory),
   );
+  const navigation = useManuscriptNavigation({
+    workspaceId,
+    receipt,
+    prefix,
+    run,
+    navigateSource: (target, line, copy) =>
+      navigateSource(target, line, copy ?? ""),
+  });
   const {
-    sync,
-    syncCandidates,
-    sourceLine,
     setSourceLine,
     sourcePassage,
     setSourcePassage,
@@ -210,17 +212,9 @@ export default function Manuscript({
     pdfPage,
     setPdfPage,
     pdfPosition,
-    showSync,
     revealLine,
     fromPdf,
-  } = useManuscriptNavigation({
-    workspaceId,
-    receipt,
-    prefix,
-    run,
-    navigateSource: (target, line, copy) =>
-      navigateSource(target, line, copy ?? ""),
-  });
+  } = navigation;
   const workingCopies = data.changes
     .filter((c) => ["isolated", "review"].includes(c.body.state))
     .map((c) => ({
@@ -918,32 +912,17 @@ export default function Manuscript({
               {side === "builds" && (
                 <ManuscriptBuilds
                   workspaceId={workspaceId}
-                  builds={finished}
-                  receipts={receipts}
-                  shownBuild={shownBuild}
-                  receipt={receipt}
-                  compareBuild={compareBuild}
-                  comparison={comparison}
+                  buildState={buildState}
+                  navigation={navigation}
                   busy={busy}
                   run={run}
                   fileOpen={Boolean(file)}
                   sourcePath={file?.path ?? path}
-                  sourceLine={sourceLine}
-                  setSourceLine={setSourceLine}
-                  pdfPage={pdfPage}
-                  setPdfPage={setPdfPage}
-                  sync={sync}
-                  syncCandidates={syncCandidates}
-                  onSync={showSync}
-                  onPdfPoint={fromPdf}
-                  onSelect={setSelectedBuild}
-                  onCompare={setCompareBuild}
                   onInspected={async (id) => {
                     await refresh();
                     setSelectedBuild(`build_${id}`);
                     await onRefresh();
                   }}
-                  onRefreshBuilds={refresh}
                   onDocument={onDocument}
                   onJumpLine={jumpLine}
                   prefix={prefix}

@@ -4,42 +4,22 @@ import { lazy, Suspense, useState } from "react";
 import { Button, EmptyState, Fold, Spinner, TextField } from "../../ui";
 import { plainLabel } from "../research-panel/format";
 import { relativeTime } from "../../lib/time";
-import {
-  studioClient,
-  type BuildReceipt,
-  type BuildRecord,
-  type SyncResult,
-} from "../../lib/studioClient";
-import type { ProjectRecord } from "../../lib/projectClient";
-import type { ResearchExecution } from "../../lib/workbench/executionTypes";
+import { studioClient, type BuildReceipt } from "../../lib/studioClient";
 import { Select, Inspect } from "./shared";
+import type { ManuscriptBuildsState } from "./useManuscriptBuilds";
+import type { ManuscriptNavigationState } from "./useManuscriptNavigation";
 
 const PdfComparison = lazy(() => import("../file-workspace/PdfComparison"));
 
 export default function ManuscriptBuilds({
   workspaceId,
-  builds,
-  receipts,
-  shownBuild,
-  receipt,
-  compareBuild,
-  comparison,
+  buildState,
+  navigation,
   busy,
   run,
   fileOpen,
   sourcePath,
-  sourceLine,
-  setSourceLine,
-  pdfPage,
-  setPdfPage,
-  sync,
-  syncCandidates,
-  onSync,
-  onPdfPoint,
-  onSelect,
-  onCompare,
   onInspected,
-  onRefreshBuilds,
   onDocument,
   onJumpLine,
   prefix,
@@ -47,34 +27,13 @@ export default function ManuscriptBuilds({
   onCandidate,
 }: {
   workspaceId: string;
-  builds: ResearchExecution[];
-  receipts: ProjectRecord<BuildRecord | BuildReceipt>[];
-  shownBuild: string;
-  receipt?: BuildReceipt;
-  compareBuild: string;
-  comparison?: BuildReceipt;
+  buildState: ManuscriptBuildsState;
+  navigation: ManuscriptNavigationState;
   busy: boolean;
   run: (work: () => Promise<unknown>) => Promise<void>;
   fileOpen: boolean;
   sourcePath: string;
-  sourceLine: string;
-  setSourceLine: (line: string) => void;
-  pdfPage: number;
-  setPdfPage: (page: number) => void;
-  sync: string;
-  syncCandidates: SyncResult["candidates"];
-  onSync: (request: {
-    sourcePath?: string;
-    line?: number;
-    page?: number;
-    x?: number;
-    y?: number;
-  }) => Promise<void>;
-  onPdfPoint: (point: { page: number; x: number; y: number }) => Promise<void>;
-  onSelect: (id: string) => void;
-  onCompare: (id: string) => void;
   onInspected: (executionId: string) => Promise<void>;
-  onRefreshBuilds: () => Promise<void>;
   onDocument: (revision: string) => void;
   onJumpLine: (line: number) => void;
   /** The build's folder, which turns its file names into project paths. */
@@ -82,6 +41,27 @@ export default function ManuscriptBuilds({
   onNavigate: (path: string, line: number) => void;
   onCandidate: (path: string, line: number) => void;
 }) {
+  const {
+    finished: builds,
+    receipts,
+    shownBuild,
+    receipt,
+    compareBuild,
+    comparison,
+    setSelectedBuild: onSelect,
+    setCompareBuild: onCompare,
+    refresh: onRefreshBuilds,
+  } = buildState;
+  const {
+    sourceLine,
+    setSourceLine,
+    pdfPage,
+    setPdfPage,
+    sync,
+    syncCandidates,
+    showSync: onSync,
+    fromPdf: onPdfPoint,
+  } = navigation;
   const [pdfX, setPdfX] = useState(0);
   const [pdfY, setPdfY] = useState(0);
   const lineNumber = Number(sourceLine);
