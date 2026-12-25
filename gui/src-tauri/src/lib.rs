@@ -295,13 +295,13 @@ pub fn run() {
             // Resume / partial re-run
             commands::rerun::rerun_requirements,
             // Review run queue (several reviews at once)
-            commands::run_queue::enqueue_run,
-            commands::run_queue::enqueue_batch,
-            commands::run_queue::enqueue_rerun,
-            commands::run_queue::list_run_queue,
-            commands::run_queue::set_paddle_paused,
-            commands::run_queue::get_queued_run_result,
-            commands::run_queue::dismiss_queued_runs,
+            commands::run_queue::commands::enqueue_run,
+            commands::run_queue::commands::enqueue_batch,
+            commands::run_queue::commands::enqueue_rerun,
+            commands::run_queue::commands::list_run_queue,
+            commands::run_queue::commands::set_paddle_paused,
+            commands::run_queue::commands::get_queued_run_result,
+            commands::run_queue::commands::dismiss_queued_runs,
             commands::run_queue::waiting::list_left_reviews,
             commands::run_queue::waiting::dismiss_left_reviews,
             // Annotations

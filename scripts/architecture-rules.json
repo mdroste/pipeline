@@ -35,7 +35,7 @@
     ],
     "exceptions": {
       "commands/run/execute.rs": "Files the finished paper with the conversation that asked for it.",
-      "commands/run_queue.rs": "Checks the inputs that a conversation handed over."
+      "commands/run_queue/commands.rs": "Checks the inputs that a conversation handed over."
     }
   },
   {

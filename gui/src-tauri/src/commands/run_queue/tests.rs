@@ -1,3 +1,4 @@
+use super::commands::label_for;
 use super::*;
 
 #[test]
