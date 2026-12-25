@@ -2,7 +2,7 @@ import "../ui/page.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
-import type { Project, TrashedProject } from "../lib/reviewCollectionTypes";
+import type { Project } from "../lib/reviewCollectionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
 import { runStatusLabel } from "../lib/reportPresentation";
 import { router } from "../lib/router";
@@ -22,6 +22,11 @@ import {
   TextField,
 } from "../ui";
 import PageHeader from "../ui/PageHeader";
+import {
+  useProjectDetailsAutosave,
+  type PageError,
+} from "./useProjectDetailsAutosave";
+import { useProjectTrash } from "./useProjectTrash";
 import { dateLabel, relativeTime } from "../lib/time";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 
@@ -29,13 +34,6 @@ interface Props {
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: (save: (() => Promise<boolean>) | null) => void;
   onOpenRun: (runId: string, source?: ArtifactSelectionTarget) => void;
-}
-
-/** A failure shown above the collection: what failed, why, and a retry. */
-interface PageError {
-  lead: string;
-  detail?: string;
-  retry?: () => void;
 }
 
 const reports = (count: number) => `${count} report${count === 1 ? "" : "s"}`;
@@ -80,14 +78,8 @@ export default function ProjectsPage({
   const [creating, setCreating] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createDescription, setCreateDescription] = useState("");
-  const [editName, setEditName] = useState("");
-  const [editDescription, setEditDescription] = useState("");
   const details = useRef<HTMLElement>(null);
-  const draftProjectId = useRef<string | null>(null);
-  const saveInFlight = useRef<Promise<boolean> | null>(null);
   const selectionSequence = useRef(0);
-  const detailsTimer = useRef<number | null>(null);
-  const [savingDetails, setSavingDetails] = useState(false);
   const [notes, setNotes] = useState<"clean" | "dirty" | "saving">("clean");
   const notesRef = useRef(notes);
   const onNotesChange = useCallback((state: typeof notes) => {
@@ -95,13 +87,6 @@ export default function ProjectsPage({
     setNotes(state);
   }, []);
   const [addRunId, setAddRunId] = useState("");
-  const [detailsStatus, setDetailsStatus] = useState<
-    "saved" | "saving" | "unsaved" | "failed"
-  >("saved");
-  const [trashOpen, setTrashOpen] = useState(false);
-  const [trashedProjects, setTrashedProjects] = useState<TrashedProject[]>([]);
-  const [trashLoading, setTrashLoading] = useState(false);
-
   const refresh = async () => {
     setLoading(true);
     setError(null);
@@ -133,135 +118,25 @@ export default function ProjectsPage({
     void refresh();
   }, []);
 
-  const refreshTrash = async () => {
-    setTrashLoading(true);
-    try {
-      setTrashedProjects(await reviewCollectionClient.trashed());
-    } catch (caught) {
-      fail("Couldn't load Trash.", caught, () => void refreshTrash());
-    } finally {
-      setTrashLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (trashOpen) void refreshTrash();
-  }, [trashOpen]);
-
   useEffect(() => {
     if (details.current) details.current.scrollTop = 0;
   }, [selectedId]);
 
   const selected =
     projects.find((project) => project.id === selectedId) ?? null;
-  const detailsDirty =
-    Boolean(selected) &&
-    draftProjectId.current === selected?.id &&
-    (editName !== selected?.name || editDescription !== selected?.description);
-  const detailsRef = useRef({ selected, editName, editDescription });
-  detailsRef.current = { selected, editName, editDescription };
   useEffect(() => {
-    draftProjectId.current = selected?.id ?? null;
-    setEditName(selected?.name ?? "");
-    setEditDescription(selected?.description ?? "");
     setAddRunId("");
-    setDetailsStatus("saved");
   }, [selected?.id]);
-
-  // Autosave, explicit Save, collection switching, and route leaving share one
-  // write. Edits made during a write are drained in order before leaving.
-  const saveDetails = useCallback((): Promise<boolean> => {
-    if (detailsTimer.current !== null)
-      window.clearTimeout(detailsTimer.current);
-    detailsTimer.current = null;
-    if (saveInFlight.current) return saveInFlight.current;
-    const save = async () => {
-      setSavingDetails(true);
-      try {
-        for (;;) {
-          const draft = detailsRef.current;
-          const record = draft.selected;
-          if (!record || draftProjectId.current !== record.id) return true;
-          if (
-            draft.editName === record.name &&
-            draft.editDescription === record.description
-          )
-            return true;
-          if (!draft.editName.trim()) {
-            setDetailsStatus("failed");
-            setError({
-              lead: "Couldn't save the collection.",
-              detail: "Enter a collection name. Your changes have been kept.",
-            });
-            return false;
-          }
-          setDetailsStatus("saving");
-          setError(null);
-          const updated = await reviewCollectionClient.update({
-            id: record.id,
-            name: draft.editName,
-            description: draft.editDescription,
-          });
-          setProjects((current) =>
-            current.map((project) =>
-              project.id === updated.id ? updated : project,
-            ),
-          );
-          const latest = detailsRef.current;
-          if (latest.selected?.id !== record.id) return false;
-          // Accept normalization only if the user has not edited that field
-          // since this write began. Never replace a newer draft with a response.
-          const name =
-            latest.editName === draft.editName ? updated.name : latest.editName;
-          const description =
-            latest.editDescription === draft.editDescription
-              ? updated.description
-              : latest.editDescription;
-          detailsRef.current = {
-            selected: updated,
-            editName: name,
-            editDescription: description,
-          };
-          setEditName(name);
-          setEditDescription(description);
-          setDetailsStatus(
-            name === updated.name && description === updated.description
-              ? "saved"
-              : "unsaved",
-          );
-        }
-      } catch (caught) {
-        setDetailsStatus("failed");
-        setError({
-          lead: "Couldn't save the collection.",
-          detail: `${workbenchErrorMessage(caught)} Your changes have been kept.`,
-          retry: () => void saveDetails(),
-        });
-        return false;
-      } finally {
-        setSavingDetails(false);
-      }
-    };
-    const operation = save();
-    saveInFlight.current = operation;
-    void operation.finally(() => {
-      if (saveInFlight.current === operation) saveInFlight.current = null;
-    });
-    return operation;
-  }, []);
-
-  useEffect(() => {
-    if (draftProjectId.current !== selected?.id || !detailsDirty) return;
-    setDetailsStatus("unsaved");
-    detailsTimer.current = window.setTimeout(() => {
-      void saveDetails();
-    }, 700);
-    return () => {
-      if (detailsTimer.current !== null)
-        window.clearTimeout(detailsTimer.current);
-    };
-    // A failed save waits for an edit or explicit retry, not an automatic loop.
-  }, [editName, editDescription, selected?.id, saveDetails]);
+  const {
+    editName,
+    setEditName,
+    editDescription,
+    setEditDescription,
+    detailsDirty,
+    savingDetails,
+    detailsStatus,
+    saveDetails,
+  } = useProjectDetailsAutosave({ selected, setProjects, setError });
 
   const saveProject = useCallback(async () => {
     if (!(await saveDetails())) return false;
@@ -303,6 +178,24 @@ export default function ProjectsPage({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [detailsDirty, savingDetails, notes]);
+
+  const {
+    trashOpen,
+    setTrashOpen,
+    trashedProjects,
+    trashLoading,
+    refreshTrash,
+    restoreProject,
+    permanentlyDeleteProject,
+  } = useProjectTrash({
+    refresh,
+    saveProject,
+    saveDetails,
+    setSelectedId,
+    setPending,
+    setError,
+    fail,
+  });
 
   const runsById = useMemo(
     () => new Map(runs.map((run) => [run.run_id, run])),
@@ -442,50 +335,6 @@ export default function ProjectsPage({
       if (trashOpen) void refreshTrash();
     } catch (caught) {
       fail("Couldn't move the collection to Trash.", caught);
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const restoreProject = async (entry: TrashedProject) => {
-    if (!(await saveProject())) return;
-    setPending(true);
-    setError(null);
-    try {
-      await reviewCollectionClient.restore({ id: entry.project.id });
-      notify("Review collection restored.", "success");
-      await Promise.all([refresh(), refreshTrash()]);
-      setSelectedId(entry.project.id);
-    } catch (caught) {
-      fail("Couldn't restore the collection.", caught);
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const permanentlyDeleteProject = async (entry: TrashedProject) => {
-    if (
-      !(await confirmDialog(
-        "The collection and its finding history are deleted. Its reports stay in your history. This can't be undone.",
-        {
-          title: `Permanently delete “${entry.project.name}”?`,
-          confirmLabel: "Delete permanently",
-          destructive: true,
-        },
-      ))
-    )
-      return;
-    if (!(await saveDetails())) return;
-    setPending(true);
-    setError(null);
-    try {
-      await reviewCollectionClient.remove({
-        id: entry.project.id,
-      });
-      notify("Review collection permanently deleted.", "success");
-      await refreshTrash();
-    } catch (caught) {
-      fail("Couldn't delete the collection.", caught);
     } finally {
       setPending(false);
     }
