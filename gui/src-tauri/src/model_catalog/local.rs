@@ -6,9 +6,13 @@
 //! holds up work on another.
 
 use super::{ModelCatalog, ModelCatalogEntry};
-use crate::connections::{local_models, ConnectionId};
+use crate::connections::ConnectionId;
 use crate::local_models::app_routes::{same_server, split, LocalApp, Status};
+use crate::local_models::facts;
 use crate::settings::Settings;
+
+mod describe;
+pub(super) use describe::{describe, entry};
 
 pub async fn choices(
     connection: ConnectionId,
@@ -45,10 +49,12 @@ pub async fn choices(
         if !open {
             continue;
         }
-        let models = local_models::installed(app, &address, "").await;
-        others.extend(models.into_iter().map(|(name, shown, facts)| {
-            local_models::entry(app.qualified(&name), sourced(&shown, app), facts)
-        }));
+        let models = facts::installed(app, &address, "").await;
+        others.extend(
+            models.into_iter().map(|(name, shown, facts)| {
+                entry(app.qualified(&name), sourced(&shown, app), facts)
+            }),
+        );
     }
     add(&mut catalog, others, typed_in, settings);
     Ok(catalog)

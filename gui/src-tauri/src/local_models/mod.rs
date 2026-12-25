@@ -12,6 +12,7 @@ pub mod commands;
 pub mod discover;
 pub mod download;
 pub mod engine;
+pub mod facts;
 pub mod gguf;
 pub mod hub;
 pub mod keep_awake;
@@ -22,9 +23,9 @@ pub mod server;
 pub mod speed;
 pub mod store;
 
-use crate::connections::local_models::{installed, Facts};
 use app_routes::{same_server, LocalApp, Status};
 use discover::Found;
+use facts::{installed, Facts};
 use serde::Serialize;
 
 /// One place models come from.

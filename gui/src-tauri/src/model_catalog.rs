@@ -640,12 +640,12 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             }
         }
         "local" if settings.local_base_url == crate::local_models::engine::ADDRESS => {
-            use crate::connections::local_models;
             use crate::local_models::app_routes::LocalApp;
-            let models = local_models::installed(LocalApp::Pipeline, "", "").await;
+            use crate::local_models::facts;
+            let models = facts::installed(LocalApp::Pipeline, "", "").await;
             catalog.models = models
                 .into_iter()
-                .map(|(id, shown, facts)| local_models::entry(id, shown, facts))
+                .map(|(id, shown, facts)| local::entry(id, shown, facts))
                 .collect();
         }
         "local" => {
@@ -695,7 +695,7 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
                     }
                 }
             }
-            crate::connections::local_models::describe(settings, &mut catalog.models).await;
+            local::describe(settings, &mut catalog.models).await;
         }
         _ => return Err(format!("Unknown model provider: {provider}")),
     }

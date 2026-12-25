@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 
 mod api;
 pub mod capabilities;
-pub mod local_models;
 pub mod models;
 pub(crate) mod openai;
 pub mod thinking;

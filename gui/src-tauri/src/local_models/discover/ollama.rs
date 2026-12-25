@@ -2,7 +2,7 @@
 //! files with the weights, the template and the settings.
 
 use super::{file_name, folders_with_files, from_env, header, json, Found};
-use crate::connections::local_models::Facts;
+use crate::local_models::facts::Facts;
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};

@@ -2,7 +2,7 @@
 //! LM Studio's guide to importing models. GGUF files and Apple's MLX folders.
 
 use super::{file_name, folders_with_files, gguf_models, json, Found};
-use crate::connections::local_models::Facts;
+use crate::local_models::facts::Facts;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 

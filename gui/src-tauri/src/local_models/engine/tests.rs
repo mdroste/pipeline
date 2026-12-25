@@ -2,7 +2,7 @@
 //! decides, and, run by hand, the real thing with a small model.
 
 use super::*;
-use crate::connections::local_models::Facts;
+use crate::local_models::facts::Facts;
 use crate::local_models::memory::Pressure;
 use std::path::PathBuf;
 
