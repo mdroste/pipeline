@@ -17,16 +17,8 @@ fn fixture() -> (tempfile::TempDir, Store, String, Value) {
         .record;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "access".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"webSearch":true})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id.clone(), session.revision, "access")
         })
         .unwrap();
     let prepared = research::prepare_turn(&store, &session.id).unwrap();
@@ -201,16 +193,9 @@ fn project_turn(overrides: Value) -> (tempfile::TempDir, Store, String, String, 
         .record;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "access".into(),
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
             preset_id: Some("research".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id.clone(), session.revision, "access")
         })
         .unwrap();
     let prepared = research::prepare_turn(&store, &session.id).unwrap();
@@ -282,16 +267,8 @@ fn the_same_setting_moving_scope_leaves_tools_available() {
     let revision = store.session_snapshot(&session).unwrap().session.revision;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: revision,
-            operation_id: "clear-override".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.clone(), revision, "clear-override")
         })
         .unwrap();
     let after = research::resolve_harness(&store, &session).unwrap();

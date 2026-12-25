@@ -51,16 +51,8 @@ fn turn() -> Turn {
         .record;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "profile".into(),
-            title: None,
-            draft: None,
-            overrides: None,
-            archived: None,
             preset_id: Some("writing".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id.clone(), session.revision, "profile")
         })
         .unwrap();
     let prepared = research::prepare_turn(&store, &session.id).unwrap();
@@ -105,16 +97,8 @@ fn the_tools_are_ours_and_admitted_while_the_turn_offers_them() {
     let session = turn.store.session_snapshot(&turn.session).unwrap().session;
     turn.store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "about-you-off".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"aboutYou": false})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, "about-you-off")
         })
         .unwrap();
     let error = match prepare(&turn.store, &call("after", "writing_samples", json!({}))) {

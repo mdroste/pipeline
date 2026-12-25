@@ -439,16 +439,12 @@ fn a_provider_switch_clears_the_saved_model_in_the_reviewed_context() {
     let session = f.store.session_snapshot(&f.session).unwrap().session;
     f.store
         .update_session(crate::workbench::store::UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "switch-provider".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"runtime":"claude"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..crate::workbench::store::UpdateSessionRequest::at(
+                session.id,
+                session.revision,
+                "switch-provider",
+            )
         })
         .unwrap();
     let review = followups::review_context(&f.store, &f.session, &id, 1).unwrap();

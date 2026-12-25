@@ -170,16 +170,8 @@ fn bind(store: &Store, session_id: &str, copy: Option<&str>) -> WorkbenchResult<
         return Ok(());
     }
     store.update_session(store::UpdateSessionRequest {
-        session_id: session.id,
-        expected_revision: session.revision,
-        operation_id: id("conversation-copy")?,
         overrides: Some(overrides),
-        title: None,
-        draft: None,
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..store::UpdateSessionRequest::at(session.id, session.revision, id("conversation-copy")?)
     })?;
     Ok(())
 }
@@ -443,16 +435,12 @@ pub(crate) fn work_in(
         overrides.insert(store::SESSION_FOLDER.into(), json!(folder.id));
     }
     store.update_session(store::UpdateSessionRequest {
-        session_id: session.id.clone(),
-        expected_revision: session.revision,
-        operation_id: id("conversation-folder")?,
         overrides: Some(session.overrides.clone()),
-        title: None,
-        draft: None,
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..store::UpdateSessionRequest::at(
+            session.id.clone(),
+            session.revision,
+            id("conversation-folder")?,
+        )
     })?;
     if let (Some(copy), Some(current)) = (copy, current) {
         // Only disk space is at stake now.
@@ -567,16 +555,13 @@ mod tests {
             .record;
         f.store
             .update_session(crate::workbench::store::UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: session.revision,
-                operation_id: id("edit").unwrap(),
                 overrides: Some(json!({"mode":mode,"runtime":"openai-api","model":"fixture"})),
                 draft: Some("Keep my draft".into()),
-                title: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..crate::workbench::store::UpdateSessionRequest::at(
+                    session.id.clone(),
+                    session.revision,
+                    id("edit").unwrap(),
+                )
             })
             .unwrap();
         session.id
@@ -858,16 +843,12 @@ mod tests {
         let current = f.store.session_snapshot(&other).unwrap().session;
         f.store
             .update_session(crate::workbench::store::UpdateSessionRequest {
-                session_id: other,
-                expected_revision: current.revision,
-                operation_id: id("bind").unwrap(),
                 overrides: Some(json!({"mode":"edit","projectCheckpointId":cp})),
-                title: None,
-                draft: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..crate::workbench::store::UpdateSessionRequest::at(
+                    other,
+                    current.revision,
+                    id("bind").unwrap(),
+                )
             })
             .unwrap();
         tasks::reject(&f.store, &f.ws, &cp).unwrap();
@@ -1057,16 +1038,12 @@ mod tests {
             let current = f.store.session_snapshot(&session).unwrap().session;
             f.store
                 .update_session(crate::workbench::store::UpdateSessionRequest {
-                    session_id: session.clone(),
-                    expected_revision: current.revision,
-                    operation_id: id("settings").unwrap(),
                     overrides: Some(overrides),
-                    title: None,
-                    draft: None,
-                    archived: None,
-                    preset_id: None,
-                    paper_id: None,
-                    clear_paper: None,
+                    ..crate::workbench::store::UpdateSessionRequest::at(
+                        session.clone(),
+                        current.revision,
+                        id("settings").unwrap(),
+                    )
                 })
                 .unwrap();
         };

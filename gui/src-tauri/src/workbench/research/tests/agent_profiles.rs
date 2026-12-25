@@ -260,16 +260,8 @@ fn paper_tools_follow_the_project_and_an_attached_paper_brings_its_context() {
     fixture
         .store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "attach-paper".into(),
-            title: None,
-            draft: None,
-            overrides: None,
-            archived: None,
-            preset_id: None,
             paper_id: Some(paper.paper.id),
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, "attach-paper")
         })
         .unwrap();
     let effective = resolve_harness(&fixture.store, &fixture.session_id).unwrap();

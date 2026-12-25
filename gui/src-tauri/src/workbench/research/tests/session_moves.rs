@@ -57,16 +57,8 @@ fn use_recipe(fixture: &Fixture, recipe: &str) {
     fixture
         .store
         .update_session(UpdateSessionRequest {
-            session_id: current.id,
-            expected_revision: current.revision,
-            operation_id: new_id("recipe").unwrap(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"recipeId":recipe})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(current.id, current.revision, new_id("recipe").unwrap())
         })
         .unwrap();
 }

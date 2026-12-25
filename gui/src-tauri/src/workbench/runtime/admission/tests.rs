@@ -34,16 +34,12 @@ fn conversation(store: &Store, title: &str, draft: &str) -> String {
         .unwrap();
     store
         .update_session(UpdateSessionRequest {
-            session_id: created.record.id.clone(),
-            expected_revision: created.record.revision,
-            operation_id: format!("active-turn-draft-{}", title.replace(' ', "-")),
-            title: None,
             draft: Some(draft.into()),
-            overrides: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(
+                created.record.id.clone(),
+                created.record.revision,
+                format!("active-turn-draft-{}", title.replace(' ', "-")),
+            )
         })
         .unwrap();
     created.record.id
@@ -140,16 +136,8 @@ async fn the_active_turn_names_a_runtime_and_automation_for_every_origin() {
     let record = store.session_snapshot(&session).unwrap().session;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: record.revision,
-            operation_id: "active-turn-runtime".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"runtime": "claude"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.clone(), record.revision, "active-turn-runtime")
         })
         .unwrap();
     for (origin, automated, composer) in [
@@ -588,16 +576,8 @@ async fn a_claude_send_that_fails_in_setup_is_reported_as_not_sent() {
     let record = store.session_snapshot(&session).unwrap().session;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: record.revision,
-            operation_id: "claude-setup-runtime".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"runtime": "claude"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.clone(), record.revision, "claude-setup-runtime")
         })
         .unwrap();
     let failed = Box::pin(submit_turn(

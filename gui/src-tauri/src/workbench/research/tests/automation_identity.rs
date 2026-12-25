@@ -11,16 +11,8 @@ fn set_overrides(fixture: &Fixture, overrides: Value, operation: &str) {
     fixture
         .store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: operation.into(),
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, operation)
         })
         .unwrap();
 }

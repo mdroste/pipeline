@@ -859,16 +859,12 @@ async fn the_final_delivery_tolerates_a_draft_and_moved_research_context() {
         .unwrap();
     let current = w.session_snapshot(&session).unwrap().session;
     w.update_session(crate::workbench::store::UpdateSessionRequest {
-        session_id: session.clone(),
-        expected_revision: current.revision,
-        operation_id: store::id(),
-        title: None,
         draft: Some("An unsent idea".into()),
-        overrides: None,
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..crate::workbench::store::UpdateSessionRequest::at(
+            session.clone(),
+            current.revision,
+            store::id(),
+        )
     })
     .unwrap();
     let after = crate::workbench::tasks::binding(&w, &session).unwrap();

@@ -171,29 +171,19 @@ async fn generate_session_title(
     let stored_title = title.clone();
     let apply_session = session_id.clone();
     let applied = run_store(move |store| {
-        for attempt in 0..2 {
-            let current = store.session_snapshot(&apply_session)?.session;
-            if !force && !titles::is_default_title(&current.title) {
-                return Ok(false);
+        super::session_state::update_with_retry(&store, &apply_session, |session| {
+            if !force && !titles::is_default_title(&session.title) {
+                return Ok(None);
             }
-            match store.update_session(UpdateSessionRequest {
-                session_id: apply_session.clone(),
-                expected_revision: current.revision,
-                operation_id: format!("auto-title-{}", store::operation_suffix()?),
+            Ok(Some(UpdateSessionRequest {
                 title: Some(stored_title.clone()),
-                draft: None,
-                overrides: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
-            }) {
-                Ok(_) => return Ok(true),
-                Err(error) if error.code == "storage_conflict" && attempt == 0 => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(false)
+                ..UpdateSessionRequest::at(
+                    &apply_session,
+                    session.revision,
+                    format!("auto-title-{}", store::operation_suffix()?),
+                )
+            }))
+        })
     })
     .await?;
     if !applied {

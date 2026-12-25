@@ -221,16 +221,12 @@ fn delivery_ignores_a_draft_but_a_step_does_not() {
     let expected = binding(&s, &id).unwrap();
     let session = s.session_snapshot(&id).unwrap().session;
     s.update_session(super::super::store::UpdateSessionRequest {
-        session_id: id.clone(),
-        expected_revision: session.revision,
-        operation_id: "draft-delivery-test".into(),
-        title: None,
         draft: Some("Unsent idea".into()),
-        overrides: None,
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..super::super::store::UpdateSessionRequest::at(
+            id.clone(),
+            session.revision,
+            "draft-delivery-test",
+        )
     })
     .unwrap();
     assert!(validate_binding(&s, &expected).is_err());
@@ -282,16 +278,12 @@ fn binding_rejects_unsent_draft_without_mutating_it() {
     let expected = binding(&s, &id).unwrap();
     let before = s.session_snapshot(&id).unwrap();
     s.update_session(super::super::store::UpdateSessionRequest {
-        session_id: id.clone(),
-        expected_revision: before.session.revision,
-        operation_id: "draft-task-test".into(),
-        title: None,
         draft: Some("Unsent idea".into()),
-        overrides: None,
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..super::super::store::UpdateSessionRequest::at(
+            id.clone(),
+            before.session.revision,
+            "draft-task-test",
+        )
     })
     .unwrap();
     assert!(validate_binding(&s, &expected).is_err());

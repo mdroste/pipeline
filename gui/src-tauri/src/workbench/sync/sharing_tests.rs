@@ -186,16 +186,12 @@ impl Pair {
             .record;
         d.store
             .update_session(UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: session.revision,
-                operation_id: format!("{op}-set"),
-                title: None,
-                draft: None,
                 overrides: Some(overrides),
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(
+                    session.id.clone(),
+                    session.revision,
+                    format!("{op}-set"),
+                )
             })
             .unwrap();
         session.id

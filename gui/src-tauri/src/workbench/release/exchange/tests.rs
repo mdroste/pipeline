@@ -677,16 +677,12 @@ fn a_senders_decisions_arrive_as_proposals_with_a_visible_marker() {
         .record;
     let session = store
         .update_session(crate::workbench::store::UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "preset".into(),
-            title: None,
-            draft: None,
-            overrides: None,
-            archived: None,
             preset_id: Some("research".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..crate::workbench::store::UpdateSessionRequest::at(
+                session.id,
+                session.revision,
+                "preset",
+            )
         })
         .unwrap()
         .record

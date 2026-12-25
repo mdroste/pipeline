@@ -256,16 +256,15 @@ pub fn role(
         }
         if existing(store, &format!("{operation}-configure"), "session")?.is_none() {
             store.update_session(UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: current.revision,
-                operation_id: format!("{operation}-configure"),
-                title: None,
                 draft: Some(String::new()),
                 overrides: Some(overrides),
-                archived: None,
                 preset_id: Some(clone.id),
-                paper_id: None,
                 clear_paper: Some(true),
+                ..UpdateSessionRequest::at(
+                    session.id.clone(),
+                    current.revision,
+                    format!("{operation}-configure"),
+                )
             })?;
         }
         let selections = desk::context(store, source_id)?;

@@ -355,16 +355,10 @@ fn workspace_and_session_lifecycle_survive_reopen_without_review_state() {
         .unwrap();
     let updated = store
         .update_session(UpdateSessionRequest {
-            session_id: created.record.id.clone(),
-            expected_revision: 1,
-            operation_id: "session-update-1".to_string(),
-            title: None,
             draft: Some("Check the normalization.".to_string()),
             overrides: Some(json!({ "reasoningEffort": "high" })),
             archived: Some(true),
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(created.record.id.clone(), 1, "session-update-1")
         })
         .unwrap();
     assert_eq!(updated.record.revision, 2);
@@ -392,16 +386,8 @@ fn workspace_and_session_lifecycle_survive_reopen_without_review_state() {
 
     let stale = reopened
         .update_session(UpdateSessionRequest {
-            session_id: created.record.id,
-            expected_revision: 1,
-            operation_id: "stale-update".to_string(),
             title: Some("Stale".to_string()),
-            draft: None,
-            overrides: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(created.record.id, 1, "stale-update")
         })
         .unwrap_err();
     assert_eq!(stale.code, "storage_conflict");
@@ -766,16 +752,8 @@ fn moving_a_conversation_refiles_it_and_clears_workspace_bound_context() {
     );
     let task = store
         .update_session(UpdateSessionRequest {
-            session_id: unfiled.id.clone(),
-            expected_revision: moved.revision,
-            operation_id: "move-task".to_string(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"projectCheckpointId":"checkpoint-1"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(unfiled.id.clone(), moved.revision, "move-task")
         })
         .unwrap()
         .record;

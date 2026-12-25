@@ -324,16 +324,12 @@ async fn a_recovered_delivery_does_not_accept_a_permission_change_made_meanwhile
     let mut overrides = snapshot.overrides;
     overrides["commandNetwork"] = json!(true);
     w.update_session(crate::workbench::store::UpdateSessionRequest {
-        session_id: session,
-        expected_revision: snapshot.revision,
-        operation_id: format!("network-{}", run.id),
-        title: None,
-        draft: None,
         overrides: Some(overrides),
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..crate::workbench::store::UpdateSessionRequest::at(
+            session,
+            snapshot.revision,
+            format!("network-{}", run.id),
+        )
     })
     .unwrap();
     m.recover_results(&mut run).await.unwrap();

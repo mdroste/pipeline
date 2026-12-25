@@ -223,16 +223,8 @@ fn selected_recipe_enters_the_immutable_effective_harness() {
     let (_temp, store, _workspace, session) = store();
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: 1,
-            operation_id: "select_recipe".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"recipeId":"theory_audit_recipe"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.clone(), 1, "select_recipe")
         })
         .unwrap();
     let effective = crate::workbench::research::resolve_harness(&store, &session).unwrap();

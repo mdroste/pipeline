@@ -196,6 +196,29 @@ pub struct UpdateSessionRequest {
     pub clear_paper: Option<bool>,
 }
 
+impl UpdateSessionRequest {
+    /// A request that changes nothing yet; name what it changes with
+    /// `..UpdateSessionRequest::at(..)`.
+    pub(crate) fn at(
+        session_id: impl Into<String>,
+        expected_revision: i64,
+        operation_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            session_id: session_id.into(),
+            expected_revision,
+            operation_id: operation_id.into(),
+            title: None,
+            draft: None,
+            overrides: None,
+            archived: None,
+            preset_id: None,
+            paper_id: None,
+            clear_paper: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveSessionRequest {

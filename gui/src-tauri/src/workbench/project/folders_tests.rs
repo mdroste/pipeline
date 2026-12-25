@@ -40,16 +40,8 @@ fn chat(t: &Two, mode: &str) -> String {
         .record;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: id("mode").unwrap(),
             overrides: Some(json!({"mode":mode,"runtime":"openai-api","model":"fixture"})),
-            draft: None,
-            title: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id.clone(), session.revision, id("mode").unwrap())
         })
         .unwrap();
     session.id

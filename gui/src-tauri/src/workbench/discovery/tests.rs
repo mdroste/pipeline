@@ -62,16 +62,8 @@ fn isolated_roles_are_idempotent_private_and_revocable() {
         let current = store.session_snapshot(&session).unwrap().session;
         store
             .update_session(UpdateSessionRequest {
-                session_id: session.clone(),
-                expected_revision: current.revision,
-                operation_id: "select-provider".into(),
-                title: None,
-                draft: None,
                 overrides: Some(json!({"runtime":runtime})),
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(session.clone(), current.revision, "select-provider")
             })
             .unwrap();
         let binding = tasks::binding(&store, &session).unwrap();
@@ -236,18 +228,10 @@ fn roles_keep_the_source_conversation_provider() {
         let current = store.session_snapshot(&session).unwrap().session;
         store
             .update_session(UpdateSessionRequest {
-                session_id: session.clone(),
-                expected_revision: current.revision,
-                operation_id: "select-claude".into(),
-                title: None,
-                draft: None,
                 overrides: Some(
                     json!({"runtime":runtime,"model":"chosen-model","effort":"high","mode":"edit"}),
                 ),
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(session.clone(), current.revision, "select-claude")
             })
             .unwrap();
         let binding = tasks::binding(&store, &session).unwrap();
@@ -303,16 +287,8 @@ fn role_scopes_pass_the_check_every_submitted_turn_runs() {
         let current = store.session_snapshot(&session).unwrap().session;
         store
             .update_session(UpdateSessionRequest {
-                session_id: session.clone(),
-                expected_revision: current.revision,
-                operation_id: "select-runtime".into(),
-                title: None,
-                draft: None,
                 overrides: Some(json!({"runtime":runtime})),
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(session.clone(), current.revision, "select-runtime")
             })
             .unwrap();
         let scope = source_scope(&store, &session);

@@ -194,16 +194,9 @@ fn bound_conversation(f: &Fixture) {
     let session = f.store.session_snapshot(&f.session_id).unwrap().session;
     f.store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "preset".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"mode":"inspect"})),
-            archived: None,
             preset_id: Some("research".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, "preset")
         })
         .unwrap();
     let binding = f

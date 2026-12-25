@@ -45,16 +45,13 @@ pub(in crate::workbench) fn unreadable_run(
         .record;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: format!("unreadable-run-settings-{label}"),
-            title: None,
-            draft: None,
             overrides: Some(json!({"mode":"edit","fileMode":"direct"})),
-            archived: None,
             preset_id: Some("data_code".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(
+                session.id.clone(),
+                session.revision,
+                format!("unreadable-run-settings-{label}"),
+            )
         })
         .unwrap();
     let database = store.connection().unwrap();

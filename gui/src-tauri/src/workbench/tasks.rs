@@ -650,16 +650,14 @@ pub fn occurrence_session(
         let mut overrides = original.session.overrides;
         conversation_copy::without_copy(&mut overrides, None);
         store.update_session(super::store::UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: configure_op,
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
             preset_id: original.session.preset_id,
             paper_id: original.session.paper_id,
-            clear_paper: None,
+            ..super::store::UpdateSessionRequest::at(
+                session.id.clone(),
+                session.revision,
+                configure_op,
+            )
         })?;
     }
     // Selected sources are context the conversation was given, like its settings.
@@ -688,16 +686,12 @@ pub fn archive_occurrence(store: &Store, session: &str) -> WorkbenchResult<()> {
     conversation_copy::give_back_unchanged(store, session);
     let snapshot = store.session_snapshot(session)?.session;
     store.update_session(super::store::UpdateSessionRequest {
-        session_id: session.into(),
-        expected_revision: snapshot.revision,
-        operation_id: format!("task-occurrence-archive-{session}"),
-        title: None,
-        draft: None,
-        overrides: None,
         archived: Some(true),
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..super::store::UpdateSessionRequest::at(
+            session,
+            snapshot.revision,
+            format!("task-occurrence-archive-{session}"),
+        )
     })?;
     Ok(())
 }

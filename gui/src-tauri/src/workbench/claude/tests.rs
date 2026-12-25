@@ -130,16 +130,8 @@ fn select(f: &Fixture, mode: &str) {
     let session = f.store.session_snapshot(&f.session).unwrap().session;
     f.store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: format!("select-{mode}"),
-            title: None,
-            draft: None,
             overrides: Some(json!({"runtime":"claude","mode":mode,"fileMode":"direct"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, format!("select-{mode}"))
         })
         .unwrap();
 }

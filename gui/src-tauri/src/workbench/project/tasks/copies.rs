@@ -583,16 +583,10 @@ pub fn task_session(
         .record;
     Ok(store
         .update_session(store::UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: id("bind")?,
-            title: None,
             draft: Some(c.instruction),
             overrides: Some(overrides),
-            archived: None,
             preset_id: Some("writing".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..store::UpdateSessionRequest::at(session.id, session.revision, id("bind")?)
         })?
         .record)
 }

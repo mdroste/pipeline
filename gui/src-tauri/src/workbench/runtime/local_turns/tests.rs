@@ -187,16 +187,12 @@ async fn a_thread_continues_until_the_conversations_setup_changes() {
     let saved = store.session_snapshot(&session).unwrap().session;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: saved.revision,
-            operation_id: "local-turn-thread-settings".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"mode":"inspect"})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(
+                session.clone(),
+                saved.revision,
+                "local-turn-thread-settings",
+            )
         })
         .unwrap();
     let third = send(&turns, &store, &session, "thread-third").await;

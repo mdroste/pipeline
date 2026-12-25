@@ -143,18 +143,14 @@ fn a_taken_path_is_named_for_a_person_and_explained_to_an_assistant() {
         .record;
     f.store
         .update_session(crate::workbench::store::UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "edit".into(),
             overrides: Some(
                 json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
             ),
-            draft: None,
-            title: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..crate::workbench::store::UpdateSessionRequest::at(
+                session.id.clone(),
+                session.revision,
+                "edit",
+            )
         })
         .unwrap();
     let assistant = assistant_files::call(
@@ -299,18 +295,14 @@ fn agent_locks_block_file_tools_but_keep_other_project_files_editable() {
         .record;
     f.store
         .update_session(crate::workbench::store::UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "edit".into(),
             overrides: Some(
                 json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
             ),
-            draft: None,
-            title: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..crate::workbench::store::UpdateSessionRequest::at(
+                session.id.clone(),
+                session.revision,
+                "edit",
+            )
         })
         .unwrap();
 

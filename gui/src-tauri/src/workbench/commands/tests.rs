@@ -737,16 +737,8 @@ fn set_draft(store: &Store, session: &str, draft: &str, operation: &str) {
     let revision = store.session_snapshot(session).unwrap().session.revision;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.to_string(),
-            expected_revision: revision,
-            operation_id: operation.into(),
-            title: None,
             draft: Some(draft.into()),
-            overrides: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.to_string(), revision, operation)
         })
         .unwrap();
 }
@@ -776,16 +768,8 @@ fn a_revision_conflict_on_the_acknowledgement_gets_one_more_attempt() {
             let title_write = store.session_snapshot(&session).unwrap().session.revision;
             store
                 .update_session(UpdateSessionRequest {
-                    session_id: session.clone(),
-                    expected_revision: title_write,
-                    operation_id: "title-write".into(),
                     title: Some("A new title".into()),
-                    draft: None,
-                    overrides: None,
-                    archived: None,
-                    preset_id: None,
-                    paper_id: None,
-                    clear_paper: None,
+                    ..UpdateSessionRequest::at(session.clone(), title_write, "title-write")
                 })
                 .unwrap();
         }

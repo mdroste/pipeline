@@ -233,16 +233,14 @@ impl World {
             .session
             .revision;
         let request = UpdateSessionRequest {
-            session_id: session.into(),
-            expected_revision: revision,
-            operation_id: format!("golden-settings-{session}-{revision}"),
-            title: None,
-            draft: None,
             overrides: change.overrides,
-            archived: None,
             preset_id: change.profile,
             paper_id: change.paper,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(
+                session,
+                revision,
+                format!("golden-settings-{session}-{revision}"),
+            )
         };
         self.store.update_session(request).unwrap();
     }

@@ -845,16 +845,8 @@ fn accepted_manuscript_and_prior_note_revisions_survive_new_work() {
     let session = f
         .store
         .update_session(super::super::store::UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: "preset".into(),
-            title: None,
-            draft: None,
-            overrides: None,
-            archived: None,
             preset_id: Some("writing".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..super::super::store::UpdateSessionRequest::at(session.id, session.revision, "preset")
         })
         .unwrap()
         .record;

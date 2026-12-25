@@ -69,16 +69,9 @@ fn select_preset(fixture: &Fixture, preset: &str, mode: &str) {
     fixture
         .store
         .update_session(UpdateSessionRequest {
-            session_id: session.id,
-            expected_revision: session.revision,
-            operation_id: format!("select-{preset}"),
-            title: None,
-            draft: None,
             overrides: Some(json!({"mode":mode})),
-            archived: None,
             preset_id: Some(preset.into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id, session.revision, format!("select-{preset}"))
         })
         .unwrap();
 }
@@ -863,16 +856,8 @@ fn a_source_conversation_draft_does_not_block_a_discovery_run() {
     fixture
         .store
         .update_session(UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: "draft".into(),
-            title: None,
             draft: Some("a note I have not sent".into()),
-            overrides: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.id.clone(), session.revision, "draft")
         })
         .unwrap();
     assert!(refresh_scope(&fixture.store, &scope, &authority).is_err());

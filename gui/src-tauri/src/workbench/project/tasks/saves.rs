@@ -513,18 +513,14 @@ mod tests {
             .record;
         f.store
             .update_session(UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: session.revision,
-                operation_id: id("edit").unwrap(),
                 overrides: Some(
                     serde_json::json!({"mode":"edit","runtime":"openai-api","model":"fixture"}),
                 ),
-                draft: None,
-                title: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(
+                    session.id.clone(),
+                    session.revision,
+                    id("edit").unwrap(),
+                )
             })
             .unwrap();
         prepare(&f.store, &session.id).unwrap();

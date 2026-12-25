@@ -255,16 +255,8 @@ pub(super) fn select_overrides(
 ) {
     let current = w.session_snapshot(session).unwrap().session;
     w.update_session(crate::workbench::store::UpdateSessionRequest {
-        session_id: session.into(),
-        expected_revision: current.revision,
-        operation_id: store::id(),
-        title: None,
-        draft: None,
         overrides: Some(overrides),
-        archived: None,
-        preset_id: None,
-        paper_id: None,
-        clear_paper: None,
+        ..crate::workbench::store::UpdateSessionRequest::at(session, current.revision, store::id())
     })
     .unwrap();
 }

@@ -17,18 +17,14 @@ fn direct_edits(f: &Fixture, title: &str) -> String {
         .record;
     f.store
         .update_session(crate::workbench::store::UpdateSessionRequest {
-            session_id: session.id.clone(),
-            expected_revision: session.revision,
-            operation_id: format!("{title}-edit"),
             overrides: Some(
                 json!({"mode":"edit","fileMode":"direct","runtime":"openai-api","model":"fixture"}),
             ),
-            draft: None,
-            title: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..crate::workbench::store::UpdateSessionRequest::at(
+                session.id.clone(),
+                session.revision,
+                format!("{title}-edit"),
+            )
         })
         .unwrap();
     session.id

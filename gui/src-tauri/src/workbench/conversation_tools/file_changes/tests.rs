@@ -27,16 +27,12 @@ fn save(store: &Store, session: &str, overrides: Value) {
     let saved = store.session_snapshot(session).unwrap().session;
     store
         .update_session(UpdateSessionRequest {
-            session_id: session.into(),
-            expected_revision: saved.revision,
-            operation_id: format!("access-{session}-{}", saved.revision),
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(
+                session,
+                saved.revision,
+                format!("access-{session}-{}", saved.revision),
+            )
         })
         .unwrap();
 }

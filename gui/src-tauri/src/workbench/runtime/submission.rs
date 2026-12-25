@@ -1,4 +1,5 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
+use super::session_state::update_with_retry;
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
     close_active_connection, conversation_available, finish_turn_setup, with_turn, Busy,
@@ -132,32 +133,13 @@ async fn save_send_draft(request: &SendTurnRequest) -> WorkbenchResult<()> {
     let session_id = request.session_id.clone();
     let text = request.text.clone();
     run_store(move |store| {
-        for attempt in 0..2 {
-            let snapshot = store.session_snapshot(&session_id)?;
-            if snapshot.session.draft == text {
-                return Ok(());
-            }
-            match store.update_session(UpdateSessionRequest {
-                session_id: session_id.clone(),
-                expected_revision: snapshot.session.revision,
-                operation_id: draft_operation.clone(),
-                title: None,
+        update_with_retry(&store, &session_id, |session| {
+            Ok((session.draft != text).then(|| UpdateSessionRequest {
                 draft: Some(text.clone()),
-                overrides: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
-            }) {
-                Ok(_) => return Ok(()),
-                Err(error) if error.code == "storage_conflict" && attempt == 0 => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Err(WorkbenchError::worker(
-            "Workspace draft changed repeatedly while starting the turn",
-            true,
-        ))
+                ..UpdateSessionRequest::at(&session_id, session.revision, draft_operation.clone())
+            }))
+        })
+        .map(|_| ())
     })
     .await
 }

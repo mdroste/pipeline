@@ -76,16 +76,12 @@ fn a_conversation_opened_and_never_used_stays_out_of_lists() {
     let draft = |session: &WorkbenchSession, text: &str| {
         store
             .update_session(UpdateSessionRequest {
-                session_id: session.id.clone(),
-                expected_revision: session.revision,
-                operation_id: format!("draft-{}", session.title),
-                title: None,
                 draft: Some(text.into()),
-                overrides: None,
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(
+                    session.id.clone(),
+                    session.revision,
+                    format!("draft-{}", session.title),
+                )
             })
             .unwrap()
     };

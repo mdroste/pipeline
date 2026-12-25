@@ -24,16 +24,8 @@ pub(super) fn set(f: &Fixture, session: &str, overrides: Value) {
     let current = f.store.session_snapshot(session).unwrap().session;
     f.store
         .update_session(UpdateSessionRequest {
-            session_id: session.into(),
-            expected_revision: current.revision,
-            operation_id: id("settings").unwrap(),
             overrides: Some(overrides),
-            title: None,
-            draft: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session, current.revision, id("settings").unwrap())
         })
         .unwrap();
 }

@@ -1022,16 +1022,12 @@ fn switching_api_providers_invalidates_the_automation_harness() {
         let current = store.session_snapshot(&session).unwrap().session;
         store
             .update_session(UpdateSessionRequest {
-                session_id: session.clone(),
-                expected_revision: current.revision,
-                operation_id: format!("select-{runtime}"),
-                title: None,
-                draft: None,
                 overrides: Some(json!({"runtime":runtime})),
-                archived: None,
-                preset_id: None,
-                paper_id: None,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(
+                    session.clone(),
+                    current.revision,
+                    format!("select-{runtime}"),
+                )
             })
             .unwrap();
         let harness = super::super::research::resolve_harness(&store, &session).unwrap();

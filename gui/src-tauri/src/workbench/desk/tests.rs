@@ -171,16 +171,8 @@ fn context_is_exact_scoped_and_changes_harness_fingerprint() {
     let snapshot = f.store.session_snapshot(&f.session).unwrap().session;
     f.store
         .update_session(UpdateSessionRequest {
-            session_id: f.session.clone(),
-            expected_revision: snapshot.revision,
-            operation_id: "preset".into(),
-            title: None,
-            draft: None,
-            overrides: None,
-            archived: None,
             preset_id: Some("research".into()),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(f.session.clone(), snapshot.revision, "preset")
         })
         .unwrap();
     let before = research::resolve_harness(&f.store, &f.session)

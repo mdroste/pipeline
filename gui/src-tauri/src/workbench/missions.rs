@@ -340,16 +340,10 @@ pub fn roles(
             overrides["commandNetwork"] = json!(policy.command_network);
             overrides[ROLE_OVERRIDE] = json!(true);
             store.update_session(UpdateSessionRequest {
-                session_id: s.id.clone(),
-                expected_revision: s.revision,
-                operation_id: configure_op,
-                title: None,
-                draft: None,
                 overrides: Some(overrides),
-                archived: None,
                 preset_id: Some(preset_id.clone()),
                 paper_id: s.paper_id,
-                clear_paper: None,
+                ..UpdateSessionRequest::at(s.id.clone(), s.revision, configure_op)
             })?;
         }
         let b = tasks::binding(store, &b.session_id)?;
@@ -558,16 +552,8 @@ mod tests {
         let (_temp, s, _ws, session) = fixture();
         let current = s.session_snapshot(&session).unwrap().session;
         s.update_session(UpdateSessionRequest {
-            session_id: session.clone(),
-            expected_revision: current.revision,
-            operation_id: "draft".into(),
-            title: None,
             draft: Some("An unsent research idea".into()),
-            overrides: None,
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session.clone(), current.revision, "draft")
         })
         .unwrap();
         let source = tasks::binding(&s, &session).unwrap();
@@ -619,16 +605,8 @@ mod tests {
     fn select_runtime(s: &Store, session: &str, runtime: &str) {
         let current = s.session_snapshot(session).unwrap().session;
         s.update_session(UpdateSessionRequest {
-            session_id: session.into(),
-            expected_revision: current.revision,
-            operation_id: format!("select-{runtime}"),
-            title: None,
-            draft: None,
             overrides: Some(json!({"runtime":runtime})),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session, current.revision, format!("select-{runtime}"))
         })
         .unwrap();
     }
@@ -710,16 +688,8 @@ mod tests {
         let mut overrides = current.overrides;
         overrides["commandNetwork"] = json!(true);
         s.update_session(UpdateSessionRequest {
-            session_id: id.clone(),
-            expected_revision: current.revision,
-            operation_id: "changed-network".into(),
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(id.clone(), current.revision, "changed-network")
         })
         .unwrap();
         assert!(refresh_scope(&s, scope, &fp[id]).is_err());
@@ -756,16 +726,8 @@ mod tests {
         let mut overrides = current.overrides;
         overrides["mode"] = json!(mode);
         s.update_session(UpdateSessionRequest {
-            session_id: session.into(),
-            expected_revision: current.revision,
-            operation_id: format!("mode-{mode}"),
-            title: None,
-            draft: None,
             overrides: Some(overrides),
-            archived: None,
-            preset_id: None,
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(session, current.revision, format!("mode-{mode}"))
         })
         .unwrap();
     }
@@ -837,16 +799,9 @@ mod tests {
             .record;
         let preset = research::resolve_harness(&s, &role).unwrap().preset.id;
         s.update_session(UpdateSessionRequest {
-            session_id: plain.id.clone(),
-            expected_revision: plain.revision,
-            operation_id: "interactive-setup".into(),
-            title: None,
-            draft: None,
             overrides: Some(json!({"mode":"edit"})),
-            archived: None,
             preset_id: Some(preset),
-            paper_id: None,
-            clear_paper: None,
+            ..UpdateSessionRequest::at(plain.id.clone(), plain.revision, "interactive-setup")
         })
         .unwrap();
         assert!(research::resolve_harness(&s, &plain.id)
