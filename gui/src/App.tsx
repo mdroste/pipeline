@@ -12,7 +12,8 @@ import {
   useState,
 } from "react";
 import ConsoleWorkspace from "./components/console/ConsoleWorkspace";
-import NavRail from "./components/NavRail";
+import AppNavRail from "./components/app/AppNavRail";
+import NewReviewRoute from "./components/app/NewReviewRoute";
 import WindowTitleBar from "./components/WindowTitleBar";
 import {
   NavRailSlotProvider,
@@ -69,17 +70,17 @@ import {
   createReviewSetupReads,
 } from "./components/reviewSetupReads";
 
-import { reviewSetup, reviewConsole } from "./components/reviewPreload";
+import { reviewConsole } from "./components/reviewPreload";
 
 const VariablePrompt = lazy(() => import("./components/VariablePrompt"));
 const DepsCheck = lazy(() => import("./components/DepsCheck"));
 
-const RunSetupPanel = reviewSetup.Component;
 const Console = reviewConsole.Component;
 
 function AppShell() {
   const exampleReviewSurface = useExampleReviewSurface();
   useAppAppearance();
+  const app = useAppController();
   const {
     navigation,
     setup,
@@ -91,7 +92,7 @@ function AppShell() {
     currentWork,
     closePipeline,
     openActivityReview,
-  } = useAppController();
+  } = app;
   const {
     openWorkspaceSession,
     startConversation,
@@ -147,59 +148,23 @@ function AppShell() {
     depsError,
     checkDependencies,
     configVersion,
-    runConfigError,
-    setRunConfigError,
-    runConfigLoading,
-    inputSlots,
     setupInputs,
-    setSetupInputs,
-    inputMode,
-    inputSelection,
-    paperPath,
-    authorNote,
-    setAuthorNote,
-    authorNoteFocusKey,
-    matchWriting,
-    setMatchWriting,
-    matchWritingAvailable,
-    runProfile,
-    parallelOverrides,
-    parallelOverridesSeed,
-    selectionKey,
-    setPaperPath,
-    setInputSelection,
-    setParallelOverrides,
-    setParallelOverridesSeed,
     handleProfileChange,
-    loadRunSetup,
     setConfigVersion,
   } = setup;
   const {
     launch,
-    summary: reviewSummary,
-    launchError,
     launchRetry,
-    clearLaunchError,
     handleNewRun,
-    preparingRun,
-    handleStart,
     handleWorkspaceReviewHandoff,
     openRun,
     rerunReview,
     setUpAgain,
   } = reviewLaunch;
-  const {
-    tasksAttention,
-    workspaceActive,
-    workspaceAttention,
-    workspaceTurns,
-    waitingSession,
-  } = attention;
+  const { workspaceAttention, workspaceTurns, waitingSession } = attention;
   const {
     closeProtectionUnavailable,
     setCloseProtectionUnavailable,
-    navRailWidth,
-    setNavRailWidth,
     navRailCollapsed,
     toggleNavRail,
     theme,
@@ -499,19 +464,10 @@ function AppShell() {
       />
 
       <div className="flex min-h-0 flex-1">
-        <NavRail
-          collapsed={navRailCollapsed}
-          onActivity={() => void handleNavigate("activity")}
-          tasksAttention={tasksAttention}
-          activePage={exampleReviewSurface?.page ?? page}
-          transientNavigation={!!exampleReviewSurface?.page}
-          transientProjectNavigation={exampleReviewSurface?.projectNavigation}
-          batchActive={batchActive}
-          runs={runQueue.runs}
-          runLimit={runQueue.limit}
-          activeRunKey={selectedRun?.key ?? null}
+        <AppNavRail
+          app={app}
+          exampleReviewSurface={exampleReviewSurface}
           unseenRuns={unseenRuns}
-          onOpenRun={(key) => void openRun(key)}
           onCancelRun={(run) => void cancelReview(run)}
           onDismissRuns={dismissReviews}
           onSearch={() => {
@@ -519,42 +475,7 @@ function AppShell() {
             setSearchOpen(true);
           }}
           onNewConversation={newConversation}
-          onNewProject={() => void createWorkspaceProject()}
-          onNewAutomation={() => void newAutomation()}
-          onOpenConversations={() =>
-            waitingSession
-              ? openConversation(waitingSession)
-              : void openWorkspace("chat")
-          }
-          onConfigureRuns={() =>
-            void router.navigate({
-              page: "settings",
-              section: "workflow",
-              targetId: "max-concurrent-reviews",
-            })
-          }
-          workspaceActive={workspaceActive}
-          workspaceTurns={workspaceTurns}
           onOpenConversation={openConversation}
-          workspaceAttention={workspaceAttention}
-          dependenciesReady={systemReady}
-          dependenciesLoading={depsLoading}
-          dependenciesError={depsError}
-          width={navRailWidth}
-          onResize={setNavRailWidth}
-          onNewRun={handleNewRun}
-          onNavigate={(next) => {
-            if (next === "workspace") openWorkspace("project");
-            else void handleNavigate(next);
-          }}
-          recentProjects={recentProjects}
-          recentProjectsLoading={projectsLoading}
-          onOpenProject={openWorkspaceProject}
-          onDependencies={() => {
-            setDepsScope("system");
-            setShowDeps(true);
-            void checkDependencies();
-          }}
         />
 
         <main className="flex min-w-0 flex-1 flex-col">
@@ -825,74 +746,15 @@ function AppShell() {
                     }
                   />
                 ) : (
-                  <RunSetupPanel
-                    authorNote={authorNote}
-                    onAuthorNoteChange={setAuthorNote}
-                    authorNoteFocusKey={authorNoteFocusKey}
-                    prefersLatex={runProfile?.editsProse}
-                    matchWritingAvailable={matchWritingAvailable}
-                    matchWriting={matchWriting}
-                    onMatchWritingChange={setMatchWriting}
-                    configVersion={configVersion}
-                    configError={runConfigError}
-                    configLoading={runConfigLoading}
-                    dependenciesError={depsError}
-                    dependencies={depsReport}
-                    inputSlots={inputSlots}
-                    extraInputs={setupInputs}
-                    onExtraInput={(key, value) =>
-                      setSetupInputs((old) => ({ ...old, [key]: value }))
-                    }
-                    inputMode={inputMode}
-                    inputSelection={inputSelection}
-                    launchError={launchError}
+                  <NewReviewRoute
+                    setup={setup}
+                    reviewLaunch={reviewLaunch}
                     listenersReady={listenersReady}
-                    localLlmActive={
-                      depsReport?.deps.some(
-                        (dependency) =>
-                          dependency.name === "Local LLM server" &&
-                          dependency.found,
-                      ) ?? false
-                    }
-                    paperPath={paperPath}
-                    preparingRun={preparingRun}
-                    parallelOverrides={parallelOverrides}
-                    parallelOverridesSeed={parallelOverridesSeed}
-                    selectionKey={selectionKey}
                     runActivity={runActivity}
-                    onConfigureWorkflow={(stageId) =>
-                      void router.navigate({
-                        page: "pipeline",
-                        stageId,
-                        fromSetup: true,
-                      })
-                    }
-                    onStart={() => void handleStart()}
-                    summary={reviewSummary}
-                    onConnectModel={() => void openReviewSettings("providers")}
-                    onLimits={() =>
-                      void openReviewSettings("workflow", "workflow-execution")
-                    }
-                    focusSection={returnSection}
-                    onFocusHandled={() => setReturnSection(null)}
-                    onPaperPathChange={(path) => {
-                      setPaperPath(path);
-                      if (path) setRunConfigError(null);
-                    }}
-                    onInputSelectionChange={(selection) => {
-                      setInputSelection(selection);
-                      setPaperPath(selection?.paths[0] ?? null);
-                      clearLaunchError();
-                      if (selection) setRunConfigError(null);
-                    }}
-                    onPrivacyDetails={() => {
-                      void openHelp("privacy");
-                    }}
-                    onParallelOverridesChange={setParallelOverrides}
-                    onParallelOverridesSeed={setParallelOverridesSeed}
-                    onProfileChange={handleProfileChange}
-                    onRetryConfig={() => void loadRunSetup()}
-                    onRetryDependencies={() => void checkDependencies()}
+                    openReviewSettings={openReviewSettings}
+                    openHelp={openHelp}
+                    returnSection={returnSection}
+                    onReturnHandled={() => setReturnSection(null)}
                   />
                 )}
               </RouteBoundary>
