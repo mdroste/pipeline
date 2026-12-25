@@ -17,7 +17,8 @@ import SourceDiff from "../file-workspace/SourceDiff";
 import { editStateLabel, runOutcomeLabel } from "../project-surface/shared";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice, Select } from "../../ui";
-import { panel, useAction, useRevealOnError, type StudioProps } from "./shared";
+import { panel, useRevealOnError, type StudioProps } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 
 function ChangeEvidence({
   workspaceId,
@@ -108,7 +109,7 @@ export default function ResponseLinks({
   decision: ResponseDecision;
   onSaved: (record: ProjectRecord<ResponseRecord>) => void;
 }) {
-  const { busy, error, run } = useAction();
+  const { busy, error, run } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const source = record.body.source;
   const clean =

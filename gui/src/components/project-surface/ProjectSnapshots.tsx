@@ -7,7 +7,8 @@ import {
   projectIntegrations,
   type SubmissionSnapshot,
 } from "../../lib/projectIntegrations";
-import { Inspect, useAction } from "../research-studio/shared";
+import { Inspect } from "../research-studio/shared";
+import { useStudioAction } from "../research-studio/useStudioAction";
 import { plainLabel } from "../research-panel/format";
 import { displayPath } from "../../lib/displayPath";
 import { dateLabel } from "../../lib/time";
@@ -48,7 +49,7 @@ export default function ProjectSnapshots({
         .join("\n")}\n\n## Reproduce outputs\n\n`,
   );
   const [notice, setNotice] = useState("");
-  const action = useAction();
+  const action = useStudioAction();
   const { busy, error } = action;
   // What the last action was, so a failure can say what didn't happen.
   const [failed, setFailed] = useState("Couldn't finish this.");

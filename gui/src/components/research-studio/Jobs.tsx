@@ -12,7 +12,8 @@ import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { plainLabel } from "../research-panel/format";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice } from "../../ui";
-import { Inspect, useAction, useRevealOnError } from "./shared";
+import { Inspect, useRevealOnError } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 import JobLog, { ACTIVE_JOB_STATES, failureReasons } from "./JobLog";
 
 const ACTIVE_POLL_MS = 1500;
@@ -97,7 +98,7 @@ export default function Jobs({
   const [jobs, setJobs] = useState<JobStatus[]>([]);
   const [selected, setSelected] = useState("");
   const [open, setOpen] = useState(false);
-  const { error, run, setError } = useAction();
+  const { error, run, setError } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const menu = useContextMenu<JobStatus>();
   const stop = (job: JobStatus) =>

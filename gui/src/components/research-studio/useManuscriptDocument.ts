@@ -24,12 +24,13 @@ import {
   isFileMissing,
   MISSING_FILE,
 } from "../file-workspace/draftOfMissingFile";
-import type { StudioProps, useAction } from "./shared";
+import type { StudioProps } from "./shared";
+import type { useStudioAction } from "./useStudioAction";
 type Options = Pick<
   StudioProps,
   "workspaceId" | "documentId" | "active" | "onRefresh"
 > &
-  Pick<ReturnType<typeof useAction>, "run" | "setError"> & {
+  Pick<ReturnType<typeof useStudioAction>, "run" | "setError"> & {
     reopened: number;
     onOpen: () => void;
     onCompare: () => void;

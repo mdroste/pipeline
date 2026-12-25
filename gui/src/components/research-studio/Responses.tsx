@@ -28,11 +28,11 @@ import {
   Field,
   Inspect,
   exportText,
-  useAction,
   useDraftGuard,
   useRevealOnError,
   type StudioProps,
 } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 const categories = [
   "observed_error",
   "unresolved_objection",
@@ -62,7 +62,7 @@ export default function Responses({
   const [history, setHistory] = useState<unknown[]>([]);
   const [letter, setLetter] = useState<ResponseExport | null>(null);
   const [format, setFormat] = useState("markdown");
-  const { error, busy, run, setError } = useAction();
+  const { error, busy, run, setError } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const [bridge, setBridge] = useState(false);
   const [runs, setRuns] = useState<RunSummary[]>([]);

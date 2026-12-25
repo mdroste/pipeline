@@ -4,7 +4,7 @@ import ReportIssueLink from "../ReportIssueLink";
 
 /**
  * The failure of a project tool's last action, from research-studio's
- * useAction, as an error Notice: "Couldn't …" as its lead, then the reason
+ * useStudioAction, as an error Notice: "Couldn't …" as its lead, then the reason
  * and the report-issue link. These tools scroll, and the button that failed
  * can be far below, so the notice scrolls into view when it appears.
  */

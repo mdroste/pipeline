@@ -5,7 +5,7 @@ import type { PdfPosition } from "../file-workspace/PdfReader";
 import type { SourceLineRequest } from "../file-workspace/SourceEditor";
 import { studioClient } from "../../lib/studioClient";
 import type { BuildReceipt } from "../../lib/studioTypes";
-import type { useAction } from "./shared";
+import type { useStudioAction } from "./useStudioAction";
 export function useManuscriptNavigation({
   workspaceId,
   receipt,
@@ -16,7 +16,7 @@ export function useManuscriptNavigation({
   workspaceId: string;
   receipt: BuildReceipt | undefined;
   prefix: string;
-  run: ReturnType<typeof useAction>["run"];
+  run: ReturnType<typeof useStudioAction>["run"];
   navigateSource: (
     target: string,
     line: number,

@@ -14,7 +14,8 @@ import type {
 } from "../../lib/workbench/executionTypes";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice } from "../../ui";
-import { useAction, useRevealOnError } from "./shared";
+import { useRevealOnError } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 
 export default function ManuscriptBuildReview({
   profile,
@@ -24,7 +25,7 @@ export default function ManuscriptBuildReview({
   onQueued: (job: ResearchExecution) => void;
 }) {
   const [preview, setPreview] = useState<HostExecutionPreview | null>(null);
-  const { error, busy, run } = useAction();
+  const { error, busy, run } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const request = useRef(0);
   const review = () =>

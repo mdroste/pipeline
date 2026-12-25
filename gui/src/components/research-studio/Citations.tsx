@@ -10,7 +10,8 @@ import { doiUrl } from "../../lib/issues";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Checkbox, Notice, TextField } from "../../ui";
 import Select from "../../ui/Select";
-import { useAction, useRevealOnError } from "./shared";
+import { useRevealOnError } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 
 const count = (n: number) => `${n} ${n === 1 ? "reference" : "references"}`;
 
@@ -34,7 +35,7 @@ function ZoteroImport({
   const [preview, setPreview] = useState<ZoteroPreview | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
-  const { run, busy, error } = useAction();
+  const { run, busy, error } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const load = (collection: string | null, start = 0) =>
     void run(async () => {
@@ -184,7 +185,7 @@ export default function Citations({
   const [index, setIndex] = useState<CitationIndex | null>(null);
   const [basis, setBasis] = useState<readonly (string | null)[] | null>(null);
   const [query, setQuery] = useState("");
-  const { run, busy, error } = useAction();
+  const { run, busy, error } = useStudioAction();
   const errorRef = useRevealOnError(error);
   // Compared item by item, so typing doesn't serialize the manuscript.
   const signature = [sourceText, sourcePath, checkpointId, bibliographies];

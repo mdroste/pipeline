@@ -10,11 +10,8 @@ import ReportIssueLink from "../ReportIssueLink";
 import { plainLabel } from "../research-panel/format";
 import { dateTimeLabel } from "../../lib/time";
 import { Button, Notice, TextField } from "../../ui";
-import {
-  Inspect,
-  useAction,
-  useRevealOnError,
-} from "../research-studio/shared";
+import { Inspect, useRevealOnError } from "../research-studio/shared";
+import { useStudioAction } from "../research-studio/useStudioAction";
 
 export default function GitHubCollaboration({
   workspaceId,
@@ -35,7 +32,7 @@ export default function GitHubCollaboration({
   const [body, setBody] = useState("");
   const [created, setCreated] = useState("");
   const [imported, setImported] = useState<string[]>([]);
-  const { run, busy, error } = useAction();
+  const { run, busy, error } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const stale = snapshot?.body.head !== head;
   const append = (text: string) =>

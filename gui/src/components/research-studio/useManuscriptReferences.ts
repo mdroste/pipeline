@@ -11,7 +11,7 @@ import {
 } from "../../lib/manuscriptReferences";
 import type { ReferenceNavigation } from "../file-workspace/useReferenceNavigation";
 import type { SourceLineRequest } from "../file-workspace/SourceEditor";
-import type { useAction } from "./shared";
+import type { useStudioAction } from "./useStudioAction";
 
 interface Options {
   workspaceId: string;
@@ -21,7 +21,7 @@ interface Options {
   path: string;
   paths: string[];
   dirty: boolean;
-  run: ReturnType<typeof useAction>["run"];
+  run: ReturnType<typeof useStudioAction>["run"];
   stashDraft: () => void;
   openFile: (target: string, checkpoint: string) => Promise<void>;
   reveal: (target: SourceLineRequest) => void;

@@ -43,7 +43,8 @@ import { appEvents } from "../../lib/appEvents";
 import { projectClient } from "../../lib/projectClient";
 import useReopenCount from "../../hooks/useReopenCount";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { useAction, useRevealOnError, type StudioProps } from "./shared";
+import { useRevealOnError, type StudioProps } from "./shared";
+import { useStudioAction } from "./useStudioAction";
 import EstimatePlacement from "./EstimatePlacement";
 import ManuscriptBuildSheet, { suggestBuild } from "./ManuscriptBuildSheet";
 import ManuscriptBuilds from "./ManuscriptBuilds";
@@ -105,7 +106,7 @@ export default function Manuscript({
   const editor = useRef<SourceEditorHandle>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const [completionTexts, setCompletionTexts] = useState<string[]>([]);
-  const { error, busy, run, setError } = useAction();
+  const { error, busy, run, setError } = useStudioAction();
   const errorRef = useRevealOnError(error);
   const sideTabs = useTabList<SidePanel>(
     ["pdf", "builds"],

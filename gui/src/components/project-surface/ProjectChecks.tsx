@@ -5,7 +5,8 @@ import {
   projectIntegrations,
   type CheckPolicy,
 } from "../../lib/projectIntegrations";
-import { Inspect, useAction } from "../research-studio/shared";
+import { Inspect } from "../research-studio/shared";
+import { useStudioAction } from "../research-studio/useStudioAction";
 import { plainLabel } from "../research-panel/format";
 import { dateTimeLabel } from "../../lib/time";
 import { Button, Checkbox, TextField } from "../../ui";
@@ -34,7 +35,7 @@ export default function ProjectChecks({
   const [revision, setRevision] = useState<number | null>(null);
   const [history, setHistory] = useState<DeskRecord[]>([]);
   const [notice, setNotice] = useState("");
-  const action = useAction();
+  const action = useStudioAction();
   const { busy, error } = action;
   // What the last action was, so a failure can say what didn't happen.
   const [failed, setFailed] = useState("Couldn't finish this.");

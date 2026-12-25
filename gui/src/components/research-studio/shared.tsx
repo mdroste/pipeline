@@ -1,13 +1,5 @@
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
 import { studioClient } from "../../lib/studioClient";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { confirmDialog } from "../DialogService";
 import type { ProjectHome } from "../../lib/projectClient";
 import type { ContextItem } from "../../lib/deskClient";
@@ -125,26 +117,6 @@ export function Select({
       />
     </div>
   );
-}
-export function useAction() {
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const gate = useRef(false);
-  const run = useCallback(async (work: () => Promise<unknown>) => {
-    if (gate.current) return;
-    gate.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      await work();
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      gate.current = false;
-      setBusy(false);
-    }
-  }, []);
-  return { error, busy, run, setError };
 }
 /**
  * Remembers what a form was loaded from, so choosing another record can ask

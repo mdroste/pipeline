@@ -8,12 +8,13 @@ import { executionClient } from "../../lib/workbench/executionClient";
 import type { ExecutionProfile } from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { initialBuild } from "./ManuscriptBuildSheet";
-import type { StudioProps, useAction } from "./shared";
+import type { StudioProps } from "./shared";
+import type { useStudioAction } from "./useStudioAction";
 type Options = Pick<
   StudioProps,
   "workspaceId" | "documentId" | "data" | "onRefresh" | "active"
 > &
-  Pick<ReturnType<typeof useAction>, "setError"> & { reopened: number };
+  Pick<ReturnType<typeof useStudioAction>, "setError"> & { reopened: number };
 export function useManuscriptBuilds({
   workspaceId,
   documentId,
