@@ -9,7 +9,7 @@ async fn direct_write_settles_in_one_poll_before_finalization_or_retry() {
     let input = serde_json::json!({"file_path":"result.md","content":"first attempt"});
     let mut budget = ToolBudget::default();
     {
-        let mut future = Box::pin(execute_tool(
+        let mut future = std::pin::pin!(execute_tool(
             &bus,
             "Write",
             &input,

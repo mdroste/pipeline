@@ -277,18 +277,6 @@ fn folder_interpretation(path: &Path) -> &'static str {
     }
 }
 
-#[cfg(test)]
-mod folder_tests {
-    use super::*;
-    #[test]
-    fn staged_folder_uses_its_actual_paper_type() {
-        let root = tempfile::tempdir().unwrap();
-        assert_eq!(folder_interpretation(root.path()), "source_tree");
-        std::fs::write(root.path().join("main.tex"), r"\documentclass{article}").unwrap();
-        assert_eq!(folder_interpretation(root.path()), "latex_project");
-    }
-}
-
 /// A Review accepts this project reference only with the input actually staged
 /// by the Workspace. Batch selections can select documents below a staged tree.
 pub(crate) fn validate_handoff_inputs(
@@ -393,4 +381,16 @@ pub fn review_project(store: &Store, handoff_id: &str) -> WorkbenchResult<Option
         )
         .optional()
         .map_err(|e| WorkbenchError::storage("Failed to find the review project", e))
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+    #[test]
+    fn staged_folder_uses_its_actual_paper_type() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(folder_interpretation(root.path()), "source_tree");
+        std::fs::write(root.path().join("main.tex"), r"\documentclass{article}").unwrap();
+        assert_eq!(folder_interpretation(root.path()), "latex_project");
+    }
 }
