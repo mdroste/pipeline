@@ -32,12 +32,14 @@ pub struct PinnedReview {
 /// The automation operation that owns the running Review, with its run scope.
 type ReviewOwner = (String, Arc<crate::run_scope::RunScope>);
 static OWNER: OnceLock<Mutex<Option<ReviewOwner>>> = OnceLock::new();
+/// Notes where a Review's run is, given its folder.
+pub type RecordRun = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 /// What the automation that owns a Review hands it.
 pub struct TaskOwner {
     pub operation: String,
     /// Called once with the run's folder, after `.task-pin` is written, so the
     /// automation can find the run again.
-    pub record_run: Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>,
+    pub record_run: RecordRun,
 }
 tokio::task_local! {static TASK: TaskOwner;}
 fn owner() -> &'static Mutex<Option<ReviewOwner>> {

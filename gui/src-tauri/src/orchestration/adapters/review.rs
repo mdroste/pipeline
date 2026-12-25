@@ -1,7 +1,7 @@
 //! Immutable Review results, abandoned pins and recovery conversion.
 use super::execute::{resolve, starting, ActionCx};
 use super::{atomic_json, review_input, save_version, working_folder};
-use crate::commands::orchestration::TaskOwner;
+use crate::commands::orchestration::{RecordRun, TaskOwner};
 use crate::orchestration::definition::Binding;
 use crate::orchestration::store::{err, Result, Store};
 use serde_json::{json, Value};
@@ -162,10 +162,7 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
 
 /// Notes in the run's folder which operation owns it, then in the operation's own
 /// folder which run it is. Recovery reads both.
-fn record_run(
-    operation: &str,
-    review_run: PathBuf,
-) -> Arc<dyn Fn(&Path) -> Result<()> + Send + Sync> {
+fn record_run(operation: &str, review_run: PathBuf) -> RecordRun {
     let operation = operation.to_string();
     Arc::new(move |dir| {
         atomic_json(
