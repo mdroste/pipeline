@@ -187,7 +187,10 @@ fn saved_links_survive_a_process_restart() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "dashboard::connections::tests::saved_links_survive_a_process_restart",
+                &crate::test_home::test_name(
+                    module_path!(),
+                    "saved_links_survive_a_process_restart",
+                ),
             ])
             .env("HOME", home.path())
             // Another test may point this process at a store of its own.

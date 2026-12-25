@@ -170,11 +170,16 @@ mod tests {
         const CHILD_MARKER: &str = "PIPELINE_CODEX_PROCESS_TEST_CHILD";
         if std::env::var_os(CHILD_MARKER).is_none() {
             let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-            command.args([
-                "--exact",
-                "workbench::codex::process::tests::forced_shutdown_reaps_the_owned_process_group_but_not_pipeline_children",
-                "--nocapture",
-            ]).env(CHILD_MARKER, "1");
+            command
+                .args([
+                    "--exact",
+                    &crate::test_home::test_name(
+                        module_path!(),
+                        "forced_shutdown_reaps_the_owned_process_group_but_not_pipeline_children",
+                    ),
+                    "--nocapture",
+                ])
+                .env(CHILD_MARKER, "1");
             let result =
                 crate::process::run_bounded(&mut command, Duration::from_secs(15), 64 * 1024)
                     .unwrap();

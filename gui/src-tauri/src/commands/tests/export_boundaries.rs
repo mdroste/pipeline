@@ -66,16 +66,24 @@ fn a_fifo_report_fails_without_waiting_for_a_writer() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "commands::tests::export_boundaries::a_fifo_report_fails_without_waiting_for_a_writer",
+            &crate::test_home::test_name(
+                module_path!(),
+                "a_fifo_report_fails_without_waiting_for_a_writer",
+            ),
             "--nocapture",
         ])
         .env(CHILD, source.path())
+        .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
-            assert!(status.success());
+            let mut output = String::new();
+            std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut output).unwrap();
+            assert!(status.success(), "{output}");
+            // A name that matches no test also exits with success.
+            assert!(output.contains("1 passed"), "{output}");
             break;
         }
         if std::time::Instant::now() >= deadline {

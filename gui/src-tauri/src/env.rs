@@ -406,7 +406,10 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "env::tests::explicit_refresh_replaces_an_already_cached_path",
+                &crate::test_home::test_name(
+                    module_path!(),
+                    "explicit_refresh_replaces_an_already_cached_path",
+                ),
             ])
             .env(CHILD, "1")
             .env("PATH", format!("{inherited};{NEW_TOOL}"))
@@ -506,7 +509,10 @@ mod tests {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "env::tests::concurrent_first_use_shares_login_shell_path",
+                &crate::test_home::test_name(
+                    module_path!(),
+                    "concurrent_first_use_shares_login_shell_path",
+                ),
                 "--nocapture",
             ])
             .env(CHILD_MARKER, "1")

@@ -92,7 +92,9 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
-    const HELPER: &str = "process_tree::windows_spawn::tests::tree_helper";
+    fn helper() -> String {
+        crate::test_home::test_name(module_path!(), "tree_helper")
+    }
 
     #[test]
     fn tree_helper() {
@@ -111,7 +113,7 @@ mod tests {
                 reason = "fixture verifies whole-job termination"
             )]
             let _child = Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", HELPER, "--nocapture"])
+                .args(["--exact", &helper(), "--nocapture"])
                 .env("PIPELINE_WINDOWS_TREE_HELPER", "child")
                 .spawn()
                 .unwrap();
@@ -130,7 +132,7 @@ mod tests {
         let marker = temp.path().join("child.pid");
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args(["--exact", HELPER, "--nocapture"])
+            .args(["--exact", &helper(), "--nocapture"])
             .env("PIPELINE_WINDOWS_TREE_HELPER", "parent")
             .env("PIPELINE_WINDOWS_TREE_READY", &marker)
             .stdout(Stdio::piped())

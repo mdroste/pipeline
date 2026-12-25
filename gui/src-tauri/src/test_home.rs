@@ -49,6 +49,13 @@ extern "C" fn remove() {
     }
 }
 
+/// The name this program knows a test by: its module path without the crate's
+/// name. A test that runs itself again asks for it here, so the test can move.
+pub(crate) fn test_name(module: &str, function: &str) -> String {
+    let module = module.split_once("::").map_or("", |(_, rest)| rest);
+    format!("{module}::{function}")
+}
+
 #[test]
 fn tests_never_see_the_real_home_folder() {
     let home = HOME.get().expect("prepared before the first test");
@@ -76,7 +83,10 @@ fn a_store_opened_without_any_preparation_is_disposable() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "test_home::a_store_opened_without_any_preparation_is_disposable",
+            &crate::test_home::test_name(
+                module_path!(),
+                "a_store_opened_without_any_preparation_is_disposable",
+            ),
         ])
         .env("HOME", real.path())
         .env_remove(CHOSEN)

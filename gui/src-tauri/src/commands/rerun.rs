@@ -658,11 +658,19 @@ mod plan_tests {
         let Some(home) = std::env::var_os(CHILD) else {
             let home = tempfile::tempdir().unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "commands::rerun::plan_tests::a_capped_second_planning_round_publishes_a_partial_child", "--nocapture"])
+                .args([
+                    "--exact",
+                    &crate::test_home::test_name(
+                        module_path!(),
+                        "a_capped_second_planning_round_publishes_a_partial_child",
+                    ),
+                    "--nocapture",
+                ])
                 .env(CHILD, home.path())
                 .env("HOME", home.path())
                 .env("RUST_MIN_STACK", "16777216")
-                .output().unwrap();
+                .output()
+                .unwrap();
             assert!(
                 output.status.success(),
                 "{}",
@@ -772,7 +780,10 @@ mod plan_tests {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "commands::rerun::plan_tests::a_rebuilt_plan_is_counted_in_the_reports_usage",
+                    &crate::test_home::test_name(
+                        module_path!(),
+                        "a_rebuilt_plan_is_counted_in_the_reports_usage",
+                    ),
                     "--nocapture",
                 ])
                 .env(CHILD, home.path())
@@ -877,7 +888,10 @@ mod plan_tests {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "commands::rerun::plan_tests::a_workflow_of_checks_is_rerun_without_a_model",
+                    &crate::test_home::test_name(
+                        module_path!(),
+                        "a_workflow_of_checks_is_rerun_without_a_model",
+                    ),
                     "--nocapture",
                 ])
                 .env(CHILD, home.path())
@@ -972,7 +986,10 @@ mod plan_tests {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "commands::rerun::plan_tests::a_pangram_check_is_saved_and_a_repeat_sends_nothing",
+                    &crate::test_home::test_name(
+                        module_path!(),
+                        "a_pangram_check_is_saved_and_a_repeat_sends_nothing",
+                    ),
                     "--nocapture",
                 ])
                 .env(CHILD, home.path())

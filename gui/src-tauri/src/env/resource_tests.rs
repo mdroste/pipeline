@@ -49,7 +49,10 @@ fn packaged_process_initializes_tools_without_system_poppler() {
     let output = std::process::Command::new(invocation)
         .args([
             "--exact",
-            "env::resource_tests::packaged_process_initializes_tools_without_system_poppler",
+            &crate::test_home::test_name(
+                module_path!(),
+                "packaged_process_initializes_tools_without_system_poppler",
+            ),
             "--nocapture",
         ])
         .current_dir(temp.path())

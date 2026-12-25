@@ -165,8 +165,19 @@ fn recovered_path_is_used_for_preview_child_helpers_and_authorization() {
         "#!/bin/sh\nprintf '%s\\n' \"$PIPELINE_TEST_LOGIN_PATH\"\n",
     );
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "workbench::research::execution::platform_tests::recovered_path_is_used_for_preview_child_helpers_and_authorization", "--nocapture"])
-        .env(CHILD, &root).env("SHELL", root.join("login-shell")).env("PATH", "/usr/bin:/bin").output().unwrap();
+        .args([
+            "--exact",
+            &crate::test_home::test_name(
+                module_path!(),
+                "recovered_path_is_used_for_preview_child_helpers_and_authorization",
+            ),
+            "--nocapture",
+        ])
+        .env(CHILD, &root)
+        .env("SHELL", root.join("login-shell"))
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "{}{}",

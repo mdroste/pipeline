@@ -12,14 +12,16 @@ use std::{
     time::{Duration, Instant},
 };
 
-const NAME: &str =
-    "workbench::submission::lease_tests::another_instance_recovers_only_after_the_turn_owner_exits";
 const ROOT: &str = "PIPELINE_LEASE_REGRESSION_STORE";
 const MODE: &str = "PIPELINE_LEASE_REGRESSION_MODE";
 
 fn child(root: &Path, mode: &str) -> Command {
     let mut cmd = Command::new(std::env::current_exe().unwrap());
-    cmd.args(["--exact", NAME, "--nocapture"])
+    let name = crate::test_home::test_name(
+        module_path!(),
+        "another_instance_recovers_only_after_the_turn_owner_exits",
+    );
+    cmd.args(["--exact", &name, "--nocapture"])
         .env(ROOT, root)
         .env(MODE, mode);
     cmd

@@ -172,7 +172,10 @@ async fn an_automation_review_refuses_before_its_old_local_server_is_contacted()
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "commands::orchestration::tests::an_automation_review_refuses_before_its_old_local_server_is_contacted",
+                &crate::test_home::test_name(
+                    module_path!(),
+                    "an_automation_review_refuses_before_its_old_local_server_is_contacted",
+                ),
                 "--nocapture",
             ])
             .env(CHILD, home.path())
