@@ -2,6 +2,13 @@ import type { Plugin } from "vite";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 const groups = ["cmaps", "standard_fonts", "wasm", "images"];
+/** Whether the app can ask for a pdf.js file. The reader runs no scripts found in
+ *  a PDF, and draws annotation icons but none of pdf.js's own controls. */
+export const shipsPdfAsset = (group: string, name: string): boolean => {
+  if (group === "wasm") return !name.startsWith("quickjs-eval.");
+  if (group === "images") return name.startsWith("annotation-");
+  return true;
+};
 export function pdfAssetsPlugin(): Plugin {
   const root = resolve(import.meta.dirname, "node_modules/pdfjs-dist");
   const assetRoot = (group: string) =>
@@ -15,6 +22,8 @@ export function pdfAssetsPlugin(): Plugin {
         );
         if (!match || !groups.includes(match[1])) return next();
         try {
+          if (!shipsPdfAsset(match[1], match[2]))
+            throw new Error("Not a file the app asks for");
           const bytes = readFileSync(join(assetRoot(match[1]), match[2]));
           res.setHeader(
             "Content-Type",
@@ -34,7 +43,7 @@ export function pdfAssetsPlugin(): Plugin {
         for (const name of readdirSync(assetRoot(group), {
           withFileTypes: true,
         })) {
-          if (name.isFile())
+          if (name.isFile() && shipsPdfAsset(group, name.name))
             this.emitFile({
               type: "asset",
               fileName: `pdf-assets/${group}/${name.name}`,
