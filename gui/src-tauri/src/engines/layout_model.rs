@@ -8,8 +8,13 @@
 //! inventory binds them. The pins here repeat `runtime-lock.json`, and a test
 //! holds them equal.
 
-use super::*;
+use super::{
+    download_verified, log, unpack_layout_model_archive, NativeModelFile, INSTALL_CANCEL,
+    MAX_LAYOUT_MODEL_ARCHIVE_BYTES, PADDLE_LAYOUT_MODEL_SHA256, PADDLE_LAYOUT_MODEL_URL,
+};
 use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 const LAYOUT_MODEL_DIR: &str = "PP-DocLayoutV4_infer";
 const LAYOUT_MODEL_LABEL: &str = "PP-DocLayoutV4 model";
@@ -133,6 +138,7 @@ async fn install_layout_model_archive(
 
 #[cfg(test)]
 mod tests {
+    use super::super::PADDLE_PARSER_RUNTIME_LOCK;
     use super::*;
     use std::sync::atomic::AtomicBool;
 

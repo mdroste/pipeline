@@ -1,4 +1,18 @@
-use super::*;
+use super::{
+    acquire_engine_guard, cleanup_gpu_runtime_at, current_install_progress, dir_size, exe,
+    full_parser_support, gpu_recognition_listed, gpu_recognition_root_at, gpu_recognition_status,
+    gpu_recognition_support, gpu_setup_message, gpu_stage_worth_keeping, paddle_full_parser_status,
+    paddle_parser_root, parser_runtime_reusable_for_sidecar_refresh, pipeline_home,
+    recognition_update_available_at, sweep_gpu_partials_at, ParserRelease, CURRENT, ENGINES,
+    ENGINE_GENERATION, ENGINE_OPERATION_RUNNING, GPU_BACKUP_NAME, GPU_RECOGNITION_ID,
+    GPU_STAGING_PREFIX, INSTALL_RUNNING, LEGACY, PADDLE_PARSER_RELEASE,
+    PADDLE_RUNTIME_UPDATE_DOWNLOAD_MB,
+};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 
 /// Parser output in progress, inside a paper's folder in the parser cache.
 pub(crate) const PADDLE_FULL_STAGING_PREFIX: &str = ".full-parser-staging-";

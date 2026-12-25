@@ -159,6 +159,8 @@ function check() {
 let left = [];
 for (let round = 1; round <= ROUNDS; round += 1) {
   const found = check();
+  // While something does not resolve, a used import can look unused.
+  const broken = found.some(({ level }) => level === "error");
   left = [];
   const changed = new Set();
   const cuts = [];
@@ -181,7 +183,7 @@ for (let round = 1; round <= ROUNDS; round += 1) {
         for (const [, name] of message.message.matchAll(/`([^`]+)`/g))
           for (const use of uses) if (local(use) === local(name)) uses.delete(use);
         changed.add(file);
-      } else
+      } else if (!broken)
         for (const child of message.children)
           for (const part of child.spans) if (part.suggested_replacement === "") cuts.push({ file, from: part.byte_start, to: part.byte_end });
       continue;
@@ -208,14 +210,17 @@ for (let round = 1; round <= ROUNDS; round += 1) {
   }
   for (const file of changed) if (state.has(file)) rewrite(file);
   // Bytes from this round's messages hold only in files nothing else changed.
-  for (const { file, from, to } of cuts.sort((a, b) => b.from - a.from)) {
-    if (changed.has(file)) continue;
+  // The app and its tests report the same import, not always with the same bytes.
+  const cutFrom = new Map();
+  for (const { file, from, to } of cuts.sort((a, b) => b.from - a.from || b.to - a.to)) {
+    if (changed.has(file) || to > (cutFrom.get(file) ?? Infinity)) continue;
+    cutFrom.set(file, from);
     const bytes = fs.readFileSync(path.join(SOURCE, file));
     write(file, Buffer.concat([bytes.subarray(0, from), bytes.subarray(to)]).toString("utf8"));
   }
   const cut = cuts.filter(({ file }) => !changed.has(file)).length;
   console.log(`round ${round}: ${found.length} messages, ${changed.size} files corrected, ${cut} old imports removed`);
-  if (!changed.size && !cuts.length) break;
+  if (!changed.size && !cut) break;
 }
 // Single imports added one by one become one line for each module.
 for (const file of added) {

@@ -1,8 +1,15 @@
 //! Scripted loopback servers cover transport behavior. The ignored tests reach
 //! the real hosts through the production client so CI notices when a pinned
 //! artifact moves, disappears, or starts arriving differently.
+use super::super::{
+    layout_model_url, llama_artifact_for, llama_download_url, paddle_model_url,
+    python_download_urls, uv_download_urls, LAYOUT_MODEL_FILES, LLAMA_ARTIFACTS,
+    MAX_LLAMA_ARCHIVE_BYTES, PADDLE_LAYOUT_MODEL_URL, PADDLE_MMPROJ_FILE, PADDLE_MODEL_FILE,
+    PYTHON_ARTIFACTS, UV_ARTIFACTS,
+};
 use super::*;
 use crate::sha256;
+use std::sync::Mutex;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Serve one scripted raw response per connection, then return the request heads.

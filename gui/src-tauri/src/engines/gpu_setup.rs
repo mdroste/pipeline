@@ -1,7 +1,18 @@
 //! Default GPU setup for parser owners, including upgrades from app-bundled
 //! runtimes. This uses the same exclusive installer, progress and cancellation
 //! as a manual install; failures leave the CPU parser intact.
-use super::*;
+use super::{
+    acquire_install_guard, bounded_regular_file, cleanup_managed_engine_storage_locked,
+    current_parser_installed, emit_phase, engine, gpu_install_committed, gpu_recognition_listed,
+    gpu_recognition_root_at, gpu_recognition_sound, gpu_runtime_committed, gpu_update_pending,
+    install_gpu_recognition, last_engine_demand, log, path_present, pipeline_home,
+    reset_install_progress, unix_millis, GpuStep, GPU_RECOGNITION_ID, INSTALL_CANCEL,
+    LLAMA_CPP_VERSION, PADDLE_MODEL_REVISION,
+};
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct SetupState {

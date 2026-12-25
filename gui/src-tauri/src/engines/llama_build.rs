@@ -3,7 +3,7 @@
 //! To raise the version, change `LLAMA_CPP_VERSION`, list the new archives in
 //! `LLAMA_ARTIFACTS`, and keep the replaced build in `LLAMA_BUILDS`.
 
-use super::*;
+use super::LLAMA_CPP_VERSION;
 
 pub(super) struct LlamaArtifact {
     pub(super) os: &'static str,
@@ -157,7 +157,12 @@ pub(super) fn llama_download_url(artifact: &LlamaArtifact) -> String {
 // No build runs on an Intel Mac, so these have nothing to install there.
 #[cfg(all(test, not(all(target_os = "macos", target_arch = "x86_64"))))]
 mod tests {
+    use super::super::{
+        exe, paddle_install_committed, recognition_build_outdated, CURRENT, PADDLE_MMPROJ_FILE,
+        PADDLE_MMPROJ_SHA256, PADDLE_MODEL_FILE, PADDLE_MODEL_REVISION, PADDLE_MODEL_SHA256,
+    };
     use super::*;
+    use std::path::Path;
 
     /// A committed recognition install that `build` provisioned.
     fn write_recognition_install(root: &Path, build: &LlamaBuild) -> &'static LlamaArtifact {

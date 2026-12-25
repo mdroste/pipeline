@@ -5,7 +5,13 @@ pub(super) struct InstallDrainStats {
     pub(super) truncated: bool,
 }
 
-use super::*;
+use super::{
+    apply_managed_environment, log, INSTALL_CANCEL, INSTALL_CHILD_PID,
+    INSTALL_LOG_BYTES_PER_STREAM, INSTALL_LOG_LINE_BYTES, INSTALL_OUTPUT_GRACE_SECS,
+    INSTALL_OUTPUT_POST_KILL_SECS, INSTALL_STEP_TIMEOUT_SECS,
+};
+use std::path::Path;
+use std::sync::atomic::Ordering;
 
 const WINDOWS_APP_CONTROL_BLOCK: &str = "Windows blocked a tool the Full Parser needs because \
     it isn't signed. Smart App Control or a device policy usually causes this, and Pipeline \

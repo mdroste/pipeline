@@ -7,7 +7,8 @@
 //! keep using it. Graphics-card recognition is a separate optional component;
 //! see `gpu_recognition.rs`.
 
-use super::*;
+use super::{bounded_regular_file, download_verified, ParserRelease, CURRENT};
+use std::path::{Path, PathBuf};
 
 const MANAGED_LLAMA_BACKEND: &str = "managed llama.cpp";
 const BUILT_IN_BACKEND: &str = "built-in PaddlePaddle";

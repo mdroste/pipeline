@@ -1,4 +1,7 @@
 use super::*;
+use std::io::Write;
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 
 #[test]
 fn checksums_are_well_formed() {

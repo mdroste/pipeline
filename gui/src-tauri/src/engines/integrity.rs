@@ -1,4 +1,7 @@
-use super::*;
+use super::{path_has_symlink_component, sha256_regular_file};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 
 pub(super) const INSTALL_INTEGRITY_SCHEMA: u32 = 1;
 pub(super) const MAX_INTEGRITY_ENTRIES: usize = 200_000;

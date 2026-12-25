@@ -11,13 +11,7 @@
 //! Installs stream progress to the frontend via `engines:phase`,
 //! `engines:download`, and `engines:log` events.
 
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
-use std::io::Read as _;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
 
 // ── Pinned PaddleOCR-VL native stack ───────────────────────────────
 

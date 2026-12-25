@@ -2,7 +2,15 @@
 //! This module is never compiled into a release build. The complete installed
 //! inventory is pinned in the binary, so locally rehashing a changed DLL cannot
 //! make it trusted. Published builds require Pipeline's signed manifest instead.
-use super::*;
+use super::super::super::{emit, sha256, text};
+use super::super::{
+    download_verified, log, path_present, rename, runtime, sha256_regular_file,
+    unpack_llama_archive, verify_install_integrity, write_install_integrity, LLAMA_CPP_VERSION,
+    MAX_LLAMA_ARCHIVE_BYTES,
+};
+use super::{GpuServer, SERVER};
+use serde::Deserialize;
+use std::path::Path;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

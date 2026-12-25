@@ -2,7 +2,13 @@
 //! Provision only CURRENT. Keep the previous release executable and its
 //! weights separate until an explicit upgrade has passed full verification.
 
-use super::*;
+use super::{
+    gpu_recognition_root_at, gpu_release_committed, paddle_full_parser_status,
+    parser_install_committed, path_has_symlink_component, release_committed, remove_owned_path,
+    PADDLE_MMPROJ_FILE, PADDLE_MMPROJ_SHA256, PADDLE_MODEL_FILE, PADDLE_MODEL_REVISION,
+    PADDLE_MODEL_SHA256, PADDLE_PARSER_RELEASE, PADDLE_PARSER_VERSION,
+};
+use std::path::Path;
 
 #[derive(Clone, Copy)]
 pub(super) struct ParserRelease {
@@ -77,8 +83,15 @@ pub(super) fn remove_legacy_at(native: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{
+        cleanup_managed_engine_storage_at, paddle_full_parser_status_at,
+        parser_runtime_reusable_for_sidecar_refresh, resolve_full_parser_locked, venv_python,
+        write_install_integrity, PaddleRecognition, RecognitionBackend, INSTALL_INTEGRITY_SCHEMA,
+        LAYOUT_MODEL_FILES, NATIVE_MODEL_FILES, PADDLE_RUNTIME_VERSION, PYTHON_VERSION,
+    };
     use super::*;
     use std::fs;
+    use std::path::PathBuf;
 
     fn install_fixture(native: &Path, pins: ParserRelease) -> PathBuf {
         let root = native.join("paddleocr-parser/versions").join(pins.release);

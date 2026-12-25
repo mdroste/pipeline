@@ -1,3 +1,4 @@
+use super::super::write_install_integrity;
 use super::*;
 
 fn fixture() -> serde_json::Value {

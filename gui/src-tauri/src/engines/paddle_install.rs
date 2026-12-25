@@ -1,4 +1,22 @@
-use super::*;
+use super::{
+    download_verified, emit_phase, engine, ensure_uv, exe, fail_running_phases, find_file_named,
+    full_parser_support, install_layout_model, install_native_recognition_model, llama_artifact,
+    llama_download_url, log, native_path, new_install_recognition_backend, off_async_worker,
+    paddle_engine_paths, paddle_full_parser_env_at, paddle_full_parser_paths_at, paddle_model_url,
+    paddle_parser_root, paddle_parser_version_root, paddle_paths_at, paddle_root, pipeline_home,
+    probe_exit_error, probe_start_error, python_artifact, python_download_urls,
+    recognition_build_outdated, refresh_paddle_parser_sidecar_locked, rename_when_free,
+    run_install_step, sha256_regular_file, unpack_llama_archive, unpack_python_archive, uv_env,
+    venv_python, write_install_integrity, EngineSpec, RecognitionBackend, SidecarRefresh, CURRENT,
+    INSTALL_CANCEL, INSTALL_INTEGRITY_SCHEMA, LLAMA_CPP_VERSION, MAX_LLAMA_ARCHIVE_BYTES,
+    MAX_PADDLE_MODEL_BYTES, MAX_PYTHON_ARCHIVE_BYTES, NATIVE_MODEL_REVISION,
+    PADDLE_LAYOUT_MODEL_SHA256, PADDLE_MMPROJ_FILE, PADDLE_MMPROJ_SHA256, PADDLE_MODEL_FILE,
+    PADDLE_MODEL_REVISION, PADDLE_MODEL_SHA256, PADDLE_PARSER_RELEASE, PADDLE_PARSER_RUNTIME_LOCK,
+    PADDLE_PARSER_SCRIPT, PADDLE_PARSER_VERSION, PADDLE_RUNTIME_VERSION, PYTHON_BUILD_RELEASE,
+    PYTHON_VERSION, UV_VERSION,
+};
+use std::path::Path;
+use std::sync::atomic::Ordering;
 
 /// Put an installed model that still matches its pin into the staging folder,
 /// as a hard link where the file system allows and a copy otherwise. A repair

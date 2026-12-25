@@ -1,4 +1,16 @@
-use super::*;
+use super::{
+    acquire_install_guard, check_install_space, cleanup_managed_engine_storage_locked,
+    dismiss_gpu_setup, emit_phase, engine, ensure_native_path, gpu_recognition_root_at,
+    gpu_recognition_sound, install_gpu_recognition, install_paddle_full_parser,
+    install_space_requirement, log, new_install_recognition_backend, off_async_worker,
+    paddle_parser_root, paddle_parser_version_root, paddle_paths_at, paddle_root,
+    parser_runtime_reusable_for_sidecar_refresh, pipeline_home, prepare_default_gpu_locked,
+    recognition_update_available_at, record_gpu_setup, remove_children_matching, remove_legacy_at,
+    remove_owned_path, reset_install_progress, uninstall_gpu_recognition, InstallSpacePlan,
+    RecognitionBackend, GPU_PARTIAL_NAME, GPU_RECOGNITION_ID, GPU_RUNTIME_DIR, GPU_STAGING_PREFIX,
+    INSTALL_CANCEL, LEGACY, PADDLE_RUNTIME_UPDATE_HEADROOM_MB,
+};
+use std::sync::atomic::Ordering;
 
 /// Install a registered native engine. Unknown and retired engine IDs are
 /// rejected before any download or subprocess can begin.

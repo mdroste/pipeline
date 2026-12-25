@@ -10,10 +10,15 @@
 //! that stays unavailable or serves the wrong bytes gives way to the next one.
 //! Cancellation and local storage errors stop the download immediately.
 
-use super::*;
+use super::{
+    await_install_operation, log, report_download, EngineDownloadProgress,
+    INSTALL_STEP_TIMEOUT_SECS,
+};
 use reqwest::header::{CONTENT_RANGE, RANGE, RETRY_AFTER};
 use reqwest::{Response, StatusCode};
+use std::io::Write;
 use std::io::{Seek as _, SeekFrom};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 const MAX_REDIRECTS: usize = 10;

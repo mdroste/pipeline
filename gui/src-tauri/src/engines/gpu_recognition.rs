@@ -6,7 +6,19 @@
 //! Linux, and page layout stays on the processor. Researchers turn it off with
 //! `paddle_use_gpu`. Extraction never moves between devices on its own.
 
-use super::*;
+use super::{
+    active_release, bind_gpu_runtime, bounded_regular_file, check_install_space,
+    current_parser_installed, download_verified_resuming, emit_phase, ensure_gpu_runtime,
+    gpu_runtime_committed, gpu_runtime_outdated, gpu_server, install_space_requirement, log,
+    paddle_model_url, paddle_parser_root, path_present, pipeline_home, probe_exit_error,
+    probe_start_error, remove_children_matching, remove_owned_path, rename_when_free,
+    verify_install_integrity, write_install_integrity, EngineSpec, PaddleEnginePaths,
+    ParserRelease, CURRENT, GPU_RUNTIME_DIR, INSTALL_CANCEL, INSTALL_INTEGRITY_SCHEMA, LEGACY,
+    LLAMA_CPP_VERSION, MAX_PADDLE_MODEL_BYTES, PADDLE_MMPROJ_FILE, PADDLE_MMPROJ_SHA256,
+    PADDLE_MODEL_FILE, PADDLE_MODEL_REVISION, PADDLE_MODEL_SHA256,
+};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 pub(super) const GPU_RECOGNITION_ID: &str = "paddleocr-vl-gpu";
 const GPU_BACKEND: &str = "Vulkan";
@@ -539,6 +551,7 @@ pub(super) async fn uninstall_gpu_recognition(app: &crate::emit::EventBus) -> Re
 
 #[cfg(test)]
 mod tests {
+    use super::super::cleanup_managed_engine_storage_at;
     use super::*;
 
     fn committed_component(root: &Path) -> String {
