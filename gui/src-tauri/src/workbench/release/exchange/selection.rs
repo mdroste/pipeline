@@ -168,6 +168,9 @@ fn truncate(text: Option<String>, note: &mut BTreeSet<String>, label: &str) -> O
 /// and source version's extracted text by its hash (`blobs/<hash>.txt`), which
 /// reads every text file. A content comparison ignores text references (see
 /// `fingerprint`), so it skips that work.
+///
+/// `import_records.rs` writes each of these kinds into the project that imports
+/// it, so a field added here needs its place there.
 pub(super) fn load_object(
     store: &Store,
     ws: &str,

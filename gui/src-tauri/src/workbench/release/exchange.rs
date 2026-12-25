@@ -24,6 +24,7 @@ mod conflicts;
 mod export;
 mod import_apply;
 mod import_plan;
+mod import_records;
 mod package;
 mod selection;
 mod types;
