@@ -2,6 +2,7 @@
 
 use super::api_common::*;
 use super::request::ProviderCall;
+use crate::connections::ApiProvider;
 use crate::settings::Settings;
 use std::time::Instant;
 
@@ -16,48 +17,8 @@ fn resolve_model(override_model: Option<&str>) -> String {
 
 /// Build Google tools array from allowed tool names.
 fn build_tools(allowed_tools: &[&str]) -> Vec<serde_json::Value> {
-    let mut declarations = Vec::new();
-    if allowed_tools.contains(&"Read") {
-        let def = ReadToolDef::default();
-        declarations.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Google,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = ReadTextBatchToolDef::default();
-        declarations.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Google,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
-    if allowed_tools.contains(&"ReadDocumentAsset") {
-        let def = DocumentAssetToolDef::default();
-        declarations.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Google,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = DocumentAssetsBatchToolDef::default();
-        declarations.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Google,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
-    if allowed_tools.contains(&"Write") {
-        let def = WriteToolDef::default();
-        declarations.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Google,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
+    let mut declarations = reading_tools(ApiProvider::Google, allowed_tools);
+    declarations.extend(write_tool(ApiProvider::Google, allowed_tools));
     let mut tools = Vec::new();
     if !declarations.is_empty() {
         tools.push(serde_json::json!({ "functionDeclarations": declarations }));
@@ -245,10 +206,7 @@ pub async fn call_google_api(
         let tools_key = serde_json::to_string(&(request.tools.as_slice(), &request.tool_config))
             .unwrap_or_default();
         let system_key = serde_json::to_string(&request.system_instruction).unwrap_or_default();
-        let attachment_key = overrides
-            .pdf_attachment
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let attachment_key = overrides.attachment_key();
         let generation_key = serde_json::to_string(&request.generation_config).unwrap_or_default();
         let cache_key = context.compatibility_key(
             "google-api",
@@ -326,21 +284,14 @@ pub async fn call_google_api(
     })?;
     usage.merge(warm_usage);
 
-    let elapsed = start.elapsed().as_secs();
-    log(
+    finish_call(
         app,
-        format!(
-            "{label} finished ({elapsed}s, {} chars output{})",
-            text.len(),
-            usage.summary()
-        ),
-    );
-
-    if text.trim().is_empty() {
-        return Err(format!("{label}: Google API returned empty output"));
-    }
-
-    Ok(text.trim().to_string())
+        label,
+        start,
+        &text,
+        usage.summary(),
+        "Google API returned empty output",
+    )
 }
 
 #[cfg(test)]

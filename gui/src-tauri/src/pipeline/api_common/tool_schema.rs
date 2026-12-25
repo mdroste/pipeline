@@ -3,7 +3,9 @@ use super::{
     MAX_BATCH_ASSET_RAW_BYTES, MAX_BATCH_ASSET_REQUESTS, MAX_BATCH_TEXT_ITEM_BYTES,
     MAX_BATCH_TEXT_REQUESTS,
 };
+use crate::connections::ApiProvider;
 use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ReadToolDef {
@@ -198,4 +200,44 @@ impl Default for WriteToolDef {
             }),
         }
     }
+}
+
+fn declare<T>(provider: ApiProvider, def: T, parts: fn(&T) -> (&str, &str, &Value)) -> Value {
+    let (name, description, schema) = parts(&def);
+    crate::agent_runtime::api::function_tool(provider, name, description, schema)
+}
+
+/// The reading tools a step may use, in the order every provider lists them.
+/// Each adapter places them among its other tools itself: that order is part
+/// of the request, and so of the provider's cache.
+pub(crate) fn reading_tools(provider: ApiProvider, allowed: &[&str]) -> Vec<Value> {
+    let mut tools = Vec::new();
+    if allowed.contains(&"Read") {
+        tools.push(declare(provider, ReadToolDef::default(), |def| {
+            (&def.name, &def.description, &def.input_schema)
+        }));
+        tools.push(declare(provider, ReadTextBatchToolDef::default(), |def| {
+            (&def.name, &def.description, &def.input_schema)
+        }));
+    }
+    if allowed.contains(&"ReadDocumentAsset") {
+        tools.push(declare(provider, DocumentAssetToolDef::default(), |def| {
+            (&def.name, &def.description, &def.input_schema)
+        }));
+        tools.push(declare(
+            provider,
+            DocumentAssetsBatchToolDef::default(),
+            |def| (&def.name, &def.description, &def.input_schema),
+        ));
+    }
+    tools
+}
+
+/// The writing tool, for a step that may write files.
+pub(crate) fn write_tool(provider: ApiProvider, allowed: &[&str]) -> Option<Value> {
+    allowed.contains(&"Write").then(|| {
+        declare(provider, WriteToolDef::default(), |def| {
+            (&def.name, &def.description, &def.input_schema)
+        })
+    })
 }

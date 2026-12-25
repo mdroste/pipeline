@@ -258,6 +258,7 @@ use retry::transient_api_status;
 pub use crate::agent_runtime::api::tool_output::{ToolImage, ToolResult};
 pub use clock::StepClock;
 pub(crate) use execution::{execute_native_tool, ToolBudget};
+pub(crate) use finalize::finish_call;
 pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, LoopContext};
 pub use responses_loop::responses_tool_loop;
 pub use tool_access::ToolAccess;
@@ -265,6 +266,7 @@ pub use tool_files::{
     pdf_attachment_base64, reset_write_budget, write_file_for_tool, MAX_ATTACH_PDF,
     MAX_ATTACH_PDF_GOOGLE,
 };
+pub(crate) use tool_schema::{reading_tools, write_tool};
 pub use tool_schema::{
     DocumentAssetToolDef, DocumentAssetsBatchToolDef, ReadTextBatchToolDef, ReadToolDef,
     WriteToolDef,

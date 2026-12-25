@@ -182,21 +182,14 @@ pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Resu
             },
         );
     }
-    let elapsed = start.elapsed().as_secs();
-    log(
+    finish_call(
         app,
-        format!(
-            "{label} finished ({elapsed}s, {} chars output{})",
-            text.len(),
-            usage.summary()
-        ),
-    );
-
-    if text.trim().is_empty() {
-        return Err(format!("{label}: local server returned empty output"));
-    }
-
-    Ok(text.trim().to_string())
+        label,
+        start,
+        &text,
+        usage.summary(),
+        "local server returned empty output",
+    )
 }
 
 #[cfg(test)]

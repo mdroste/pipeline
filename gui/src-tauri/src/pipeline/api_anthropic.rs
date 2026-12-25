@@ -97,39 +97,7 @@ fn warm_up_request(
 
 /// Build Anthropic tools array from allowed tool names.
 fn build_tools(allowed_tools: &[&str]) -> Vec<serde_json::Value> {
-    let mut tools = Vec::new();
-    if allowed_tools.contains(&"Read") {
-        let def = ReadToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Anthropic,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = ReadTextBatchToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Anthropic,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
-    if allowed_tools.contains(&"ReadDocumentAsset") {
-        let def = DocumentAssetToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Anthropic,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = DocumentAssetsBatchToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Anthropic,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
+    let mut tools = reading_tools(crate::connections::ApiProvider::Anthropic, allowed_tools);
     if allowed_tools.contains(&"WebSearch") {
         // Hosted search can execute several queries inside one Messages API
         // request. Keep a hard per-request cap so a broad literature prompt
@@ -140,15 +108,10 @@ fn build_tools(allowed_tools: &[&str]) -> Vec<serde_json::Value> {
             "max_uses": MAX_HOSTED_WEB_SEARCH_USES,
         }));
     }
-    if allowed_tools.contains(&"Write") {
-        let def = WriteToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            crate::connections::ApiProvider::Anthropic,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
+    tools.extend(write_tool(
+        crate::connections::ApiProvider::Anthropic,
+        allowed_tools,
+    ));
     tools
 }
 
@@ -303,10 +266,7 @@ pub async fn call_anthropic_api(
         // The output format is rendered into the prompt, so steps with
         // different contracts cannot share one warmed prefix.
         let output_key = serde_json::to_string(&request.output_config).unwrap_or_default();
-        let attachment_key = overrides
-            .pdf_attachment
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let attachment_key = overrides.attachment_key();
         let cache_key = context.compatibility_key(
             "anthropic-api",
             [
@@ -445,21 +405,14 @@ pub async fn call_anthropic_api(
     };
     usage.merge(warm_usage);
 
-    let elapsed = start.elapsed().as_secs();
-    log(
+    finish_call(
         app,
-        format!(
-            "{label} finished ({elapsed}s, {} chars output{})",
-            text.len(),
-            usage.summary()
-        ),
-    );
-
-    if text.trim().is_empty() {
-        return Err(format!("{label}: Anthropic API returned empty output"));
-    }
-
-    Ok(text.trim().to_string())
+        label,
+        start,
+        &text,
+        usage.summary(),
+        "Anthropic API returned empty output",
+    )
 }
 
 #[cfg(test)]

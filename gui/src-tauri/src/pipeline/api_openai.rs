@@ -22,48 +22,8 @@ fn resolve_model(_settings: &Settings, override_model: Option<&str>) -> String {
 
 /// The function tools of an OpenAI, local, or custom model, by allowed name.
 pub(super) fn build_tools(provider: ApiProvider, allowed_tools: &[&str]) -> Vec<serde_json::Value> {
-    let mut tools = Vec::new();
-    if allowed_tools.contains(&"Read") {
-        let def = ReadToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            provider,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = ReadTextBatchToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            provider,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
-    if allowed_tools.contains(&"ReadDocumentAsset") {
-        let def = DocumentAssetToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            provider,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-        let def = DocumentAssetsBatchToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            provider,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
-    if allowed_tools.contains(&"Write") {
-        let def = WriteToolDef::default();
-        tools.push(crate::agent_runtime::api::function_tool(
-            provider,
-            &def.name,
-            &def.description,
-            &def.input_schema,
-        ));
-    }
+    let mut tools = reading_tools(provider, allowed_tools);
+    tools.extend(write_tool(provider, allowed_tools));
     if allowed_tools.contains(&"WebSearch") {
         tools.extend(super::api_common::web::tools(provider));
     }
@@ -318,10 +278,7 @@ pub async fn call_openai_api(
         );
     }
     let tools_key = serde_json::to_string(&tools).unwrap_or_default();
-    let attachment_key = overrides
-        .pdf_attachment
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let attachment_key = overrides.attachment_key();
     let text = text_format(overrides.output_schema)?;
     // Steps with different output schemas have different cached prefixes.
     let format_key = serde_json::to_string(&text).unwrap_or_default();
@@ -390,21 +347,14 @@ pub async fn call_openai_api(
     .await?;
     usage.merge(warm_usage);
 
-    let elapsed = start.elapsed().as_secs();
-    log(
+    finish_call(
         app,
-        format!(
-            "{label} finished ({elapsed}s, {} chars output{})",
-            text.len(),
-            usage.summary()
-        ),
-    );
-
-    if text.trim().is_empty() {
-        return Err(format!("{label}: OpenAI API returned empty output"));
-    }
-
-    Ok(text.trim().to_string())
+        label,
+        start,
+        &text,
+        usage.summary(),
+        "OpenAI API returned empty output",
+    )
 }
 
 #[cfg(test)]

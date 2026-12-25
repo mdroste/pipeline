@@ -68,6 +68,13 @@ impl<'a> LlmOverrides<'a> {
             .unwrap_or(crate::pipeline::api_common::DEFAULT_STEP_MAX_OUTPUT_TOKENS)
     }
 
+    /// What the attached PDF adds to a shared context's cache key.
+    pub(crate) fn attachment_key(&self) -> String {
+        self.pdf_attachment
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
     pub fn from_step_strings(model: &'a str, effort: &'a str) -> Self {
         Self {
             model: if model.trim().is_empty() {

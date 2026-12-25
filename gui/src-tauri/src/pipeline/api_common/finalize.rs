@@ -238,6 +238,30 @@ pub(super) fn google_finalize(request: &mut GoogleRequest) {
     }
 }
 
+/// Reports a finished call and returns its text; an empty answer is an error,
+/// named by `empty_error`. `spent` is the usage as the log shows it.
+pub(crate) fn finish_call(
+    app: &crate::emit::EventBus,
+    label: &str,
+    started: std::time::Instant,
+    text: &str,
+    spent: String,
+    empty_error: &str,
+) -> Result<String, String> {
+    let elapsed = started.elapsed().as_secs();
+    log(
+        app,
+        format!(
+            "{label} finished ({elapsed}s, {} chars output{spent})",
+            text.len()
+        ),
+    );
+    if text.trim().is_empty() {
+        return Err(format!("{label}: {empty_error}"));
+    }
+    Ok(text.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::{MAX_TOOL_ARGUMENT_BYTES, MAX_TOOL_CALLS};
