@@ -7,7 +7,7 @@ pub(crate) async fn load(
     effort: Option<&str>,
 ) -> Result<Connection, String> {
     let settings = crate::settings::load_persisted_required()?;
-    Connection::from_settings(provider, model, effort, &settings).await
+    crate::model_catalog::api_connection(provider, model, effort, &settings).await
 }
 
 #[tauri::command]

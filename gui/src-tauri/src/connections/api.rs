@@ -1,6 +1,6 @@
 //! API connection resolution from a caller-owned settings snapshot.
 //! Credentials stay in memory and are never serialized with connection metadata.
-use serde_json::{json, Value};
+use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApiProvider {
     OpenAi,
@@ -47,100 +47,6 @@ impl ApiConnection {
             ApiProvider::Local => crate::local_models::app_routes::split(&self.model).1,
             _ => &self.model,
         }
-    }
-
-    pub async fn from_settings(
-        provider: ApiProvider,
-        model: Option<&str>,
-        effort: Option<&str>,
-        settings: &crate::settings::Settings,
-    ) -> Result<Self, String> {
-        if provider == ApiProvider::Local {
-            crate::settings::validate_local_base_url(&settings.local_base_url)?;
-        }
-        provider.key(settings)?;
-        let model = match model.filter(|m| !m.trim().is_empty()) {
-            Some(model) => model.trim().to_owned(),
-            None if provider == ApiProvider::Local && !settings.local_model.trim().is_empty() => {
-                settings.local_model.trim().to_owned()
-            }
-            None => {
-                let catalog = crate::model_catalog::discover_connection(
-                    provider.connection(),
-                    settings,
-                    false,
-                )
-                .await?;
-                catalog
-                    .recommended_model
-                    .or(catalog.default_model)
-                    .or_else(|| catalog.models.first().map(|m| m.id.clone()))
-                    .ok_or("Choose a model for this connection")?
-            }
-        };
-        if model.len() > 200 || model.chars().any(|c| c.is_control()) {
-            return Err("Invalid model name".into());
-        }
-        let effort = effort.filter(|e| !e.is_empty()).map(str::to_owned);
-        let mut thinking = None;
-        if let Some(effort) = effort.as_deref() {
-            if !matches!(
-                effort,
-                "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
-            ) {
-                return Err("Choose an available thinking level.".into());
-            }
-            if provider == ApiProvider::Google {
-                thinking = super::thinking::google_config(&model, effort)?;
-            } else if provider == ApiProvider::Anthropic {
-                let catalog = crate::model_catalog::discover_connection(
-                    provider.connection(),
-                    settings,
-                    false,
-                )
-                .await?;
-                let metadata = catalog
-                    .models
-                    .iter()
-                    .find(|m| m.id == model)
-                    .ok_or("Choose a discovered model to configure thinking")?;
-                if super::capabilities::effort(metadata, effort)
-                    != super::capabilities::Support::Supported
-                {
-                    return Err("Choose a thinking level listed for this model.".into());
-                }
-                if super::capabilities::feature(metadata, "adaptive_thinking")
-                    == super::capabilities::Support::Supported
-                {
-                    thinking = Some(json!({"type":"adaptive"}));
-                }
-            }
-        }
-        let (endpoint, key, local) = if provider == ApiProvider::Local {
-            let measured_as = crate::local_models::app_routes::measured_as(settings, &model);
-            let (settings, name) = crate::local_models::app_routes::route(settings, &model).await?;
-            let mut local =
-                crate::local_models::server::LocalServer::inspect(&settings, name).await;
-            local.measured_as = measured_as;
-            let endpoint = local.chat_url(&settings.local_base_url);
-            (endpoint, settings.local_api_key.clone(), local)
-        } else {
-            let key = provider.key(settings)?.to_owned();
-            (
-                provider.endpoint(settings, &model)?,
-                key,
-                Default::default(),
-            )
-        };
-        Ok(Self {
-            provider,
-            endpoint,
-            key,
-            model,
-            effort,
-            thinking,
-            local,
-        })
     }
 }
 

@@ -219,7 +219,7 @@ pub async fn call_anthropic_api(
         .effort
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("");
-    let connection = crate::connections::ApiConnection::from_settings(
+    let connection = crate::model_catalog::api_connection(
         crate::connections::ApiProvider::Anthropic,
         Some(&model),
         Some(effort).filter(|value| !value.trim().is_empty()),

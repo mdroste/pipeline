@@ -24,3 +24,30 @@ pub struct WorkspaceModel {
 pub struct ModelCatalog {
     pub models: Vec<WorkspaceModel>,
 }
+
+/// One model a provider or a local server lists, with what is known about it.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ModelCatalogEntry {
+    pub id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub is_default: bool,
+    /// Provider-reported thinking default for this model; never inferred from
+    /// the order of supported levels or Pipeline's recommendation policy.
+    #[serde(default)]
+    pub default_effort: Option<String>,
+    #[serde(default)]
+    pub supported_efforts: Vec<String>,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    #[serde(default)]
+    pub deprecated: bool,
+    #[serde(default)]
+    pub replacement: Option<String>,
+    #[serde(default)]
+    pub input_price_per_million: Option<f64>,
+    #[serde(default)]
+    pub output_price_per_million: Option<f64>,
+}

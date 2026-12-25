@@ -131,9 +131,10 @@ async fn connection_uses_only_selected_credentials_and_validates_custom_urls() {
         (Provider::Google, "google-key"),
         (Provider::Local, ""),
     ] {
-        let connection = Connection::from_settings(provider, Some("model"), None, &settings)
-            .await
-            .unwrap();
+        let connection =
+            crate::model_catalog::api_connection(provider, Some("model"), None, &settings)
+                .await
+                .unwrap();
         assert_eq!(connection.key, key);
         if provider == Provider::Local {
             assert_eq!(
@@ -154,22 +155,31 @@ async fn connection_uses_only_selected_credentials_and_validates_custom_urls() {
     ] {
         let mut settings = settings.clone();
         settings.local_base_url = url.into();
-        assert!(
-            Connection::from_settings(Provider::Local, Some("model"), None, &settings)
-                .await
-                .is_err()
-        );
+        assert!(crate::model_catalog::api_connection(
+            Provider::Local,
+            Some("model"),
+            None,
+            &settings
+        )
+        .await
+        .is_err());
     }
-    assert!(
-        Connection::from_settings(Provider::OpenAi, Some("model"), None, &Default::default())
-            .await
-            .is_err()
-    );
-    assert!(
-        Connection::from_settings(Provider::Google, Some("model"), Some("high"), &settings)
-            .await
-            .is_err()
-    );
+    assert!(crate::model_catalog::api_connection(
+        Provider::OpenAi,
+        Some("model"),
+        None,
+        &Default::default()
+    )
+    .await
+    .is_err());
+    assert!(crate::model_catalog::api_connection(
+        Provider::Google,
+        Some("model"),
+        Some("high"),
+        &settings
+    )
+    .await
+    .is_err());
 }
 
 #[tokio::test]

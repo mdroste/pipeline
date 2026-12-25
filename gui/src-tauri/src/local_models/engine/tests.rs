@@ -273,10 +273,11 @@ async fn the_real_engine_refuses_loads_answers_and_lets_go() {
         local_context_tokens: 8_192,
         ..Default::default()
     };
-    use crate::connections::{ApiConnection, ApiProvider};
-    let connection = ApiConnection::from_settings(ApiProvider::Local, None, None, &settings)
-        .await
-        .unwrap();
+    use crate::connections::ApiProvider;
+    let connection =
+        crate::model_catalog::api_connection(ApiProvider::Local, None, None, &settings)
+            .await
+            .unwrap();
     assert_eq!(process(), None, "choosing a model must not load it");
     let ask = "Reply with the single word yes.";
     let limit_ = Duration::from_secs(60);

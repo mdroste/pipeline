@@ -2,7 +2,7 @@
 //! conversation and in a review.
 
 use super::lm_studio::tests::studio;
-use crate::connections::{ApiConnection, ApiProvider};
+use crate::connections::ApiProvider;
 use crate::local_models::app_routes::{tests::ADDRESSES, LocalApp};
 use crate::pipeline::{call::OwnedRequest, context_cache::PreparedContext};
 use crate::settings::Settings;
@@ -46,10 +46,14 @@ async fn a_conversation_loads_the_model_and_then_asks_it() {
     let apps = HashMap::from([(LocalApp::LmStudio, format!("{root}/v1"))]);
     ADDRESSES
         .scope(apps, async {
-            let connection =
-                ApiConnection::from_settings(ApiProvider::Local, None, None, &settings(32_768))
-                    .await
-                    .unwrap();
+            let connection = crate::model_catalog::api_connection(
+                ApiProvider::Local,
+                None,
+                None,
+                &settings(32_768),
+            )
+            .await
+            .unwrap();
             assert_eq!(connection.key, "");
             assert_eq!(connection.endpoint, format!("{root}/v1/chat/completions"));
             // Choosing a model loads nothing. Sending a message does.
@@ -98,7 +102,7 @@ async fn nothing_is_loaded_for_lm_studio_unless_a_size_is_chosen() {
     ADDRESSES
         .scope(apps, async {
             let connection =
-                ApiConnection::from_settings(ApiProvider::Local, None, None, &settings(0))
+                crate::model_catalog::api_connection(ApiProvider::Local, None, None, &settings(0))
                     .await
                     .unwrap();
             let limit = Duration::from_secs(20);
@@ -250,7 +254,7 @@ async fn a_real_ollama_lists_a_model_that_answers() {
             let mut settings = settings(4_096);
             settings.local_model = small.expect("a model under 1 GB").id.clone();
             let connection =
-                ApiConnection::from_settings(ApiProvider::Local, None, None, &settings)
+                crate::model_catalog::api_connection(ApiProvider::Local, None, None, &settings)
                     .await
                     .unwrap();
             assert!(connection.endpoint.ends_with("/api/chat"));

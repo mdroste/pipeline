@@ -6,6 +6,7 @@
 //! (see `tiers`), so other remote content cannot change model selection.
 
 use crate::agent_runtime::process::build_provider_command;
+pub use crate::connections::models::ModelCatalogEntry;
 use crate::settings::{ModelSelection, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -44,32 +45,6 @@ struct DiscoveryFlight {
 
 static DISCOVERY_FLIGHTS: OnceLock<Mutex<HashMap<DiscoveryKey, Arc<DiscoveryFlight>>>> =
     OnceLock::new();
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct ModelCatalogEntry {
-    pub id: String,
-    pub display_name: String,
-    #[serde(default)]
-    pub description: String,
-    #[serde(default)]
-    pub is_default: bool,
-    /// Provider-reported thinking default for this model; never inferred from
-    /// the order of supported levels or Pipeline's recommendation policy.
-    #[serde(default)]
-    pub default_effort: Option<String>,
-    #[serde(default)]
-    pub supported_efforts: Vec<String>,
-    #[serde(default)]
-    pub capabilities: Vec<String>,
-    #[serde(default)]
-    pub deprecated: bool,
-    #[serde(default)]
-    pub replacement: Option<String>,
-    #[serde(default)]
-    pub input_price_per_million: Option<f64>,
-    #[serde(default)]
-    pub output_price_per_million: Option<f64>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelRole {
@@ -705,9 +680,11 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
 
 mod chatgpt;
 mod choice;
+mod connection;
 mod discovery;
 pub(crate) mod effort;
 mod local;
+pub mod local_check;
 mod pricing;
 mod resolution;
 mod tiers;
@@ -716,6 +693,7 @@ pub use choice::{
     cli_default_model, describe_resolution, model_chooser, recorded_effort_label,
     recorded_model_label, remember_cli_default,
 };
+pub use connection::api_connection;
 use discovery::cli_catalog;
 pub(crate) use discovery::rpc_exchange;
 pub use local::choices;

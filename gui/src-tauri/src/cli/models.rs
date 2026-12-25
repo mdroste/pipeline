@@ -3,7 +3,8 @@
 
 use super::args::ModelsArgs;
 use super::io::emit_stdout;
-use crate::local_models::{check, commands, engine, hub, library};
+use crate::local_models::{commands, engine, hub, library};
+use crate::model_catalog::local_check;
 
 pub(super) async fn cmd_models(args: ModelsArgs) -> i32 {
     let result = match args {
@@ -139,7 +140,7 @@ async fn install(model: &str, version: Option<&str>) -> Result<(), String> {
 
 async fn tried(model: &str) -> Result<(), String> {
     let settings = crate::settings::load_persisted_required()?;
-    let result = check::run(&settings, model).await?;
+    let result = local_check::run(&settings, model).await?;
     let say = |ok: bool, what: &str| {
         emit_stdout(&format!("{}  {what}", if ok { "yes" } else { "no " }));
     };

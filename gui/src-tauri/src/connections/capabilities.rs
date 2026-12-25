@@ -1,6 +1,6 @@
 //! Model evidence is separate from permissions. Missing metadata stays unknown;
 //! only the owning runtime can grant tool, filesystem, or network access.
-use crate::model_catalog::ModelCatalogEntry;
+use crate::connections::models::ModelCatalogEntry;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

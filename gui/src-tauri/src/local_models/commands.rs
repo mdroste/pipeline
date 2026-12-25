@@ -2,7 +2,7 @@
 //! here from Pipeline's own records, so a caller can name a model but never a
 //! file or an address to fetch.
 
-use super::{apps, check, engine, hub, library, list, memory, store, Source};
+use super::{apps, engine, hub, library, list, memory, store, Source};
 use crate::local_models::app_routes::{same_server, LocalApp};
 use serde::Serialize;
 
@@ -176,10 +176,4 @@ pub async fn local_model_updates() -> Result<(), String> {
 #[tauri::command]
 pub async fn local_hub_token(token: String) -> Result<(), String> {
     crate::run_scope::blocking(move || library::save_token(&token)).await
-}
-
-#[tauri::command]
-pub async fn local_model_check(model: String) -> Result<check::Checked, String> {
-    let settings = crate::settings::load_persisted_required()?;
-    check::run(&settings, &model).await
 }

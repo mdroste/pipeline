@@ -554,7 +554,7 @@ pub fn run() {
             local_models::commands::local_model_resume,
             local_models::commands::local_model_remove,
             local_models::commands::local_model_updates,
-            local_models::commands::local_model_check,
+            model_catalog::local_check::local_model_check,
             commands::profiles::get_pipeline_config,
             commands::review_setup::get_run_setup,
             commands::review_setup::get_auto_review_catalog,

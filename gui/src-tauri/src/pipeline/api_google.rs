@@ -359,7 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn review_and_conversation_encode_the_same_google_thinking() {
-        use crate::connections::{ApiConnection, ApiProvider};
+        use crate::connections::ApiProvider;
         let settings = Settings {
             google_api_key: "fixture-key".into(),
             ..Default::default()
@@ -381,7 +381,7 @@ mod tests {
                 serde_json::json!({"thinkingLevel": "high"}),
             ),
         ] {
-            let connection = ApiConnection::from_settings(
+            let connection = crate::model_catalog::api_connection(
                 ApiProvider::Google,
                 Some(model),
                 Some(effort),
