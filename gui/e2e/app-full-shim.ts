@@ -165,6 +165,14 @@ const snapshot = {
     { id: "m2", turnId: null, providerItemId: "a1", itemKind: "agentMessage", payload: { text: "The design compares contiguous county pairs across state lines, so spillovers that cross the border would *attenuate* the estimated employment effect rather than inflate it.\n\nOn **Table 4**: the event-study leads are jointly insignificant, which is consistent with no anticipation, but the confidence bands widen two quarters before treatment — worth flagging in the referee response rather than claiming a clean pre-trend." }, isFinal: true, createdAt: now, updatedAt: now },
   ],
 };
+/** Conversations started on this page. Each opens empty and keeps its draft. */
+const started = new Map<string, typeof session>();
+const sessionOf = (args: { sessionId?: string; request?: { sessionId?: string } }) =>
+  started.get(args.sessionId ?? args.request?.sessionId ?? "") ?? session;
+const snapshotOf = (args: { sessionId?: string; request?: { sessionId?: string } }) => {
+  const own = sessionOf(args);
+  return own === session ? snapshot : { ...snapshot, session: own, items: [] };
+};
 const modules = [
   { id: "paper_context", name: "Paper context", description: "Read the selected document.", kind: "context_provider" },
   { id: "paper_tools", name: "Paper tools", description: "Search project papers.", kind: "tool" },
@@ -422,9 +430,14 @@ const commandData: Record<string, unknown> = {
   workbench_get_workspace: workspace,
   workbench_conversation_index: {items:[{session, projectName:null}],nextCursor:null},
   workbench_message_search: { hits: [], nextCursor: null, conversations: 0, messages: 0 },
-  workbench_list_sessions: { sessions: [session] },
-  workbench_conversation_snapshot: snapshot,
-  workbench_session_snapshot: snapshot,
+  workbench_list_sessions: () => ({ sessions: [...started.values(), session] }),
+  workbench_conversation_snapshot: snapshotOf,
+  workbench_session_snapshot: snapshotOf,
+  workbench_create_session: () => {
+    const created = { ...session, id: `sess-new-${started.size + 1}`, title: "New conversation", draft: "", overrides: {}, revision: 1 };
+    started.set(created.id, created);
+    return { record: created, sequence: ++snapshot.sequence };
+  },
   workbench_harness_catalog: harnessCatalog,
   workbench_effective_harness: effectiveHarness,
   chatgpt_account_status: { account: { status: "chatgpt", email: "mike@example.edu", planType: null }, epoch: 1, version: "0.179.0", loginInProgress: false, seen: ["welcome", "automations"] },
@@ -543,11 +556,12 @@ const commandData: Record<string, unknown> = {
       },
     ],
   },
-  workbench_update_session: (args: { request: { overrides?: Record<string, unknown>; draft?: string } }) => {
-    if (args.request.overrides) session.overrides = args.request.overrides;
-    if (args.request.draft !== undefined) session.draft = args.request.draft;
-    session.revision += 1;
-    return { record: session, sequence: ++snapshot.sequence };
+  workbench_update_session: (args: { request: { sessionId?: string; overrides?: Record<string, unknown>; draft?: string } }) => {
+    const own = sessionOf(args);
+    if (args.request.overrides) own.overrides = args.request.overrides;
+    if (args.request.draft !== undefined) own.draft = args.request.draft;
+    own.revision += 1;
+    return { record: { ...own }, sequence: ++snapshot.sequence };
   },
   workbench_import_paper: (args: { request: { title: string } }) => ({
     paper: { ...manuscript.paper, id: `paper-${args.request.title}`, title: args.request.title, role: "other" },
