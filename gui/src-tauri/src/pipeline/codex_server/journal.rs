@@ -8,7 +8,7 @@
 //! request never ran. Settled receipts need no further attention, so connection
 //! startup keeps only the newest of them; an unfinished receipt is never pruned.
 
-use crate::agent_runtime::codex::session::private_write;
+use crate::safety::private_write;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;

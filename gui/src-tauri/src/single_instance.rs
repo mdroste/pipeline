@@ -103,8 +103,7 @@ fn open(folder: &Path) -> std::io::Result<Option<Instance>> {
         port: listener.local_addr()?.port(),
         word: word.clone(),
     })?;
-    crate::agent_runtime::codex::session::private_write(&folder.join("app.json"), &door)
-        .map_err(std::io::Error::other)?;
+    crate::safety::private_write(&folder.join("app.json"), &door).map_err(std::io::Error::other)?;
     Ok(Some(Instance {
         _lock: lock,
         listener,

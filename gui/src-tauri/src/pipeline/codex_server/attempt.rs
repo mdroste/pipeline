@@ -12,9 +12,9 @@
 
 use super::connection::Connection;
 use super::rounds::Rounds;
-use crate::agent_runtime::codex::session::private_write;
 use crate::agent_runtime::codex::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
+use crate::safety::private_write;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

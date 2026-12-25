@@ -33,9 +33,9 @@ mod test_service;
 mod tests;
 pub(crate) mod web;
 
-use super::session::private_directory;
 use super::{AccountState, AccountStatus, AppServerClient, LoginStart, ModelCatalog};
 use crate::review_run::ReviewRun as _;
+use crate::safety::private_directory;
 pub(crate) use available::plan_ready;
 use callback::{Listener, Reply};
 pub(crate) use commands::*;

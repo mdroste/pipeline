@@ -8,7 +8,7 @@
 //! backups, project packages and sync can't carry it.
 
 use super::oauth::{issued, Tokens, PLAN_SCOPE};
-use crate::agent_runtime::codex::session::{private_directory, private_write};
+use crate::safety::{private_directory, private_write};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};

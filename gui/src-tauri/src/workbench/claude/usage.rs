@@ -227,8 +227,8 @@ fn drain_pending() {
         // A panic must not leave the queue marked as being drained.
         let saved = std::panic::catch_unwind(|| {
             path.parent().is_some_and(|parent| {
-                crate::agent_runtime::codex::session::private_directory(parent).is_ok()
-                    && crate::agent_runtime::codex::session::private_write(&path, &bytes).is_ok()
+                crate::safety::private_directory(parent).is_ok()
+                    && crate::safety::private_write(&path, &bytes).is_ok()
             })
         })
         .unwrap_or(false);

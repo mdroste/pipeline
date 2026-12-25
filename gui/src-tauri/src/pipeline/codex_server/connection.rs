@@ -1,6 +1,7 @@
 use crate::agent_runtime::codex::chatgpt;
-use crate::agent_runtime::codex::session::{private_directory, private_write, NativeSession};
+use crate::agent_runtime::codex::session::NativeSession;
 use crate::agent_runtime::codex::AccountState;
+use crate::safety::{private_directory, private_write};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

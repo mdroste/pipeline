@@ -5,7 +5,8 @@
 //! revokes it. Conversations and Reviews once had sign-ins of their own, which
 //! older versions copied from; those files go too.
 
-use crate::agent_runtime::codex::session::{private_directory, private_write, NativeSession};
+use crate::agent_runtime::codex::session::NativeSession;
+use crate::safety::{private_directory, private_write};
 use std::path::{Path, PathBuf};
 
 const UNCONFIRMED: &str = "Pipeline removed its earlier ChatGPT sign-in from this computer, but \
