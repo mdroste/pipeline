@@ -77,7 +77,7 @@ pub(crate) fn home_root(store: &Store, session_id: &str) -> WorkbenchResult<Path
     match snapshot.working_folder() {
         Some(folder)
             if automatic(&snapshot.session.overrides)
-                && !crate::workbench::discovery::is_role(store, session_id)? =>
+                && !crate::workbench::store::discovery_roles::is_role(store, session_id)? =>
         {
             store.registered_root(folder)
         }
@@ -178,7 +178,7 @@ fn bind(store: &Store, session_id: &str, copy: Option<&str>) -> WorkbenchResult<
 
 /// Readies the conversation's files for a turn, whoever sends it.
 pub(crate) fn prepare(store: &Store, session_id: &str) -> WorkbenchResult<()> {
-    if crate::workbench::discovery::is_role(store, session_id)? {
+    if crate::workbench::store::discovery_roles::is_role(store, session_id)? {
         return Ok(());
     }
     release_lost_copy(store, session_id)?;

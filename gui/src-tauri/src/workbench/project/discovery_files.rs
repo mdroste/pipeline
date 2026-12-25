@@ -20,14 +20,14 @@ pub(super) fn mutate(
         .ok_or_else(|| WorkbenchError::invalid("Select a project"))?;
     let _guard = lock_waiting(store, ws)?;
     if !matches!(
-        super::super::discovery::role_policy(store, session)?,
+        crate::workbench::store::discovery_roles::role_policy(store, session)?,
         Some((true, _))
     ) {
         return Err(WorkbenchError::invalid(
             "This discovery role cannot edit files",
         ));
     }
-    let root = super::super::discovery::runtime_root(store, session)?
+    let root = crate::workbench::store::discovery_roles::runtime_root(store, session)?
         .ok_or_else(|| WorkbenchError::invalid("Discovery folder is unavailable"))?;
     let safe = files::SafeRoot::open(&root)?;
     recover_interrupted(store, session, &safe)?;

@@ -17,6 +17,7 @@ const MAX_WORKSPACES_PER_LIST: usize = 500;
 const MAX_PROJECTED_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
 mod access;
+pub(crate) mod discovery_roles;
 mod journal;
 mod pool;
 mod projection;

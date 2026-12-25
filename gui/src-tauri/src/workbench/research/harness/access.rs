@@ -95,26 +95,27 @@ fn decide(store: &Store, setup: &Setup, locked: bool) -> WorkbenchResult<Access>
         capabilities.shell_write = false;
     }
     let session_id = &setup.snapshot.session.id;
-    let permission_profile = match crate::workbench::discovery::role_policy(store, session_id)? {
-        Some((writer, _)) => {
-            if command_network || web_search || edits != writer {
-                return Err(WorkbenchError::invalid(
-                    "Research discovery access cannot be changed outside its saved scope",
-                ));
+    let permission_profile =
+        match crate::workbench::store::discovery_roles::role_policy(store, session_id)? {
+            Some((writer, _)) => {
+                if command_network || web_search || edits != writer {
+                    return Err(WorkbenchError::invalid(
+                        "Research discovery access cannot be changed outside its saved scope",
+                    ));
+                }
+                if writer && !locked {
+                    "discovery-edit"
+                } else {
+                    "discovery-inspect"
+                }
             }
-            if writer && !locked {
-                "discovery-edit"
-            } else {
-                "discovery-inspect"
-            }
-        }
-        None => match (capabilities.shell_write, command_network) {
-            (true, true) => "workbench-edit-network",
-            (true, false) => "workbench-edit",
-            (false, true) => "workbench-inspect-network",
-            (false, false) => "workbench-inspect",
-        },
-    };
+            None => match (capabilities.shell_write, command_network) {
+                (true, true) => "workbench-edit-network",
+                (true, false) => "workbench-edit",
+                (false, true) => "workbench-inspect-network",
+                (false, false) => "workbench-inspect",
+            },
+        };
     Ok(Access {
         workspace_id: setup.snapshot.session.workspace_id.clone(),
         project_checkpoint_id: setup.copy.clone(),

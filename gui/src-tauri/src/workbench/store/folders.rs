@@ -499,7 +499,7 @@ impl Store {
         };
         // A research automation's role works in a folder of its own and is given
         // what it may read.
-        if crate::workbench::discovery::is_role(self, &snapshot.session.id)? {
+        if crate::workbench::store::discovery_roles::is_role(self, &snapshot.session.id)? {
             return Ok(Vec::new());
         }
         let project = working.parent_id.as_deref().unwrap_or(&working.id);

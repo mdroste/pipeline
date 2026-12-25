@@ -92,7 +92,7 @@ impl Setup {
             None => false,
         };
         let copy = conversation_copy::live_copy(store, &snapshot)?;
-        let in_task_copy = crate::workbench::discovery::is_role(store, session_id)?
+        let in_task_copy = crate::workbench::store::discovery_roles::is_role(store, session_id)?
             || copy.is_some()
             || (automation && conversation_copy::gets_copy(&snapshot, &mode, &file_mode));
         // Everything else runs in a project. This folder holds nothing of the

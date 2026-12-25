@@ -51,7 +51,7 @@ pub(crate) fn call_as(
     let checkpoint = conversation_copy::live_copy(store, &snapshot)?;
     let checkpoint = checkpoint.as_deref();
     let root = store.runtime_root(session_id)?;
-    let discovery = super::super::discovery::is_role(store, session_id)?;
+    let discovery = crate::workbench::store::discovery_roles::is_role(store, session_id)?;
     let mut input = std::borrow::Cow::Borrowed(input);
     if let (Some(path), false) = (input["path"].as_str(), discovery) {
         if let Some(own) = own_path(store, folder, &root, path)?.map(str::to_owned) {
@@ -171,7 +171,7 @@ pub(crate) fn call_as(
             };
             may_write(turn, checkpoint, named.map(|(folder, _)| folder.name))?;
             let _write_lease = super::agent_locks::admit(store, ws, &root, argument("path")?)?;
-            if super::super::discovery::role_policy(store, session_id)?.is_some() {
+            if crate::workbench::store::discovery_roles::role_policy(store, session_id)?.is_some() {
                 let saved =
                     super::discovery_files::mutate(store, session_id, tool, input, operation_id)?;
                 return Ok(noted(saved, note));

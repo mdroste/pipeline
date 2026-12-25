@@ -177,7 +177,9 @@ impl Store {
         &self,
         session_id: &str,
     ) -> WorkbenchResult<(PathBuf, RuntimeFileOwner)> {
-        if let Some(root) = crate::workbench::discovery::runtime_root(self, session_id)? {
+        if let Some(root) =
+            crate::workbench::store::discovery_roles::runtime_root(self, session_id)?
+        {
             return Ok((root, RuntimeFileOwner::Discovery));
         }
         let snapshot = self.session_snapshot(session_id)?;
