@@ -28,7 +28,6 @@ const LONG_FUNCTIONS = [
   "workbench/release/archive/restore.rs import_archive",
   "workbench/release/exchange/import_apply.rs apply",
   "workbench/research/tools.rs handle_dynamic_tool_call",
-  "workbench/runtime/submission.rs submit_turn",
   "workbench/sync/engine.rs pass",
 ];
 /** App files of more than 1,000 lines. */

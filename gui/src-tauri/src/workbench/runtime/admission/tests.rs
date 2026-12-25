@@ -4,7 +4,8 @@ use super::*;
 /// the access they chose. Only an automation's turn gives it up.
 #[test]
 fn a_queued_message_keeps_the_saved_approvals_and_an_automation_does_not() {
-    use super::super::submission::{codex_approval_mode, kept_approval_mode};
+    use super::super::codex_submission::codex_approval_mode;
+    use super::super::submission::kept_approval_mode;
     use crate::workbench::capabilities::ApprovalMode;
     for saved in [ApprovalMode::Ask, ApprovalMode::Auto, ApprovalMode::Sandbox] {
         for origin in [TurnOrigin::Composer, TurnOrigin::FollowUp] {

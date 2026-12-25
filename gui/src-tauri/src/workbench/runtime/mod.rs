@@ -9,6 +9,7 @@
 pub(crate) mod admission;
 pub(crate) mod chat_approval;
 pub(crate) mod codex;
+pub(crate) mod codex_submission;
 pub(crate) mod contracts;
 pub(crate) mod control;
 pub(crate) mod lease;

@@ -3,7 +3,7 @@ use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::runtime::codex::{
     close_abandoned_turns, refuse_unsupported_request, stop_codex, BridgeEvents,
 };
-use crate::workbench::runtime::submission::open_thread;
+use crate::workbench::runtime::codex_submission::open_thread;
 use crate::workbench::store::SessionBinding;
 use crate::workbench::store::{
     CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest, Store, UpdateSessionRequest,
@@ -481,7 +481,7 @@ async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
 #[tokio::test]
 async fn an_automated_turn_continues_a_sandbox_conversation_s_own_thread() {
     use crate::workbench::capabilities::ApprovalMode;
-    use crate::workbench::runtime::submission::codex_approval_mode as mode;
+    use crate::workbench::runtime::codex_submission::codex_approval_mode as mode;
     for (saved, automated) in [
         (None, ApprovalMode::Ask),
         (Some(ApprovalMode::Ask), ApprovalMode::Ask),
@@ -634,7 +634,7 @@ async fn stopping_during_the_harness_write_prevents_a_native_send() {
         admit_turn(&session).unwrap(),
     );
     let gate = DATABASE_GATE.write().await;
-    let send = crate::workbench::runtime::submission::dispatch_codex_turn(
+    let send = crate::workbench::runtime::codex_submission::dispatch_codex_turn(
         &supervisor,
         &session,
         &control,
