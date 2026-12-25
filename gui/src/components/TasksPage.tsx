@@ -12,9 +12,7 @@ import {
   useState,
 } from "react";
 import { subscribeNative } from "../lib/nativeEvents";
-import { appEvents } from "../lib/appEvents";
 import { taskClient } from "../lib/taskClient";
-import { workspaceClient } from "../lib/workbench/workspaceClient";
 import { type Schedule, type TaskRun } from "../lib/taskTypes";
 import {
   AUTOMATION_STATUS_GROUPS,
@@ -52,11 +50,12 @@ import ClaudeSignInWarning from "./ClaudeSignInWarning";
 import type { DepsReport } from "../lib/settingsTypes";
 const MissionDetail = lazy(() => import("./research-missions/Detail"));
 const DiscoveryDetail = lazy(() => import("./self-discovery/Detail"));
-/** `project` holds a project's ID. */
-const NO_FILTERS = { query: "", project: "", kind: "", state: "" };
-type Filters = typeof NO_FILTERS;
-/** Find waits for a pause in typing before it queries the list. */
-const FILTER_TYPING_MS = 250;
+import {
+  NO_FILTERS,
+  useAutomationFilters,
+  type Filters,
+} from "./tasks/useAutomationFilters";
+import useProjectNames from "./tasks/useProjectNames";
 import "./research-missions/Missions.css";
 import "./self-discovery/discovery.css";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -92,45 +91,8 @@ export default function TasksPage({
 }) {
   const { route } = useRouteSnapshot();
   const investigationId = route.page === "tasks" ? route.investigationId : null;
-  // `kind` holds a type and `state` a status group; Dashboard saves the same
-  // record when the list is added to it, with the project as its scope.
-  const [filters, setFilters] = useState(NO_FILTERS);
-  // The filters the list was asked for. Typed text reaches them after a pause;
-  // every other change applies at once and takes pending text with it.
-  const [queried, setQueried] = useState(NO_FILTERS);
-  const latestFilters = useRef(NO_FILTERS);
-  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(typing.current), []);
-  const changeFilters = (change: (old: Filters) => Filters, wait = false) => {
-    const next = change(latestFilters.current);
-    latestFilters.current = next;
-    clearTimeout(typing.current);
-    setFilters(next);
-    if (wait)
-      typing.current = setTimeout(() => setQueried(next), FILTER_TYPING_MS);
-    else setQueried(next);
-  };
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => {
-    let live = true;
-    const read = () =>
-      void workspaceClient
-        .listWorkspaces(false)
-        .then(({ workspaces }) => {
-          if (live)
-            setProjects(
-              [...workspaces].sort((a, b) => a.name.localeCompare(b.name)),
-            );
-        })
-        // The list still works without a project to filter by.
-        .catch(() => {});
-    read();
-    const stop = appEvents.on("projects-changed", read);
-    return () => {
-      live = false;
-      stop();
-    };
-  }, []);
+  const { filters, queried, changeFilters } = useAutomationFilters();
+  const projects = useProjectNames();
   const backgroundTrigger = useRef<HTMLButtonElement>(null);
   const filtered = Object.values(filters).some(Boolean);
   const queriedFiltered = Object.values(queried).some(Boolean);
