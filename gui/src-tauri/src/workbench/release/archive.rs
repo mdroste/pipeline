@@ -131,3 +131,6 @@ mod relocation_tests;
 
 #[cfg(test)]
 mod root_mapping_tests;
+
+#[cfg(test)]
+mod table_tests;

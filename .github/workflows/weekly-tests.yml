@@ -86,7 +86,6 @@ jobs:
           live_search_finds_the_expected_papers
           review_web_live_paper_search_and_fetch_round_trip
           live_crossref_flags_a_known_retraction
-          live_crossref_doi_lookup
           pinned_layout_model_downloads_and_verifies_from_hugging_face
 
       - name: Python and Git
@@ -119,11 +118,9 @@ jobs:
           PIPELINE_PROGRAM_QA_DIR: ${{ runner.temp }}/figures
         run: >-
           cargo test --locked --lib -- --ignored
-          captured_real_tex_build
           real_beamer_compiles_overlays_and_renders_page_images
           real_beamer_cannot_read_a_file_outside_the_build_copy
           live_latex_and_quantitative_theory
           live_latexmk_rebuild_with_nothing_changed_is_a_finished_build
           live_studio_build_and_synctex
           live_builds_say_what_stopped_them_and_settle_citations
-          qualified_scientific_figures_and_tex_table

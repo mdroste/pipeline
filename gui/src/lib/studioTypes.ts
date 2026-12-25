@@ -3,7 +3,6 @@ import type { ProjectRecord } from "./projectTypes";
 import type {
   ExecutionProfile,
   ResearchExecution,
-  ResearchResultV1,
 } from "./workbench/executionTypes";
 import type { PaperWithRevision } from "./workbench/researchTypes";
 import type { Finding } from "./reviewTypes";
@@ -243,13 +242,6 @@ export interface ResultRef {
   executionId: string;
   resultId: string;
 }
-export interface UnitConversion {
-  fromUnits: string;
-  toUnits: string;
-  factor: number;
-  offset: number;
-  rationale: string;
-}
 export interface NumericBinding {
   result: ResultRef;
   anchorId: string;
@@ -290,21 +282,6 @@ export interface ResponseExport {
   draft: boolean;
   format: string;
   assessment: string;
-}
-export interface Comparison {
-  comparable: boolean;
-  blockers: string[];
-  specificationDifferences: string[];
-  left: ResearchResultV1;
-  rightConverted: ResearchResultV1;
-  leftSpecification: ProjectRecord<Specification> | null;
-  rightSpecification: ProjectRecord<Specification> | null;
-  signedChange: number | null;
-  absoluteChange: number | null;
-  relativeChange: number | null;
-  nChange: number | null;
-  conversion: UnitConversion | null;
-  rationale: string;
 }
 export interface SourceContextRequest {
   path: string;
