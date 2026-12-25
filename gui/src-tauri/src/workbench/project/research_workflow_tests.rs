@@ -1,6 +1,8 @@
 use super::test_support::*;
 use super::*;
 use crate::workbench::desk;
+use std::collections::BTreeMap;
+use std::io::Read;
 
 #[test]
 fn submission_exports_captured_bytes_after_working_files_change() {

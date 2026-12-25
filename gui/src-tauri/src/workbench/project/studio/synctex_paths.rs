@@ -49,7 +49,7 @@ pub(super) fn source_path(input: &str, cwd: &str, manifest: &Value) -> Option<St
     let relative = source[base.len()..].join("/");
     manifest["files"].as_array()?.iter().find_map(|file| {
         let declared = file["path"].as_str()?;
-        super::files::relative(declared).ok()?;
+        super::super::files::relative(declared).ok()?;
         same(declared, &relative).then(|| declared.to_owned())
     })
 }

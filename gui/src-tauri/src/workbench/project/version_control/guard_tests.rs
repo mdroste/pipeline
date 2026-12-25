@@ -1,10 +1,12 @@
 //! Real Git in folders whose own config names a program that leaves a marker.
 //! Each test first shows Git starting that program on its own, then runs the
 //! reads a project page makes with no click.
+use super::super::tasks;
 use super::actions::{run, Action};
 use super::guard::ReadGuard;
 use super::tests::{identity, sh};
 use super::*;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 use std::sync::atomic::AtomicU64;

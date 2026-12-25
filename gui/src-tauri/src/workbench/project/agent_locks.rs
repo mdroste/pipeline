@@ -3,9 +3,17 @@
 //! follows the file or folder it protects when Files moves or renames it.
 //! An unlocked path keeps its row, dated, so the change can reach the
 //! researcher's other computers (see `sync/locks.rs`).
-use super::*;
+use super::{
+    err, files, lock_waiting, research, root, scope, valid_id, Store, WorkbenchError,
+    WorkbenchResult,
+};
 use rusqlite::Connection;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub fn list(store: &Store, ws: &str) -> WorkbenchResult<BTreeSet<String>> {
     valid_id(ws)?;
@@ -587,7 +595,9 @@ pub(crate) fn shell_access(store: &Store, ws: &str) -> WorkbenchResult<(bool, Op
 #[cfg(test)]
 mod tests {
     use super::super::test_support::fixture;
+    use super::super::{id, studio};
     use super::*;
+    use serde_json::Value;
     #[test]
     fn recorded_generated_folder_paths_still_obey_locks_and_path_validation() {
         let f = fixture();

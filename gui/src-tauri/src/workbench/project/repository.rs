@@ -11,7 +11,10 @@
 //! its error says so. Changes the researcher asks for live in `version_control`.
 use super::tasks::git_fetch;
 use super::version_control::{explain_failure, Git};
-use super::*;
+use super::{root, scope, Store, WorkbenchError, WorkbenchResult};
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 const RECENT_COMMITS: usize = 30;
 const INCOMING_COMMITS: usize = 20;

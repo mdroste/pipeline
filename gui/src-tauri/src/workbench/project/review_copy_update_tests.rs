@@ -3,6 +3,7 @@
 use super::review_copy_tests::*;
 use super::test_support::*;
 use super::*;
+use std::path::Path;
 
 fn changes(f: &Fixture, copy: &str) -> Vec<String> {
     tasks::changed(&edit_record(f, copy).1)

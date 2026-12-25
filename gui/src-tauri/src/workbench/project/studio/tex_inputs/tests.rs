@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 fn config() -> BuildConfig {
     serde_json::from_value(json!({"name":"Paper", "checkpointId":null, "directory":".",

@@ -1,7 +1,14 @@
 //! Researcher saves from the artifact pane. Project edits go through Studio.
 //! Private saves record their recovery claim before replacing a file.
-use super::*;
+use super::{
+    err, file_open, file_workspace, files, hash, id, ignored, lock, now, research, studio, Store,
+    WorkbenchError, WorkbenchResult,
+};
 use crate::workbench::store::RuntimeFileOwner;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::path::Path;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -237,7 +244,9 @@ fn clear_journal(store: &Store, key: &str) -> WorkbenchResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::list_conversation_directory;
     use super::*;
+    use std::fs;
 
     #[test]
     fn listing_recovers_an_interrupted_private_save() {

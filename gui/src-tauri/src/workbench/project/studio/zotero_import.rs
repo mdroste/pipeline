@@ -2,7 +2,10 @@
 //! stays the source of the references: entries go at its end, what is there
 //! keeps its text and order, and the change is an ordinary project edit that
 //! can be undone.
-use super::*;
+use super::super::{id, Store, WorkbenchError, WorkbenchResult};
+use super::{editor_file, parse_bibtex, studio_mutate, BibEntry, StudioAction, StudioMutation};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What an import did to the bibliography.
 #[derive(Debug, PartialEq, Eq, Serialize)]

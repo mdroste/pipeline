@@ -1,6 +1,11 @@
 //! Descriptor-relative reads and journalled, no-clobber replacement on Unix
 //! and Windows.
-use super::*;
+use super::{
+    err, hash, id, valid_id, WorkbenchError, WorkbenchResult, GENERATED, MAX_FILE, SCRATCH,
+};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Component, Path};
 mod entries;
 pub(super) use entries::{EntryKind, EntryStat};
 #[cfg(unix)]

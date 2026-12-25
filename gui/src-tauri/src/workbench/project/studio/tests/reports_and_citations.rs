@@ -1,5 +1,6 @@
 //! What a researcher reads back from the studio: build messages and referee
 //! comments.
+use super::super::super::record;
 use super::*;
 
 fn report(f: &Fixture, name: &str, paragraphs: usize) -> String {

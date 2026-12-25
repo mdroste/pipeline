@@ -1,6 +1,7 @@
 //! File creation shares acceptance, conflict detection, and undo with text edits.
 use super::test_support::*;
 use super::*;
+use base64::Engine as _;
 
 fn create(
     f: &Fixture,

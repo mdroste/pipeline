@@ -1,6 +1,12 @@
 //! A job in a project leaves the rest of that project usable: other jobs wait
 //! their turn, and only the files a job declared are held back.
+use super::super::super::agent_locks;
+use super::super::super::lock;
+use super::super::super::{mutate, ProjectAction, ProjectMutation};
 use super::*;
+use std::path::Path;
+use std::path::PathBuf;
+use std::time::Duration;
 
 fn job(f: &Fixture, profile: research::ExecutionProfile) -> research::ResearchExecution {
     research::jobs::queue(

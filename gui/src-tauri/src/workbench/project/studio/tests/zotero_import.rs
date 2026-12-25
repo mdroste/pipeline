@@ -1,5 +1,6 @@
 //! A Zotero import writes the paper's bibliography through the project's own
 //! edit path.
+use super::super::super::records;
 use super::*;
 
 const ZOTERO: &str = "@article{card_minimum_1994,\n\ttitle = {Minimum Wages},\n}\n\n@book{angrist2009,\n\ttitle = {Mostly Harmless},\n}\n";

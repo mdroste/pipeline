@@ -2,7 +2,10 @@
 //!
 //! latexmk runs each tool several times. Only the last run of each describes
 //! the finished paper: an earlier one reports every citation as undefined.
-use super::*;
+use super::super::{files, research};
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -248,6 +251,8 @@ pub fn parse_diagnostics(text: &str) -> Vec<BuildDiagnostic> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+    use std::fs;
 
     const HEADER: &str = "Latexmk: applying rule 'pdflatex'...\n------------\nRunning 'pdflatex  -recorder  \"main.tex\"'\n------------\nThis is pdfTeX\n";
     const UNDEFINED: &str = "LaTeX Warning: Citation `smith' on page 1 undefined on input line 3.\nLaTeX Warning: There were undefined references.\nLatexmk: Getting log file 'main.log'\n";

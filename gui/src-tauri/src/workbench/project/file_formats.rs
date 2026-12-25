@@ -6,9 +6,14 @@
 //! `codebook` is that dictionary as text. The assistant's file tool and Ask
 //! about this give it in place of a data file's bytes, so no rows leave the file.
 use super::files::SafeRoot;
-use super::*;
+use super::{err, files, WorkbenchError, WorkbenchResult};
 use crate::workbench::data::{self, DataDictionary, FileTable, TableResume};
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::fs;
 use std::io::Seek;
+use std::io::{Read, Write};
+use std::path::Path;
 use tiff::decoder::{Decoder, DecodingResult, Limits};
 use tiff::ColorType;
 
@@ -249,6 +254,7 @@ pub fn tiff_preview(folder: &Path, path: &str) -> WorkbenchResult<ImagePreview> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
     use std::io::Cursor;
 
     /// A single-strip, uncompressed little-endian TIFF.

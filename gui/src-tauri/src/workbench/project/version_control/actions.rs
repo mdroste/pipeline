@@ -1,7 +1,19 @@
 //! Changes the researcher asks for: commits, branches, sync, and conflict
 //! resolution. Each action refreshes and returns the page's state.
+use super::super::{
+    err, file_browser, lock_waiting, research, Store, WorkbenchError, WorkbenchResult, MAX_FILE,
+};
 use super::overwrites::{self, trash_copy, SetAside, Step};
-use super::*;
+use super::{
+    checked_path, errors, repository, status, view, ActionGuard, Git, RepositoryStatus,
+    VersionControl, LOCAL_TIMEOUT, NETWORK_TIMEOUT,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Pipeline's own folders, for Git's exclude file.
 const SCRATCH_LINES: [&str; 3] = [

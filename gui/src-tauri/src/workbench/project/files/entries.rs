@@ -1,7 +1,11 @@
 //! Entry metadata, one-directory listings, unbounded read handles, and
 //! no-clobber moves. Everything stays descriptor-relative and no link is
 //! followed, so a project of any size can be browsed without reading contents.
-use super::*;
+use super::super::{err, id, WorkbenchError, WorkbenchResult};
+use super::{relative, reserved_component, SafeRoot};
+use serde::Serialize;
+use std::fs;
+use std::time::{Duration, Instant};
 
 /// How long a listing that is already full keeps reading for folders.
 const FULL_LISTING_TIME: Duration = Duration::from_secs(5);
@@ -715,6 +719,7 @@ mod tests {
     use super::*;
     use std::ffi::CString;
     use std::os::fd::AsRawFd;
+    use std::path::Path;
 
     /// Moves `from` to `to` in `root` on a volume whose hard links fail with `code`.
     fn rename_without_links(root: &Path, code: i32, from: &str, to: &str) -> std::io::Result<()> {

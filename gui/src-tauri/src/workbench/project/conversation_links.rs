@@ -6,8 +6,9 @@
 use super::file_browser::{stat_workspace_files, FileStamp, FileStatRequest};
 use super::file_workspace::conversation_relative_path;
 use super::files::{self, SafeRoot};
-use super::*;
+use super::{WorkbenchError, WorkbenchResult};
 use crate::workbench::store::{split_folder_path, RuntimeFileOwner, Store};
+use std::path::{Path, PathBuf};
 
 pub(super) struct Linked {
     pub root: PathBuf,

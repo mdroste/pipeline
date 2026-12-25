@@ -1,6 +1,7 @@
 //! Project home settings added for the derived overview.
 use super::super::store::CreateWorkspaceRequest;
 use super::*;
+use std::path::Path;
 
 #[test]
 fn home_reads_one_snapshot_and_releases_it_before_filesystem_work() {

@@ -12,7 +12,15 @@
 //! rather than at acceptance: until then the conversation can undo back onto it.
 use super::super::runtime::{hold_turns, TurnScope};
 use super::super::store::{self, SessionSnapshot};
-use super::*;
+use super::{
+    connections, decode, err, home_record, id, is_settled, lock, lock_waiting, record,
+    records_with_values, research, session_task_root, tasks, Checkpoint, FileEntry,
+    ProjectHomeSettings, Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::OptionalExtension;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 const COPY: &str = "projectCheckpointId";
 /// Set for a copy Pipeline made, and absent for one the researcher made.
@@ -540,7 +548,13 @@ fn close_settled_conversation_tasks(store: &Store, ws: &str) {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::*;
+    use super::super::{
+        assistant_files, preview_conversation_file, put, save_conversation_file,
+        ConversationFileSave, MAX_FILES,
+    };
+    use super::super::{record, records};
     use super::*;
+    use std::fs;
     fn session(f: &Fixture, mode: &str) -> String {
         let session = f
             .store

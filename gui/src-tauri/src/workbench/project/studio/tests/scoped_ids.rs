@@ -1,5 +1,6 @@
 //! Imported response_ record ids carry the workspace, and the unscoped ids written by builds up to 1.0.2
 //! are still found in their own workspace.
+use super::super::super::{put, records};
 use super::*;
 fn second_workspace(f: &Fixture) -> String {
     let root = f._temp.path().join("other");

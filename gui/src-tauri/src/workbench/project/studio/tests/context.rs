@@ -1,3 +1,4 @@
+use super::super::super::{files, put};
 use super::*;
 
 #[test]

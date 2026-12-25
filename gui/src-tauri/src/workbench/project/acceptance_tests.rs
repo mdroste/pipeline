@@ -1,6 +1,7 @@
 //! Task copies, acceptance, undo, and crash recovery on every supported platform.
 use super::test_support::*;
 use super::*;
+use std::path::Path;
 
 #[test]
 fn task_copy_acceptance_and_undo_preserve_unrelated_work() {

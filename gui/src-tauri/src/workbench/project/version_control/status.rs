@@ -1,6 +1,11 @@
 //! Reads what the Version control page lists: changed files, branches, and any
 //! unfinished merge.
-use super::*;
+use super::super::{files, WorkbenchResult, MAX_FILES};
+use super::{repository, Git, GitIdentity, RepositoryStatus, MAX_LISTING};
+use serde::Serialize;
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::Path;
 
 /// GitHub refuses files over 100 MiB; other hosts are at least as strict in
 /// practice for a repository of research data.

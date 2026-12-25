@@ -1,5 +1,12 @@
 //! Explicit transport choice for an attached source tree. No credentials or remote I/O.
-use super::*;
+use super::{
+    err, now, put, records, repository, root, version_control, ProjectRecord, Store,
+    WorkbenchError, WorkbenchResult,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

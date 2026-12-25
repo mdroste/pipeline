@@ -2,7 +2,11 @@
 //! same no-follow listing as the tree, skips what task capture ignores, and
 //! stops at its limits with a report of what it did not read.
 use super::files::{EntryKind, SafeRoot};
-use super::*;
+use super::{err, files, ignored, WorkbenchError, WorkbenchResult, MAX_FILE};
+use serde::{Deserialize, Serialize};
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
 const MAX_MATCHES: usize = 500;
 const MAX_VISITED: usize = 20_000;
@@ -180,6 +184,7 @@ fn search_within(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn running_out_of_time_inside_a_listing_is_reported() {
@@ -297,6 +302,7 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn search_limit_only_reports_truncation_after_an_extra_matching_line() {
+    use std::fs;
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("notes.txt");
     for n in [MAX_MATCHES, MAX_MATCHES + 1] {

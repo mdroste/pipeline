@@ -1,6 +1,11 @@
 //! Read-only diffs and history. Diffs are bounded before they are read: a
 //! regenerated data file must not freeze the page.
-use super::*;
+use super::super::{err, WorkbenchError, WorkbenchResult};
+use super::{checked_path, status, Git};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
 
 const MAX_DIFF_LINES: u64 = 20_000;
 const MAX_NEW_FILE: u64 = 1024 * 1024;

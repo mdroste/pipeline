@@ -7,9 +7,13 @@
 //! the disk, and stops with the names of any such files (`refuse`). The whole
 //! repository counts, not only the project folder, because Git changes all of it. A
 //! file that already holds what Git would write is no loss (`spare`).
+use super::super::{err, id, WorkbenchError, WorkbenchResult};
 use super::actions::Context;
-use super::*;
+use super::{errors, status};
 use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization as _;
 
 /// Bytes of paths one listing may hold: a few million files. Past it the action

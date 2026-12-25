@@ -6,9 +6,15 @@
 use super::file_browser::base;
 use super::file_workspace::{editable_source, read_workspace_source, FilePreview, FileReadRequest};
 use super::files::SafeRoot;
-use super::*;
+use super::{
+    conversation_links, err, files, ignored, lock, scope, Store, WorkbenchError, WorkbenchResult,
+    MAX_FILE,
+};
 use crate::file_stream::{self, FileSource, OpenedSource, Presentation};
 use crate::workbench::store::RuntimeFileOwner;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(super) const TEXT_LIMIT: usize = 2 * 1024 * 1024;
@@ -496,6 +502,7 @@ fn open_scoped_file_at(
 
 #[cfg(test)]
 mod tests {
+    use super::super::hash;
     use super::*;
 
     #[test]

@@ -1,6 +1,11 @@
 //! What a project's folders hold that a list of them should say.
 use super::super::store::ProjectFolder;
-use super::*;
+use super::{
+    conversation_copy, decode, err, hash, records, records_with_values, tasks, valid_id, Author,
+    Checkpoint, Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::OptionalExtension;
+use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

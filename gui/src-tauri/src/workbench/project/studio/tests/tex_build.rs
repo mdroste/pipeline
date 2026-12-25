@@ -1,4 +1,7 @@
+use super::super::super::put;
+use super::super::super::record;
 use super::*;
+use std::path::Path;
 
 #[test]
 fn every_profile_read_refreshes_inputs_without_rewriting_saved_settings() {

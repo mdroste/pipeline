@@ -5,7 +5,14 @@
 //! That call's `project_operations` row is the record of what moved where.
 use super::file_workspace::FileReadRequest;
 use super::files::{EntryKind, EntryStat, SafeRoot};
-use super::*;
+use super::{
+    err, files, ignored, lock, research, root, scope, session_task_root, Store, WorkbenchError,
+    WorkbenchResult, MAX_FILE,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 const MAX_LISTED: usize = 5_000;
 const MAX_STATS: usize = 64;

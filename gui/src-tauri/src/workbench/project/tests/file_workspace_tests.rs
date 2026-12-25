@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 
 #[test]
 fn file_workspace_reads_academic_sources_and_rejects_escape_and_symlinks() {

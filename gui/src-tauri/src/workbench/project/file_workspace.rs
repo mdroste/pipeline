@@ -1,5 +1,14 @@
 //! Scope-bound viewer bytes. Studio and conversation editing own saves.
-use super::*;
+use super::{
+    conversation_links, documents, err, files, hash, ignored, root, scope, session_task_root,
+    Store, WorkbenchError, WorkbenchResult, MAX_FILE,
+};
+use base64::Engine;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

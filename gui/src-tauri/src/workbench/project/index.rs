@@ -1,5 +1,6 @@
 //! Bounded project navigation metadata. No transcripts, blobs, inventories, or model calls.
-use super::*;
+use super::{err, Store, WorkbenchResult};
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -37,7 +37,9 @@
 //! `core.sshCommand` for a second account. A fetch ignores those too, and a failed
 //! one says so through `fetch_advice`. Commit, push, and pull's merge run with the
 //! repository's config: see `Git::act`.
-use super::*;
+use super::super::{WorkbenchError, WorkbenchResult};
+use super::{capture_git, Git, GitLimits};
+use std::collections::BTreeSet;
 use std::process::Command;
 
 /// The transports a fetch may use. Anything else is a helper program.

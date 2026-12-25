@@ -1,7 +1,9 @@
 //! Turns Git's error output into what a researcher can act on. Text that reaches
 //! the page first loses any credentials embedded in a remote address.
-use super::*;
+use super::super::WorkbenchError;
+use super::repository;
 use regex::Regex;
+use std::sync::OnceLock;
 
 const PREFIX: &str = "Git task setup failed: ";
 

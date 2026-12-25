@@ -1,6 +1,12 @@
 //! A derived index; bibliography files remain authoritative and unchanged.
-use super::*;
+use super::{
+    err, files, hash, root, scope, session_task_root, studio, Store, WorkbenchError,
+    WorkbenchResult,
+};
 use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -397,7 +403,9 @@ pub fn inspect(store: &Store, ws: &str, request: CitationRequest) -> WorkbenchRe
 
 #[cfg(test)]
 mod tests {
+    use super::super::checks;
     use super::*;
+    use std::fs;
     #[test]
     fn spaced_multiline_and_multicite_arguments_are_all_checked() {
         let text = "\\cite {one} \\citep \n [see {p. ] 2}] [3] {two} \\cites(see)(overall)[pre]{three}[post]{four} \\cite% comment\n{five} \\parencites{six}{seven}";

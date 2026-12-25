@@ -2,7 +2,13 @@
 //! `project_read` answers a Stata or Parquet file with its dictionary, so no
 //! provider receives a data file's rows through this tool.
 use super::super::store;
-use super::*;
+use super::{
+    conversation_copy, decode, file_formats, files, hash, home_record, ignored, listing_at,
+    lock_waiting, research, scan_limited, session_task_root, studio, tasks, Inventory,
+    ProjectHomeSettings, Store, WorkbenchError, WorkbenchResult, MAX_FILE,
+};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
 /// How a taken path is reported to a person. An assistant is told what to do next.
 const EXISTS: &str = "Already exists: ";

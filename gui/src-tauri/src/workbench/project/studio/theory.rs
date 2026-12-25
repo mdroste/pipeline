@@ -2,7 +2,7 @@
 //!
 //! They are still read, shown among a project's earlier records and exchanged
 //! between projects. Nothing creates new ones.
-use super::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

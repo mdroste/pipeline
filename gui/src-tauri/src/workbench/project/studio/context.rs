@@ -1,6 +1,14 @@
 //! Small immutable source selections, captured only at the researcher's request.
-use super::*;
+use super::super::{
+    bounded, decode, err, files, hash, ignored, inventory, record, records_with_values, research,
+    root, session_task_root, tasks, ProjectRecord, Store, WorkbenchError, WorkbenchResult,
+};
+use super::{execution_with_logs, ResponseRecord};
 use crate::workbench::desk::{self, DeskRecord};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -77,6 +77,7 @@ pub(super) fn blob_read(
 mod tests {
     use super::super::test_support::*;
     use super::super::*;
+    use std::path::Path;
 
     #[test]
     fn undo_reads_its_snapshots_after_the_data_folder_moves() {

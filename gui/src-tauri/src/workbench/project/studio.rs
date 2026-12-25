@@ -1,7 +1,16 @@
 //! Typed, optional manuscript, review, result and source work surfaces.
-use super::*;
+use super::{
+    documents, err, hash, id, lock_waiting, read_document, read_record, record, records,
+    records_with_values, research, scope, tasks, valid_id, ProjectRecord, Store, WorkbenchError,
+    WorkbenchResult, MAX_FILE,
+};
 #[cfg(test)]
 pub use build_messages::parse_diagnostics;
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Read;
 mod build_messages;
 mod context;
 mod literature;

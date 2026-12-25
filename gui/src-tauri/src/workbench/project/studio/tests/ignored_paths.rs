@@ -1,5 +1,6 @@
 //! October 2026 triage finding 13: paths that task capture ignores
 //! cannot be edited or checkpointed, so acceptance never unlinks them.
+use super::super::super::{files, read_workspace_file, FileReadRequest};
 use super::*;
 
 #[cfg(windows)]

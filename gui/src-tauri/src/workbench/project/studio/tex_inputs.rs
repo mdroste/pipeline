@@ -2,8 +2,18 @@
 //! source/figure scan covers the first build and newly added includes; the last
 //! recorder adds local inputs with unusual extensions. Outputs and distribution
 //! files are not source inputs. Discovery never follows links or silently truncates.
-use super::*;
+use super::super::{
+    decode, err, files, home_record, ignored, research, root, ProjectHomeSettings, Store,
+    WorkbenchError, WorkbenchResult,
+};
+use super::BuildConfig;
+use rusqlite::{params, OptionalExtension};
+use serde_json::Value;
 use std::collections::BTreeSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub(crate) fn refresh_manuscript_inputs(
     store: &Store,

@@ -2,7 +2,13 @@
 //! records intent before mutation; immutable blobs retain both versions. A
 //! replay with an unknown outcome never repeats a write. Main-project editor
 //! paths and referee roots never receive discovery writes.
-use super::*;
+use super::{
+    blob, err, files, hash, id, ignored, lock_waiting, now, valid_id, Store, WorkbenchError,
+    WorkbenchResult, MAX_FILE,
+};
+use base64::Engine;
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
 
 pub(super) fn mutate(
     store: &Store,

@@ -1,5 +1,9 @@
-use super::*;
+use super::super::{bounded, err, hash, WorkbenchError, WorkbenchResult};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BibEntry {
@@ -584,6 +588,7 @@ pub async fn zotero_recent(
 #[cfg(test)]
 #[test]
 fn zotero_items_keep_only_what_the_queue_shows() {
+    use serde_json::json;
     let item = json!({"key":"ABCD2345","data":{"itemType":"journalArticle","title":"  Minimum Wages and Jobs ","creators":[{"lastName":"Card"},{"lastName":"Krueger"}],"date":"Sept 1994","dateAdded":"2026-12-01T10:00:00Z","DOI":"10.1257/aer.84.4.772","url":"http://insecure.example","abstractNote":"PRIVATE"}});
     let slim = zotero_item(&item).unwrap();
     assert_eq!(slim.title, "Minimum Wages and Jobs");

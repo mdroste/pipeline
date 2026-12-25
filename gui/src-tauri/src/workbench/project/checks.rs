@@ -1,7 +1,12 @@
 //! One narrow local check using saved project inputs and immutable receipts.
 //! No model, network, shell, or general-purpose scheduler is involved.
-use super::*;
+use super::{
+    citations, decode, files, hash, ignored, lock_waiting, now, put, records, ProjectRecord, Store,
+    WorkbenchError, WorkbenchResult,
+};
 use crate::workbench::desk;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

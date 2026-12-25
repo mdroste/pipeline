@@ -1,6 +1,8 @@
 //! Runs an editor save on a real volume without hard links. Mount an exFAT disk
 //! image and set `PIPELINE_NO_HARD_LINK_FOLDER` to an empty folder on it.
+use super::super::super::{mutate, ProjectAction, ProjectMutation};
 use super::*;
+use std::path::PathBuf;
 
 #[test]
 #[ignore = "Needs a mounted volume without hard links"]

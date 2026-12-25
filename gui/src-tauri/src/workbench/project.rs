@@ -3,21 +3,16 @@
 use super::research;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use crate::sha256::hex as hash;
-use base64::Engine as _;
 #[cfg(test)]
 pub use home::home;
 #[cfg(test)]
 pub use home::selected_manuscript;
 #[cfg(test)]
 pub use index::project_index;
-use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
 
 mod blobs;
 pub mod checks;

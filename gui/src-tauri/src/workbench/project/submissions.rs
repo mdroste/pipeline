@@ -1,6 +1,15 @@
 //! Named immutable milestones and ordinary, human-readable handoff bundles.
-use super::*;
+use super::{
+    blob, blob_read, bounded, documents, err, files, hash, lock_waiting, now, record, research,
+    root, scope, Store, WorkbenchError, WorkbenchResult, MAX_FILE,
+};
 use crate::workbench::desk::{self, DeskRecord};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -1,4 +1,7 @@
+use super::super::super::decode;
+use super::super::super::{agent_locks, inventory, records, session_task_root, Checkpoint};
 use super::*;
+use std::path::Path;
 
 #[test]
 fn file_operations_run_through_studio_and_stay_on_record() {

@@ -2,6 +2,8 @@
 use super::super::store::{self, AddFolderRequest, CreateSessionRequest, UpdateSessionRequest};
 use super::test_support::*;
 use super::*;
+use std::path::Path;
+use std::time::Instant;
 
 struct Two {
     f: Fixture,

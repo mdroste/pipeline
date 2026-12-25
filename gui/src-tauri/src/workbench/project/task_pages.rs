@@ -1,7 +1,12 @@
 //! Open-task context selection and explicit paging for the full task history.
 //! The record behind a file the researcher saved, which has an `origin`, is no
 //! action item.
-use super::*;
+use super::{
+    err, read_record, scope, valid_id, ProjectRecord, Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 const TASK_LIMIT: usize = 500;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -135,7 +140,9 @@ pub fn search_task_page(
 
 #[cfg(test)]
 mod tests {
+    use super::super::project_context;
     use super::*;
+    use serde_json::json;
     #[test]
     fn open_context_survives_newer_completed_tasks_and_history_is_pageable() {
         let t = tempfile::tempdir().unwrap();

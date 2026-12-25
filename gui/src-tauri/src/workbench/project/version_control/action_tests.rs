@@ -1,5 +1,6 @@
 //! Which remote an address change reaches, Pipeline's own folders in a commit, and
 //! what Discard reports, with real Git.
+use super::super::err;
 use super::actions::{Action, ConflictChoice};
 use super::tests::{act, actions_outcome, clones, commit_paths, file_paths, identity, ready, sh};
 use super::*;
