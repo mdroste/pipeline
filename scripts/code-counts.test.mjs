@@ -45,7 +45,6 @@ const LONG_FILES = [
   "workbench/project/version_control/actions.rs",
   "workbench/research/jobs.rs",
   "workbench/research/papers.rs",
-  "workbench/runtime/admission.rs",
 ];
 
 const app = [...sourceFiles()].filter(([file]) => !isTest(file));
