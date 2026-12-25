@@ -31,11 +31,32 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, Semaphore, SemaphorePermit};
+
+mod claims;
+mod instance;
+mod logs;
+
+use claims::ActiveJob;
+pub(crate) use claims::{
+    ensure_copy_free, ensure_free_for_console, ensure_paths_free, ensure_project_free,
+    ensure_project_idle, execution_active, has_active, workspace_busy,
+};
+#[cfg(test)]
+pub(crate) use claims::{hold_folder_for_test, workspace_active};
+pub(crate) use instance::{execution_live, hold_instance, process_instance};
+#[cfg(test)]
+pub(crate) use instance::{instance_alive, instance_lock_path};
+use instance::{probe_instance, Instance, JOB_INSTANCE};
+#[cfg(test)]
+use logs::page_end;
+use logs::JobLog;
+pub(crate) use logs::{append_log, artifact_log, forget_artifact_log};
+pub use logs::{execution_output, log_page, ExecutionOutput, JobLogPage};
 
 static LIMIT: Semaphore = Semaphore::const_new(2);
 static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -48,335 +69,16 @@ static TURNS: OnceLock<Mutex<Turns>> = OnceLock::new();
 static LOGS: OnceLock<Mutex<HashMap<String, JobLog>>> = OnceLock::new();
 /// This process's lock file in each store it has work in.
 static HELD: OnceLock<Mutex<HashMap<PathBuf, fs::File>>> = OnceLock::new();
-pub(crate) fn process_instance() -> &'static str {
-    INSTANCE.get_or_init(|| new_id("instance").expect("OS randomness"))
-}
-/// Instance ids come back from saved rows and restored backups, so one that isn't
-/// a plain id names no file.
-pub(crate) fn instance_lock_path(store: &Store, id: &str) -> Option<PathBuf> {
-    let plain = !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
-    plain.then(|| store.root_path().join(format!(".instance-{id}.lock")))
-}
-/// Marks this process alive in `store`. It must come before any row naming this
-/// instance is written, so no other process can probe the file before it is locked.
-pub(crate) fn hold_instance(store: &Store) -> WorkbenchResult<()> {
-    let path = instance_lock_path(store, process_instance())
-        .ok_or_else(|| WorkbenchError::invalid("Invalid process instance"))?;
-    let mut held = HELD
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    // A store that moved or was removed takes its lock file with it.
-    held.retain(|path, _| path.exists());
-    if held.contains_key(&path) {
-        return Ok(());
-    }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .map_err(|e| WorkbenchError::storage("Failed to open the job owner file", e))?;
-    file.try_lock()
-        .map_err(|e| WorkbenchError::storage("Failed to lock the job owner file", e))?;
-    held.insert(path, file);
-    Ok(())
-}
-enum Instance {
-    Alive,
-    /// Ended, with the lock taken on its leftover file when there is one.
-    Ended(Option<(PathBuf, fs::File)>),
-}
-/// Anything but a clear answer counts as alive: leaving a row alone is safe, and
-/// marking a live job is not.
-fn probe_instance(store: &Store, id: &str) -> Instance {
-    if id == process_instance() {
-        return Instance::Alive;
-    }
-    let Some(path) = instance_lock_path(store, id) else {
-        return Instance::Ended(None);
-    };
-    match fs::OpenOptions::new().read(true).write(true).open(&path) {
-        Ok(file) if file.try_lock().is_ok() => Instance::Ended(Some((path, file))),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Instance::Ended(None),
-        _ => Instance::Alive,
-    }
-}
-pub(crate) fn instance_alive(store: &Store, id: &str) -> bool {
-    matches!(probe_instance(store, id), Instance::Alive)
-}
-/// The instance a job's row names. The ownership row wins; a crash between
-/// writing the receipt and that row leaves only the receipt's.
-const JOB_INSTANCE: &str =
-    "coalesce(j.process_instance,json_extract(e.validation_json,'$.processInstance'),'')";
-/// Whether a job is running here or in another open Pipeline.
-pub(crate) fn execution_live(store: &Store, id: &str) -> WorkbenchResult<bool> {
-    if execution_active(id) {
-        return Ok(true);
-    }
-    let owner: Option<String> = open_connection(store)?
-        .query_row(
-            &format!("SELECT {JOB_INSTANCE} FROM research_executions e LEFT JOIN execution_jobs j ON j.execution_id=e.id WHERE e.id=?1"),
-            [id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| WorkbenchError::storage("Failed to read job ownership", e))?;
-    Ok(owner.is_some_and(|owner| owner != process_instance() && instance_alive(store, &owner)))
-}
 fn pending() -> &'static Mutex<Vec<PreparedExecution>> {
     PENDING.get_or_init(Mutex::default)
 }
 fn active() -> &'static Mutex<HashMap<String, ActiveJob>> {
     ACTIVE.get_or_init(Mutex::default)
 }
-/// What a queued or running job has claimed in its project.
-#[derive(Clone)]
-struct ActiveJob {
-    workspace_id: String,
-    name: String,
-    cwd: PathBuf,
-    declared: Vec<PathBuf>,
-}
-impl ActiveJob {
-    fn new(profile: &ExecutionProfile) -> Self {
-        let cwd = resolved(Path::new(&profile.cwd));
-        Self {
-            workspace_id: profile.workspace_id.clone(),
-            name: profile.name.clone(),
-            declared: profile
-                .inputs
-                .iter()
-                .chain(&profile.outputs)
-                .map(|path| folded(&cwd.join(path)))
-                .collect(),
-            cwd: folded(&cwd),
-        }
-    }
-    fn claims(&self, target: &Path) -> bool {
-        self.declared
-            .iter()
-            .any(|path| path.starts_with(target) || target.starts_with(path))
-    }
-}
-fn resolved(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-}
-/// Most Mac and Windows volumes ignore case. On the others a false match only
-/// asks a researcher to wait for the job.
-fn folded(path: &Path) -> PathBuf {
-    PathBuf::from(path.to_string_lossy().to_lowercase())
-}
-/// The jobs and Artifacts scripts queued or running in `ws`.
-fn queued_or_running(ws: &str) -> Vec<ActiveJob> {
-    let mut jobs: Vec<_> = active()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .values()
-        .filter(|job| job.workspace_id == ws)
-        .cloned()
-        .collect();
-    if let Some((folder, name)) = super::artifact_runs::active_in_project(ws) {
-        let cwd = folded(&folder);
-        jobs.push(ActiveJob {
-            workspace_id: ws.into(),
-            name,
-            declared: vec![cwd.clone()],
-            cwd,
-        });
-    }
-    jobs
-}
-/// Everything working in `ws`, including a Files interpreter session. An idle
-/// session runs nothing, so it claims no files.
-fn jobs_in(ws: &str) -> Vec<ActiveJob> {
-    let mut jobs = queued_or_running(ws);
-    if let Some((folder, busy)) = console::project_use(ws) {
-        let cwd = folded(&folder);
-        jobs.push(ActiveJob {
-            workspace_id: ws.into(),
-            name: "Files interpreter session".into(),
-            declared: if busy { vec![cwd.clone()] } else { vec![] },
-            cwd,
-        });
-    }
-    jobs
-}
-fn console_busy(ws: &str) -> bool {
-    console::project_use(ws).is_some_and(|(_, busy)| busy)
-}
-/// Lists a job working in `cwd` until the returned guard drops, without
-/// running anything, for tests of what a running job holds back.
-#[cfg(test)]
-pub(crate) fn hold_folder_for_test(ws: &str, cwd: &Path) -> impl Drop {
-    struct Held(String);
-    impl Drop for Held {
-        fn drop(&mut self) {
-            active()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&self.0);
-        }
-    }
-    let key = format!("test-hold-{ws}");
-    let cwd = folded(&resolved(cwd));
-    active().lock().unwrap_or_else(|e| e.into_inner()).insert(
-        key.clone(),
-        ActiveJob {
-            workspace_id: ws.into(),
-            name: "Test job".into(),
-            cwd: cwd.clone(),
-            declared: vec![cwd.join("declared.out")],
-        },
-    );
-    Held(key)
-}
-fn in_use(job: &ActiveJob, what: &str) -> WorkbenchError {
-    WorkbenchError::conflict(format!(
-        "The local job \"{}\" is using {what}. Wait for it to finish or stop it, then try again.",
-        job.name
-    ))
-}
-/// Refuse a write under `root` to a file that a queued or running job declares.
-pub(crate) fn ensure_paths_free<'a>(
-    ws: &str,
-    root: &Path,
-    paths: impl IntoIterator<Item = &'a str>,
-) -> WorkbenchResult<()> {
-    let jobs = jobs_in(ws);
-    if jobs.is_empty() {
-        return Ok(());
-    }
-    let root = resolved(root);
-    for path in paths {
-        let target = folded(&root.join(path));
-        if let Some(job) = jobs.iter().find(|job| job.claims(&target)) {
-            return Err(in_use(job, path));
-        }
-    }
-    Ok(())
-}
-/// Refuse to read or change a whole working copy while a job works inside it.
-pub(crate) fn ensure_copy_free(ws: &str, copy: &Path) -> WorkbenchResult<()> {
-    let target = folded(&resolved(copy));
-    match jobs_in(ws)
-        .iter()
-        .find(|job| job.cwd.starts_with(&target) || job.claims(&target))
-    {
-        Some(job) => Err(in_use(job, "this working copy")),
-        None => Ok(()),
-    }
-}
-/// Refuse a change that could reach any file in the project, such as a Git branch
-/// switch, while a job is queued or running there.
-pub(crate) fn ensure_project_free(ws: &str) -> WorkbenchResult<()> {
-    match jobs_in(ws).first() {
-        Some(job) => Err(in_use(job, "this project's files")),
-        None => Ok(()),
-    }
-}
-#[derive(Default)]
-struct JobLog {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    truncated: bool,
-}
-pub(crate) fn append_log(id: &str, stream: &str, bytes: &[u8]) {
-    let mut logs = LOGS
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let log = logs.entry(id.into()).or_default();
-    let target = if stream == "stdout" {
-        &mut log.stdout
-    } else {
-        &mut log.stderr
-    };
-    let take = bytes
-        .len()
-        .min((4 * 1024 * 1024usize).saturating_sub(target.len()));
-    target.extend_from_slice(&bytes[..take]);
-    log.truncated |= take < bytes.len();
-}
-pub(crate) fn artifact_log(id: &str) -> (String, String, bool) {
-    let logs = LOGS
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    let Some(log) = logs.get(id) else {
-        return Default::default();
-    };
-    let (stdout, a) = super::artifact_runs::output_tail(&log.stdout);
-    let (stderr, b) = super::artifact_runs::output_tail(&log.stderr);
-    (stdout, stderr, log.truncated || a || b)
-}
-pub(crate) fn forget_artifact_log(id: &str) {
-    LOGS.get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(id);
-}
 pub(crate) fn reserve_artifact_slot() -> WorkbenchResult<SemaphorePermit<'static>> {
     LIMIT.try_acquire().map_err(|_| {
         WorkbenchError::conflict("Two local jobs are running. Stop one or wait for it to finish.")
     })
-}
-pub(crate) fn execution_active(id: &str) -> bool {
-    active()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .contains_key(id)
-}
-/// Whether anything runs or waits to run in the project. An idle Files
-/// interpreter session runs nothing and claims no files, so it does not count:
-/// conversations, assistant edits, file locks and builds go ahead beside it.
-pub(crate) fn workspace_busy(ws: &str) -> bool {
-    !queued_or_running(ws).is_empty() || console_busy(ws)
-}
-/// Refuses while the project is busy, naming what keeps it busy. `before`
-/// ends the sentence, as in "before deleting this project".
-pub(crate) fn ensure_project_idle(ws: &str, before: &str) -> WorkbenchResult<()> {
-    let message = if let Some(job) = queued_or_running(ws).first() {
-        format!(
-            "The local job \"{}\" in this project has not finished. Wait for it to finish or stop it before {before}.",
-            job.name
-        )
-    } else if console_busy(ws) {
-        format!("The Files interpreter session in this project is running a command. Wait for it to finish, or stop it in Files, before {before}.")
-    } else {
-        return Ok(());
-    };
-    let mut error = WorkbenchError::conflict(message);
-    // The refusal clears on its own; the record-editing advice would mislead.
-    error.recovery = None;
-    Err(error)
-}
-/// Refuses a Files interpreter command while a job or Artifacts script is
-/// queued or running in the project. Between commands the session holds
-/// nothing, so a job can start then.
-pub(crate) fn ensure_free_for_console(ws: &str) -> WorkbenchResult<()> {
-    match queued_or_running(ws).first() {
-        Some(job) => Err(in_use(job, "this project's files")),
-        None => Ok(()),
-    }
-}
-/// Tests wait on this until the queue lets go of a project.
-#[cfg(test)]
-pub(crate) fn workspace_active(ws: &str) -> bool {
-    !jobs_in(ws).is_empty()
-}
-pub(crate) fn has_active() -> bool {
-    console::has_active()
-        || super::artifact_runs::has_active()
-        || !active()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty()
 }
 
 // Lets a test look at the project in the moment before the queue lets go of it.
@@ -785,116 +487,6 @@ pub fn list_jobs(store: &Store, ws: &str) -> WorkbenchResult<Vec<JobStatus>> {
         });
     }
     Ok(result)
-}
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JobLogPage {
-    pub text: String,
-    pub next_offset: usize,
-    pub truncated: bool,
-}
-#[derive(Debug, Serialize)]
-pub struct ExecutionOutput {
-    pub stdout: Option<String>,
-    pub stderr: Option<String>,
-}
-/// The saved output of one run, which execution lists leave out.
-pub fn execution_output(store: &Store, ws: &str, id: &str) -> WorkbenchResult<ExecutionOutput> {
-    let receipt = get_execution(store, id)?;
-    if receipt.workspace_id != ws {
-        return Err(WorkbenchError::invalid(
-            "Job log is not available in this project",
-        ));
-    }
-    Ok(ExecutionOutput {
-        stdout: receipt.stdout,
-        stderr: receipt.stderr,
-    })
-}
-const LOG_PAGE_BYTES: usize = 64 * 1024;
-/// Backs `limit` up to the start of a character it would split, so that character
-/// arrives whole on the next page. Output that isn't valid UTF-8 has no boundary to
-/// find and stays where it is.
-fn page_end(bytes: &[u8], start: usize, limit: usize) -> usize {
-    for back in 1..=(limit - start).min(3) {
-        let byte = bytes[limit - back];
-        let width = match byte {
-            0x80..=0xBF => continue,
-            0xC2..=0xDF => 2,
-            0xE0..=0xEF => 3,
-            0xF0..=0xF4 => 4,
-            _ => return limit,
-        };
-        return if width > back { limit - back } else { limit };
-    }
-    limit
-}
-pub fn log_page(
-    store: &Store,
-    ws: &str,
-    id: &str,
-    stream: &str,
-    offset: usize,
-) -> WorkbenchResult<JobLogPage> {
-    // The scope check needs no output; the saved text is read below only when
-    // no live log serves the page, and then only the one stream asked for.
-    let receipt = get_execution_summary(store, id)?;
-    if receipt.workspace_id != ws || !matches!(stream, "stdout" | "stderr") {
-        return Err(WorkbenchError::invalid(
-            "Job log is not available in this project",
-        ));
-    }
-    {
-        let logs = LOGS
-            .get_or_init(Mutex::default)
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(log) = logs.get(id) {
-            let bytes = if stream == "stdout" {
-                log.stdout.as_slice()
-            } else {
-                log.stderr.as_slice()
-            };
-            return Ok(log_page_of(bytes, offset, log.truncated));
-        }
-    }
-    let column = if stream == "stdout" {
-        "stdout_text"
-    } else {
-        "stderr_text"
-    };
-    let saved: Option<String> = open_connection(store)?
-        .query_row(
-            &format!("SELECT {column} FROM research_executions WHERE id = ?1"),
-            [id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| WorkbenchError::storage("Failed to read research execution", error))?
-        .flatten();
-    Ok(log_page_of(
-        saved.as_deref().unwrap_or("").as_bytes(),
-        offset,
-        false,
-    ))
-}
-/// One page of a log from `offset`, ending on a character boundary.
-fn log_page_of(bytes: &[u8], offset: usize, truncated: bool) -> JobLogPage {
-    let start = offset.min(bytes.len());
-    // Live and saved text can differ by a few bytes, so an offset may land inside
-    // a character of the saved copy.
-    let start = start
-        + bytes[start..]
-            .iter()
-            .take(3)
-            .take_while(|byte| **byte & 0xC0 == 0x80)
-            .count();
-    let end = page_end(bytes, start, (start + LOG_PAGE_BYTES).min(bytes.len()));
-    JobLogPage {
-        text: String::from_utf8_lossy(&bytes[start..end]).into_owned(),
-        next_offset: end,
-        truncated,
-    }
 }
 pub fn reconcile_job(store: &Store, ws: &str, id: &str) -> WorkbenchResult<ResearchExecution> {
     let current = get_execution(store, id)?;
