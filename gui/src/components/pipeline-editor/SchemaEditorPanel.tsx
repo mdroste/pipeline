@@ -8,75 +8,18 @@ import type { StepConfig } from "../../lib/workflowTypes";
 import { AUTO_REVIEW_CONTRACT } from "../../lib/autoReview";
 import { ISSUES_SCHEMA } from "./stepTemplates";
 import { exampleInstance, outputSchemaError } from "./outputSchema";
+import {
+  DIALECT_KEYWORDS,
+  TEXT_ARTIFACT_SCHEMA,
+  DEFAULT_ORIENTATION_SCHEMA,
+  STARTER_JSON_SCHEMA,
+  schemaText,
+} from "./schemaStarters";
 import SchemaTreeView from "./SchemaTreeView";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-
-const DIALECT_KEYWORDS: [string, string][] = [
-  [
-    "type",
-    "object, array, string, number, integer, boolean, or null; the artifact root must be object",
-  ],
-  ["properties / required", "object fields; required lists the mandatory ones"],
-  ["items", "the element schema of an array"],
-  ["enum", "closed set of allowed values"],
-  [
-    "minItems / maxItems / uniqueItems",
-    "array bounds; uniqueItems is enforced by Pipeline, not providers",
-  ],
-  ["minLength", "minimum string length; enforced by Pipeline, not providers"],
-  ["title / description", "documentation shown here and sent to providers"],
-  [
-    "x-pipeline-schema",
-    "root-only reference to review-comments, checked-findings, ranked-findings, findings-v1, findings-v2, or findings-v2-validation",
-  ],
-  ["x-pipeline-review-mode", "choose how reviewers read or check evidence"],
-  [
-    "x-pipeline-group-size",
-    "target comments per parallel group for checked-findings (1–24)",
-  ],
-  [
-    "x-pipeline-findings-version",
-    "root-only: the findings contract version, a non-negative integer",
-  ],
-  [
-    "x-pipeline-findings-taxonomy",
-    "root-only: the categories findings may use, as unique non-empty strings",
-  ],
-  [
-    "x-pipeline-validation-ledger",
-    "root-only: marks a contract that records a decision for every finding",
-  ],
-  [
-    "x-pipeline-preserve-findings-from",
-    "root-only: the response must keep the named step's finding ids, in order",
-  ],
-  [
-    "x-pipeline-editorial-stage",
-    "root-only: marks a Deslopify editorial step (candidates-v1, consolidated-v1, or verified-v1); removing it turns the step into a plain structured step",
-  ],
-];
-
-// UI rendering of crate::output::text_artifact_schema(). Runtime validation
-// remains host-owned; keep this preview in lockstep when that contract changes.
-const TEXT_ARTIFACT_SCHEMA = {
-  type: "object",
-  required: ["content"],
-  properties: {
-    content: { type: "string" },
-  },
-};
-
-const DEFAULT_ORIENTATION_SCHEMA = { type: "object" };
-const STARTER_JSON_SCHEMA = {
-  type: "object",
-  required: ["result"],
-  properties: {
-    result: { type: "string" },
-  },
-};
 
 export type SchemaEditorTarget =
   | {
@@ -89,10 +32,6 @@ export type SchemaEditorTarget =
       step: StepConfig;
       publishesFindings: boolean;
     };
-
-function schemaText(schema: Record<string, unknown>): string {
-  return JSON.stringify(schema, null, 2);
-}
 
 export default function SchemaEditorPanel({
   target,
