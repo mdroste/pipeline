@@ -1,15 +1,19 @@
 // One paragraph that reads as AI: the words that give it away, why, and what
-// the author can do about it. A sentence can be cut or put another way, and the
-// paragraph can be written anew or kept. A decided card shows the text it
-// keeps, with a way back. A decision on the paragraph leaves the ones on its
-// sentences and what the author wrote saved, for when they take it back. The
-// edits and the paper's own text share this card.
+// the author can do about it. Two things are kept apart, each under its own
+// name: why the paragraph reads as AI, and what is wrong with its sentences,
+// which is a matter of writing and was looked at in only some paragraphs. A
+// sentence can be cut or put another way, and the paragraph can be written
+// anew or kept. A decided card shows the text it keeps, with a way back. A
+// decision on the paragraph leaves the ones on its sentences and what the
+// author wrote saved, for when they take it back. The edits and the paper's
+// own text share this card.
 import { memo, useMemo, type RefObject } from "react";
 import {
   editPlace,
   versionName,
   versionReach,
 } from "../../lib/editPresentation";
+import { habitMeaning, kindMeaning } from "../../lib/habits";
 import {
   cardEdits,
   decisionName,
@@ -18,12 +22,18 @@ import {
   isTaken,
   keptText,
   paragraphPieces,
+  reasonParts,
   sentenceDecision,
+  sentenceState,
   showsQuote,
   type ReadingCard,
   type ReadingPiece,
 } from "../../lib/reading";
-import type { DocumentEdit, EditVersion } from "../../lib/reviewTypes";
+import type {
+  DocumentEdit,
+  EditVersion,
+  ReadParagraph,
+} from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
 import type { Annotations } from "../report-workspace/findingNotes";
 import { InlineMathText } from "./CompactMarkdown";
@@ -61,6 +71,50 @@ export function Pieces({ pieces }: { pieces: readonly ReadingPiece[] }) {
     );
   });
 }
+
+/** Another paragraph that a reason names: what to call it, and its card when
+ *  it has one. */
+export interface PassageName {
+  label: string;
+  href?: string;
+}
+/** Undefined for a number that is no paragraph of the paper. */
+export type NamePassage = (paragraph: number) => PassageName | undefined;
+
+/** Why the paragraph reads as AI, in the reader's words. Its own numbers for
+ *  other paragraphs become names the author can follow. */
+function Reason({
+  paragraph,
+  name,
+}: {
+  paragraph: ReadParagraph;
+  name?: NamePassage;
+}) {
+  if (!name) return <InlineMathText text={paragraph.reason ?? ""} />;
+  return reasonParts(paragraph).map((part, index) => {
+    const named = typeof part === "number" ? name(part) : undefined;
+    if (named?.href)
+      return (
+        <a key={index} href={named.href}>
+          {named.label}
+        </a>
+      );
+    // A number that is no paragraph stays as the reader wrote it.
+    const text = named?.label ?? (typeof part === "number" ? `P${part}` : part);
+    return (
+      <span key={index}>
+        {/^\s/.test(text) && " "}
+        <InlineMathText text={text} />
+        {/\s$/.test(text) && " "}
+      </span>
+    );
+  });
+}
+
+const SENTENCES = {
+  none: "No habits found",
+  unchecked: "Not checked",
+} as const;
 
 /** Whether the box for the author's own wording is open. Until they open or
  *  close it, it is where they left a draft and decided nothing. */
@@ -115,7 +169,14 @@ function VersionRow({
             <InlineMathText text={edit.original} verbatim />
           </del>
         )}
-        {note && <span className="card-note">{note}</span>}
+        {note && (
+          <span
+            className="card-note"
+            title={version.text ? kindMeaning(version.kind) : undefined}
+          >
+            {note}
+          </span>
+        )}
       </div>
       <Button
         size="sm"
@@ -154,12 +215,15 @@ function SentenceEdit({
     <li className="card-sentence">
       <div className="card-habit">
         <p>
-          <strong>{edit.kind}</strong>{" "}
+          <strong title={habitMeaning(edit.kind)}>{edit.kind}</strong>{" "}
           {!decided && (
             <>
               {!!edit.words?.length && (
                 <>
-                  “<InlineMathText text={edit.words.join("… ")} verbatim />
+                  “
+                  <mark className="is-habit">
+                    <InlineMathText text={edit.words.join("… ")} verbatim />
+                  </mark>
                   ”{" "}
                 </>
               )}
@@ -190,6 +254,9 @@ function SentenceEdit({
           </Button>
         )}
       </div>
+      {choices && !decided && edit.versions?.length === 0 && (
+        <p className="card-note">No suggestion was good enough to offer.</p>
+      )}
       {choices && !decided && !!edit.versions?.length && (
         <ul className="card-versions" aria-label={`Choices for ${edit.kind}`}>
           {edit.versions.map((version) => (
@@ -223,6 +290,10 @@ interface Props {
   onDecide: (card: ReadingCard, choices: Choices) => void;
   onOpen?: OpenPassage;
   loadSource?: LoadSource;
+  /** Opens the paragraph of an edit in its project's LaTeX. */
+  onSource?: (edit: DocumentEdit) => void;
+  /** Names another paragraph that a reason mentions. */
+  namePassage?: NamePassage;
 }
 
 function ParagraphCard({
@@ -236,8 +307,13 @@ function ParagraphCard({
   onDecide,
   onOpen,
   loadSource,
+  onSource,
+  namePassage,
 }: Props) {
   const { number, paragraph, whole, sentences } = card;
+  const state = sentenceState(card);
+  const quoteShown = showsQuote(paragraph);
+  const located = whole ?? sentences[0];
   const own = whole && annotations[whole.id];
   const writing = isWriting(card, annotations, opened);
   const decided = isDecided(card, annotations);
@@ -296,30 +372,41 @@ function ParagraphCard({
       <FindingHeader
         position={`Edit ${number}`}
         actions={
-          onOpen ? (
-            <button
-              type="button"
-              className="edit-place"
-              onClick={() =>
-                onOpen(
-                  {
-                    page: paragraph.page,
-                    // The words to look for there. A whole paragraph seldom
-                    // reads the same in a page's own text.
-                    quote:
-                      (showsQuote(paragraph) && paragraph.quote) ||
-                      sentences[0]?.original ||
-                      paragraph.text,
-                  },
-                  number,
-                )
-              }
-            >
-              {place}
-            </button>
-          ) : (
-            <span>{place}</span>
-          )
+          <>
+            {onOpen ? (
+              <button
+                type="button"
+                className="edit-place"
+                onClick={() =>
+                  onOpen(
+                    {
+                      page: paragraph.page,
+                      // The words to look for there. A whole paragraph seldom
+                      // reads the same in a page's own text.
+                      quote:
+                        (quoteShown && paragraph.quote) ||
+                        sentences[0]?.original ||
+                        paragraph.text,
+                    },
+                    number,
+                  )
+                }
+              >
+                {place}
+              </button>
+            ) : (
+              <span>{place}</span>
+            )}
+            {onSource && located && (
+              <button
+                type="button"
+                className="edit-place"
+                onClick={() => onSource(located)}
+              >
+                Open in Files
+              </button>
+            )}
+          </>
         }
       />
       {decided && !writing ? (
@@ -360,15 +447,40 @@ function ParagraphCard({
           <blockquote className="edit-passage">
             <Pieces pieces={pieces} />
           </blockquote>
-          {paragraph.reason && whole && (
-            <p className="edit-reason">
-              {paragraph.quote && !showsQuote(paragraph) && (
-                <>
-                  “<InlineMathText text={paragraph.quote} verbatim />”{" "}
-                </>
+          {whole && (!!paragraph.reason || state) && (
+            <dl className="card-facts">
+              {paragraph.reason && (
+                <div>
+                  <dt>
+                    {/* The label looks like the words it is about. */}
+                    {quoteShown ? (
+                      <mark className="is-quote">Reads as AI</mark>
+                    ) : (
+                      "Reads as AI"
+                    )}
+                  </dt>
+                  <dd>
+                    {paragraph.quote && !quoteShown && (
+                      <>
+                        “<InlineMathText text={paragraph.quote} verbatim />
+                        ”{" "}
+                      </>
+                    )}
+                    <Reason paragraph={paragraph} name={namePassage} />
+                  </dd>
+                </div>
               )}
-              <InlineMathText text={paragraph.reason} />
-            </p>
+              {state && (
+                <div>
+                  <dt>Sentences</dt>
+                  <dd>
+                    {state === "edits"
+                      ? `${sentences.length} to edit`
+                      : SENTENCES[state]}
+                  </dd>
+                </div>
+              )}
+            </dl>
           )}
           {sentences.length > 0 && (
             <ul className="card-sentences" aria-label="Sentences">

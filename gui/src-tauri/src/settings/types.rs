@@ -315,6 +315,12 @@ pub struct Settings {
     #[serde(default)]
     pub claude_access_mode: String,
 
+    /// The Claude plan notice confirmed on this computer, as the version in
+    /// `agent_runtime::claude::PLAN_NOTICE`; 0 until someone confirms it.
+    /// Model calls on a Claude subscription wait for it.
+    #[serde(default)]
+    pub claude_plan_notice: u32,
+
     #[serde(default)]
     pub codex_access_mode: String,
     /// Native Workflow backend. App Server is the standard subscription path;
@@ -558,6 +564,7 @@ impl Default for Settings {
             max_saved_runs: 0,
             max_saved_run_bytes: default_max_saved_run_bytes(),
             claude_access_mode: "subscription".to_string(),
+            claude_plan_notice: 0,
             codex_access_mode: "subscription".to_string(),
             codex_backend: default_codex_backend(),
             codex_backend_preference_version: 1,

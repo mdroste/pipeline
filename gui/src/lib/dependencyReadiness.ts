@@ -12,7 +12,7 @@ export const isProviderDependency = (dep: DepStatus) =>
   Object.prototype.hasOwnProperty.call(PROVIDER_LABELS, dep.name);
 
 export function dependencyAvailable(dep: DepStatus): boolean {
-  if (!dep.found) return false;
+  if (!dep.found || dep.plan_notice_needed) return false;
   if (dep.authenticated !== undefined) return dep.authenticated;
   if (dep.cli_auth_status !== undefined)
     return dep.cli_auth_status === "signed_in";

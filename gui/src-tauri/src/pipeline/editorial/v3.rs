@@ -19,6 +19,11 @@
 //! Every step reads the same document text, so a paragraph's number means the
 //! same paragraph throughout. A mark whose versions all fail is still shown:
 //! the author can write their own.
+//!
+//! The author sees two things kept apart: that a paragraph reads as AI, which
+//! is the first reader's verdict, and what is wrong with its sentences, which
+//! are the habits. A paragraph says whether its sentences were looked at, so
+//! one without a habit isn't taken for one nobody checked.
 
 mod earlier;
 mod facts;
@@ -100,6 +105,10 @@ struct Version {
 struct Marked {
     marks: Vec<Mark>,
     batches: Vec<Value>,
+    /// The paragraphs whose sentences a reader went through for habits,
+    /// whether or not it named one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    checked: Vec<usize>,
     /// Lines for Details: what was read, what wasn't, and what was dropped.
     read: Vec<String>,
     not_read: Vec<String>,

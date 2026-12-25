@@ -181,11 +181,11 @@ describe("edits", () => {
         .getAllByRole("row")
         .map((item) => item.textContent),
     ).toEqual([
-      "SectionReads as AINo clear signsDecided",
-      "Abstract and introduction110",
-      "1. Data100",
-      "2. Conclusion100",
-      "Notes and appendices100",
+      "SectionReads as AISentences to editNo clear signsDecided",
+      "Abstract and introduction1110",
+      "1. Data1100",
+      "2. Conclusion1000",
+      "Notes and appendices1000",
     ]);
     expect(
       screen.getByText("Not judged: 1 passage under 40 words."),
@@ -197,6 +197,74 @@ describe("edits", () => {
     expect(
       within(contents()).getByRole("button", { name: "1. Data 0 of 1" }),
     ).toBeVisible();
+  });
+
+  it("says how many paragraphs had their sentences checked", async () => {
+    const paragraphs = PARAGRAPHS.map((item) =>
+      item.verdict === "ai" ? { ...item, checked: item.number < 4 } : item,
+    );
+    await open(set({ reading: { test: TEST, paragraphs } }));
+    expect(
+      screen.getByText(
+        "Sentences checked in 2 of the 4 paragraphs that read as AI. Not judged: 1 passage under 40 words.",
+      ),
+    ).toBeVisible();
+    const fact = (number: number) =>
+      within(card(number)).getByText("Sentences").nextSibling;
+    expect(fact(1)).toHaveTextContent("1 to edit");
+    expect(fact(3)).toHaveTextContent("Not checked");
+  });
+
+  it("names a paragraph in a reason by its edit, and goes there", async () => {
+    const named = (reason: string, text?: string) =>
+      PARAGRAPHS.map((item) =>
+        item.number === 1
+          ? { ...item, reason, ...(text ? { text } : {}) }
+          : item,
+      );
+    const user = await open(
+      set({
+        reading: {
+          test: TEST,
+          paragraphs: named("Says what P3 says, P2 too, and P6."),
+        },
+      }),
+    );
+    const reason = () => within(card(1)).getAllByRole("definition")[0];
+    expect(reason()).toHaveTextContent(
+      "Says what Edit 2 says, the passage on p. 2 too, and Edit 4.",
+    );
+    const link = within(card(1)).getByRole("link", { name: "Edit 2" });
+    expect(link).toHaveAttribute("href", `#${card(2).id}`);
+    await user.click(link);
+    expect(card(2)).toHaveFocus();
+    // One behind the paper opens what it is in.
+    await user.click(within(card(1)).getByRole("link", { name: "Edit 4" }));
+    expect(card(4)).toHaveFocus();
+    leave();
+
+    // A paper that writes such names itself keeps its reasons as they are.
+    const text = `${PARAGRAPHS[0].text} The P90 share rose.`;
+    await open(
+      set({
+        reading: {
+          test: TEST,
+          paragraphs: named("Says what P3 says.", text),
+        },
+      }),
+    );
+    expect(reason()).toHaveTextContent("Says what P3 says.");
+  });
+
+  it("opens a paragraph in the project's files", async () => {
+    const onSource = vi.fn();
+    const user = await open(set(), { onSource });
+    await user.click(
+      within(card(2)).getByRole("button", { name: "Open in Files" }),
+    );
+    expect(onSource).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "P3" }),
+    );
   });
 
   it("goes from a row to that section's first card", async () => {

@@ -38,6 +38,49 @@ export interface ReadingSection {
   cards: ReadingCard[];
 }
 
+/** How many sentences of a section have an edit. */
+export const sentenceEdits = (section: Pick<ReadingSection, "cards">) =>
+  section.cards.reduce((sum, card) => sum + card.sentences.length, 0);
+
+/** What is known of a card's sentences, which is a separate matter from how
+ *  its paragraph reads: some have an edit, a second reader found nothing in
+ *  them, or none went through them. Null when the review doesn't say. */
+export function sentenceState({
+  paragraph,
+  sentences,
+}: Pick<ReadingCard, "paragraph" | "sentences">):
+  "edits" | "none" | "unchecked" | null {
+  if (sentences.length) return "edits";
+  if (paragraph.checked === undefined) return null;
+  return paragraph.checked ? "none" : "unchecked";
+}
+
+/** Of the paragraphs that read as AI, how many had their sentences checked.
+ *  Null when the review doesn't say. */
+export function sentencesChecked(
+  reading: EditReading,
+): { checked: number; ai: number } | null {
+  const ai = reading.paragraphs.filter((row) => row.verdict === "ai");
+  if (!ai.some((row) => row.checked !== undefined)) return null;
+  return { checked: ai.filter((row) => row.checked).length, ai: ai.length };
+}
+
+/** A reason as the reader wrote it, with every paragraph it names by the
+ *  reader's own number ("P12") set apart as that number. The author never sees
+ *  those numbers. A paragraph with such a name in its own text keeps its reason
+ *  whole, since the reader may be quoting it. */
+export function reasonParts({
+  reason = "",
+  text,
+}: Pick<ReadParagraph, "reason" | "text">): (string | number)[] {
+  const named = /\bP(\d+)\b/;
+  if (named.test(text)) return reason ? [reason] : [];
+  return reason
+    .split(named)
+    .map((part, index) => (index % 2 ? Number(part) : part))
+    .filter((part) => part !== "");
+}
+
 export const BEHIND = "Notes and appendices";
 
 /** The number each edit has on screen, as `EditSet::numbers` in

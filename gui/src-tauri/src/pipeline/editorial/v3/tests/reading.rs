@@ -369,8 +369,9 @@ fn the_writer_follows_only_paragraphs_with_no_clear_signs() {
     assert!(text(&most).starts_with("MARKED SENTENCES"));
 }
 
-fn report(verdicts: &Verdicts, marked: Marked, decisions: Vec<Value>) -> (EditSet, String) {
-    let product = run(
+/// What the last step publishes.
+fn published(verdicts: &Verdicts, marked: Marked, decisions: Vec<Value>) -> Value {
+    run(
         REPORT,
         &Value::Null,
         &paper(),
@@ -382,7 +383,11 @@ fn report(verdicts: &Verdicts, marked: Marked, decisions: Vec<Value>) -> (EditSe
         ],
         None,
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn report(verdicts: &Verdicts, marked: Marked, decisions: Vec<Value>) -> (EditSet, String) {
+    let product = published(verdicts, marked, decisions);
     let set = serde_json::from_value(product["set"].clone()).unwrap();
     (
         set,
@@ -806,4 +811,103 @@ fn an_earlier_draft_says_what_stood_there_and_what_was_written_over() {
     let teachers = passages::read(&paper())[flagged[1] - 1].text.clone();
     let found = beside(&format!("## 2. Data\n\n{teachers}\n\n{other}\n"));
     assert!(found[1].0 && found[1].1.is_empty());
+}
+
+#[test]
+fn a_paragraph_the_reader_gives_to_the_authors_does_not_read_as_ai() {
+    let labeled = |paragraph: usize, score: f64, label: &str| {
+        let mut row = row(paragraph, score);
+        row["label"] = json!(label);
+        row
+    };
+    let (intro, results) = (number("We study how"), number("Attendance rises"));
+    let largest = number("The effect is largest");
+    let verdicts = read(
+        &paper(),
+        vec![
+            labeled(intro, 40.0, "authors"),
+            labeled(results, 40.0, "revised"),
+            labeled(largest, 80.0, "model"),
+        ],
+        Some(tested(0, 0)),
+    );
+    assert!(verdicts.is(intro, Verdict::Clear));
+    assert!(verdicts.is(results, Verdict::Ai) && verdicts.is(largest, Verdict::Ai));
+
+    // The test counts the same way, so an AI passage given to its authors is
+    // one the reader missed.
+    let mut test = tested(0, 0);
+    for row in test["paragraphs"].as_array_mut().unwrap() {
+        row["label"] = json!("authors");
+    }
+    let verdicts = read(&paper(), vec![labeled(results, 80.0, "model")], Some(test));
+    assert!(verdicts.test.finished && !verdicts.test.passed);
+}
+
+#[test]
+fn a_paragraph_that_reads_as_ai_says_whether_its_sentences_were_checked() {
+    let (intro, results) = (number("We study how"), number("Attendance rises"));
+    let conclusion = number("The other cohorts");
+    let teachers = number("Ask the teachers");
+    let verdicts = verdicts_for(&[intro, results, conclusion]);
+    // The reader answered for two of the three and named a habit in one. An
+    // answer for a paragraph that doesn't read as AI counts for nothing.
+    let sentences = vec![
+        habit(intro, 1, "fine", ""),
+        habit(intro, 2, "Empty caveat", "also reflects demographics"),
+        habit(results, 1, "fine", ""),
+        habit(teachers, 1, "fine", ""),
+    ];
+    let marked = marked_from(&verdicts, sentences.clone());
+    assert_eq!(marked.checked, [intro, results]);
+    // The step that screens the versions passes it on.
+    let screened = run(
+        VERSIONS,
+        &Value::Null,
+        &paper(),
+        None,
+        &[upstream(None, to_value(&marked).unwrap())],
+        None,
+    )
+    .unwrap();
+    let screened: Marked = serde_json::from_value(screened).unwrap();
+    assert_eq!(screened.checked, marked.checked);
+
+    let mut product = published(&verdicts, screened, Vec::new());
+    let said = |set: &EditSet| -> Vec<Option<bool>> {
+        let reading = set.reading.as_ref().unwrap();
+        [intro, results, conclusion, teachers]
+            .iter()
+            .map(|at| reading.paragraphs[at - 1].checked)
+            .collect()
+    };
+    let set: EditSet = serde_json::from_value(product["set"].clone()).unwrap();
+    assert_eq!(said(&set), [Some(true), Some(true), Some(false), None]);
+
+    // A review finished before its record said so tells it from the answers
+    // it saved, and says nothing when it saved none.
+    for paragraph in product["set"]["reading"]["paragraphs"]
+        .as_array_mut()
+        .unwrap()
+    {
+        paragraph.as_object_mut().unwrap().remove("checked");
+    }
+    let output = |step: &str, text: String| crate::models::StepOutput {
+        step_id: step.into(),
+        raw_text: text,
+        ..Default::default()
+    };
+    let list = output("declaude_list", product.to_string());
+    let answers = output(
+        "declaude_find_habits/item_001",
+        json!({ "sentences": sentences }).to_string(),
+    );
+    let read = |outputs: &[crate::models::StepOutput]| {
+        crate::pipeline::editorial::product::from_outputs(outputs, &Value::Null, || None).unwrap()
+    };
+    assert_eq!(
+        said(&read(&[answers, list.clone()])),
+        [Some(true), Some(true), Some(false), None]
+    );
+    assert_eq!(said(&read(&[list])), [None; 4]);
 }

@@ -1,5 +1,6 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
+import { appEvents } from "../../lib/appEvents";
 import { useSettingsDraft } from "./useSettingsDraft";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -40,6 +41,37 @@ it("offers to discard a stored key that no longer decrypts and reloads afterward
   });
   expect(result.current.undecryptableKeys).toEqual([]);
   expect(result.current.warnings).toEqual([]);
+});
+
+it("takes a Claude plan answer saved elsewhere without writing it back", async () => {
+  invoke.mockReset();
+  const saved: unknown[] = [];
+  invoke.mockImplementation((cmd: string, args?: { settings?: unknown }) => {
+    if (cmd === "get_settings")
+      return Promise.resolve({
+        settings: { max_workers: 4, claude_plan_notice: 0 },
+        warnings: [],
+        undecryptable_keys: [],
+      });
+    if (cmd === "save_settings") saved.push(args?.settings);
+    return Promise.resolve();
+  });
+  const { result } = renderHook(() => useSettingsDraft());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  // The Get started guide saved the answer while this page was open.
+  act(() =>
+    appEvents.emit("claude-plan-notice-changed", { claude_plan_notice: 1 }),
+  );
+  expect(result.current.settings?.claude_plan_notice).toBe(1);
+  expect(result.current.dirty).toBe(false);
+
+  // A later edit saves only itself, and never the stale earlier answer.
+  act(() =>
+    result.current.setSettings({ ...result.current.settings!, max_workers: 8 }),
+  );
+  await waitFor(() => expect(saved).toEqual([{ max_workers: 8 }]));
+  expect(result.current.settings?.claude_plan_notice).toBe(1);
 });
 
 it("saves the same edit again after a failed save and a revert", async () => {

@@ -42,6 +42,7 @@ describe("connection presentation", () => {
           "connected",
           "sign-in-needed",
           "api-key-needed",
+          "confirmation-needed",
           "problem",
           "not-checked",
           "checking",
@@ -52,6 +53,7 @@ describe("connection presentation", () => {
       { tone: "ok", label: "Connected" },
       { tone: "attention", label: "Sign-in needed" },
       { tone: "attention", label: "API key needed" },
+      { tone: "attention", label: "Confirmation needed" },
       { tone: "error", label: "Problem" },
       { tone: "idle", label: "Not checked" },
       { tone: "idle", label: "Checking…" },
@@ -96,6 +98,17 @@ describe("readiness report state", () => {
     expect(dependencyConnectionState(dep({ cli_auth_status: "unknown" }))).toBe(
       "not-checked",
     );
+    // A signed-in Claude plan waits for its notice; signing in comes first.
+    expect(
+      dependencyConnectionState(
+        dep({ cli_auth_status: "signed_in", plan_notice_needed: true }),
+      ),
+    ).toBe("confirmation-needed");
+    expect(
+      dependencyConnectionState(
+        dep({ cli_auth_status: "signed_out", plan_notice_needed: true }),
+      ),
+    ).toBe("sign-in-needed");
     expect(dependencyConnectionState(dep({ found: false }))).toBe(
       "sign-in-needed",
     );

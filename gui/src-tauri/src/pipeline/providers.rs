@@ -202,6 +202,12 @@ pub async fn call_llm(
             }
         }
         let connection = crate::connections::ConnectionId::for_review(provider, &settings)?;
+        if connection == crate::connections::ConnectionId::ClaudeCode {
+            crate::agent_runtime::claude::plan_notice_confirmed(
+                effective_overrides.claude_auth,
+                settings.claude_plan_notice,
+            )?;
+        }
         if connection == crate::connections::ConnectionId::AnthropicApi {
             if let Some(effort) = effective_overrides
                 .effort

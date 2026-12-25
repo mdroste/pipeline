@@ -5,6 +5,9 @@
 //! - A paragraph gets one of two results. How sure the reader was decides which
 //!   and goes no further: it isn't how much of the paragraph a model wrote, so
 //!   nothing ranks or picks wording by it.
+//! - The reader also says who it thinks wrote a paragraph. One it gives to the
+//!   authors doesn't read as AI, whatever its score: the reason it gave says
+//!   why the writing is theirs.
 //! - The test passages are one more item of the reading step, so the reader
 //!   can't tell them from a part of the document, and the document's own
 //!   paragraphs keep their numbers.
@@ -25,6 +28,10 @@ pub(super) const TEST: &str = "Test passages";
 /// of known origin, read by GPT-6.3 Astra and Claude Opus 5.6: of more than 300
 /// human ones it flagged one. A new kind of model needs that test again.
 const LINE: f64 = 35.0;
+/// The label of a paragraph the reader takes for the authors' own. On the same
+/// paragraphs GPT-6.3 Astra gave it to every human one and to none that a
+/// model wrote or rewrote.
+const AUTHORS: &str = "authors";
 /// Shorter passages say too little to judge.
 const MIN_WORDS: usize = 40;
 /// Human test passages a reader may take for AI, and AI ones it has to find.
@@ -72,10 +79,21 @@ struct Read {
 struct ReadRow {
     paragraph: String,
     score: f64,
+    /// Who the reader thinks wrote it. Empty from a reader that wasn't asked.
+    #[serde(default)]
+    label: String,
     #[serde(default)]
     evidence: String,
     #[serde(default)]
     why: String,
+}
+
+impl ReadRow {
+    /// A score just over the line with the authors' label is the reader
+    /// unsure about a paragraph it takes for theirs.
+    fn reads_as_ai(&self) -> bool {
+        self.score >= LINE && self.label.trim() != AUTHORS
+    }
 }
 
 /// The rows by paragraph number. One answered twice, or with no usable score,
@@ -158,7 +176,7 @@ fn test(answers: Option<HashMap<usize, ReadRow>>) -> ReaderTest {
     test.finished = true;
     for (index, passage) in TEST_PASSAGES.iter().enumerate() {
         // A passage without an answer counts against the reader either way.
-        let reads_as_ai = answers.get(&(index + 1)).map(|row| row.score >= LINE);
+        let reads_as_ai = answers.get(&(index + 1)).map(ReadRow::reads_as_ai);
         match (passage.ai, reads_as_ai) {
             (false, Some(false)) | (true, Some(true)) => {}
             (false, _) => test.human_wrong += 1,
@@ -263,7 +281,7 @@ pub(super) fn reach(
                     unread += 1;
                     Verdict::Unread
                 }
-                Some(row) if row.score >= LINE => Verdict::Ai,
+                Some(row) if row.reads_as_ai() => Verdict::Ai,
                 Some(_) => Verdict::Clear,
             };
             let (quote, reason) = match answer {
@@ -347,8 +365,9 @@ fn span(batch: &[&Passage]) -> String {
     }
 }
 
-/// The reading as the author sees it.
-pub(super) fn reading(verdicts: &Verdicts, passages: &[Passage]) -> EditReading {
+/// The reading as the author sees it. `checked` are the paragraphs whose
+/// sentences a second reader went through.
+pub(super) fn reading(verdicts: &Verdicts, passages: &[Passage], checked: &[usize]) -> EditReading {
     EditReading {
         test: verdicts.test.clone(),
         paragraphs: passages
@@ -364,6 +383,8 @@ pub(super) fn reading(verdicts: &Verdicts, passages: &[Passage]) -> EditReading 
                 verdict: reached.verdict,
                 quote: reached.quote.clone(),
                 reason: reached.reason.clone(),
+                checked: (reached.verdict == Verdict::Ai)
+                    .then(|| checked.contains(&passage.number)),
                 stood: reached.before.stood,
                 text: passage.text.clone(),
             })

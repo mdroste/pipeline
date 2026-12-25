@@ -2,25 +2,35 @@ import { Icon } from "../../ui/icons";
 import { Button, IconButton } from "../../ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
+  claudePlanAwaitsNotice,
+  claudePlanConfirmed,
+  saveClaudePlanAnswer,
+} from "../../lib/claudePlanNotice";
+import {
+  firstRunView,
   onGetStartedRequest,
   saveGetStarted,
   readGetStarted,
-  shouldOfferGetStarted,
   type GetStartedView,
 } from "../../lib/getStarted";
 import { router } from "../../lib/router";
 import type { DepsReport } from "../../lib/settingsTypes";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 import useGuideStatus from "./useGuideStatus";
 
-// The guide and the sample Review load only when opened.
+// The card, the guide and the sample Review load only when opened.
+const Welcome = lazy(() => import("./Welcome"));
+const ClaudePlanDialog = lazy(() => import("../ClaudePlanDialog"));
 const GetStartedSheet = lazy(() => import("./GetStartedSheet"));
 const ExampleReview = lazy(() => import("./ExampleReview"));
 const ExampleProject = lazy(() => import("./ExampleProject"));
 
 /**
- * Owns when the Get started sheet and the Example Review are open. The sheet
- * opens by itself once on a first launch; Home and Settings reopen it through
- * `openGetStarted`.
+ * Owns when the Welcome card, the Get started sheet and the Example Review are
+ * open. On a first launch the card opens by itself, then the sheet; Home and
+ * Settings reopen either through `openGetStarted`. Someone who used Pipeline
+ * before the Claude plan notice existed, and is signed in to a Claude plan,
+ * gets the notice by itself, once.
  */
 export default function GetStartedHost({
   dependencies,
@@ -36,17 +46,16 @@ export default function GetStartedHost({
   onNewProject: () => void;
 }) {
   // Decided during the first render, before any startup effect stores state.
-  const [view, setView] = useState<GetStartedView | null>(() =>
-    shouldOfferGetStarted() ? "setup" : null,
-  );
+  const [view, setView] = useState<GetStartedView | null>(firstRunView);
   const [step, setStepState] = useState(() => readGetStarted()?.step ?? 0);
   const [pendingSettings, setPendingSettings] = useState(
     () => !!readGetStarted()?.pendingSettings,
   );
-  // Quitting before the first Next must not end the offer.
-  const [offered] = useState(view === "setup");
+  // Quitting before the first Next must not end the offer. The card carries
+  // the Claude plan notice, so a first launch never gets it a second time.
+  const [offered] = useState(view !== null);
   useEffect(() => {
-    if (offered) saveGetStarted({ offered: true });
+    if (offered) saveGetStarted({ offered: true, planNoticeOffered: true });
   }, [offered]);
   const setStep = (value: number) => {
     setStepState(value);
@@ -65,8 +74,32 @@ export default function GetStartedHost({
     } else setView("setup");
   };
   const [returnToSetup, setReturnToSetup] = useState(false);
-  // Loads only while the guide is open; kept across a visit to an example.
-  const status = useGuideStatus(view === "setup");
+  // Loads only while the card or the guide is open; kept across a visit to an
+  // example.
+  const status = useGuideStatus(view === "welcome" || view === "setup");
+
+  // The notice by itself, for a signed-in Claude plan found after an update.
+  const [planNotice, setPlanNotice] = useState<{
+    pending: boolean;
+    error: string | null;
+  } | null>(null);
+  const planWaits = claudePlanAwaitsNotice(dependencies);
+  useEffect(() => {
+    if (view !== null || !planWaits) return;
+    if (readGetStarted()?.planNoticeOffered) return;
+    saveGetStarted({ planNoticeOffered: true });
+    setPlanNotice({ pending: false, error: null });
+  }, [view, planWaits]);
+  const confirmPlan = async () => {
+    setPlanNotice({ pending: true, error: null });
+    try {
+      await saveClaudePlanAnswer(true);
+      setPlanNotice(null);
+      onCheckDependencies();
+    } catch (error) {
+      setPlanNotice({ pending: false, error: workbenchErrorMessage(error) });
+    }
+  };
 
   useEffect(
     () =>
@@ -94,6 +127,39 @@ export default function GetStartedHost({
     action();
   };
 
+  if (view === "welcome") {
+    const saving = status.planSave;
+    const finish = (next: GetStartedView | null) => {
+      saveGetStarted({
+        welcomed: true,
+        // Closing the card is the same answer as closing the guide.
+        ...(next ? {} : { dismissedAt: new Date().toISOString() }),
+      });
+      setView(next);
+    };
+    return (
+      <Suspense fallback={null}>
+        <Welcome
+          planConfirmed={
+            saving?.pending
+              ? saving.confirmed
+              : status.settings === undefined
+                ? undefined
+                : claudePlanConfirmed(status.settings)
+          }
+          planPending={saving?.pending}
+          planError={saving?.error}
+          onPlanChange={(confirmed) =>
+            void status.answerClaudePlan(confirmed).then((saved) => {
+              if (saved) onCheckDependencies();
+            })
+          }
+          onContinue={() => finish("setup")}
+          onClose={() => finish(null)}
+        />
+      </Suspense>
+    );
+  }
   if (view === "project-example")
     return (
       <Suspense fallback={null}>
@@ -109,6 +175,18 @@ export default function GetStartedHost({
             setView(returnToSetup ? "setup" : null);
             setReturnToSetup(false);
           }}
+        />
+      </Suspense>
+    );
+  if (view !== "setup" && planNotice)
+    return (
+      <Suspense fallback={null}>
+        <ClaudePlanDialog
+          open
+          pending={planNotice.pending}
+          error={planNotice.error}
+          onConfirm={() => void confirmPlan()}
+          onClose={() => setPlanNotice(null)}
         />
       </Suspense>
     );

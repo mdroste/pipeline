@@ -170,7 +170,13 @@ describe("App navigation", () => {
       "page",
     );
     expect(screen.getByRole("button", { name: "Reviews" })).toBeVisible();
-    // A first launch (no earlier interface state) also offers guided setup.
+    // A first launch (no earlier interface state) also opens the Welcome
+    // card, and then guided setup.
+    await user.click(
+      within(
+        await screen.findByRole("dialog", { name: "Welcome to Pipeline" }),
+      ).getByRole("button", { name: "Get started" }),
+    );
     await screen.findByRole("dialog", { name: "Get started with Pipeline" });
     await user.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

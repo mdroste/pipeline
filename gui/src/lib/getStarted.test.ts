@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
+  firstRunView,
   GET_STARTED_KEY,
   onGetStartedRequest,
   openGetStarted,
@@ -97,12 +98,37 @@ it("tolerates corrupt records and unavailable storage", () => {
   ).not.toThrow();
 });
 
+it("opens the Welcome card once, then the guide, on a first launch", () => {
+  expect(firstRunView()).toBe("welcome");
+  // Quitting before answering the card brings the card back.
+  saveGetStarted({ offered: true, planNoticeOffered: true });
+  localStorage.setItem("pipeline.ui.theme", "dark");
+  expect(firstRunView()).toBe("welcome");
+  saveGetStarted({ welcomed: true });
+  expect(firstRunView()).toBe("setup");
+  expect(readGetStarted()).toEqual({
+    version: 1,
+    dismissedAt: null,
+    offered: true,
+    welcomed: true,
+    planNoticeOffered: true,
+  });
+  saveGetStarted({ dismissedAt: "2026-12-24T12:00:00.000Z" });
+  expect(firstRunView()).toBeNull();
+});
+
+it("shows no Welcome card over an existing installation's work", () => {
+  localStorage.setItem("pipeline.ui.route", "#/projects");
+  expect(firstRunView()).toBeNull();
+});
+
 it("delivers open requests only to mounted listeners", () => {
   const listener = vi.fn();
   const stop = onGetStartedRequest(listener);
   openGetStarted();
   openGetStarted("example");
+  openGetStarted("welcome");
   stop();
   openGetStarted();
-  expect(listener.mock.calls).toEqual([["setup"], ["example"]]);
+  expect(listener.mock.calls).toEqual([["setup"], ["example"], ["welcome"]]);
 });

@@ -200,3 +200,14 @@ async fn rechecks_the_account_even_when_the_executable_is_reused() {
         );
     }
 }
+
+#[test]
+fn subscription_calls_wait_for_the_plan_notice_and_console_billing_does_not() {
+    let error = plan_notice_confirmed(AuthMode::Subscription, 0).unwrap_err();
+    // The authentication marker keeps the refusal out of retries and backups.
+    assert!(error.starts_with("[claude-auth]"));
+    assert!(error.contains("Settings → Models → Anthropic"));
+    assert!(plan_notice_confirmed(AuthMode::Subscription, PLAN_NOTICE).is_ok());
+    assert!(plan_notice_confirmed(AuthMode::Subscription, PLAN_NOTICE + 1).is_ok());
+    assert!(plan_notice_confirmed(AuthMode::Api, 0).is_ok());
+}

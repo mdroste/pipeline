@@ -104,8 +104,9 @@ function SetupBody() {
             label: connection("Claude plan", "anthropic-provider"),
             description: (
               <>
-                Install Claude Code, then run <Code>claude auth login</Code> in
-                a terminal.
+                Install Claude Code and run <Code>claude auth login</Code> in a
+                terminal. Then confirm the Claude plan notice on the Anthropic
+                card.
               </>
             ),
           },
@@ -251,8 +252,13 @@ function WorkflowsBody() {
         Deslopify gives each paragraph of 40 words or more a verdict,{" "}
         <Label>Reads as AI</Label> or <Label>No clear signs</Label>. A verdict
         is one model’s reading. It can’t show who wrote a passage, and light
-        editing by AI usually can’t be seen. For a paragraph that reads as AI,
-        you can choose:
+        editing by AI usually can’t be seen.
+      </p>
+      <p>
+        Each paragraph that reads as AI says why under{" "}
+        <Label>Reads as AI</Label>. <Label>Sentences</Label> is a separate check
+        of its writing, which up to 40 paragraphs get. A paragraph can read as
+        AI and have no sentence to edit. You can choose:
       </p>
       <Terms
         items={[
@@ -273,6 +279,11 @@ function WorkflowsBody() {
           {
             name: "Keep mine",
             description: "Leaves the paragraph as it is.",
+          },
+          {
+            name: "Open in Files",
+            description:
+              "Opens the paragraph in your project’s LaTeX, at its line.",
           },
         ]}
       />

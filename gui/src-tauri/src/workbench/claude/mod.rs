@@ -61,6 +61,18 @@ static TURNS: LocalTurns<input::Input> = LocalTurns::new(
     1 << 40,
 );
 
+/// Stops a model call on the Claude subscription until the plan notice is
+/// confirmed. The saved setting is read at each start, so confirming or
+/// withdrawing it applies from the next message.
+pub(crate) fn plan_notice_confirmed(
+    mode: crate::agent_runtime::claude::AuthMode,
+) -> Result<(), String> {
+    crate::agent_runtime::claude::plan_notice_confirmed(
+        mode,
+        crate::settings::load_persisted().claude_plan_notice,
+    )
+}
+
 pub(crate) fn error(message: impl Into<String>) -> RuntimeCommandError {
     WorkbenchError::invalid(message).into()
 }

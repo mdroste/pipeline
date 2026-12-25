@@ -1,3 +1,4 @@
+import { appEvents } from "../../lib/appEvents";
 import { settingsClient } from "../../lib/settingsClient";
 import { useState, useEffect, useMemo, useRef } from "react";
 
@@ -142,6 +143,28 @@ export function useSettingsDraft(
       // The page keeps the default it had; the next load corrects it.
     }
   };
+
+  // The Claude plan notice can be answered on the Welcome card or in the guide
+  // while this page is open. Like the default above, that answer is already
+  // saved, so the draft takes it without writing it back.
+  useEffect(
+    () =>
+      appEvents.on("claude-plan-notice-changed", ({ claude_plan_notice }) => {
+        const before = acknowledged.current;
+        const current = settingsRef.current;
+        if (!before || !current) return;
+        const saved = { ...before, claude_plan_notice };
+        const next = { ...current, claude_plan_notice };
+        acknowledged.current = saved;
+        const snapshot = JSON.stringify(saved);
+        if (JSON.stringify(next) === snapshot)
+          latestQueuedSnapshotRef.current = snapshot;
+        savedReadinessRef.current = readinessKey(saved);
+        setSavedSettingsSnapshot(snapshot);
+        setSettings(next);
+      }),
+    [],
+  );
 
   // A stored key that no longer decrypts blocks every run and cannot be
   // cleared by saving an empty field; discarding it is an explicit action.

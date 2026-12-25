@@ -210,6 +210,13 @@ conversation, or review, choose **Continue where I left off** under
 **General → Startup**. With that setting, **Settings** and **Help** still return
 to **Home** on the next launch. If a page could not be displayed, the next launch
 opens **Home** instead of that page.
+The first time you open Pipeline, a **Welcome** card shows which ways of
+connecting each provider allows: your plan or an API key for ChatGPT and Claude,
+and an API key only for Gemini. It also holds the
+[Claude plan notice](connections.md#connect-claude-code), which you can leave for
+later. **Get started** on the card opens the guide. To see the card again, choose
+**Advanced → Diagnostics → Welcome card → Show again**.
+
 **General → Startup → Guided setup**, or **Set up Pipeline** in **Help**, reopens
 the **Get started** guide. Home offers **Set up Pipeline** too, at the top while
 tools that reviews need are missing and otherwise at the bottom of the page.
@@ -218,15 +225,16 @@ It has two steps, and each step's name shows when it is done.
 **Connect a model** works without leaving the guide. Choose **Continue with
 ChatGPT**, check a Claude Code sign-in made in Terminal with **Check again**, or
 choose **Add a key** to save an API key. A saved key counts as connected only
-after **Verify API keys** reaches the provider. **Try an example first** opens
-the example review.
+after **Verify API keys** reaches the provider. A signed-in Claude plan shows
+**Confirmation needed** until you choose **Review notice** and then
+**I understand**. **Try an example first** opens the example review.
 
 **You’re ready** shows where **Model**, **Reading PDFs**, and **Research tools**
 stand. Each row has its own action. You can install the Full Parser in place or
 open **PDF settings**. **Details** lists the TeX, Stata, R, Python, and other
 tools that projects can run. The step ends with the example review and example
-project. Apart from the ChatGPT sign-in and API keys, the guide doesn't change
-your settings.
+project. Apart from the ChatGPT sign-in, API keys, and the Claude plan notice,
+the guide doesn't change your settings.
 
 ## Local PDF parser and graphics cards
 

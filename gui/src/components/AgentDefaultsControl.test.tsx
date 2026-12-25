@@ -74,6 +74,7 @@ it("marks a provider that isn't connected without locking it", async () => {
   const props = {
     settings: {
       claude_access_mode: "subscription",
+      claude_plan_notice: 1,
       google_api_key: "",
     } as Settings,
     catalogs: { claude: catalog },

@@ -188,6 +188,7 @@ pub async fn run(
             } else {
                 crate::agent_runtime::claude::AuthMode::Subscription
             };
+            claude::plan_notice_confirmed(mode)?;
             crate::usage_allowance::claude_dispatch(mode)?;
             claude::idea_team::run(mode, prompt, model, effort, count, Some(progress)).await?
         }

@@ -63,6 +63,40 @@ describe("connection rows", () => {
     expect(readyConnections(rows)).toEqual(["ChatGPT", "Local models"]);
   });
 
+  it("holds a signed-in Claude plan until its notice is confirmed", () => {
+    const inputs = {
+      dependencies: report([dep({ cli_auth_status: "signed_in" })]),
+      dependenciesLoading: false,
+      account: null,
+      accountError: null,
+    };
+    const claude = (settings: ReturnType<typeof makeSettings> | null) =>
+      connectionRows({ ...inputs, settings })[1];
+    const unconfirmed = { ...makeSettings(), claude_plan_notice: 0 };
+    expect(claude(unconfirmed).state).toBe("confirmation-needed");
+    expect(readyConnections([claude(unconfirmed)])).toEqual([]);
+    expect(claude(makeSettings()).state).toBe("connected");
+    // With Console billing the sign-in is not a plan.
+    expect(
+      claude({ ...unconfirmed, claude_access_mode: "code_api" }).state,
+    ).toBe("connected");
+    // Reviews on an API key leave the plan to conversations, which still wait.
+    expect(claude({ ...unconfirmed, claude_access_mode: "api" }).state).toBe(
+      "confirmation-needed",
+    );
+    // Before the settings load, the readiness check's own flag answers.
+    expect(claude(null).state).toBe("connected");
+    expect(
+      connectionRows({
+        ...inputs,
+        dependencies: report([
+          dep({ cli_auth_status: "signed_in", plan_notice_needed: true }),
+        ]),
+        settings: null,
+      })[1].state,
+    ).toBe("confirmation-needed");
+  });
+
   it("reports missing connections without claiming readiness", () => {
     const rows = connectionRows({
       dependencies: report([

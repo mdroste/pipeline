@@ -1,5 +1,6 @@
-// The report's one control for writing from the paper's own LaTeX: which
-// project and paper it is in.
+// The report's one control for working with the paper's own LaTeX: which
+// project and paper it is in. Opening a paragraph there asks the same question
+// when nothing answers it yet.
 import { useEffect, useState } from "react";
 import type { LatexPaper } from "../../lib/latexPaper";
 import { studioClient, type ReviewEditPlan } from "../../lib/studioClient";
@@ -19,6 +20,15 @@ interface Props {
   origin: ReportOrigin;
   paper: LatexPaper | null;
   onChoose: (paper: LatexPaper | null) => void;
+}
+
+interface ControlProps extends Props {
+  /** Without the button: a review of LaTeX only needs the question. */
+  hidden?: boolean;
+  /** Something is waiting for a paper, so the question is open. */
+  asked?: boolean;
+  /** The question was answered or closed. */
+  onAsked?: () => void;
 }
 
 function PaperDialog({
@@ -131,22 +141,37 @@ function PaperDialog({
   );
 }
 
-export default function LatexSourceControl(props: Props) {
+export default function LatexSourceControl({
+  hidden,
+  asked,
+  onAsked,
+  ...props
+}: ControlProps) {
   const [open, setOpen] = useState(false);
   const { paper } = props;
   return (
     <>
-      <Button
-        size="sm"
-        variant="quiet"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        {paper
-          ? `Using ${paper.root.split("/").pop()}…`
-          : "Use LaTeX from a project…"}
-      </Button>
-      {open && <PaperDialog {...props} onClose={() => setOpen(false)} />}
+      {!hidden && (
+        <Button
+          size="sm"
+          variant="quiet"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          {paper
+            ? `Using ${paper.root.split("/").pop()}…`
+            : "Use LaTeX from a project…"}
+        </Button>
+      )}
+      {(open || asked) && (
+        <PaperDialog
+          {...props}
+          onClose={() => {
+            setOpen(false);
+            onAsked?.();
+          }}
+        />
+      )}
     </>
   );
 }

@@ -9,6 +9,10 @@ const SettingsPage = (props: ComponentProps<typeof SettingsPageComponent>) => (
   <SettingsPageComponent initialSection="workflow" {...props} />
 );
 import { makeSettings, catalog } from "../test/settingsFixtures";
+import {
+  CLAUDE_PLAN_RULES_URL,
+  CLAUDE_PLAN_STATEMENT,
+} from "../lib/claudePlanNotice";
 import type { EngineStatus } from "../lib/engineTypes";
 import type { Settings } from "../lib/settingsTypes";
 
@@ -270,6 +274,51 @@ describe("SettingsPage providers", () => {
     await chooseOption(user, connection, /^Direct API · API key/);
     expect(selectValue(connection)).toBe("anthropic-api");
     expect(screen.getByLabelText("Claude API key")).toBeVisible();
+  });
+
+  it("keeps the Claude plan notice on the Anthropic card and saves the answer", async () => {
+    const user = userEvent.setup();
+    mockLoad({ ...makeSettings(), claude_plan_notice: 0 });
+    render(
+      <SettingsPage
+        onClose={() => {}}
+        theme="light"
+        onThemeChange={() => {}}
+      />,
+    );
+    await user.click(
+      within(
+        await screen.findByRole("navigation", { name: "Settings categories" }),
+      ).getByRole("button", { name: "Models" }),
+    );
+    const notice = screen.getByRole("checkbox", {
+      name: CLAUDE_PLAN_STATEMENT,
+    });
+    expect(notice).not.toBeChecked();
+    expect(
+      screen.getByRole("link", { name: "Anthropic’s rules" }),
+    ).toBeVisible();
+    await user.click(notice);
+    expect(notice).toBeChecked();
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("save_settings", {
+        settings: { claude_plan_notice: 1 },
+      }),
+    );
+    await user.click(screen.getByRole("link", { name: "Anthropic’s rules" }));
+    expect(openUrl).toHaveBeenCalledWith(CLAUDE_PLAN_RULES_URL);
+
+    // A conversation can use a Claude plan whichever connection reviews use,
+    // so the box stays for the other two.
+    const connection = screen.getByLabelText("Anthropic connection");
+    await chooseOption(user, connection, /^Claude Code · Console billing/);
+    expect(
+      screen.getByRole("checkbox", { name: CLAUDE_PLAN_STATEMENT }),
+    ).toBeChecked();
+    await chooseOption(user, connection, /^Direct API · API key/);
+    expect(
+      screen.getByRole("checkbox", { name: CLAUDE_PLAN_STATEMENT }),
+    ).toBeChecked();
   });
 
   it("presents Google as Gemini with API-only access", async () => {

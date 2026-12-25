@@ -134,6 +134,7 @@ pub(super) fn check_codex_auth(
 pub(super) fn google_dependency(settings: &crate::settings::Settings, required: bool) -> DepStatus {
     let configured = !settings.google_api_key.trim().is_empty();
     DepStatus {
+        plan_notice_needed: false,
         name: "Google API".into(),
         found: configured,
         version: "direct API".into(),
@@ -572,6 +573,14 @@ fn check_all_for(
             .join()
             .unwrap_or_else(|_| (false, String::new(), String::new(), None));
         let claude_auth = claude_sign_in.as_ref().map(|sign_in| sign_in.valid);
+        // The notice is separate from the sign-in: a signed-in subscription
+        // still waits for it, and Console billing and API keys never do.
+        let claude_notice_needed = !claude_api_mode
+            && crate::agent_runtime::claude::plan_notice_confirmed(
+                claude_auth_mode,
+                settings.claude_plan_notice,
+            )
+            .is_err();
         let claude_setup = cli_setup_recommendation(
             "Claude Code",
             "npm install -g @anthropic-ai/claude-code",
@@ -594,10 +603,16 @@ fn check_all_for(
                     .to_string(),
                 None,
             )
+        } else if found && claude_notice_needed {
+            (
+                "Confirm the Claude plan notice in Settings → Models → Anthropic.".to_string(),
+                None,
+            )
         } else {
             claude_setup
         };
         let claude = DepStatus {
+            plan_notice_needed: claude_notice_needed,
             name: "Claude CLI".into(),
             found: if claude_api_mode {
                 has_anthropic_key
@@ -655,6 +670,7 @@ fn check_all_for(
             codex_setup
         };
         let codex = DepStatus {
+            plan_notice_needed: false,
             name: "Codex CLI".into(),
             found: if codex_api_mode {
                 has_openai_key
@@ -703,6 +719,7 @@ fn check_all_for(
 
         let pdftoppm_path = pdftoppm_h.join().unwrap_or(None);
         let pdftoppm = DepStatus {
+            plan_notice_needed: false,
             name: "pdftoppm".into(),
             found: pdftoppm_path.is_some(),
             version: pdftoppm_path
@@ -730,6 +747,7 @@ fn check_all_for(
 
         let pdftotext_path = pdftotext_h.join().unwrap_or(None);
         let pdftotext = DepStatus {
+            plan_notice_needed: false,
             name: "pdftotext".into(),
             found: pdftotext_path.is_some(),
             version: pdftotext_path
@@ -759,6 +777,7 @@ fn check_all_for(
         let paddle_full_paths = paddle_full_h.join().ok().and_then(Result::ok);
         let paddle_full_found = paddle_full_paths.is_some();
         let paddle_full = DepStatus {
+            plan_notice_needed: false,
             name: "PaddleOCR-VL Full Parser".into(),
             found: paddle_full_found,
             version: paddle_full_paths
@@ -785,6 +804,7 @@ fn check_all_for(
         };
 
         let extractor = DepStatus {
+            plan_notice_needed: false,
             name: "PDF extractor configuration".into(),
             found: pdf_requirements.configuration_ready,
             version: effective_extractor.unwrap_or("not needed").to_string(),
@@ -811,6 +831,7 @@ fn check_all_for(
         let (local_reachable, local_desc) = local_h.join().unwrap_or((false, String::new()));
         let local_app = crate::connections::local_apps::split(&settings.local_model).0;
         let local = DepStatus {
+            plan_notice_needed: false,
             name: "Local LLM server".into(),
             found: local_reachable,
             version: if local_reachable {

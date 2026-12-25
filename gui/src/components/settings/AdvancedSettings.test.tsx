@@ -5,6 +5,7 @@ import AdvancedSettings from "./AdvancedSettings";
 import AppVersionSettings from "./AppVersionSettings";
 import { version as appVersion } from "../../../package.json";
 import { makeSettings } from "../../test/settingsFixtures";
+import { onGetStartedRequest } from "../../lib/getStarted";
 import type { UpdateInfo, UpdateStatus } from "../../lib/updateTypes";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -86,6 +87,18 @@ describe("AdvancedSettings updates", () => {
         return Promise.resolve(vi.fn());
       },
     );
+  });
+
+  it("shows the Welcome card again on request", async () => {
+    const user = userEvent.setup();
+    respond({ update_status: () => status() });
+    const opened = vi.fn();
+    const stop = onGetStartedRequest(opened);
+    renderSettings();
+    expect(screen.getByText("Welcome card")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show again" }));
+    expect(opened).toHaveBeenCalledWith("welcome");
+    stop();
   });
 
   it("saves the automatic-check preference", async () => {

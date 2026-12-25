@@ -37,6 +37,10 @@ pub struct DepStatus {
     /// out, or when the CLI does not report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in_ends: Option<String>,
+    /// The Claude subscription is selected and its plan notice has not been
+    /// confirmed on this computer. Sign-in state stays in `cli_auth_status`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plan_notice_needed: bool,
 }
 
 fn cli_setup_recommendation(
@@ -80,7 +84,7 @@ pub struct DepsReport {
 }
 
 fn dependency_available(dependency: &DepStatus) -> bool {
-    if !dependency.found {
+    if !dependency.found || dependency.plan_notice_needed {
         return false;
     }
     if let Some(authenticated) = dependency.authenticated {

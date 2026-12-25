@@ -1,9 +1,12 @@
 // The top of a reading's edits: how many paragraphs in each section read as AI
-// and are decided, and where to start.
+// and are decided, how many of their sentences have an edit, and where to
+// start.
 import {
   countVerdict,
   isDecided,
   isRewriting,
+  sentenceEdits,
+  sentencesChecked,
   type Decisions,
   type ReadingSection,
 } from "../../lib/reading";
@@ -13,13 +16,19 @@ import Button from "../../ui/Button";
 /** Passages of fewer words aren't judged (`MIN_WORDS` in v3/verdicts.rs). */
 const MIN_WORDS = 40;
 
-/** "Not judged: 82 passages under 40 words." and what got no answer. */
+/** "Sentences checked in 40 of the 177 paragraphs that read as AI. Not judged:
+ *  82 passages under 40 words." and what got no answer. */
 function leftOut(reading: EditReading): string {
   const passages = (count: number) =>
     `${count} ${count === 1 ? "passage" : "passages"}`;
   const short = countVerdict(reading, "short");
   const unread = countVerdict(reading, "unread");
+  // Only so many paragraphs go on to the reader of sentences.
+  const sentences = sentencesChecked(reading);
   return [
+    sentences &&
+      sentences.checked < sentences.ai &&
+      `Sentences checked in ${sentences.checked} of the ${sentences.ai} paragraphs that read as AI.`,
     short && `Not judged: ${passages(short)} under ${MIN_WORDS} words.`,
     unread && `Not read: ${passages(unread)}.`,
   ]
@@ -67,6 +76,7 @@ export default function ReadingOverview({
             <tr>
               <th scope="col">Section</th>
               <th scope="col">Reads as AI</th>
+              <th scope="col">Sentences to edit</th>
               <th scope="col">No clear signs</th>
               <th scope="col">Decided</th>
             </tr>
@@ -94,6 +104,7 @@ export default function ReadingOverview({
                     )}
                   </th>
                   <td>{ai}</td>
+                  <td>{sentenceEdits(section)}</td>
                   <td>{clear}</td>
                   <td>
                     {isRewriting(section, decisions)

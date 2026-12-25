@@ -96,6 +96,8 @@ export interface Settings {
   max_saved_run_bytes: number;
   /** Explicit cloud connection mode; Claude subscription uses its CLI. */
   claude_access_mode: "subscription" | "code_api" | "api";
+  /** The Claude plan notice confirmed on this computer; see lib/claudePlanNotice. */
+  claude_plan_notice?: number;
   /** Codex subscription uses App Server by default; CLI is an advanced option. */
   codex_backend?: "legacy_cli" | "app_server";
   /** Persisted one-time migration from the former legacy CLI default. */
@@ -130,6 +132,8 @@ export interface DepStatus {
   cli_auth_status?: "signed_in" | "signed_out" | "unknown";
   /** When the CLI's saved sign-in ends for good (ISO 8601), if it says. */
   sign_in_ends?: string;
+  /** The Claude plan is selected and its notice is not confirmed yet. */
+  plan_notice_needed?: boolean;
 }
 
 export interface DepsReport {

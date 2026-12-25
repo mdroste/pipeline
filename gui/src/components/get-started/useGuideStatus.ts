@@ -1,6 +1,7 @@
 import { type ApiCheck, type ApiKeyField, savedApiProviders } from "./guide";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccountStatus } from "../../lib/chatgptAccountClient";
+import { saveClaudePlanAnswer } from "../../lib/claudePlanNotice";
 import { settingsClient } from "../../lib/settingsClient";
 import useChatgptAccount, {
   type ChatgptAccount,
@@ -23,7 +24,18 @@ export interface KeySave {
   error: string | null;
 }
 
+/** The answer to the Claude plan notice on its way to Settings. */
+export interface PlanSave {
+  confirmed: boolean;
+  pending: boolean;
+  error: string | null;
+}
+
 export interface GuideStatus {
+  /** Saves the answer to the Claude plan notice; resolves true once saved. */
+  answerClaudePlan: (confirmed: boolean) => Promise<boolean>;
+  /** The last answer, until it is saved. */
+  planSave: PlanSave | null;
   apiCheck: ApiCheck | undefined;
   verifyApiKeys: () => void;
   /** Saves one API key, then verifies the saved keys. An empty value removes it. */
@@ -54,17 +66,18 @@ export interface GuideStatus {
 const FULL_PARSER_ENGINE_ID = "paddleocr-vl-parser";
 
 /**
- * What the guide reads, shared by every step and the closing summary. The
- * guide changes only the ChatGPT sign-in and API keys; everything else is
- * read-only. The host owns it, so a visit to the example review keeps the tool
- * check; settings and parser state are read again each time the guide opens,
- * since Settings may have changed them, and the account is read while it is
- * open.
+ * What the guide reads, shared by the Welcome card, every step and the closing
+ * summary. The guide changes only the ChatGPT sign-in, API keys and the answer
+ * to the Claude plan notice; everything else is read-only. The host owns it,
+ * so a visit to the example review keeps the tool check; settings and parser
+ * state are read again each time the guide opens, since Settings may have
+ * changed them, and the account is read while it is open.
  */
 export default function useGuideStatus(open: boolean): GuideStatus {
   const chatgpt = useChatgptAccount({ enabled: open });
   const [settings, setSettings] = useState<Settings | null>();
   const [keySave, setKeySave] = useState<KeySave | null>(null);
+  const [planSave, setPlanSave] = useState<PlanSave | null>(null);
   // The value of a failed save, kept only until the retry or the next save.
   const unsaved = useRef("");
   const [tools, setTools] = useState<ToolchainCheck>({
@@ -92,6 +105,7 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     setApiCheck(undefined);
     setSettings(undefined);
     setKeySave(null);
+    setPlanSave(null);
     unsaved.current = "";
     settingsClient
       .load()
@@ -193,6 +207,28 @@ export default function useGuideStatus(open: boolean): GuideStatus {
     [verify],
   );
 
+  const answerClaudePlan = useCallback(async (confirmed: boolean) => {
+    const request = generation.current;
+    setPlanSave({ confirmed, pending: true, error: null });
+    try {
+      await saveClaudePlanAnswer(confirmed);
+      const next = (await settingsClient.load())?.settings ?? null;
+      if (request === generation.current) {
+        setSettings(next);
+        setPlanSave(null);
+      }
+      return true;
+    } catch (error) {
+      if (request === generation.current)
+        setPlanSave({
+          confirmed,
+          pending: false,
+          error: workbenchErrorMessage(error),
+        });
+      return false;
+    }
+  }, []);
+
   const detectTools = useCallback(() => {
     setTools((current) => ({ ...current, detecting: true, error: null }));
     executionClient
@@ -220,6 +256,8 @@ export default function useGuideStatus(open: boolean): GuideStatus {
   }, []);
 
   return {
+    answerClaudePlan,
+    planSave,
     apiCheck,
     verifyApiKeys,
     saveApiKey,

@@ -11,6 +11,7 @@ import ConnectionPill from "../settings/ConnectionPill";
 import CredentialField from "../settings/CredentialField";
 import { ReviewSaveState } from "../settings/SaveState";
 import ReportIssueLink from "../ReportIssueLink";
+import ClaudePlanDialog from "../ClaudePlanDialog";
 // CredentialField's layout classes; Settings may not have opened yet.
 import "../SettingsPage.css";
 import {
@@ -38,8 +39,9 @@ function withCommands(text: string): ReactNode {
 
 /**
  * Connects a model in place: the ChatGPT sign-in, a check of the Claude Code
- * sign-in made in Terminal, and an API key saved with Settings' own field. A
- * saved key counts as connected only after a live check. Other connection
+ * sign-in made in Terminal with the Claude plan notice, and an API key saved
+ * with Settings' own field. A saved key counts as connected only after a live
+ * check. Other connection
  * choices stay in Settings → Models.
  */
 export default function ConnectionsStep({
@@ -74,6 +76,7 @@ export default function ConnectionsStep({
   const saved = settings ? savedApiProviders(settings) : [];
   useEffect(() => void afterSignIn(chatgpt.status), [chatgpt.status]);
   const [addingKey, setAddingKey] = useState(false);
+  const [planNotice, setPlanNotice] = useState(false);
   const [field, setField] = useState<ApiKeyField>("anthropic_api_key");
   const provider = API_PROVIDERS.find((item) => item.field === field)!;
   // Claude and OpenAI reviews keep their subscription until the researcher
@@ -118,6 +121,10 @@ export default function ConnectionsStep({
           </Button>
         );
       case "claude":
+        if (row.state === "confirmation-needed")
+          return (
+            <Button onClick={() => setPlanNotice(true)}>Review notice</Button>
+          );
         return row.state === "connected" ? null : (
           <Button disabled={dependenciesLoading} onClick={onCheckDependencies}>
             {dependenciesLoading ? "Checking…" : "Check again"}
@@ -249,6 +256,20 @@ export default function ConnectionsStep({
           </li>
         ))}
       </ul>
+      <ClaudePlanDialog
+        open={planNotice}
+        pending={status.planSave?.pending}
+        error={status.planSave?.error}
+        onClose={() => setPlanNotice(false)}
+        onConfirm={() =>
+          void status.answerClaudePlan(true).then((saved) => {
+            if (!saved) return;
+            setPlanNotice(false);
+            // Readiness counts the Claude plan from now on.
+            onCheckDependencies();
+          })
+        }
+      />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button variant="link" onClick={() => onOpenConnections()}>
           More options in Settings → Models

@@ -31,6 +31,24 @@ pub(crate) const SECRET_PATHS: [&str; 11] = [
 
 const AUTH_ERROR: &str = "[claude-auth] Claude subscription mode requires your Claude Code subscription sign-in. Run `claude auth login` in Terminal and select your Claude subscription. API keys, Console accounts, cloud providers, and unknown authentication methods are not accepted. No API fallback was attempted.";
 
+/// The Claude plan notice a researcher confirms before Pipeline uses their
+/// Claude subscription. Raise it when the notice changes enough to be read
+/// again: a lower saved number then counts as unconfirmed.
+pub(crate) const PLAN_NOTICE: u32 = 1;
+
+const PLAN_NOTICE_ERROR: &str = "[claude-auth] Confirm the Claude plan notice before Pipeline uses your Claude plan. Open Settings → Models → Anthropic and select the box that begins “I understand”. No request was sent.";
+
+/// Whether a model call may start. A Claude subscription call waits for the
+/// notice; Console billing needs none. `confirmed` is the caller's settings
+/// snapshot (`Settings::claude_plan_notice`). Sign-in checks and the model
+/// list send no prompt and don't ask.
+pub(crate) fn plan_notice_confirmed(mode: AuthMode, confirmed: u32) -> Result<(), String> {
+    if mode == AuthMode::Subscription && confirmed < PLAN_NOTICE {
+        return Err(PLAN_NOTICE_ERROR.into());
+    }
+    Ok(())
+}
+
 /// Billing is selected by the saved connection, never inferred from credentials.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum AuthMode {

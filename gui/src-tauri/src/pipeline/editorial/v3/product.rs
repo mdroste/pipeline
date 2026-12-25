@@ -3,6 +3,7 @@
 //! with an inventory the saved document lacks, so places are found again in the
 //! saved one when the list is published.
 use super::facts::keep;
+use super::habits;
 use super::verdicts::{reading, verdicts, Verdicts};
 use super::{marked, reports, Mark, Marked, Passage};
 use crate::models::{
@@ -214,7 +215,7 @@ fn assemble(
     EditSet {
         schema_version: SCHEMA_VERSION,
         sections: sections(&passages, &marked.marks),
-        reading: verdicts.map(|verdicts| reading(&verdicts, &passages)),
+        reading: verdicts.map(|verdicts| reading(&verdicts, &passages, &marked.checked)),
         edits,
         repeats,
         brief: EditBrief {
@@ -265,6 +266,24 @@ fn locate(document: &str, folded: &Folded, edit: &DocumentEdit) -> Option<(usize
     Some((place.start, place.end))
 }
 
+/// Says which paragraphs had their sentences checked, for a record from
+/// before it said so itself.
+fn say_what_was_checked(set: &mut EditSet, outputs: &[StepOutput]) {
+    let Some(reading) = &mut set.reading else {
+        return;
+    };
+    let ai = |paragraph: &&mut crate::models::ReadParagraph| paragraph.verdict == Verdict::Ai;
+    if reading.paragraphs.iter().any(|row| row.checked.is_some()) {
+        return;
+    }
+    let Some(checked) = habits::checked_in(outputs) else {
+        return;
+    };
+    for paragraph in reading.paragraphs.iter_mut().filter(ai) {
+        paragraph.checked = Some(checked.contains(&(paragraph.number as usize)));
+    }
+}
+
 /// The list a finished run published, placed in its saved document.
 pub(in super::super) fn from_outputs(
     outputs: &[StepOutput],
@@ -280,6 +299,7 @@ pub(in super::super) fn from_outputs(
         })
         .next_back()?;
     let mut set = record.set;
+    say_what_was_checked(&mut set, outputs);
     let document = document();
     if let Some(document) = &document {
         let folded = Folded::new(document);

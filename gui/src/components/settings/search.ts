@@ -243,7 +243,7 @@ export function settingsSearchEntries(
     "providers",
     "anthropic-provider",
     "Anthropic connection",
-    "Claude account, subscription, API key",
+    "Claude account, subscription, API key, Claude plan notice, Anthropic terms",
     `${s.claude_access_mode} · ${s.anthropic_api_key ? "Key saved" : "No API key"}`,
   );
   add(
@@ -506,6 +506,13 @@ export function settingsSearchEntries(
     "Verbose console logging",
     "Diagnostics, commands, subprocess output",
     s.verbose_logging,
+  );
+  add(
+    "advanced",
+    "welcome-card",
+    "Welcome card",
+    "Show the welcome again, first launch, provider terms, Claude plan notice",
+    "",
   );
   add(
     "pipeline",

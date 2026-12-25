@@ -9,6 +9,7 @@ import type { DepsReport, DepStatus, Settings } from "./settingsTypes";
 
 const settings = {
   claude_access_mode: "subscription",
+  claude_plan_notice: 1,
   codex_access_mode: "subscription",
   anthropic_api_key: "",
   openai_api_key: "",
@@ -62,6 +63,35 @@ describe("connectionAvailability", () => {
         noCli,
       ),
     ).toBe("missing");
+  });
+
+  it("keeps a Claude plan unavailable until its notice is confirmed", () => {
+    const signedIn = report({
+      name: "Claude CLI",
+      found: true,
+      cli_auth_status: "signed_in",
+    });
+    const unconfirmed = { ...settings, claude_plan_notice: 0 };
+    expect(connectionAvailability("claude", unconfirmed, signedIn)).toBe(
+      "missing",
+    );
+    // Known from the settings alone, before any report.
+    expect(connectionAvailability("claude", unconfirmed, null)).toBe("missing");
+    // The notice is about the plan; Console billing and API keys never wait.
+    expect(
+      connectionAvailability(
+        "claude-code-api",
+        { ...unconfirmed, claude_access_mode: "code_api" },
+        signedIn,
+      ),
+    ).toBe("ready");
+    expect(
+      connectionAvailability(
+        "anthropic-api",
+        { ...unconfirmed, anthropic_api_key: "key" },
+        null,
+      ),
+    ).toBe("ready");
   });
 
   it("treats an unverified sign-in as unknown, not missing", () => {
