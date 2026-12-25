@@ -1,6 +1,6 @@
 //! What the automations made and used: step results, delivered files and usage.
 use crate::orchestration::store::{err, Result, Store};
-use crate::orchestration::{adapters, manager, store};
+use crate::orchestration::{adapters, manager, running_count, store};
 use serde_json::{json, Value};
 
 #[tauri::command]
@@ -184,4 +184,9 @@ pub async fn task_export_artifact(
         .unwrap_or("md")
         .to_string();
     crate::commands::save_via_dialog(&app, &filename, "Task artifact", &extension, bytes).await
+}
+
+#[tauri::command]
+pub fn update_running_automations() -> usize {
+    running_count()
 }

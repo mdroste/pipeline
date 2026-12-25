@@ -95,11 +95,6 @@ pub async fn update_install_restart(app: AppHandle) -> Result<(), String> {
     crate::updates::install_restart(app).await
 }
 
-#[tauri::command]
-pub fn update_running_automations() -> usize {
-    crate::orchestration::running_count()
-}
-
 /// Includes queued executions and detached jobs that shutdown would cancel.
 #[tauri::command]
 pub fn update_has_local_jobs() -> bool {

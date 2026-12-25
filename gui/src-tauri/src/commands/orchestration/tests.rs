@@ -248,7 +248,10 @@ async fn an_automation_review_refuses_before_its_old_local_server_is_contacted()
     ] {
         let (_stop, stop) = tokio::sync::watch::channel(false);
         let error = execute(
-            format!("operation-{refreshable}"),
+            TaskOwner {
+                operation: format!("operation-{refreshable}"),
+                record_run: Arc::new(|_| Ok(())),
+            },
             pinned.clone(),
             input.to_string_lossy().into_owned(),
             "document".into(),

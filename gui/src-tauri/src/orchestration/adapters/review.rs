@@ -1,10 +1,16 @@
 //! Immutable Review results, abandoned pins and recovery conversion.
 use super::execute::{resolve, starting, ActionCx};
 use super::{atomic_json, review_input, save_version, working_folder};
+use crate::commands::orchestration::TaskOwner;
 use crate::orchestration::definition::Binding;
 use crate::orchestration::store::{err, Result, Store};
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io::Read, path::Path};
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::sync::watch;
 
 fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
@@ -154,6 +160,23 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
     }
 }
 
+/// Notes in the run's folder which operation owns it, then in the operation's own
+/// folder which run it is. Recovery reads both.
+fn record_run(
+    operation: &str,
+    review_run: PathBuf,
+) -> Arc<dyn Fn(&Path) -> Result<()> + Send + Sync> {
+    let operation = operation.to_string();
+    Arc::new(move |dir| {
+        atomic_json(
+            &dir.join("task-operation.json"),
+            &json!({"operation":operation}),
+        )?;
+        let name = dir.file_name().ok_or("Invalid Review run directory")?;
+        atomic_json(&review_run, &json!({"runId":name.to_string_lossy()}))
+    })
+}
+
 /// Runs a saved Review of one captured file.
 pub(super) async fn review(
     cx: &ActionCx<'_>,
@@ -204,7 +227,10 @@ pub(super) async fn review(
         .ok_or("Review profile was not prepared")?;
     cx.mark()?;
     let future = crate::commands::orchestration::execute(
-        operation.to_string(),
+        TaskOwner {
+            operation: operation.to_string(),
+            record_run: record_run(operation, journal.review_run()),
+        },
         pinned,
         path,
         interpretation,

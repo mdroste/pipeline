@@ -16,7 +16,8 @@ pub(crate) use pins::release_in;
 pub use pins::{is_pinned, reconcile_failed_pins, release_abandoned_pin};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::sync::{Mutex, OnceLock};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,9 +29,16 @@ pub struct PinnedReview {
     pub catalog_revision: String,
 }
 /// The automation operation that owns the running Review, with its run scope.
-type ReviewOwner = (String, std::sync::Arc<crate::run_scope::RunScope>);
+type ReviewOwner = (String, Arc<crate::run_scope::RunScope>);
 static OWNER: OnceLock<Mutex<Option<ReviewOwner>>> = OnceLock::new();
-tokio::task_local! {static OPERATION:String;}
+/// What the automation that owns a Review hands it.
+pub struct TaskOwner {
+    pub operation: String,
+    /// Called once with the run's folder, after `.task-pin` is written, so the
+    /// automation can find the run again.
+    pub record_run: Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>,
+}
+tokio::task_local! {static TASK: TaskOwner;}
 fn owner() -> &'static Mutex<Option<ReviewOwner>> {
     OWNER.get_or_init(Mutex::default)
 }
@@ -85,23 +93,12 @@ pub fn cancel(operation: &str) -> bool {
         _ => false,
     }
 }
-pub(super) fn mark_run(dir: &std::path::Path) -> Result<(), String> {
-    if let Ok(operation) = OPERATION.try_with(Clone::clone) {
-        std::fs::write(dir.join(".task-pin"), &operation).map_err(|e| e.to_string())?;
-        crate::orchestration::durable::atomic_json(
-            &dir.join("task-operation.json"),
-            &json!({"operation":operation}),
-        )?;
-        let root = crate::orchestration::store::Store::default_root()?;
-        crate::orchestration::durable::atomic_json(
-            &root
-                .join("actions")
-                .join(&operation)
-                .join("review-run.json"),
-            &json!({"runId":dir.file_name().ok_or("Invalid Review run directory")?.to_string_lossy()}),
-        )?;
-    }
-    Ok(())
+pub(super) fn mark_run(dir: &Path) -> Result<(), String> {
+    TASK.try_with(|task| {
+        std::fs::write(dir.join(".task-pin"), &task.operation).map_err(|e| e.to_string())?;
+        (task.record_run)(dir)
+    })
+    .unwrap_or(Ok(()))
 }
 pub(crate) enum AttemptStatus {
     Live,
@@ -157,7 +154,7 @@ pub fn recovered_result(run_id: &str, operation: &str) -> Result<Option<Value>, 
 /// root-level document.md), so a missing or oversized copy must not keep a
 /// completed Review from being reconciled.
 fn recovered_value(
-    run_dir: &std::path::Path,
+    run_dir: &Path,
     run_id: &str,
     manifest: &crate::runs::RunManifest,
 ) -> Result<Value, String> {
@@ -187,7 +184,7 @@ fn local_server_changed(refreshable: bool) -> String {
 /// settings** prepares its Reviews again.
 #[allow(clippy::too_many_arguments)]
 pub async fn execute(
-    operation: String,
+    task: TaskOwner,
     pinned: PinnedReview,
     input: String,
     interpretation: String,
@@ -270,14 +267,14 @@ pub async fn execute(
         let _ = run.scope().review().allowance.set(meter);
     }
     *owner().lock().unwrap_or_else(|e| e.into_inner()) =
-        Some((operation.clone(), run.scope().clone()));
+        Some((task.operation.clone(), run.scope().clone()));
     let owned = OwnerGuard;
     PipelineTask::spawn_future(run.scope().clone(), async move {
         let _guard = guard;
         let _owned = owned;
-        let result = OPERATION
+        let result = TASK
             .scope(
-                operation,
+                task,
                 run_pipeline_inner_with_snapshot(
                     &bus,
                     &input,

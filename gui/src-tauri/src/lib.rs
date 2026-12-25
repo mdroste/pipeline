@@ -595,7 +595,7 @@ pub fn run() {
             commands::maintenance::update_install_start,
             commands::maintenance::update_install_cancel,
             commands::maintenance::update_install_restart,
-            commands::maintenance::update_running_automations,
+            orchestration::commands::update_running_automations,
             commands::maintenance::update_has_local_jobs,
             commands::maintenance::open_pipeline_dir,
             dashboard::auth::dashboard_sign_in,
