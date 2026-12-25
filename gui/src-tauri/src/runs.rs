@@ -54,6 +54,7 @@ mod records;
 mod recovery;
 mod retention;
 pub(crate) mod run_lock;
+mod step_paths;
 mod stored;
 mod trash;
 mod unlisted;
@@ -87,6 +88,7 @@ pub use retention::{
     RetentionHold,
 };
 pub use run_lock::{open_run_lock, pipeline_is_running, run_lock_path};
+pub(crate) use step_paths::step_slug;
 pub(crate) use stored::{
     exists as run_file_exists, expand_copy as expand_compressed_copy, locate as locate_run_file,
     read_run_file_bytes, restore_pages_in_copy, RebuiltPages, StoredFile, GZIP_SUFFIX,

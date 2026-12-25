@@ -1,7 +1,7 @@
 //! Fresh named-input capture, extraction, and model-readable temporary files.
 
 use super::super::{extra_input_artifact_path, write_run_input_file};
-use crate::pipeline::{executor, extract};
+use crate::pipeline::extract;
 use std::collections::HashMap;
 
 pub(super) struct NamedInputs {
@@ -60,7 +60,7 @@ pub(super) async fn capture_named_inputs(
         let private = run_input_dir
             .path()
             .join("named")
-            .join(executor::step_slug(&slot.key));
+            .join(crate::runs::step_slug(&slot.key));
         let staged =
             extract::stage_selected_source(std::path::Path::new(path), &slot.mode, &private)?;
         let captured = crate::commands::reuse_artifacts::capture_source(

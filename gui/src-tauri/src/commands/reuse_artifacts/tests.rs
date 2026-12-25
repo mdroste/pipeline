@@ -6,7 +6,7 @@ fn resume_leaves_behind_a_unit_the_parent_never_finished() {
     let parent = temp.path().join("parent");
     let step = parent
         .join("artifacts/by-step")
-        .join(crate::pipeline::executor::step_slug("producer"));
+        .join(crate::runs::step_slug("producer"));
     for unit in ["finished", "cut-off"] {
         std::fs::create_dir_all(step.join(unit).join("files")).unwrap();
         std::fs::write(step.join(unit).join("files/table.csv"), "1,2").unwrap();
@@ -18,7 +18,7 @@ fn resume_leaves_behind_a_unit_the_parent_never_finished() {
 
     let restored = child
         .join("by-step")
-        .join(crate::pipeline::executor::step_slug("producer"));
+        .join(crate::runs::step_slug("producer"));
     assert!(restored.join("finished/files/table.csv").is_file());
     assert!(!restored.join("cut-off").exists());
     assert!(!child.join("checkpoints").exists());
@@ -66,14 +66,14 @@ fn restored_sources_and_producers_are_independent_of_originals() {
     let named_parent = temp.path().join("named-parent");
     let named_root = named_parent
         .join("named-sources")
-        .join(crate::pipeline::executor::step_slug("appendix"));
+        .join(crate::runs::step_slug("appendix"));
     copy_tree(&parent, &named_root).unwrap();
     let named = restore_named_source(&named_parent, "appendix", &child, true).unwrap();
     assert_eq!(
         std::fs::read_to_string(named.source_path.unwrap()).unwrap(),
         "original revision"
     );
-    let slug = crate::pipeline::executor::step_slug("producer");
+    let slug = crate::runs::step_slug("producer");
     let files = parent
         .join("artifacts/by-step")
         .join(&slug)

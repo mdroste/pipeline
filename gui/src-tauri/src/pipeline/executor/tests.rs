@@ -8,7 +8,6 @@ use super::findings::{
 use super::outputs::enforce_merge_output_schemas;
 use super::outputs::step_output;
 use super::parallel::run_parallel_wave;
-use super::paths::step_slug;
 use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note, build_parallel_prompt,
     expand_template, output_format_block, specialist_context_outputs, step_ref_text,
@@ -26,6 +25,7 @@ use crate::pipeline_config::{
     ArtifactSelector, NamedInputArtifactPart, Phase, PrimaryArtifactPart, StepArtifactPart,
 };
 use crate::pipeline_config::{PipelineConfig, StepConfig};
+use crate::runs::step_slug;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]

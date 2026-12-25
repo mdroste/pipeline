@@ -1,5 +1,4 @@
 //! Private selector-filtered artifact views and shared context preparation.
-use super::paths::step_slug;
 use super::schedule::base_id;
 use crate::models::StepOutput;
 use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
@@ -9,6 +8,7 @@ use crate::pipeline_config::{
     ArtifactSelector, NamedInputArtifactPart, Phase, PrimaryArtifactPart, StepArtifactPart,
     StepConfig,
 };
+use crate::runs::step_slug;
 use std::sync::Arc;
 
 /// Most files one step can select from one producer unit by glob.

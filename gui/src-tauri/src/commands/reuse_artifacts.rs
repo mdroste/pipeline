@@ -445,10 +445,7 @@ pub(super) fn retain_named_source(
     retain_source_at(
         source,
         writer,
-        &format!(
-            "named-sources/{}",
-            crate::pipeline::executor::step_slug(key)
-        ),
+        &format!("named-sources/{}", crate::runs::step_slug(key)),
     )
 }
 
@@ -458,7 +455,7 @@ pub(super) fn restore_named_source(
     root: &Path,
     required: bool,
 ) -> Result<ScopedSourceContext, String> {
-    let relative = Path::new("named-sources").join(crate::pipeline::executor::step_slug(key));
+    let relative = Path::new("named-sources").join(crate::runs::step_slug(key));
     restore_source(&parent.join(&relative), &root.join(relative), required)
 }
 
@@ -516,7 +513,7 @@ pub(super) fn restore_producers(
     ids: impl Iterator<Item = String>,
 ) -> Result<(), String> {
     for id in ids {
-        let slug = crate::pipeline::executor::step_slug(&id);
+        let slug = crate::runs::step_slug(&id);
         let source = parent.join("artifacts/by-step").join(&slug);
         if source.exists() {
             copy_tree_except(&source, &destination.join("by-step").join(slug), |path| {

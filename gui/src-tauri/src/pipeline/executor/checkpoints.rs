@@ -3,9 +3,9 @@
 //! A step whose output would exceed the run output limit fails like any other
 //! step, and the files it wrote are set aside, so the Review still assembles a
 //! partial report. Only a checkpoint that cannot be written ends the run.
-use super::paths::step_slug;
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline_config::StepConfig;
+use crate::runs::step_slug;
 use std::io::{BufWriter, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

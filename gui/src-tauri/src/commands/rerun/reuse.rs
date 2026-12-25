@@ -3,7 +3,6 @@
 use crate::commands::reuse_artifacts;
 use crate::commands::run_contract::ExecutionContract;
 use crate::models::{PipelineReport, StepOutput};
-use crate::pipeline::executor;
 use crate::pipeline_config::PipelineConfig;
 use std::collections::{HashMap, HashSet};
 
@@ -315,7 +314,7 @@ pub(in crate::commands) fn select_reusable_outputs(
                     && !skipped.contains(producer)
                     && !parent_dir
                         .join("artifacts/by-step")
-                        .join(executor::step_slug(producer))
+                        .join(crate::runs::step_slug(producer))
                         .is_dir()
                 {
                     incompatible.insert(producer.clone());

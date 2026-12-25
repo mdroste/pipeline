@@ -1,7 +1,8 @@
 //! An accepted logical step owns the digest of the products its consumers may
 //! read. A receipt lives alongside wave checkpoints but survives their cleanup.
 //! Missing or damaged receipts disable reuse without hiding the parent report.
-use crate::{models::StepOutput, pipeline::executor::step_slug, safety::WalkBudget};
+use super::step_slug;
+use crate::{models::StepOutput, safety::WalkBudget};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

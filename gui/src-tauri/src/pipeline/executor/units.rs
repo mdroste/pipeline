@@ -1,9 +1,9 @@
 //! Deterministic file/artifact fan-out and agent dispatch units.
 use super::findings::{normalized_finding_hash, PreservedFinding};
 use super::outputs::effective_output_schema;
-use super::paths::step_slug;
 use crate::output::capitalize;
 use crate::pipeline_config::StepConfig;
+use crate::runs::step_slug;
 
 /// One dispatch of a parallel step: either an agent (normal / multi-agent) or a
 /// fan-out item (a file, with `{item}` bound). `suffix` is the composite-key

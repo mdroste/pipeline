@@ -333,7 +333,7 @@ impl ExecutionContract {
                         if parts.contains(&NamedInputArtifactPart::Source) {
                             inputs.push(artifact_digest(&format!(
                                 "named-sources/{}/context/source-snapshot.json",
-                                crate::pipeline::executor::step_slug(key)
+                                crate::runs::step_slug(key)
                             )));
                         }
                     }

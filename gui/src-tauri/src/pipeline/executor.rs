@@ -34,7 +34,6 @@ mod validation;
 
 pub(crate) use analyzer_step::fan_out_limit;
 pub use contracts::{ExecutionRequest, ExecutionSources};
-pub(crate) use paths::step_slug;
 pub use run::{execute_steps, ExecutionResult};
 pub use schedule::{
     bookkeeping, dependents_of, execution_plan, input_processing_label, ExecutionPlanStage,
