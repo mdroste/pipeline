@@ -2,7 +2,7 @@
 //!
 //! `pipeline-cli project` asks what the Overview knows about a folder, on a
 //! machine that may hold no Pipeline data at all, such as a CI runner. This
-//! lists and reads the folder as `map/inspect.rs` does for a project: the same
+//! lists and reads the folder as `map/inspect/listing.rs` does for a project: the same
 //! exclusions and size limits, the same file times and Git commit times.
 //!
 //! Nothing is written, to the folder or to the store. When a project in the
@@ -13,8 +13,9 @@
 //!
 //! The folder is read by `map::read_listing`, the reader the app uses for a
 //! project, so every paper format, state and time the Overview shows is read
-//! here the same way, and a listing cut short at its limits is said so. This module adds only what a bare folder needs: finding
-//! a project that has it attached, and saying what could not be compared.
+//! here the same way, and a listing cut short at its limits is said so. This
+//! module adds only what a bare folder needs: finding a project that has it
+//! attached, and saying what could not be compared.
 
 use super::map::{self, checks, GitTimes, Grid, Inputs, ProjectMapView};
 use super::{inventory, now, valid_id};
@@ -49,7 +50,7 @@ pub struct FolderError {
     pub message: String,
 }
 
-/// What a project keeps between readings, as `map/inspect.rs` writes it.
+/// What a project keeps between readings, as `map/inspect/kept.rs` writes it.
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Kept {

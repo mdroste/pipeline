@@ -1,5 +1,7 @@
 //! The project map as bound to one project: readings, table memory and dismissals.
+use super::pages;
 use super::*;
+use std::fs;
 
 #[test]
 fn reads_the_newest_commit_of_each_path() {

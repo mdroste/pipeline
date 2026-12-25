@@ -27,18 +27,14 @@ pulls them in with `#[path]`.
 
 `pipeline-cli project` reads a folder with no project behind it, so it works
 on a machine with no Pipeline data. `workbench/project/folder_map.rs` lists
-and reads the folder as `map/inspect.rs` does for a project: the same
-inventory exclusions and size limits, file times, and read-only Git commit
-times. It reads no project settings, so a project's ignored paths and build
-configuration don't apply. It calls the map only through `map::read`,
-`timed_paths`, `assess`, and `checks::from_map`, so a paper format the map
-reads works there too. Finding the built PDF and its page count is copied from
-`inspect.rs`; change the two together. It writes nothing. When a project in
-the store has the folder attached, it reads that project's kept table readings
-and dismissals, opening the database read-only. The README table and the
-`AGENTS.md` block are written in TypeScript for the app and in
-`cli/project_markdown.rs` for the CLI. Both are held to
-`gui/tests/fixtures/project-map/cli-outputs-v1.json`.
+the folder and hands it to `map::read_listing`, the reader the app uses for a
+project, so both see the same files, times and paper formats. It reads no
+project settings, so a project's ignored paths and build configuration don't
+apply. It writes nothing. When a project in the store has the folder attached,
+it reads that project's kept table readings and dismissals, opening the
+database read-only. The README table and the `AGENTS.md` block are written in
+TypeScript for the app and in `cli/project_markdown.rs` for the CLI. Both are
+held to `gui/tests/fixtures/project-map/cli-outputs-v1.json`.
 
 ## Names in the app and in the code
 
@@ -223,7 +219,7 @@ Each module's header comment has the details.
 | `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
 | `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
-| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, with `flat.rs` for its includes and macros and `floats.rs` for its tables and figures, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
+| `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, with `flat.rs` for its includes and macros and `floats.rs` for its tables and figures, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project: `inspect/listing.rs` reads the folder with its file times, `git_times.rs` asks Git for commit times, and `kept.rs` keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
 | `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
