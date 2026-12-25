@@ -132,7 +132,7 @@ struct Registry {
 #[cfg(test)]
 pub fn descriptions() -> &'static [Description] {
     static REGISTRY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../connections.json"))
+        serde_json::from_str(include_str!("../../connections.json"))
             .expect("valid connection registry")
     });
     &REGISTRY.connections
