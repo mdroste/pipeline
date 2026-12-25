@@ -211,269 +211,20 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
     let receipt_id = new_id("tool")?;
     connection.execute("INSERT INTO tool_receipts (id, workspace_id, session_id, binding_id, provider_turn_id, call_id, tool_name, catalog_version, arguments_json, state, started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'running', ?10)", params![receipt_id, workspace_id, session_id, binding_id, turn_id, call_id, tool, TOOL_CATALOG_VERSION, encoded_arguments, now()]).map_err(|error| WorkbenchError::storage("Failed to start dynamic tool receipt", error))?;
 
-    let result = (|| -> WorkbenchResult<Value> {
-        match tool {
-            "workbench_task_propose" => tasks::propose(
-                store,
-                &session_id,
-                &format!("{turn_id}-{call_id}"),
-                &arguments,
-            ),
-            "workbench_task_catalog" => {
-                crate::orchestration::definition::catalog().map_err(WorkbenchError::invalid)
-            }
-            "workbench_research_records" => {
-                let records = project::studio_records(
-                    store,
-                    &workspace_id,
-                    required_argument(&arguments, "kind")?,
-                )?;
-                let mut selected = Vec::new();
-                let mut bytes = 0usize;
-                let total = records.len();
-                for r in records {
-                    let encoded = serde_json::to_value(r).map_err(|e| {
-                        WorkbenchError::storage("Failed to encode research record", e)
-                    })?;
-                    let size = encoded.to_string().len();
-                    if selected.len() >= 20 || bytes + size > 64 * 1024 {
-                        break;
-                    }
-                    bytes += size;
-                    selected.push(encoded);
-                }
-                Ok(
-                    json!({"records":selected,"truncated":selected.len()<total,"limit":"20 records / 64 KiB; open the project inspector for remaining records","authority":"Record provenance and explicit researcher decisions remain separate from scientific verification"}),
-                )
-            }
-            "workbench_dataset_rows_v1" => Ok(serde_json::to_value(data::preview_rows(
-                store,
-                &workspace_id,
-                required_argument(&arguments, "datasetId")?,
-                arguments["start"].as_u64().unwrap_or(0) as usize,
-                true,
-            )?)
-            .map_err(|e| WorkbenchError::storage("Row preview", e))?),
-            "workbench_research_search_v1" => {
-                // Cover what fits in a moment, research material first; the
-                // page reports whether the index is complete.
-                search::advance_within(
-                    store,
-                    &workspace_id,
-                    std::time::Duration::from_millis(1500),
-                )?;
-                Ok(serde_json::to_value(search::search(
-                    store,
-                    search::SearchRequest {
-                        workspace_id: workspace_id.clone(),
-                        query: required_argument(&arguments, "query")?.into(),
-                        kind: arguments["kind"].as_str().map(str::to_string),
-                        cursor: arguments["cursor"].as_str().map(str::to_string),
-                        limit: Some(10),
-                    },
-                )?)
-                .map_err(|e| WorkbenchError::storage("Search response", e))?)
-            }
-            "workbench_research_object_v1" => {
-                let object = serde_json::from_value(arguments["object"].clone())
-                    .map_err(|e| WorkbenchError::storage("Research reference", e))?;
-                Ok(serde_json::to_value(search::read_object(
-                    store,
-                    &workspace_id,
-                    &object,
-                    16 * 1024,
-                )?)
-                .map_err(|e| WorkbenchError::storage("Research object", e))?)
-            }
-            "workbench_recall_search" => recall::search(
-                store,
-                &workspace_id,
-                &session_id,
-                required_argument(&arguments, "query")?,
-            ),
-            "workbench_recall_read" => recall::read(
-                store,
-                &workspace_id,
-                &session_id,
-                required_argument(&arguments, "id")?,
-            ),
-            "workbench_project_context" => {
-                Ok(json!({"context":project::project_context(store,&workspace_id)?}))
-            }
-            "workbench_anchor_read" => serde_json::to_value(project::anchor_read(
-                store,
-                &workspace_id,
-                required_argument(&arguments, "anchorId")?,
-            )?)
-            .map_err(|e| WorkbenchError::storage("Failed to encode selection", e)),
-            "workbench_paper_read" => {
-                let value = paper_read(
-                    store,
-                    PaperReadRequest {
-                        workspace_id: workspace_id.clone(),
-                        revision_id: required_argument(&arguments, "revisionId")?.to_string(),
-                        start: arguments
-                            .get("start")
-                            .and_then(Value::as_u64)
-                            .map(|value| value as usize),
-                        length: arguments
-                            .get("length")
-                            .and_then(Value::as_u64)
-                            .map(|value| value as usize),
-                    },
-                )?;
-                Ok(serde_json::to_value(value).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode paper read result", error)
-                })?)
-            }
-            "workbench_paper_search" => {
-                let value = paper_search(
-                    store,
-                    &workspace_id,
-                    required_argument(&arguments, "revisionId")?,
-                    required_argument(&arguments, "query")?,
-                    // The tool schema allows at most 20 hits.
-                    arguments
-                        .get("limit")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(10)
-                        .min(20) as usize,
-                )?;
-                Ok(serde_json::to_value(value).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode paper search result", error)
-                })?)
-            }
-            "workbench_paper_page" => paper_page_tool_image(
-                store,
-                &workspace_id,
-                required_argument(&arguments, "revisionId")?,
-                u32::try_from(arguments.get("page").and_then(Value::as_u64).unwrap_or(0))
-                    .map_err(|_| WorkbenchError::invalid("That page is not in this paper"))?,
-            ),
-            "workbench_source_read" => {
-                let value = source_read(
-                    store,
-                    &workspace_id,
-                    required_argument(&arguments, "sourceVersionId")?,
-                    arguments.get("start").and_then(Value::as_u64).unwrap_or(0) as usize,
-                    arguments
-                        .get("length")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(32 * 1024) as usize,
-                )?;
-                Ok(serde_json::to_value(value).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode source read result", error)
-                })?)
-            }
-            "workbench_note_propose" => {
-                let note = create_note(
-                    store,
-                    CreateNoteRequest {
-                        workspace_id: workspace_id.clone(),
-                        paper_id: None,
-                        kind: required_argument(&arguments, "kind")?.to_string(),
-                        body: required_argument(&arguments, "body")?.to_string(),
-                        state: Some("proposed".to_string()),
-                        origin: format!("model:{session_id}:{turn_id}"),
-                        pinned: false,
-                        operation_id: format!("tool-note-{receipt_id}"),
-                    },
-                    true,
-                )?;
-                Ok(serde_json::to_value(note).map_err(|error| {
-                    WorkbenchError::storage("Failed to encode note proposal", error)
-                })?)
-            }
-            "workbench_source_propose" => {
-                let title = required_argument(&arguments, "title")?;
-                let body = format!(
-                    "Proposed source: {title}\nCitation key: {}\nLocator: {}",
-                    arguments
-                        .get("citationKey")
-                        .and_then(Value::as_str)
-                        .unwrap_or("not supplied"),
-                    arguments
-                        .get("locator")
-                        .and_then(Value::as_str)
-                        .unwrap_or("not supplied")
-                );
-                let note = create_note(
-                    store,
-                    CreateNoteRequest {
-                        workspace_id: workspace_id.clone(),
-                        paper_id: None,
-                        kind: "question".into(),
-                        body,
-                        state: Some("proposed".into()),
-                        origin: format!("model:{session_id}:{turn_id}"),
-                        pinned: false,
-                        operation_id: format!("tool-source-{receipt_id}"),
-                    },
-                    true,
-                )?;
-                Ok(json!({"proposalType":"source","note":note,"registered":false}))
-            }
-            "workbench_run_lookup" => {
-                let execution =
-                    execution::get_execution(store, required_argument(&arguments, "executionId")?)?;
-                if execution.workspace_id != workspace_id {
-                    return Err(WorkbenchError::invalid(
-                        "Execution receipt belongs to another workspace",
-                    ));
-                }
-                match arguments.get("section").and_then(Value::as_str) {
-                    Some(section) => execution::tool_detail(
-                        &execution,
-                        section,
-                        arguments.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
-                    ),
-                    None => execution::tool_summary(&execution),
-                }
-            }
-            "workbench_research_run" => {
-                // A command can reach every folder of the project.
-                for folder in store.project_folders(&workspace_id)? {
-                    if !crate::workbench::project::agent_locks::list(store, &folder.id)?.is_empty()
-                    {
-                        return Err(WorkbenchError::invalid("This project has locked files. Only the researcher can run its commands."));
-                    }
-                }
-                let profile_id = execution::tested_command(
-                    store,
-                    &workspace_id,
-                    required_argument(&arguments, "command")?,
-                )?
-                .id;
-                // The queue checks again once the job's receipt exists; this
-                // only skips hashing inputs for a turn that already stopped.
-                if execution::turn_stopped(thread_id, turn_id) {
-                    return Err(WorkbenchError::conflict(
-                        "This turn was stopped, so no new job was queued",
-                    ));
-                }
-                let execution = jobs::queue(
-                    store,
-                    RunExecutionRequest {
-                        plan_id: None,
-                        profile_id,
-                        session_id: Some(session_id.clone()),
-                        test_only: false,
-                        operation_id: format!("tool-run-{receipt_id}"),
-                    },
-                    "turn",
-                    Some((&binding_id, turn_id, call_id)),
-                )
-                .map_err(|mut error| {
-                    if error.message == execution::NOT_APPROVED {
-                        error.message = "This command did not run: the command, its script or one of its input files changed since the researcher approved it. Ask the researcher to approve it in Project settings, on the Commands tab, and then run it again.".into();
-                    }
-                    error
-                })?;
-                execution::tool_summary(&execution)
-            }
-            _ => Err(WorkbenchError::invalid("Unknown dynamic research tool")),
-        }
-    })();
+    let result = dispatch(
+        store,
+        &Call {
+            workspace_id: &workspace_id,
+            session_id: &session_id,
+            binding_id: &binding_id,
+            thread_id,
+            turn_id,
+            call_id,
+            receipt_id: &receipt_id,
+        },
+        tool,
+        &arguments,
+    );
     let finished = now();
     match result {
         Ok(value) => {
@@ -496,5 +247,292 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
             open_connection(store)?.execute("UPDATE tool_receipts SET state = 'failed', error_json = ?2, ended_at = ?3 WHERE id = ?1 AND state = 'running'", params![receipt_id, serde_json::to_string(&body).unwrap_or_default(), finished]).map_err(|storage| WorkbenchError::storage("Failed to record dynamic tool failure", storage))?;
             Ok(response)
         }
+    }
+}
+
+/// Who asked for a tool, and the receipt its work is saved under.
+struct Call<'a> {
+    workspace_id: &'a str,
+    session_id: &'a str,
+    binding_id: &'a str,
+    thread_id: &'a str,
+    turn_id: &'a str,
+    call_id: &'a str,
+    receipt_id: &'a str,
+}
+
+/// Runs one admitted tool. A test reads these arms and checks that each argument
+/// they use is one the tool declares, so keep them in one `match` here.
+fn dispatch(
+    store: &Store,
+    call: &Call<'_>,
+    tool: &str,
+    arguments: &Value,
+) -> WorkbenchResult<Value> {
+    let Call {
+        workspace_id,
+        session_id,
+        binding_id,
+        thread_id,
+        turn_id,
+        call_id,
+        receipt_id,
+    } = *call;
+    match tool {
+        "workbench_task_propose" => tasks::propose(
+            store,
+            session_id,
+            &format!("{turn_id}-{call_id}"),
+            arguments,
+        ),
+        "workbench_task_catalog" => {
+            crate::orchestration::definition::catalog().map_err(WorkbenchError::invalid)
+        }
+        "workbench_research_records" => {
+            let records = project::studio_records(
+                store,
+                workspace_id,
+                required_argument(arguments, "kind")?,
+            )?;
+            let mut selected = Vec::new();
+            let mut bytes = 0usize;
+            let total = records.len();
+            for r in records {
+                let encoded = serde_json::to_value(r)
+                    .map_err(|e| WorkbenchError::storage("Failed to encode research record", e))?;
+                let size = encoded.to_string().len();
+                if selected.len() >= 20 || bytes + size > 64 * 1024 {
+                    break;
+                }
+                bytes += size;
+                selected.push(encoded);
+            }
+            Ok(
+                json!({"records":selected,"truncated":selected.len()<total,"limit":"20 records / 64 KiB; open the project inspector for remaining records","authority":"Record provenance and explicit researcher decisions remain separate from scientific verification"}),
+            )
+        }
+        "workbench_dataset_rows_v1" => Ok(serde_json::to_value(data::preview_rows(
+            store,
+            workspace_id,
+            required_argument(arguments, "datasetId")?,
+            arguments["start"].as_u64().unwrap_or(0) as usize,
+            true,
+        )?)
+        .map_err(|e| WorkbenchError::storage("Row preview", e))?),
+        "workbench_research_search_v1" => {
+            // Cover what fits in a moment, research material first; the
+            // page reports whether the index is complete.
+            search::advance_within(store, workspace_id, std::time::Duration::from_millis(1500))?;
+            Ok(serde_json::to_value(search::search(
+                store,
+                search::SearchRequest {
+                    workspace_id: workspace_id.to_string(),
+                    query: required_argument(arguments, "query")?.into(),
+                    kind: arguments["kind"].as_str().map(str::to_string),
+                    cursor: arguments["cursor"].as_str().map(str::to_string),
+                    limit: Some(10),
+                },
+            )?)
+            .map_err(|e| WorkbenchError::storage("Search response", e))?)
+        }
+        "workbench_research_object_v1" => {
+            let object = serde_json::from_value(arguments["object"].clone())
+                .map_err(|e| WorkbenchError::storage("Research reference", e))?;
+            Ok(serde_json::to_value(search::read_object(
+                store,
+                workspace_id,
+                &object,
+                16 * 1024,
+            )?)
+            .map_err(|e| WorkbenchError::storage("Research object", e))?)
+        }
+        "workbench_recall_search" => recall::search(
+            store,
+            workspace_id,
+            session_id,
+            required_argument(arguments, "query")?,
+        ),
+        "workbench_recall_read" => recall::read(
+            store,
+            workspace_id,
+            session_id,
+            required_argument(arguments, "id")?,
+        ),
+        "workbench_project_context" => {
+            Ok(json!({"context":project::project_context(store,workspace_id)?}))
+        }
+        "workbench_anchor_read" => serde_json::to_value(project::anchor_read(
+            store,
+            workspace_id,
+            required_argument(arguments, "anchorId")?,
+        )?)
+        .map_err(|e| WorkbenchError::storage("Failed to encode selection", e)),
+        "workbench_paper_read" => {
+            let value = paper_read(
+                store,
+                PaperReadRequest {
+                    workspace_id: workspace_id.to_string(),
+                    revision_id: required_argument(arguments, "revisionId")?.to_string(),
+                    start: arguments
+                        .get("start")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize),
+                    length: arguments
+                        .get("length")
+                        .and_then(Value::as_u64)
+                        .map(|value| value as usize),
+                },
+            )?;
+            Ok(serde_json::to_value(value).map_err(|error| {
+                WorkbenchError::storage("Failed to encode paper read result", error)
+            })?)
+        }
+        "workbench_paper_search" => {
+            let value = paper_search(
+                store,
+                workspace_id,
+                required_argument(arguments, "revisionId")?,
+                required_argument(arguments, "query")?,
+                // The tool schema allows at most 20 hits.
+                arguments
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(10)
+                    .min(20) as usize,
+            )?;
+            Ok(serde_json::to_value(value).map_err(|error| {
+                WorkbenchError::storage("Failed to encode paper search result", error)
+            })?)
+        }
+        "workbench_paper_page" => paper_page_tool_image(
+            store,
+            workspace_id,
+            required_argument(arguments, "revisionId")?,
+            u32::try_from(arguments.get("page").and_then(Value::as_u64).unwrap_or(0))
+                .map_err(|_| WorkbenchError::invalid("That page is not in this paper"))?,
+        ),
+        "workbench_source_read" => {
+            let value = source_read(
+                store,
+                workspace_id,
+                required_argument(arguments, "sourceVersionId")?,
+                arguments.get("start").and_then(Value::as_u64).unwrap_or(0) as usize,
+                arguments
+                    .get("length")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(32 * 1024) as usize,
+            )?;
+            Ok(serde_json::to_value(value).map_err(|error| {
+                WorkbenchError::storage("Failed to encode source read result", error)
+            })?)
+        }
+        "workbench_note_propose" => {
+            let note = create_note(
+                store,
+                CreateNoteRequest {
+                    workspace_id: workspace_id.to_string(),
+                    paper_id: None,
+                    kind: required_argument(arguments, "kind")?.to_string(),
+                    body: required_argument(arguments, "body")?.to_string(),
+                    state: Some("proposed".to_string()),
+                    origin: format!("model:{session_id}:{turn_id}"),
+                    pinned: false,
+                    operation_id: format!("tool-note-{receipt_id}"),
+                },
+                true,
+            )?;
+            Ok(serde_json::to_value(note).map_err(|error| {
+                WorkbenchError::storage("Failed to encode note proposal", error)
+            })?)
+        }
+        "workbench_source_propose" => {
+            let title = required_argument(arguments, "title")?;
+            let body = format!(
+                "Proposed source: {title}\nCitation key: {}\nLocator: {}",
+                arguments
+                    .get("citationKey")
+                    .and_then(Value::as_str)
+                    .unwrap_or("not supplied"),
+                arguments
+                    .get("locator")
+                    .and_then(Value::as_str)
+                    .unwrap_or("not supplied")
+            );
+            let note = create_note(
+                store,
+                CreateNoteRequest {
+                    workspace_id: workspace_id.to_string(),
+                    paper_id: None,
+                    kind: "question".into(),
+                    body,
+                    state: Some("proposed".into()),
+                    origin: format!("model:{session_id}:{turn_id}"),
+                    pinned: false,
+                    operation_id: format!("tool-source-{receipt_id}"),
+                },
+                true,
+            )?;
+            Ok(json!({"proposalType":"source","note":note,"registered":false}))
+        }
+        "workbench_run_lookup" => {
+            let execution =
+                execution::get_execution(store, required_argument(arguments, "executionId")?)?;
+            if execution.workspace_id != workspace_id {
+                return Err(WorkbenchError::invalid(
+                    "Execution receipt belongs to another workspace",
+                ));
+            }
+            match arguments.get("section").and_then(Value::as_str) {
+                Some(section) => execution::tool_detail(
+                    &execution,
+                    section,
+                    arguments.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
+                ),
+                None => execution::tool_summary(&execution),
+            }
+        }
+        "workbench_research_run" => {
+            // A command can reach every folder of the project.
+            for folder in store.project_folders(workspace_id)? {
+                if !crate::workbench::project::agent_locks::list(store, &folder.id)?.is_empty() {
+                    return Err(WorkbenchError::invalid(
+                        "This project has locked files. Only the researcher can run its commands.",
+                    ));
+                }
+            }
+            let profile_id = execution::tested_command(
+                store,
+                workspace_id,
+                required_argument(arguments, "command")?,
+            )?
+            .id;
+            // The queue checks again once the job's receipt exists; this
+            // only skips hashing inputs for a turn that already stopped.
+            if execution::turn_stopped(thread_id, turn_id) {
+                return Err(WorkbenchError::conflict(
+                    "This turn was stopped, so no new job was queued",
+                ));
+            }
+            let execution = jobs::queue(
+                store,
+                RunExecutionRequest {
+                    plan_id: None,
+                    profile_id,
+                    session_id: Some(session_id.to_string()),
+                    test_only: false,
+                    operation_id: format!("tool-run-{receipt_id}"),
+                },
+                "turn",
+                Some((binding_id, turn_id, call_id)),
+            )
+            .map_err(|mut error| {
+                if error.message == execution::NOT_APPROVED {
+                    error.message = "This command did not run: the command, its script or one of its input files changed since the researcher approved it. Ask the researcher to approve it in Project settings, on the Commands tab, and then run it again.".into();
+                }
+                error
+            })?;
+            execution::tool_summary(&execution)
+        }
+        _ => Err(WorkbenchError::invalid("Unknown dynamic research tool")),
     }
 }

@@ -25,7 +25,6 @@ const LONG_FUNCTIONS = [
   "workbench/codex/probe.rs run_qualification_probe",
   "workbench/project/map/checks.rs from_map",
   "workbench/release/exchange/import_apply.rs apply",
-  "workbench/research/tools.rs handle_dynamic_tool_call",
   "workbench/sync/engine.rs pass",
 ];
 /** App files of more than 1,000 lines. */
