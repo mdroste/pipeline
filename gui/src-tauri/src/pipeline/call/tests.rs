@@ -1,4 +1,6 @@
+use super::usage_fallback::announce_usage_fallback;
 use super::*;
+use crate::pipeline::request::thinking_for;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
