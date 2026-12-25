@@ -54,23 +54,15 @@ fn missed_intervals_coalesce_and_overlap_does_not_spawn() {
     let s = Store::open(temp.path()).unwrap();
     s.save_schedule(
         Schedule {
-            id: "schedule".into(),
-            revision: 0,
             name: "Scheduled".into(),
-            enabled: true,
-            chain: chain(vec![delay("x")]),
-            scope: Scope::default(),
-            inputs: json!({}),
-            trigger: Trigger::Interval {
-                seconds: 60,
-                anchor: 0,
-            },
             next_due_at: Some(60),
-            created_at: 0,
-            tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-            pending_event: None,
-            waiting_since: None,
-            after_failure: Default::default(),
+            ..schedule(
+                "schedule",
+                Trigger::Interval {
+                    seconds: 60,
+                    anchor: 0,
+                },
+            )
         },
         None,
     )
@@ -90,23 +82,15 @@ fn blocked_schedule_page_does_not_starve_later_eligible_schedule() {
     for index in 0..33 {
         s.save_schedule(
             Schedule {
-                id: format!("schedule-{index:02}"),
-                revision: 0,
                 name: "Scheduled".into(),
-                enabled: true,
-                chain: chain(vec![delay("x")]),
-                scope: Scope::default(),
-                inputs: json!({}),
-                trigger: Trigger::Interval {
-                    seconds: 60,
-                    anchor: 0,
-                },
                 next_due_at: Some(60),
-                created_at: 0,
-                tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-                pending_event: None,
-                waiting_since: None,
-                after_failure: Default::default(),
+                ..schedule(
+                    &format!("schedule-{index:02}"),
+                    Trigger::Interval {
+                        seconds: 60,
+                        anchor: 0,
+                    },
+                )
             },
             None,
         )
@@ -224,20 +208,10 @@ fn coalescing_calendar_after_years_chooses_a_recent_occurrence() {
     };
     s.save_schedule(
         Schedule {
-            id: "calendar".into(),
-            revision: 0,
             name: "Long sleep".into(),
-            enabled: true,
             chain: chain(vec![delay("a")]),
-            scope: Scope::default(),
-            inputs: json!({}),
             next_due_at: trigger.next(0).unwrap(),
-            trigger,
-            created_at: 0,
-            tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-            pending_event: None,
-            waiting_since: None,
-            after_failure: Default::default(),
+            ..schedule("calendar", trigger)
         },
         None,
     )
@@ -273,23 +247,18 @@ pub(super) async fn prepared_schedule() -> (crate::workbench::store::Store, Stri
         .await
         .unwrap();
     let schedule = Schedule {
-        id: operation,
-        revision: 0,
         name: "Weekly".into(),
-        enabled: true,
         chain: plan,
         scope,
         inputs,
-        trigger: Trigger::Interval {
-            seconds: 60,
-            anchor: 0,
-        },
         next_due_at: Some(now() - 1),
-        created_at: 0,
-        tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-        pending_event: None,
-        waiting_since: None,
-        after_failure: Default::default(),
+        ..schedule(
+            &operation,
+            Trigger::Interval {
+                seconds: 60,
+                anchor: 0,
+            },
+        )
     };
     (w, session, schedule)
 }
@@ -305,19 +274,8 @@ async fn occurrences_survive_ordinary_research_activity() {
 
     let temp = tempfile::tempdir().unwrap();
     let store = Store::open(&temp.path().join("tasks")).unwrap();
-    let owner = std::fs::File::create(store.root.join("test-owner")).unwrap();
     store.save_schedule(schedule, None).unwrap();
-    let coordinator = Arc::new(Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: Notify::new(),
-        active: Mutex::new(HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: owner,
-        app: None,
-    });
+    let coordinator = Arc::new(super::coordinator(store));
     coordinator.tick().await.unwrap();
     let rows = coordinator.store.list("active", None, 0).unwrap();
     let run = coordinator.store.get(&rows[0].id).unwrap();
@@ -445,18 +403,7 @@ async fn a_schedule_without_a_recorded_identity_keeps_its_exact_check_until_refr
 async fn a_slot_blocked_task_records_its_wait_once() {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::open(&temp.path().join("tasks")).unwrap();
-    let owner = std::fs::File::create(store.root.join("test-owner")).unwrap();
-    let coordinator = Arc::new(Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: Notify::new(),
-        active: Mutex::new(HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: owner,
-        app: None,
-    });
+    let coordinator = Arc::new(super::coordinator(store));
     let run = coordinator
         .store
         .create(
@@ -516,21 +463,6 @@ async fn a_slot_blocked_task_records_its_wait_once() {
     );
 }
 
-fn fixture_coordinator(store: Store) -> Arc<Coordinator> {
-    let owner = std::fs::File::create(store.root.join("test-owner")).unwrap();
-    Arc::new(Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: Notify::new(),
-        active: Mutex::new(HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: owner,
-        app: None,
-    })
-}
-
 #[test]
 fn a_blocked_schedule_names_its_run_and_a_free_one_names_none() {
     let temp = tempfile::tempdir().unwrap();
@@ -559,23 +491,14 @@ fn a_blocked_schedule_names_its_run_and_a_free_one_names_none() {
 
 pub(super) fn interval_schedule(id: &str, due: i64) -> Schedule {
     Schedule {
-        id: id.into(),
-        revision: 0,
-        name: id.into(),
-        enabled: true,
-        chain: chain(vec![delay("x")]),
-        scope: Scope::default(),
-        inputs: json!({}),
-        trigger: Trigger::Interval {
-            seconds: 60,
-            anchor: 0,
-        },
         next_due_at: Some(due),
-        created_at: 0,
-        tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-        pending_event: None,
-        waiting_since: None,
-        after_failure: Default::default(),
+        ..schedule(
+            id,
+            Trigger::Interval {
+                seconds: 60,
+                anchor: 0,
+            },
+        )
     }
 }
 
@@ -683,25 +606,16 @@ async fn a_blocked_side_by_side_branch_records_its_wait_once() {
     run.progress.receipts.insert(
         running.address.clone(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: running.address.clone(),
             step_id: running.step.id.clone(),
             label: running.step.label.clone(),
-            state: "running".into(),
-            operation: store::id(),
             started_at: now(),
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt(&running.address, "running")
         },
     );
     run.state = "running".into();
     run.reason = Some(running.step.label.clone());
     store.save(&mut run, "stepStarted", "First branch").unwrap();
-    let c = fixture_coordinator(store);
+    let c = Arc::new(super::coordinator(store));
     let id = run.id.clone();
     let (holder, _watch) = watch::channel(false);
     c.active.lock().unwrap().insert(

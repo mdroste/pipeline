@@ -339,7 +339,7 @@ fn an_interrupted_child_is_announced_by_its_automation_alone() {
         "action".into(),
         Receipt {
             state: "running".into(),
-            ..receipt("running", now() - 5, None)
+            ..timed_receipt("running", now() - 5, None)
         },
     );
     child.state = "running".into();

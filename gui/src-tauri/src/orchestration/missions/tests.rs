@@ -4,8 +4,7 @@ use super::super::{
     store::{Scope, Store},
 };
 use super::*;
-use std::sync::{atomic::AtomicBool, Mutex};
-use tokio::sync::Notify;
+use crate::orchestration::tests::{coordinator, receipt};
 
 mod deletion;
 mod recovery;
@@ -131,20 +130,6 @@ fn challenge() -> Challenge {
         methods: Vec::new(),
     }
 }
-fn coordinator(store: Store) -> Coordinator {
-    let owner = std::fs::File::create(store.root.join("test-owner")).unwrap();
-    Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: Notify::new(),
-        active: Mutex::new(std::collections::HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: owner,
-        app: None,
-    }
-}
 fn completed(s: &Store, m: &mut Mission, output: Value) -> TaskRun {
     let scope = match m.phase {
         Phase::Plan => m.planner_scope.clone(),
@@ -154,19 +139,11 @@ fn completed(s: &Store, m: &mut Mission, output: Value) -> TaskRun {
     let chain = child_chain(m).unwrap();
     let mut child = storage::admit(s, m, chain, scope).unwrap();
     let receipt = Receipt {
-        action_kind: None,
-        sequence: 1,
-        address: "action".into(),
-        step_id: "action".into(),
         label: "Test research action".into(),
-        state: "completed".into(),
-        operation: store::id(),
         started_at: now() - 10,
         finished_at: Some(now()),
-        wake_at: None,
         output: Some(output.clone()),
-        error: None,
-        child: None,
+        ..receipt("action", "completed")
     };
     child.progress.receipts.insert("action".into(), receipt);
     child.progress.outputs = json!({"action":output});
@@ -335,19 +312,9 @@ fn interruption_keeps_child_identity_and_its_reserved_budget() {
     child.progress.receipts.insert(
         "action".into(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "action".into(),
-            step_id: "action".into(),
             label: "Research".into(),
-            state: "running".into(),
-            operation: store::id(),
             started_at: now(),
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("action", "running")
         },
     );
     s.save(&mut child, "running", "Research turn started")
@@ -659,21 +626,12 @@ fn apply_round(m: &mut Mission) -> Round {
     m.rounds.pop().unwrap()
 }
 
-fn receipt(state: &str, started_at: i64, finished_at: Option<i64>) -> Receipt {
+fn timed_receipt(state: &str, started_at: i64, finished_at: Option<i64>) -> Receipt {
     Receipt {
-        action_kind: None,
-        sequence: 1,
-        address: "action".into(),
-        step_id: "action".into(),
         label: "Research".into(),
-        state: state.into(),
-        operation: store::id(),
         started_at,
         finished_at,
-        wake_at: None,
-        output: None,
-        error: None,
-        child: None,
+        ..receipt("action", state)
     }
 }
 
@@ -788,7 +746,7 @@ async fn a_running_child_polls_without_writing_a_revision_or_event() {
     child
         .progress
         .receipts
-        .insert("action".into(), receipt("running", now(), None));
+        .insert("action".into(), timed_receipt("running", now(), None));
     s.save(&mut child, "running", "Started").unwrap();
     m = storage::get(&s, &m.id).unwrap();
     let revision = m.revision;
@@ -895,7 +853,7 @@ fn a_lost_action_is_never_charged_for_the_time_the_app_was_closed() {
     child
         .progress
         .receipts
-        .insert("action".into(), receipt("running", started, None));
+        .insert("action".into(), timed_receipt("running", started, None));
     s.save(&mut child, "running", "Started").unwrap();
     s.set_preference(store::HEARTBEAT, &json!(started + 600))
         .unwrap();
@@ -959,7 +917,7 @@ fn lost_turn(s: &Store, mut m: Mission) -> (crate::workbench::store::Store, Miss
     w.record_turn_submission(&binding.id, &format!("task-{operation}"), "turn-1")
         .unwrap();
     child.state = "running".into();
-    let mut started = receipt("running", now() - 3 * 86400, None);
+    let mut started = timed_receipt("running", now() - 3 * 86400, None);
     started.operation = operation;
     child.progress.receipts.insert("action".into(), started);
     s.save(&mut child, "running", "Started").unwrap();

@@ -25,19 +25,12 @@ fn done(p: &mut state::Progress, ready: &state::Ready, value: Value) {
     p.receipts.insert(
         ready.address.clone(),
         Receipt {
-            action_kind: None,
             sequence: 0,
-            address: ready.address.clone(),
             step_id: ready.step.id.clone(),
             label: ready.step.label.clone(),
-            state: "completed".into(),
-            operation: store::id(),
-            started_at: 0,
             finished_at: Some(1),
-            wake_at: None,
             output: Some(value.clone()),
-            error: None,
-            child: None,
+            ..receipt(&ready.address, "completed")
         },
     );
     p.outputs[&ready.step.id] = value;
@@ -65,19 +58,13 @@ fn failed_attempt(s: &Store, status: &str) -> TaskRun {
     run.progress.receipts.insert(
         "action".into(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "action".into(),
-            step_id: "action".into(),
             label: "Prior action".into(),
-            state: status.into(),
-            operation: store::id(),
             started_at: 10,
             finished_at: Some(20),
-            wake_at: None,
             output: Some(json!({"preview":"Original"})),
             error: Some("Interrupted action".into()),
             child: Some(json!({"runId":"original-child"})),
+            ..receipt("action", status)
         },
     );
     s.save(&mut run, "attention", "Interrupted action").unwrap();
@@ -118,3 +105,58 @@ mod lists;
 mod migrations;
 
 mod delivery;
+
+/// A coordinator of `store` with nothing running.
+pub(crate) fn coordinator(store: Store) -> Coordinator {
+    let owner = std::fs::File::create(store.root.join("test-owner")).unwrap();
+    Coordinator {
+        store,
+        gate: tokio::sync::Mutex::new(()),
+        wake: Notify::new(),
+        active: Mutex::new(HashMap::new()),
+        stopping: AtomicBool::new(false),
+        background: AtomicBool::new(false),
+        listening: AtomicBool::new(true),
+        _owner: owner,
+        app: None,
+    }
+}
+
+/// A new receipt of the step at `address`: no times, output, error or child.
+pub(crate) fn receipt(address: &str, state: &str) -> Receipt {
+    Receipt {
+        action_kind: None,
+        sequence: 1,
+        address: address.into(),
+        step_id: address.into(),
+        label: String::new(),
+        state: state.into(),
+        operation: store::id(),
+        started_at: 0,
+        finished_at: None,
+        wake_at: None,
+        output: None,
+        error: None,
+        child: None,
+    }
+}
+
+/// An enabled schedule of one short wait, not due.
+pub(crate) fn schedule(id: &str, trigger: Trigger) -> Schedule {
+    Schedule {
+        id: id.into(),
+        revision: 0,
+        name: id.into(),
+        enabled: true,
+        chain: chain(vec![delay("x")]),
+        scope: Scope::default(),
+        inputs: json!({}),
+        trigger,
+        next_due_at: None,
+        created_at: 0,
+        tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
+        pending_event: None,
+        waiting_since: None,
+        after_failure: Default::default(),
+    }
+}

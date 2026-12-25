@@ -24,19 +24,9 @@ fn input_signal_is_consumed_once_and_cannot_resume_cancelled_task() {
     run.progress.receipts.insert(
         "answer".into(),
         Receipt {
-            action_kind: None,
             sequence: 0,
-            address: "answer".into(),
-            step_id: "answer".into(),
             label: "answer".into(),
-            state: "input".into(),
-            operation: store::id(),
-            started_at: 0,
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("answer", "input")
         },
     );
     s.save(&mut run, "wait", "waiting").unwrap();
@@ -69,19 +59,9 @@ fn store_recovery_preserves_uncertain_actions_without_replay() {
     run.progress.receipts.insert(
         "one".into(),
         Receipt {
-            action_kind: None,
             sequence: 0,
-            address: "one".into(),
-            step_id: "one".into(),
             label: "one".into(),
-            state: "running".into(),
-            operation: store::id(),
-            started_at: 0,
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("one", "running")
         },
     );
     s.save(&mut run, "launch", "launched").unwrap();
@@ -249,19 +229,10 @@ fn paused_active_actions_are_recovered_too() {
     r.progress.receipts.insert(
         "a".into(),
         Receipt {
-            action_kind: None,
             sequence: 0,
-            address: "a".into(),
-            step_id: "a".into(),
             label: "a".into(),
-            state: "running".into(),
-            operation: store::id(),
             started_at: now(),
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("a", "running")
         },
     );
     s.save(&mut r, "pause", "Paused").unwrap();
@@ -299,19 +270,9 @@ fn waiting_past_its_deadline(s: &Store) -> TaskRun {
     run.progress.receipts.insert(
         "ask".into(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "ask".into(),
-            step_id: "ask".into(),
             label: "Supply the data".into(),
-            state: "input".into(),
-            operation: store::id(),
             started_at: now() - 7200,
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("ask", "input")
         },
     );
     run.deadline_at = now() - 1;

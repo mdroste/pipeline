@@ -41,19 +41,9 @@ fn reads_the_active_step_and_recent_history_without_changing_the_run() {
     child.progress.receipts.insert(
         "action".into(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "action".into(),
-            step_id: "action".into(),
             label: "Identify".into(),
-            state: "running".into(),
-            operation: store::id(),
             started_at: 123,
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..crate::orchestration::tests::receipt("action", "running")
         },
     );
     s.save(&mut child, "started", "Starting").unwrap();

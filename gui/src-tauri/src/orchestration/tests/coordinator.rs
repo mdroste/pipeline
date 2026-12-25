@@ -3,18 +3,7 @@ use super::*;
 pub(super) fn coordinator_fixture() -> (tempfile::TempDir, Arc<Coordinator>) {
     let temp = tempfile::tempdir().unwrap();
     let store = Store::open(temp.path()).unwrap();
-    let owner = std::fs::File::create(temp.path().join("owner.lock")).unwrap();
-    let manager = Arc::new(Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: Notify::new(),
-        active: Mutex::new(HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: owner,
-        app: None,
-    });
+    let manager = Arc::new(super::coordinator(store));
     (temp, manager)
 }
 
@@ -507,19 +496,11 @@ pub(super) fn finished_run(
     run.progress.receipts.insert(
         "step".into(),
         Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "step".into(),
-            step_id: "step".into(),
             label: "Step".into(),
-            state: "completed".into(),
             operation: operation.clone(),
-            started_at: 0,
             finished_at: Some(1),
-            wake_at: None,
             output: Some(json!({"hash":hash})),
-            error: None,
-            child: None,
+            ..receipt("step", "completed")
         },
     );
     run.state = "finished".into();
@@ -628,23 +609,15 @@ async fn retention_leaves_managed_actions_schedules_and_a_seen_result_run() {
     )
     .unwrap();
     let schedule = Schedule {
-        id: seed.id.clone(),
-        revision: 0,
         name: "Weekly".into(),
         enabled: false,
-        chain: chain(vec![delay("x")]),
-        scope: Scope::default(),
-        inputs: json!({}),
-        trigger: Trigger::Interval {
-            seconds: 60,
-            anchor: 0,
-        },
-        next_due_at: None,
-        created_at: 0,
-        tzdb_version: chrono_tz::IANA_TZDB_VERSION.into(),
-        pending_event: None,
-        waiting_since: None,
-        after_failure: Default::default(),
+        ..schedule(
+            &seed.id,
+            Trigger::Interval {
+                seconds: 60,
+                anchor: 0,
+            },
+        )
     };
     m.store.save_schedule(schedule, None).unwrap();
     m.tick().await.unwrap();

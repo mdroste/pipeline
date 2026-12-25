@@ -1,5 +1,5 @@
 use super::*;
-use crate::orchestration::{definition::*, state::Progress};
+use crate::orchestration::{definition::*, state::Progress, tests::receipt};
 use serde_json::Value;
 use std::io::Read as _;
 
@@ -472,19 +472,9 @@ fn only_a_running_action_blocks_a_run_terminally() {
     assert_eq!(failure_state(None, false), "attention");
     assert_eq!(failure_state(Some(&child), false), "attention");
     let receipt = |state: &str| crate::orchestration::state::Receipt {
-        action_kind: None,
-        sequence: 1,
-        address: "action".into(),
-        step_id: "action".into(),
         label: "Test".into(),
-        state: state.into(),
-        operation: store::id(),
         started_at: now(),
-        finished_at: None,
-        wake_at: None,
-        output: None,
-        error: None,
-        child: None,
+        ..receipt("action", state)
     };
     child
         .progress
@@ -510,20 +500,9 @@ fn only_a_running_action_blocks_a_run_terminally() {
 
 #[tokio::test]
 async fn recovered_failure_is_durable_before_discovery_classifies_it() {
-    use std::sync::{atomic::AtomicBool, Mutex};
     let temp = tempfile::tempdir().unwrap();
     let store = store::Store::open(temp.path()).unwrap();
-    let c = Coordinator {
-        store,
-        gate: tokio::sync::Mutex::new(()),
-        wake: tokio::sync::Notify::new(),
-        active: Mutex::new(std::collections::HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: std::fs::File::create(temp.path().join("owner.lock")).unwrap(),
-        app: None,
-    };
+    let c = crate::orchestration::tests::coordinator(store);
     let chain = Chain {
         schema_version: 1,
         name: "Recovery".into(),
@@ -551,19 +530,10 @@ async fn recovered_failure_is_durable_before_discovery_classifies_it() {
     child.progress.receipts.insert(
         "action".into(),
         crate::orchestration::state::Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "action".into(),
-            step_id: "action".into(),
             label: "Action".into(),
-            state: "unknown".into(),
             operation: operation.clone(),
             started_at: now(),
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("action", "unknown")
         },
     );
     c.save(&mut child, "fixture", "fixture").await.unwrap();
@@ -583,18 +553,9 @@ async fn recovered_failure_is_durable_before_discovery_classifies_it() {
 }
 
 fn coordinator(temp: &tempfile::TempDir) -> Arc<Coordinator> {
-    use std::sync::{atomic::AtomicBool, Mutex};
-    Arc::new(Coordinator {
-        store: store::Store::open(&temp.path().join("tasks")).unwrap(),
-        gate: tokio::sync::Mutex::new(()),
-        wake: tokio::sync::Notify::new(),
-        active: Mutex::new(std::collections::HashMap::new()),
-        stopping: AtomicBool::new(false),
-        background: AtomicBool::new(false),
-        listening: AtomicBool::new(true),
-        _owner: std::fs::File::create(temp.path().join("owner.lock")).unwrap(),
-        app: None,
-    })
+    Arc::new(crate::orchestration::tests::coordinator(
+        store::Store::open(&temp.path().join("tasks")).unwrap(),
+    ))
 }
 
 /// A saved run whose source is a real conversation in the disposable Workspace.
@@ -674,19 +635,10 @@ fn author_turn(
     child.progress.receipts.insert(
         "action".into(),
         crate::orchestration::state::Receipt {
-            action_kind: None,
-            sequence: 1,
-            address: "action".into(),
-            step_id: "action".into(),
             label: "Investigate".into(),
-            state: "running".into(),
             operation,
             started_at: now() - 3 * 86400,
-            finished_at: None,
-            wake_at: None,
-            output: None,
-            error: None,
-            child: None,
+            ..receipt("action", "running")
         },
     );
     c.store.save(&mut child, "stepStarted", "Started").unwrap();
