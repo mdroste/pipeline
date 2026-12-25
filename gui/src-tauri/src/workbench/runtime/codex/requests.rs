@@ -257,3 +257,47 @@ pub(crate) fn task_pending_request(thread: &str, turn: &str) -> Option<String> {
         None
     })
 }
+
+/// Automation conversations never surface a research question or grant more access.
+/// Ordinary interactive Workspace conversations retain their existing approval UI.
+pub(super) async fn resolve_autonomous_request(
+    supervisor: &crate::workbench::codex::AppServerSupervisor,
+    event: &crate::workbench::codex::NormalizedEvent,
+) -> bool {
+    let crate::workbench::codex::NormalizedEvent::ServerRequest {
+        request_id, method, ..
+    } = event
+    else {
+        return false;
+    };
+    if method == "item/tool/call" {
+        return false;
+    }
+    let Some(thread) = crate::workbench::codex::event_thread_id(event).map(str::to_owned) else {
+        return false;
+    };
+    let namespace = supervisor.runtime_namespace();
+    let autonomous = crate::workbench::store::run_store(move |s| {
+        let Some(session) = s.session_for_thread(&namespace, &thread)? else {
+            return Ok(false);
+        };
+        Ok(
+            crate::workbench::store::discovery_roles::is_role(&s, &session)?
+                || crate::workbench::missions::is_role(&s, &session)?,
+        )
+    })
+    .await
+    .unwrap_or(false);
+    if !autonomous {
+        return false;
+    }
+    let response=match method.as_str() {
+        "item/tool/requestUserInput"=>Ok(json!({"answers":{}})),
+        "item/commandExecution/requestApproval"|"item/fileChange/requestApproval"=>Ok(json!({"decision":"decline"})),
+        _=>Err(crate::workbench::codex::RequestError::invalid("Autonomous research cannot request more authority or researcher input; use the existing scope or record the limitation")),
+    };
+    let _ = supervisor
+        .respond_to_server_request(request_id.clone(), response)
+        .await;
+    true
+}

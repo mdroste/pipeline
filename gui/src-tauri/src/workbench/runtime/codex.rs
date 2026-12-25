@@ -506,9 +506,7 @@ pub(crate) fn ensure_event_bridge(
                             continue;
                         }
                     }
-                    if crate::workbench::discovery::resolve_autonomous_request(&supervisor, &event)
-                        .await
-                    {
+                    if requests::resolve_autonomous_request(&supervisor, &event).await {
                         continue;
                     }
                     if refuse_unsupported_request(&supervisor, &event).await {
