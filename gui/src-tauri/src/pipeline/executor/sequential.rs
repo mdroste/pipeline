@@ -129,7 +129,7 @@ pub(super) async fn run_sequential_step(
                     if let Some(error) = super::step_call::cancellation_error(&step.id) {
                         return Err(CallFailure::from(error));
                     }
-                    crate::pipeline::review_budget::check()?;
+                    crate::pipeline::budget::review::check()?;
                     let unit = format!("{}/group_{}", step.id, index + 1);
                     // Groups start together, so a start line each would only
                     // repeat the request lines; completions report progress.
@@ -238,7 +238,7 @@ pub(super) async fn run_sequential_step(
                 label.push_str(&format!(" (batch {} of {count})", index + 1));
                 crate::pipeline::logging::emit(app, label.clone());
             }
-            crate::pipeline::review_budget::check()?;
+            crate::pipeline::budget::review::check()?;
             let (mut resolved, shared_context) =
                 prepare(run, step, outputs, run.context_cache_enabled).await?;
             run_sequential_call(

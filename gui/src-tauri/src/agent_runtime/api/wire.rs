@@ -580,7 +580,7 @@ pub(crate) fn client() -> Result<reqwest::Client, String> {
 /// A client with a short silence limit, so a test needn't wait 10 minutes.
 #[cfg(test)]
 pub(crate) fn client_with_silence(silence: Duration) -> Result<reqwest::Client, String> {
-    super::http::client(true, Some(silence))
+    crate::http_client::api::client(true, Some(silence))
 }
 
 /// One client per proxy policy, so turns reuse their TCP and TLS connections.
@@ -600,7 +600,7 @@ pub(crate) fn client_for(connection: &Connection) -> Result<reqwest::Client, Str
 }
 
 fn build_client(no_proxy: bool) -> Result<reqwest::Client, String> {
-    super::http::client(no_proxy, Some(MODEL_SILENCE))
+    crate::http_client::api::client(no_proxy, Some(MODEL_SILENCE))
 }
 
 pub(crate) fn parse(provider: Provider, value: Value) -> Result<Reply, String> {

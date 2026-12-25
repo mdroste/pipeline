@@ -308,7 +308,7 @@ async fn revision_diff(
             return None;
         }
         Ok(crate::runs::PriorReport::Same(prior)) => {
-            match crate::pipeline::review_budget::check() {
+            match crate::pipeline::budget::review::check() {
                 Ok(()) => reconcile::reconcile(app, &prior, report).await,
                 Err(error) => Err(format!("Revision comparison skipped: {error}")),
             }
@@ -330,7 +330,7 @@ fn record_failed_revision_diff(
     error: &str,
 ) {
     crate::pipeline::logging::emit(app, format!("WARNING: revision diff failed: {error}"));
-    report.quality.limitations.push(if crate::pipeline::review_budget::stopped(error) {
+    report.quality.limitations.push(if crate::pipeline::budget::review::stopped(error) {
         format!("Revision comparison stopped because the review limit was reached; this report has no revision diff. {error}")
     } else {
         "The comparison with the previous Review of this paper could not be completed, so this report has no revision diff.".to_string()

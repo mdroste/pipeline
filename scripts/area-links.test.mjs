@@ -11,7 +11,7 @@ const SOURCE = path.resolve(
   "../gui/src-tauri/src",
 );
 /** Pairs that use each other today. Lower it when you remove one. */
-const PAIRS = 98;
+const PAIRS = 95;
 
 /** Whole paths of a `use` tree, with its groups written out. */
 export function expand(tree, prefix = []) {

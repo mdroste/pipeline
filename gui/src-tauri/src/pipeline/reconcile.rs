@@ -301,7 +301,7 @@ mod tests {
         let run = crate::run_scope::ActiveScope::begin(format!("reconcile-test-{}", body.len()));
         let result = crate::run_scope::scoped(run.scope().clone(), async {
             let _budget =
-                crate::pipeline::review_budget::begin(&settings, std::time::Instant::now());
+                crate::pipeline::budget::review::begin(&settings, std::time::Instant::now());
             if consumed {
                 crate::pipeline::logging::record_provider_attempt().unwrap();
             }
@@ -329,7 +329,7 @@ mod tests {
         let body = r#"{"error":{"message":"malformed request"}}"#;
         let (all_attempts, _) = requests_for(body).await;
         let (limited, result) = response_for(body, 400, 1, false).await;
-        assert!(crate::pipeline::review_budget::stopped(
+        assert!(crate::pipeline::budget::review::stopped(
             &result.unwrap_err()
         ));
         assert!(limited > 0);
@@ -339,7 +339,7 @@ mod tests {
             exhausted, 0,
             "comparison must not call an exhausted provider"
         );
-        assert!(crate::pipeline::review_budget::stopped(
+        assert!(crate::pipeline::budget::review::stopped(
             &result.unwrap_err()
         ));
     }

@@ -552,7 +552,7 @@ pub async fn merge_step_outputs(
                 spent_calls.extend(failed_merge_records(merge_call, fallback));
                 let stops = rejection.is_none()
                     && (super::provider_error::Failure::from_legacy(&failure).stops_retries()
-                        || super::review_budget::stopped(&failure));
+                        || super::budget::review::stopped(&failure));
                 if stops || attempt >= run_settings.max_retries {
                     let _ = app_handle.emit_event(
                         "pipeline:pass",

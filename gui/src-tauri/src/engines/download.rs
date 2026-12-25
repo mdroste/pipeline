@@ -3,7 +3,7 @@
 //! The pinned SHA-256 digest, not the serving host, establishes that an
 //! artifact is genuine, so this client follows redirects to whichever CDN a
 //! release host names. It carries no credentials and stays on HTTPS. Keep it
-//! separate from the API clients in `agent_runtime::api::http`, which must
+//! separate from the API clients in `http_client::api`, which must
 //! never redirect.
 //!
 //! Transient failures retry and resume from the last byte received. A source

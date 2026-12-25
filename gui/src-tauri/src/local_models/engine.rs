@@ -346,7 +346,7 @@ async fn load(
 
 async fn answers(own: &Running) -> bool {
     let root = own.address.trim_end_matches("/v1");
-    let client = &*crate::agent_runtime::api::http::LOCAL_HTTP_CLIENT;
+    let client = &*crate::http_client::api::LOCAL_HTTP_CLIENT;
     let request = client
         .get(format!("{root}/health"))
         .timeout(Duration::from_secs(2));

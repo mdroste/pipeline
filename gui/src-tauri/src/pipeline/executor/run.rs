@@ -16,7 +16,6 @@ use super::sequential::run_sequential_step;
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
 use crate::pipeline::budget::BudgetLedger;
-use crate::pipeline::review_budget;
 use crate::pipeline_config::{Phase, PipelineConfig, StepConfig, StepKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -239,8 +238,8 @@ impl<'a> Execution<'a> {
 
     fn limit_reached(&mut self) -> Option<String> {
         self.ledger.observe(&crate::pipeline::logging::run_usage());
-        if review_budget::active() {
-            review_budget::reason()
+        if crate::pipeline::budget::review::active() {
+            crate::pipeline::budget::review::reason()
         } else {
             self.ledger.exhausted()
         }

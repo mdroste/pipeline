@@ -419,7 +419,7 @@ fn run_bounded(
                 break Err(format!("{label} timed out after {}s", timeout.as_secs()));
             }
             Ok(None) => {
-                if let Err(error) = crate::pipeline::review_budget::check() {
+                if let Err(error) = crate::pipeline::budget::review::check() {
                     if pid > 0 {
                         crate::process_tree::kill_process(pid);
                     }

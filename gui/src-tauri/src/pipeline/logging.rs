@@ -226,7 +226,7 @@ fn record_usage(usage: CallUsage) {
 /// Record one provider invocation before dispatch. Keeping this separate from
 /// token reporting counts failed calls and CLI calls that expose no usage.
 pub fn record_provider_attempt() -> Result<(), String> {
-    super::review_budget::before_attempt()?;
+    super::budget::review::before_attempt()?;
     record_usage(CallUsage {
         provider_attempts: 1,
         ..Default::default()
