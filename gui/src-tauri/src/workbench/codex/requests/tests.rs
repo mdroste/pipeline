@@ -190,10 +190,9 @@ fn other_methods_have_no_card() {
 /// Decoding reads these names, so the pinned protocol must still define them.
 #[test]
 fn the_pinned_protocol_defines_every_field_read_here() {
-    let schema: Value = serde_json::from_str(include_str!(
-        "../../../../codex-protocol/0.147.0/experimental.schemas.json"
-    ))
-    .unwrap();
+    let schema: Value =
+        serde_json::from_str(crate::agent_runtime::codex::compatibility::EXPERIMENTAL_SCHEMA)
+            .unwrap();
     for (definition, fields) in [
         (
             "CommandExecutionRequestApprovalParams",

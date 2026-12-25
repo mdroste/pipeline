@@ -100,6 +100,11 @@ pub fn detected_version(reported: &str) -> Result<DetectedCodexVersion, String> 
     })
 }
 
+/// The pinned protocol with its experimental parts, once for every test that reads it.
+#[cfg(test)]
+pub(crate) const EXPERIMENTAL_SCHEMA: &str =
+    include_str!("../../../codex-protocol/0.147.0/experimental.schemas.json");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,9 +167,10 @@ mod tests {
     #[test]
     fn checked_in_schema_bundles_match_the_compatibility_constants() {
         let stable = include_bytes!("../../../codex-protocol/0.147.0/stable.schemas.json");
-        let experimental =
-            include_bytes!("../../../codex-protocol/0.147.0/experimental.schemas.json");
         assert_eq!(crate::sha256::hex(stable), STABLE_SCHEMA_SHA256);
-        assert_eq!(crate::sha256::hex(experimental), EXPERIMENTAL_SCHEMA_SHA256);
+        assert_eq!(
+            crate::sha256::hex(EXPERIMENTAL_SCHEMA.as_bytes()),
+            EXPERIMENTAL_SCHEMA_SHA256
+        );
     }
 }

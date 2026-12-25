@@ -51,10 +51,9 @@ fn secret_environment_denylist_covers_supported_provider_keys() {
 
 #[test]
 fn generated_experimental_bundle_accepts_probe_requests() {
-    let bundle: Value = serde_json::from_str(include_str!(
-        "../../../../codex-protocol/0.147.0/experimental.schemas.json"
-    ))
-    .unwrap();
+    let bundle: Value =
+        serde_json::from_str(crate::agent_runtime::codex::compatibility::EXPERIMENTAL_SCHEMA)
+            .unwrap();
     let definitions = bundle["definitions"].clone();
     let request_schema = json!({
         "$schema": "http://json-schema.org/draft-07/schema#",

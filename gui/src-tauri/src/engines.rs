@@ -61,13 +61,25 @@ struct PythonArtifact {
     lock_sha256: &'static str,
 }
 
+/// The lock file for one system. Only that system and the tests read it, so other
+/// builds leave it empty instead of carrying all four.
+macro_rules! lock_for {
+    ($os:tt, $arch:tt, $file:literal) => {{
+        #[cfg(any(test, all(target_os = $os, target_arch = $arch)))]
+        const LOCK: &str = include_str!(concat!("../resources/paddle-parser/", $file));
+        #[cfg(not(any(test, all(target_os = $os, target_arch = $arch))))]
+        const LOCK: &str = "";
+        LOCK
+    }};
+}
+
 const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
     PythonArtifact {
         os: "macos",
         arch: "aarch64",
         target: "aarch64-apple-darwin",
         sha256: "41df7d3ae4757e84b97874f76d634268456aaa271740d33f968d826374998fb7",
-        lock: include_str!("../resources/paddle-parser/pylock.macos-arm64.toml"),
+        lock: lock_for!("macos", "aarch64", "pylock.macos-arm64.toml"),
         lock_sha256: "71abd70dd03c2546f235c3cd8949525fd3dd1fbbc5713df2cfe8d88b8ceb61c0",
     },
     PythonArtifact {
@@ -75,7 +87,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         arch: "x86_64",
         target: "x86_64-pc-windows-msvc",
         sha256: "de3e362376859b060fa8b856c434efa81fcf6d4ede3d6e177c7e2169670cac50",
-        lock: include_str!("../resources/paddle-parser/pylock.windows-x86_64.toml"),
+        lock: lock_for!("windows", "x86_64", "pylock.windows-x86_64.toml"),
         lock_sha256: "a9239e0a646bfa896fa56af6d2de464fe919f86637d3963f615b14ff6a6444c1",
     },
     PythonArtifact {
@@ -83,7 +95,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         arch: "x86_64",
         target: "x86_64-unknown-linux-gnu",
         sha256: "10a452caac7041357805f0c19a60576df53f1ab06d1abfc9200f1f0157cb3bd1",
-        lock: include_str!("../resources/paddle-parser/pylock.linux-x86_64.toml"),
+        lock: lock_for!("linux", "x86_64", "pylock.linux-x86_64.toml"),
         lock_sha256: "23584fd940f0919f7d52d3f5cde45ac1ce317693a5cf03363e762f9c66e35954",
     },
     PythonArtifact {
@@ -91,7 +103,7 @@ const PYTHON_ARTIFACTS: &[PythonArtifact] = &[
         arch: "aarch64",
         target: "aarch64-unknown-linux-gnu",
         sha256: "b85154b9c7ca9de3f85f2c9f032d503151db16ef198de86b885fc61890c075ed",
-        lock: include_str!("../resources/paddle-parser/pylock.linux-aarch64.toml"),
+        lock: lock_for!("linux", "aarch64", "pylock.linux-aarch64.toml"),
         lock_sha256: "ea79df6b357226cb00ae406db1a5c7fc6f98bafa062732786259bbb022848e87",
     },
 ];

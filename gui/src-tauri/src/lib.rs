@@ -688,6 +688,8 @@ pub fn run_command_guard_if_requested() -> bool {
 mod smoke_tests {
     use super::write_smoke_ready;
 
+    const SOURCE: &str = include_str!("lib.rs");
+
     #[test]
     fn readiness_marker_is_a_noop_without_ci_environment() {
         assert!(!write_smoke_ready(None).unwrap());
@@ -695,16 +697,14 @@ mod smoke_tests {
 
     #[test]
     fn exit_stops_conversation_app_server_before_the_shared_account() {
-        let source = include_str!("lib.rs");
-        let stops = &source[source.find("fn stop_runtimes").unwrap()..];
+        let stops = &SOURCE[SOURCE.find("fn stop_runtimes").unwrap()..];
         let codex = stops.find("stop_codex_runtime()").unwrap();
         assert!(codex < stops.find("chatgpt::shutdown()").unwrap());
     }
 
     #[test]
     fn exit_syncs_once_every_conversation_has_stopped() {
-        let source = include_str!("lib.rs");
-        let stops = &source[source.find("fn stop_runtimes").unwrap()..];
+        let stops = &SOURCE[SOURCE.find("fn stop_runtimes").unwrap()..];
         let sync = stops.find("sync_before_exit()").unwrap();
         for stop in [
             "orchestration::shutdown()",
@@ -718,8 +718,7 @@ mod smoke_tests {
 
     #[test]
     fn exit_stops_reviews_after_the_coordinator() {
-        let source = include_str!("lib.rs");
-        let stops = &source[source.find("fn stop_runtimes").unwrap()..];
+        let stops = &SOURCE[SOURCE.find("fn stop_runtimes").unwrap()..];
         let coordinator = stops.find("orchestration::shutdown()").unwrap();
         assert!(coordinator < stops.find("stop_all_runs()").unwrap());
         assert!(stops.find("cancel_install()").unwrap() < coordinator);
