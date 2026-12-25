@@ -242,9 +242,43 @@ Each module's header comment has the details.
 | `gui/src/components/NavRail.tsx`, `nav-rail/` | Primary sidebar. Global destinations and the current project have separate sections, and every row is a place; starting work belongs to the New menu. WorkspacePage supplies project navigation through a slot and owns the save and busy checks |
 | `gui/src/components/app/` | Shell services: lazy routes, the one banner place, the window's location and title, focus after navigation, and window-wide shortcuts, including Back and Forward |
 | `gui/src/components/pipeline-editor/` | **Workflow designer** |
+| `gui/src/components/artifact-explorer/` | A report's Sources page: the paper, figures, tables and saved files of a run. Entry: `ArtifactExplorer.tsx`, beside the folder |
+| `gui/src/components/console/` | The Console drawer: session output, saved model responses and token use. Entry: `Console.tsx`, beside the folder |
+| `gui/src/components/flappy/` | The model and drawing of the game. Entry: `FlappyBirdGame.tsx`, beside the folder |
+| `gui/src/components/get-started/` | Welcome, setup steps, and the example project and review with their tours. Entry: `GetStartedHost.tsx` |
+| `gui/src/components/harness-editor/` | The parts of the assistant preset editor. Entry: `WorkspaceHarnessEditor.tsx`, beside the folder |
+| `gui/src/components/help/` | The Help topics and how they are drawn. Entry: `HelpPage.tsx`, beside the folder; the text is in `topics.tsx` |
+| `gui/src/components/history-page/` | Review history: its table, filters, comparison and Trash. Entry: `HistoryPage.tsx`, beside the folder |
+| `gui/src/components/issue-ledger/` | One finding's card, filters and wording in a review collection. Entry: `ProjectIssueLedgerPanel.tsx`, beside the folder |
+| `gui/src/components/local-models/` | Local models in Settings: downloads and the installed list. Entry: `LocalModelList.tsx` |
+| `gui/src/components/report-viewer/` | The readers that draw a report's text, findings and marked paper. Entry: `ReportViewer.tsx`, beside the folder |
+| `gui/src/components/report-workspace/` | The page around a report: header, findings with their source, notes and checks. Entry: `ReportWorkspace.tsx`, beside the folder |
+| `gui/src/components/research-desk/` | Opens one saved research record, with the notices its data source requires. Entry: `ObjectPane.tsx` |
+| `gui/src/components/research-missions/` | The investigation automation: its builder and detail pane. Entry: `Builder.tsx` and `Detail.tsx` |
+| `gui/src/components/research-panel/` | The research panel beside a conversation: setup, results and handoff. Entry: `WorkspaceResearchPanel.tsx`, beside the folder |
+| `gui/src/components/research-programs/` | Follow-ups suggested after a conversation. Entry: `Followups.tsx` |
+| `gui/src/components/research-studio/` | The manuscript editor with its builds, and responses to reviewers. Entry: `WorkspaceResearchStudio.tsx`, beside the folder |
+| `gui/src/components/review-run/` | A review while it runs: current step, activity and recovery. Entry: `ReviewRunWorkspace.tsx` |
+| `gui/src/components/review-setup/` | The parts of New review: inputs, models, settings and the workflow's steps. Entry: `RunSetupPanel.tsx`, beside the folder |
+| `gui/src/components/self-discovery/` | The research discovery automation: its builder and detail pane. Entry: `Builder.tsx` and `Detail.tsx` |
+| `gui/src/components/sync/` | Dropbox sync settings, notices and conflicts. Entry: `DropboxSyncSettings.tsx` |
+| `gui/src/components/tasks/` | The rest of Automations: the list's rows, the task builder and past runs. Entry: `TasksPage.tsx`, beside the folder |
+| `gui/src/components/version-control/` | Git changes, history, remotes and conflicts for a project. Entry: `VersionControl.tsx` |
+| `gui/src/components/workspace/` | A conversation on screen: tabs, transcript, composer and approvals. Entry: `ConversationPane.tsx` |
+| `gui/src/hooks/app/` | App-wide state: navigation, unsaved work, theme, review setup and launch |
+| `gui/src/lib/workbench/` | Typed clients, events and records for conversations and the research they use |
+| `gui/src/lib/project-map/` | What the Overview knows about a project's sections, figures and tables, and what it derives from them. Entry: `client.ts` |
+| `gui/src/test/` | Set-up and fixtures the interface tests share |
+| `gui/e2e/` | Preview pages that draw the interface in a browser with stand-in data. Entry: `app-full.html`, whose native layer is `app-full-shim.ts` |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
 
 `scripts/owner-map.test.mjs` fails when a path in this table no longer exists.
+
+Interface code follows three patterns. Commands go through the client for their
+feature, `gui/src/lib/*Client.ts`. Lazy pages are registered in
+`gui/src/components/app/routePages.ts` and
+`gui/src/components/reviewPreload.ts`. Fixtures that several tests share live in
+`gui/src/test/`.
 
 Keep modules between about 300 and 800 lines.
 `node scripts/source-size-report.mjs --check` fails when a file grows past
