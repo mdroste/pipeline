@@ -350,7 +350,7 @@ fn run_bounded(
 ) -> Result<BoundedOutput, String> {
     use std::process::Stdio;
 
-    crate::agent_runtime::process::configure_silent_command(&mut command);
+    crate::env::configure_silent_command(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -18,8 +18,10 @@ use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 #[cfg(test)]
 mod resource_tests;
+mod silent_command;
 #[cfg(windows)]
 mod windows_path;
+pub use silent_command::{build_silent_command, configure_silent_command};
 
 /// Successful base-PATH resolution, cached for the app session. A failed
 /// probe is retried, but only after `PROBE_RETRY_INTERVAL`: each probe costs

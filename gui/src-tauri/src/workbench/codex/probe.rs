@@ -159,7 +159,7 @@ pub async fn run_qualification_probe() -> Result<QualificationProbeReport, Strin
 
     let args = ["app-server", "--listen", "stdio://", "--strict-config"];
     let mut command = resolved.canonical_command(args)?;
-    crate::agent_runtime::process::configure_silent_command(&mut command);
+    crate::env::configure_silent_command(&mut command);
     command
         .current_dir(&fixture_root)
         .env("CODEX_HOME", &codex_home)

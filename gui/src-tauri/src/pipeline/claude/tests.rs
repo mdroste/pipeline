@@ -87,7 +87,7 @@ fn ambient_read_and_discovery_tools_are_denied() {
 #[cfg(unix)]
 fn configured_child_owns_a_dedicated_process_group() {
     let mut command = std::process::Command::new("sleep");
-    crate::agent_runtime::process::configure_silent_command(&mut command);
+    crate::env::configure_silent_command(&mut command);
     let mut child = command.arg("5").spawn().unwrap();
     let pid = child.id();
     let process_group = unsafe { libc::getpgid(pid as i32) };

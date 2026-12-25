@@ -51,7 +51,7 @@ pub(in crate::workbench::codex) async fn installed_version(
     resolved: &crate::deps::ResolvedCommand,
 ) -> Result<DetectedCodexVersion, String> {
     let mut command = resolved.command(["--version"]);
-    crate::agent_runtime::process::configure_silent_command(&mut command);
+    crate::env::configure_silent_command(&mut command);
     command
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
