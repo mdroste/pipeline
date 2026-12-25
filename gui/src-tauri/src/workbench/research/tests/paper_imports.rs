@@ -1,5 +1,7 @@
 //! What a paper import leaves selected, stored, and reported.
 use super::*;
+use std::fs;
+use std::path::Path;
 
 fn import(
     fixture: &Fixture,

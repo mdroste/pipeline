@@ -2,6 +2,9 @@
 
 use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
+use base64::Engine;
+use serde_json::json;
+use std::fs;
 use std::path::PathBuf;
 
 struct Fixture {

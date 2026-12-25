@@ -4,6 +4,8 @@
 use super::*;
 use crate::workbench::release::{clone_recipe, CloneRecipeRequest};
 use crate::workbench::store::{MoveSessionRequest, WorkbenchSession};
+use serde_json::json;
+use std::fs;
 
 fn other_project(fixture: &Fixture) -> String {
     let root = fixture.root.parent().unwrap().join("other-root");

@@ -1,5 +1,6 @@
 //! Task copies that stop partway, and inventories of folders that change underfoot.
 use super::*;
+use std::fs;
 use std::path::Path;
 
 /// A committed repository with `a.md` in it, for the Git backend.

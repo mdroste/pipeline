@@ -78,9 +78,19 @@ pub use archive::{
     refresh_retained_blobs, ArchiveInspection, ArchiveReport, ExportArchiveRequest,
     ImportArchiveRequest, MissingBackupFile,
 };
-pub use exchange::*;
-pub use retention::*;
-pub use workflow_draft::*;
+pub use exchange::{
+    export_exchange, import_reviewed, inspect_exchange, instance_id, list_conflicts,
+    preview_exchange, preview_import, resolve_conflict, ExchangeConflict, ExchangeInspection,
+    ExchangePreview, ExchangeReport, ExchangeSelection, ExchangeTarget, ExportExchangeRequest,
+    ImportExchangeRequest, ImportPreview, ImportReport,
+};
+#[cfg(test)]
+pub use retention::list_trash;
+pub use retention::{
+    empty_trash, prune_storage, restore_trash, storage_report, PrunePlan, PruneRequest,
+    StorageReport, TrashEntry,
+};
+pub use workflow_draft::{draft_workflow, DraftWorkflow, DraftWorkflowRequest};
 #[cfg(test)]
 #[path = "release/tests.rs"]
 mod tests;

@@ -77,6 +77,7 @@ pub(super) fn blob_read(
 mod tests {
     use super::super::test_support::*;
     use super::super::*;
+    use std::fs;
     use std::path::Path;
 
     #[test]

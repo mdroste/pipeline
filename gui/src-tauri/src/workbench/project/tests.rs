@@ -1,9 +1,9 @@
 use super::super::store::{CreateSessionRequest, CreateWorkspaceRequest};
 use super::test_support::*;
 use super::*;
+use std::fs;
 use std::path::Path;
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 fn import(f: &Fixture, text: &str) -> research::PaperRevision {
     fs::write(f.root.join("main.md"), text).unwrap();
     research::import_paper(

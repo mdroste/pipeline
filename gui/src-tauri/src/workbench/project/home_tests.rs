@@ -1,6 +1,7 @@
 //! Project home settings added for the derived overview.
 use super::super::store::CreateWorkspaceRequest;
 use super::*;
+use std::fs;
 use std::path::Path;
 
 #[test]

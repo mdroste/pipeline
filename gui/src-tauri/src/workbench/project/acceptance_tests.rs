@@ -1,6 +1,7 @@
 //! Task copies, acceptance, undo, and crash recovery on every supported platform.
 use super::test_support::*;
 use super::*;
+use std::fs;
 use std::path::Path;
 
 #[test]

@@ -4,6 +4,7 @@
 //! read it.
 use super::test_support::*;
 use super::*;
+use std::fs;
 
 fn direct_edits(f: &Fixture, title: &str) -> String {
     let session = f

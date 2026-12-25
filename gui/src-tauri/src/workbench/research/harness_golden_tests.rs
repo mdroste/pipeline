@@ -21,7 +21,11 @@ use crate::workbench::runtime_kind::chosen_connection;
 use crate::workbench::store::{
     AddFolderRequest, CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest,
 };
+use rusqlite::OptionalExtension;
+use serde_json::json;
 use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 

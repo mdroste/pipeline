@@ -6,6 +6,8 @@
 use super::super::config::ABOUT_YOU_KEY;
 use super::*;
 use crate::researcher::{folder_beside, save_note, Note};
+use serde_json::json;
+use std::fs;
 
 /// The shared fixture, with its store where the app keeps it: About you is the
 /// store's sibling only when the store is the data folder's `workbench`.

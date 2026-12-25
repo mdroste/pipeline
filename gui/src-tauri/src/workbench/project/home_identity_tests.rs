@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 
 #[test]
 fn legacy_reference_resolves_document_owner_without_advancing_reference() {

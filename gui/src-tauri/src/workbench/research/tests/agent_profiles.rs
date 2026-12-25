@@ -3,6 +3,8 @@
 //! every project conversation gets.
 
 use super::*;
+use serde_json::json;
+use std::fs;
 
 #[test]
 fn agent_profiles_are_read_only_at_source_and_customizations_persist() {

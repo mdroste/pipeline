@@ -21,12 +21,27 @@ mod tex_inputs;
 pub(crate) use tex_inputs::refresh_manuscript_inputs;
 mod theory;
 mod zotero_import;
-pub use context::*;
-pub use literature::*;
-pub use manuscript::*;
-pub use review::*;
-pub use theory::*;
-pub use zotero_import::*;
+#[cfg(test)]
+pub use context::SourcePassage;
+pub use context::{capture_context, response_context, SourceContextRequest};
+pub(crate) use literature::citation_source;
+pub use literature::{
+    parse_bibtex, read_bibtex, zotero_bibtex, zotero_preview, zotero_recent, BibEntry, ZoteroItem,
+    ZoteroPreview,
+};
+pub(in crate::workbench::project) use manuscript::text_to_replace;
+pub use manuscript::{
+    editor_external_path, editor_file, passage_build, synchronize, BuildConfig, EditorFile,
+    SyncRequest,
+};
+use manuscript::{inspect_build, inspect_pages, save_build, save_text};
+pub use review::{
+    export_responses, focus_review, preview_findings, preview_report, FindingPackage,
+    FocusReviewRequest, ReportComment, ReportPreview, ResponseDecision, ResponseRecord,
+};
+use review::{import_findings, import_report, save_response};
+pub use theory::TheoryNote;
+pub use zotero_import::{add_references, ZoteroImport};
 #[cfg(test)]
 mod tests;
 

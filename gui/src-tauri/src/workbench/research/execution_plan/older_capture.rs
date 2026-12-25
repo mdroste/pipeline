@@ -5,6 +5,8 @@ use super::super::papers::copy_immutable_within;
 use super::super::*;
 use super::{CapturedFile, ExecutionPlan};
 use crate::workbench::desk::{self, DeskRecord};
+use serde_json::json;
+use std::fs;
 
 pub(crate) fn capture(
     store: &Store,

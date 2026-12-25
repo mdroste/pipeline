@@ -2,6 +2,7 @@
 use super::test_support::*;
 use super::*;
 use base64::Engine as _;
+use std::fs;
 
 fn create(
     f: &Fixture,

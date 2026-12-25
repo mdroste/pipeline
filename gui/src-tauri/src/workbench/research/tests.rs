@@ -3,6 +3,9 @@
 use super::config::find_preset;
 use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
+use serde_json::json;
+use std::fs;
+use std::path::Path;
 use std::path::PathBuf;
 
 #[path = "tests/about_you.rs"]

@@ -2,6 +2,7 @@
 //! on every connection, as the researcher's own instructions.
 
 use super::*;
+use serde_json::json;
 
 const CONVENTIONS: &str =
     "Economics. Use the field's notation; report standard errors clustered as in the paper.";

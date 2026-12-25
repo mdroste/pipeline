@@ -2,6 +2,7 @@ use super::test_support::*;
 use super::*;
 use crate::workbench::desk;
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::Read;
 
 #[test]

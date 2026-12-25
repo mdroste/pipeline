@@ -9,11 +9,10 @@ pub use home::home;
 pub use home::selected_manuscript;
 #[cfg(test)]
 pub use index::project_index;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::fs;
 use std::path::PathBuf;
 
+mod actions;
 mod blobs;
 pub mod checks;
 pub mod citations;
@@ -26,18 +25,23 @@ pub mod github;
 pub mod history;
 mod home;
 mod inventory;
+mod locks;
 pub mod map;
 mod operations;
 pub(crate) use operations::compact as compact_operations;
 mod records;
 pub mod submissions;
 
+pub use actions::{mutate, ProjectAction, ProjectMutation};
 use blobs::{blob, blob_on, blob_read};
 pub(super) use home::home_record;
 use home::save_home;
 pub use home::{excluded_notes, project_context, ProjectHome, ProjectHomeSettings};
 pub(crate) use home::{prepare_home, project_context_on, selected_revision_on};
 pub(crate) use inventory::InventoryScan;
+pub use locks::FileLock;
+pub(crate) use locks::{execution_lock, job_slot};
+use locks::{lock, lock_waiting};
 // Only the Unix-only tests still scan with the time limit directly.
 #[cfg(all(test, unix))]
 use inventory::inventory_at;
@@ -95,12 +99,30 @@ pub use file_workspace::{
 mod studio;
 mod task_pages;
 mod tasks;
-pub use documents::*;
+#[cfg(test)]
+use documents::annotate;
+pub use documents::{
+    map_anchor, preview_snapshot, preview_working_file, read_document, AnchorMapping,
+    DocumentSelection, DocumentView, SnapshotPreview,
+};
 #[cfg(test)]
 pub(crate) use records::put_older_record;
-pub use studio::*;
+pub use studio::{
+    add_references, editor_external_path, editor_file, export_responses, focus_review,
+    passage_build, preview_findings, preview_report, studio_history, studio_mutate, studio_records,
+    synchronize, zotero_bibtex, zotero_preview, zotero_recent, EditorFile, FindingPackage,
+    FocusReviewRequest, ReportPreview, StudioAction, StudioMutation, SyncRequest, TheoryNote,
+    ZoteroImport, ZoteroItem, ZoteroPreview,
+};
+#[cfg(test)]
+pub use studio::{capture_context, SourceContextRequest};
+pub(crate) use studio::{execution_preview, refresh_manuscript_inputs};
 pub use task_pages::{search_task_page, TaskCursor, TaskPage};
-pub use tasks::*;
+pub(in crate::workbench) use tasks::is_settled;
+pub(crate) use tasks::reopen_partly_accepted;
+pub use tasks::{session_task_root, task_session, Author, Checkpoint, ResearchTask};
+#[cfg(test)]
+pub use tasks::{Application, AppliedFile};
 #[cfg(test)]
 mod acceptance_tests;
 #[cfg(test)]
@@ -183,290 +205,9 @@ pub(crate) fn root(store: &Store, workspace_id: &str) -> WorkbenchResult<PathBuf
     }
     store.registered_root(&workspace)
 }
-/// An exclusive file lock, held until this is dropped.
-///
-/// A program Pipeline is starting holds a copy of every open file until it has
-/// loaded, and closing ours alone would leave the lock with that copy. The next
-/// save or commit would then be refused for no reason, so dropping unlocks.
-#[derive(Debug)]
-pub struct FileLock(fs::File);
 
-impl FileLock {
-    fn try_new(file: fs::File) -> Option<Self> {
-        file.try_lock().is_ok().then(|| Self(file))
-    }
-}
-
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        let _ = self.0.unlock();
-    }
-}
-
-/// The project lock, refused at once while another operation holds it. For work
-/// nobody asked for, which can leave a busy project alone; what a person or an
-/// assistant asked for takes `lock_waiting`.
-fn lock(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
-    valid_id(workspace_id)?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(
-            store
-                .root_path()
-                .join(format!(".project-{workspace_id}.lock")),
-        )
-        .map_err(err)?;
-    FileLock::try_new(file).ok_or_else(|| {
-        WorkbenchError::conflict("Another project operation is in progress; retry when it finishes")
-            .transient()
-    })
-}
-/// The project lock, waiting up to two seconds while another operation (a
-/// folder check being saved, a Git action, a save) finishes instead of failing
-/// at once. Only the lock is retried, so any other conflict still surfaces
-/// immediately.
-fn lock_waiting(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
-    let mut attempts = 0;
-    loop {
-        match lock(store, workspace_id) {
-            Err(error) if error.code == "storage_conflict" && error.transient && attempts < 20 => {
-                attempts += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            result => return result,
-        }
-    }
-}
 pub fn capabilities() -> Value {
     let tool =
         |name: &str| crate::env::find_on_path(name).map(|p| p.to_string_lossy().into_owned());
     json!({"platform":std::env::consts::OS,"fileAcceptance":files::REPLACEMENT,"git":tool("git"),"latex":tool("pdflatex").or_else(||tool("latexmk")),"pdfPages":tool("pdftoppm"),"stataPolicy":"Pipeline runs Stata in batch mode. If you start Stata with a shell alias, use a custom launcher. Test your command profile to confirm it works. Stata has had less testing on Windows and Linux than on macOS.","qualification":"Reading project files works without a model. Conversations need a ChatGPT or Claude sign-in. Commands run only after you approve them.","record":"https://github.com/mdroste/pipeline/blob/main/.github/SUPPORT.md"})
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(
-    tag = "action",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase",
-    deny_unknown_fields
-)]
-pub enum ProjectAction {
-    SaveHome {
-        expected_revision: i64,
-        settings: ProjectHomeSettings,
-    },
-    Refresh,
-    /// A refresh that trusts size and modified time, for checks nobody asked for.
-    CheckForChanges,
-    Annotate {
-        selection: DocumentSelection,
-        body: String,
-    },
-    CreateTask {
-        objective: String,
-        anchor_id: Option<String>,
-        expected_outputs: Vec<String>,
-        expected_checks: Vec<String>,
-    },
-    UpdateTask {
-        task_id: String,
-        expected_revision: i64,
-        status: String,
-    },
-    Checkpoint {
-        task_id: String,
-        paths: Vec<String>,
-        backend: String,
-    },
-    CaptureChanges {
-        checkpoint_id: String,
-    },
-    Apply {
-        checkpoint_id: String,
-        paths: Vec<String>,
-        expected_revision: i64,
-    },
-    AcceptChanges {
-        checkpoint_id: String,
-        path: String,
-        content: String,
-        expected_revision: i64,
-    },
-    /// Merge files that changed in the folder since the edit started into its
-    /// proposal. Answers with an `EditUpdate`, not a bare record.
-    BringUpToDate {
-        checkpoint_id: String,
-        expected_revision: i64,
-    },
-    Undo {
-        application_id: String,
-    },
-    Recover {
-        application_id: String,
-    },
-    Reject {
-        checkpoint_id: String,
-    },
-    RecoverCopy {
-        checkpoint_id: String,
-        expected_revision: i64,
-    },
-    DiscardCopy {
-        checkpoint_id: String,
-        expected_revision: i64,
-    },
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectMutation {
-    pub workspace_id: String,
-    pub operation_id: String,
-    #[serde(flatten)]
-    pub action: ProjectAction,
-}
-
-pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value> {
-    scope(store, &request.workspace_id)?;
-    valid_id(&request.operation_id)?;
-    let _lock = lock_waiting(store, &request.workspace_id)?;
-    // A refresh only re-reads the folder, runs on every window focus, and is never
-    // replayed, so it keeps no row that would hold a copy of the whole inventory.
-    let journaled = !matches!(
-        request.action,
-        ProjectAction::Refresh | ProjectAction::CheckForChanges
-    );
-    let receipt = if journaled {
-        match operations::begin(store, &request.operation_id, &serde_json::to_vec(&request).map_err(err)?,
-            "Operation ID was reused with different arguments",
-            "Refresh the project; inspect interrupted applications before retrying with a new operation ID")? {
-            operations::Begin::Replay(value) => return Ok(value),
-            operations::Begin::Started(receipt) => Some(receipt),
-        }
-    } else {
-        None
-    };
-    let ws = &request.workspace_id;
-    match &request.action {
-        ProjectAction::CaptureChanges { checkpoint_id }
-        | ProjectAction::Apply { checkpoint_id, .. }
-        | ProjectAction::AcceptChanges { checkpoint_id, .. }
-        | ProjectAction::Reject { checkpoint_id } => {
-            tasks::resume_update(store, ws, checkpoint_id)?;
-        }
-        _ => (),
-    }
-    let record = match request.action {
-        ProjectAction::SaveHome {
-            expected_revision,
-            settings,
-        } => save_home(store, ws, expected_revision, settings),
-        ProjectAction::Refresh => refresh(store, ws),
-        ProjectAction::CheckForChanges => check_for_changes(store, ws),
-        ProjectAction::Annotate { selection, body } => {
-            documents::annotate(store, ws, selection, body)
-        }
-        ProjectAction::CreateTask {
-            objective,
-            anchor_id,
-            expected_outputs,
-            expected_checks,
-        } => tasks::create_task(
-            store,
-            ws,
-            objective,
-            anchor_id,
-            expected_outputs,
-            expected_checks,
-        ),
-        ProjectAction::UpdateTask {
-            task_id,
-            expected_revision,
-            status,
-        } => tasks::update_task(store, ws, &task_id, expected_revision, &status),
-        ProjectAction::Checkpoint {
-            task_id,
-            paths,
-            backend,
-        } => tasks::checkpoint(store, ws, &task_id, paths, &backend),
-        ProjectAction::CaptureChanges { checkpoint_id } => {
-            tasks::capture_changes(store, ws, &checkpoint_id)
-        }
-        ProjectAction::Apply {
-            checkpoint_id,
-            paths,
-            expected_revision,
-        } => tasks::apply(store, ws, &checkpoint_id, paths, expected_revision),
-        ProjectAction::AcceptChanges {
-            checkpoint_id,
-            path,
-            content,
-            expected_revision,
-        } => tasks::accept_changes(
-            store,
-            ws,
-            &checkpoint_id,
-            &path,
-            &content,
-            expected_revision,
-        ),
-        ProjectAction::BringUpToDate {
-            checkpoint_id,
-            expected_revision,
-        } => {
-            let value = serde_json::to_value(tasks::bring_up_to_date(
-                store,
-                ws,
-                &checkpoint_id,
-                expected_revision,
-            )?)
-            .map_err(err)?;
-            if let Some(receipt) = receipt {
-                receipt.complete(store, &value)?;
-            }
-            return Ok(value);
-        }
-        ProjectAction::Undo { application_id } => tasks::undo(store, ws, &application_id),
-        ProjectAction::Recover { application_id } => tasks::recover(store, ws, &application_id),
-        ProjectAction::Reject { checkpoint_id } => tasks::reject(store, ws, &checkpoint_id),
-        ProjectAction::RecoverCopy {
-            checkpoint_id,
-            expected_revision,
-        } => tasks::recover_copy(store, ws, &checkpoint_id, expected_revision),
-        ProjectAction::DiscardCopy {
-            checkpoint_id,
-            expected_revision,
-        } => tasks::discard_settled_copy(store, ws, &checkpoint_id, expected_revision),
-    }?;
-    let value = serde_json::to_value(record).map_err(err)?;
-    if let Some(receipt) = receipt {
-        receipt.complete(store, &value)?;
-    }
-    Ok(value)
-}
-
-pub(crate) fn execution_lock(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
-    lock_waiting(store, workspace_id)
-}
-
-/// Held for a job's whole run, apart from the short-lived mutation lock, so that
-/// a second Pipeline process cannot start a job in the same project.
-pub(crate) fn job_slot(store: &Store, workspace_id: &str) -> WorkbenchResult<FileLock> {
-    valid_id(workspace_id)?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(
-            store
-                .root_path()
-                .join(format!(".project-{workspace_id}.job.lock")),
-        )
-        .map_err(err)?;
-    FileLock::try_new(file).ok_or_else(|| {
-        WorkbenchError::conflict("Another Pipeline window is running a job in this project")
-    })
 }

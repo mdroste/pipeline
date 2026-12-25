@@ -5,6 +5,7 @@ use super::test_support::*;
 use super::*;
 use crate::orchestration::missions::model::Policy;
 use crate::workbench::{missions, tasks as bindings};
+use std::fs;
 use std::path::Path;
 
 pub(super) fn chat_with(f: &Fixture, title: &str, overrides: Value) -> String {

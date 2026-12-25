@@ -1,6 +1,7 @@
 //! Project fixtures shared by the platform-neutral and Unix-only tests.
 use super::super::store::CreateWorkspaceRequest;
 use super::*;
+use std::fs;
 pub(super) struct Fixture {
     pub(super) _temp: tempfile::TempDir,
     pub(super) store: Store,
