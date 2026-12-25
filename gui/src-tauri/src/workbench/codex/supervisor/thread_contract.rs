@@ -47,15 +47,17 @@ pub(super) struct ApprovalSettings {
 
 pub(super) fn approval_settings(
     permissions: &str,
-    mode: crate::workbench::chat_approval::Mode,
+    mode: crate::workbench::capabilities::ApprovalMode,
 ) -> ApprovalSettings {
-    use crate::workbench::chat_approval::Mode;
-    if matches!(permissions, "discovery-inspect" | "discovery-edit") || mode == Mode::Sandbox {
+    use crate::workbench::capabilities::ApprovalMode;
+    if matches!(permissions, "discovery-inspect" | "discovery-edit")
+        || mode == ApprovalMode::Sandbox
+    {
         ApprovalSettings {
             policy: "never",
             reviewer: "user",
         }
-    } else if mode == Mode::Auto {
+    } else if mode == ApprovalMode::Auto {
         ApprovalSettings {
             policy: "on-request",
             reviewer: "auto_review",

@@ -3,6 +3,7 @@
 //! nothing from raw params. A grant Pipeline can't describe is reported as such,
 //! so the card can withhold it.
 
+use crate::agent_runtime::events::{COMMAND_APPROVAL, FILE_CHANGE_APPROVAL};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -98,16 +99,12 @@ const PERMISSION_FIELDS: [(&str, &[&str]); 2] = [
 pub fn request_details(method: &str, params: &Value) -> Option<RequestDetails> {
     match method {
         "item/commandExecution/requestApproval" => Some(RequestDetails::Command(approval(params))),
-        crate::workbench::claude::approval::METHOD => {
-            Some(RequestDetails::Command(approval(params)))
-        }
+        COMMAND_APPROVAL => Some(RequestDetails::Command(approval(params))),
         "item/fileChange/requestApproval" => Some(RequestDetails::FileChange(approval(params))),
-        crate::workbench::conversation_tools::file_changes::METHOD => {
-            Some(RequestDetails::FileChange(Approval {
-                changes: serde_json::from_value(params["changes"].clone()).ok(),
-                ..approval(params)
-            }))
-        }
+        FILE_CHANGE_APPROVAL => Some(RequestDetails::FileChange(Approval {
+            changes: serde_json::from_value(params["changes"].clone()).ok(),
+            ..approval(params)
+        })),
         "item/permissions/requestApproval" => Some(RequestDetails::Permission(PermissionRequest {
             reason: text(&params["reason"]),
             cwd: text(&params["cwd"]),

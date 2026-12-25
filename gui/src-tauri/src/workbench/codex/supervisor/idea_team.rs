@@ -33,7 +33,7 @@ impl AppServerSupervisor {
         let mut events = side.native.client.subscribe();
         // Native forks need their parent's rollout. The temporary home owns it.
         let request = StartThreadRequest {
-            approval_mode: crate::workbench::chat_approval::Mode::Sandbox,
+            approval_mode: crate::workbench::capabilities::ApprovalMode::Sandbox,
             workbench_session_id: "discovery-ideas".into(),
             cwd: cwd.clone(),
             runtime_workspace_roots: vec![cwd],

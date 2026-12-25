@@ -4,6 +4,11 @@ use super::codex::wire::InitializeResult;
 use serde::Serialize;
 use serde_json::Value;
 
+/// The methods of requests Pipeline raises itself, beside App Server's own.
+/// Saved approvals hash the first, so neither changes.
+pub(crate) const COMMAND_APPROVAL: &str = "claude/bash/requestApproval";
+pub(crate) const FILE_CHANGE_APPROVAL: &str = "pipeline/fileChange/requestApproval";
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(
     tag = "kind",

@@ -103,7 +103,7 @@ impl AppServerSupervisor {
         let connection = self
             .start_thread_unbound(
                 StartThreadRequest {
-                    approval_mode: crate::workbench::chat_approval::Mode::Sandbox,
+                    approval_mode: crate::workbench::capabilities::ApprovalMode::Sandbox,
                     workbench_session_id: "side-turn".to_string(),
                     base_instructions: None,
                     cwd: request.cwd.clone(),

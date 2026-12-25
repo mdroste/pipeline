@@ -11,7 +11,7 @@
 
 use super::codex::RequestError;
 use super::turn_loop::TurnEvents;
-use crate::agent_runtime::events::NormalizedEvent;
+use crate::agent_runtime::events::{NormalizedEvent, COMMAND_APPROVAL, FILE_CHANGE_APPROVAL};
 use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
 use tokio::sync::oneshot;
@@ -79,12 +79,9 @@ pub(crate) fn owns(method: &str) -> bool {
 }
 
 fn known(method: &str) -> Option<&'static str> {
-    [
-        super::claude::approval::METHOD,
-        super::conversation_tools::file_changes::METHOD,
-    ]
-    .into_iter()
-    .find(|known| *known == method)
+    [COMMAND_APPROVAL, FILE_CHANGE_APPROVAL]
+        .into_iter()
+        .find(|known| *known == method)
 }
 
 /// Every request a turn is waiting on.

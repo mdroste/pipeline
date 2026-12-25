@@ -255,7 +255,7 @@ async fn claude_subscription_handshake_probe() {
     select(&f, "inspect");
     let effective = super::super::research::resolve_harness(&f.store, &f.session).unwrap();
     let specs = tools::catalog(&effective);
-    let args = protocol::arguments(&effective, None, None, None, Mode::Sandbox);
+    let args = protocol::arguments(&effective, None, None, None, ApprovalMode::Sandbox);
     let mut process = transport::Process::start(
         crate::agent_runtime::claude::AuthMode::Subscription,
         &args,
@@ -297,7 +297,7 @@ async fn claude_subscription_model_probe() {
     ];
     let mut process = transport::Process::start(
         crate::agent_runtime::claude::AuthMode::Subscription,
-        &protocol::arguments(&effective, Some("haiku"), None, None, Mode::Sandbox),
+        &protocol::arguments(&effective, Some("haiku"), None, None, ApprovalMode::Sandbox),
         None,
         None,
     )
@@ -728,10 +728,10 @@ fn turns_offer_bash_only_with_a_sandbox_root() {
             + 1]
         .clone()
     };
-    let without = protocol::arguments(&effective, None, None, None, Mode::Sandbox);
+    let without = protocol::arguments(&effective, None, None, None, ApprovalMode::Sandbox);
     assert_eq!(tools(&without), "");
     assert!(prompt(&without).contains("only through authorized research profiles"));
-    let with = protocol::arguments(&effective, None, None, Some(&f.root), Mode::Sandbox);
+    let with = protocol::arguments(&effective, None, None, Some(&f.root), ApprovalMode::Sandbox);
     assert_eq!(tools(&with), "Bash");
     assert!(prompt(&with).contains(&f.root.display().to_string()));
     // Bash is never pre-approved; only Claude Code's sandbox auto-approves it.
@@ -787,7 +787,13 @@ async fn claude_sandboxed_shell_probe() {
     std::fs::write(outside.path().join("secret.txt"), "PIPELINE_HOME_SECRET").unwrap();
     let effective = super::super::research::resolve_harness(&f.store, &f.session).unwrap();
     let root = f.store.runtime_root(&f.session).unwrap();
-    let args = protocol::arguments(&effective, Some("haiku"), None, Some(&root), Mode::Sandbox);
+    let args = protocol::arguments(
+        &effective,
+        Some("haiku"),
+        None,
+        Some(&root),
+        ApprovalMode::Sandbox,
+    );
     let mut process = transport::Process::start(
         crate::agent_runtime::claude::AuthMode::Subscription,
         &args,
@@ -860,7 +866,13 @@ async fn claude_working_copy_network_probe() {
     effective.capabilities.command_domains = vec!["example.org".into()];
     effective.command_network = true;
     let root = f.store.runtime_root(&f.session).unwrap();
-    let args = protocol::arguments(&effective, Some("haiku"), None, Some(&root), Mode::Sandbox);
+    let args = protocol::arguments(
+        &effective,
+        Some("haiku"),
+        None,
+        Some(&root),
+        ApprovalMode::Sandbox,
+    );
     let mut process = transport::Process::start(
         crate::agent_runtime::claude::AuthMode::Subscription,
         &args,
@@ -920,7 +932,7 @@ fn private_folder_turns_are_told_to_work_there() {
         .id;
     let effective = super::super::research::resolve_harness(&store, &session).unwrap();
     let root = store.runtime_root(&session).unwrap();
-    let args = protocol::arguments(&effective, None, None, Some(&root), Mode::Sandbox);
+    let args = protocol::arguments(&effective, None, None, Some(&root), ApprovalMode::Sandbox);
     let prompt = &args[args
         .iter()
         .position(|a| a == "--append-system-prompt")
@@ -956,7 +968,13 @@ async fn claude_private_folder_probe() {
         .id;
     let effective = super::super::research::resolve_harness(&store, &session).unwrap();
     let root = store.runtime_root(&session).unwrap();
-    let args = protocol::arguments(&effective, Some("haiku"), None, Some(&root), Mode::Sandbox);
+    let args = protocol::arguments(
+        &effective,
+        Some("haiku"),
+        None,
+        Some(&root),
+        ApprovalMode::Sandbox,
+    );
     let mut process = transport::Process::start(
         crate::agent_runtime::claude::AuthMode::Subscription,
         &args,
@@ -1009,7 +1027,7 @@ fn shared_web_access_does_not_grant_shell_network_or_main_project_writes() {
         assert!(offered(name), "{name}");
     }
     assert!(!offered("web_search"), "Claude Code has its own search");
-    let args = protocol::arguments(&effective, None, None, Some(&f.root), Mode::Sandbox);
+    let args = protocol::arguments(&effective, None, None, Some(&f.root), ApprovalMode::Sandbox);
     assert_eq!(
         args[args.iter().position(|v| v == "--tools").unwrap() + 1],
         "Bash,WebSearch,WebFetch"

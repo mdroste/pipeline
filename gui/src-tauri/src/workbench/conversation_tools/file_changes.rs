@@ -10,15 +10,14 @@
 //! file that changed in between is refused like any other conflict.
 
 use super::{calls::Call, *};
+use crate::agent_runtime::events::FILE_CHANGE_APPROVAL;
 use crate::workbench::{
-    chat_approval::Mode,
+    capabilities::ApprovalMode,
     host_requests::{self, Answer, Request},
     project::assistant_files::{self, Preview},
-    runtime::TurnOrigin,
+    runtime::{kind::chosen_approval_mode, TurnOrigin},
 };
 use std::sync::Arc;
-
-pub(crate) const METHOD: &str = "pipeline/fileChange/requestApproval";
 
 /// How many changes one turn may have waiting. A download holds its file in
 /// memory until it is answered.
@@ -163,7 +162,7 @@ fn asking(context: &Context) -> WorkbenchResult<Option<u64>> {
 /// access counts at once, for the next write as for one that waits.
 fn asks_now(store: &Store, context: &Context) -> WorkbenchResult<bool> {
     let overrides = store.session_snapshot(&context.session)?.session.overrides;
-    Ok(Mode::chosen(&overrides)? == Mode::Ask)
+    Ok(chosen_approval_mode(&overrides)? == ApprovalMode::Ask)
 }
 
 /// Returns once the turn may no longer make the change it is asking about.
@@ -245,7 +244,7 @@ async fn ask(
         thread: &context.thread,
         turn: &context.turn,
         prefix: "pipeline-file",
-        method: METHOD,
+        method: FILE_CHANGE_APPROVAL,
         params,
     }
     .event()

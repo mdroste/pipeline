@@ -1,6 +1,6 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
 use super::codex::ensure_event_bridge;
-use super::kind::{chosen_connection, claude_sign_in};
+use super::kind::{chosen_approval_mode, chosen_connection, claude_sign_in};
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
     clear_sent_draft, close_active_connection, conversation_available, finish_turn_setup,
@@ -8,7 +8,7 @@ use super::{
     TurnOrigin,
 };
 use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
-use crate::workbench::chat_approval::Mode;
+use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
 use crate::workbench::store::run_store;
 use crate::workbench::store::{Store, UpdateSessionRequest, WorkbenchError};
@@ -305,9 +305,9 @@ pub(crate) async fn submit_turn(
                 WorkbenchError::invalid("Workspace execution requires the desktop runtime")
             })
         };
-        let saved_mode = Mode::parse(&runtime["approvalMode"]);
+        let saved_mode = ApprovalMode::parse(&runtime["approvalMode"]);
         let approval_mode = if locked {
-            Some(Mode::Sandbox)
+            Some(ApprovalMode::Sandbox)
         } else {
             kept_approval_mode(origin, saved_mode)
         };
@@ -320,7 +320,8 @@ pub(crate) async fn submit_turn(
                 prepared,
                 automated,
                 !locked
-                    && kept_approval_mode(origin, Some(Mode::chosen(&runtime)?)) == Some(Mode::Ask),
+                    && kept_approval_mode(origin, Some(chosen_approval_mode(&runtime)?))
+                        == Some(ApprovalMode::Ask),
                 provider,
                 control,
             )
@@ -334,7 +335,7 @@ pub(crate) async fn submit_turn(
                 binding,
                 prepared,
                 automated,
-                approval_mode.unwrap_or(Mode::Sandbox),
+                approval_mode.unwrap_or(ApprovalMode::Sandbox),
                 auth_mode,
                 control,
             )
@@ -545,7 +546,10 @@ pub(crate) async fn dispatch_codex_turn(
 /// The saved approval mode a Claude Code turn runs with. A queued message keeps
 /// it, because the researcher who queued it is there to answer. An automation
 /// has nobody to ask, so its commands stay in the sandbox.
-pub(super) fn kept_approval_mode(origin: TurnOrigin, saved: Option<Mode>) -> Option<Mode> {
+pub(super) fn kept_approval_mode(
+    origin: TurnOrigin,
+    saved: Option<ApprovalMode>,
+) -> Option<ApprovalMode> {
     match origin {
         TurnOrigin::Composer | TurnOrigin::FollowUp => saved,
         TurnOrigin::Automation => None,
@@ -558,10 +562,14 @@ pub(super) fn kept_approval_mode(origin: TurnOrigin, saved: Option<Mode>) -> Opt
 /// except that Auto becomes Sandbox only: an automation never gains automatic
 /// approval review. Nobody can answer a request during a step, so a request
 /// under Ask stops the step for the researcher.
-pub(crate) fn codex_approval_mode(saved: Option<Mode>, automated: bool, locked: bool) -> Mode {
+pub(crate) fn codex_approval_mode(
+    saved: Option<ApprovalMode>,
+    automated: bool,
+    locked: bool,
+) -> ApprovalMode {
     match saved.unwrap_or_default() {
-        _ if locked => Mode::Sandbox,
-        Mode::Auto if automated => Mode::Sandbox,
+        _ if locked => ApprovalMode::Sandbox,
+        ApprovalMode::Auto if automated => ApprovalMode::Sandbox,
         mode => mode,
     }
 }
@@ -577,7 +585,7 @@ pub(crate) async fn open_thread(
     transferred_history: Option<String>,
     prepared: &crate::workbench::research::PreparedHarness,
     root: String,
-    approval_mode: Mode,
+    approval_mode: ApprovalMode,
 ) -> Result<crate::workbench::codex::ThreadConnection, RuntimeCommandError> {
     let effective = &prepared.effective;
     let permission_profile = effective.permission_profile.as_str();

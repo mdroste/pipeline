@@ -33,7 +33,7 @@ pub(crate) mod transport;
 pub(crate) mod usage;
 mod wsl;
 
-use super::chat_approval::Mode;
+use super::capabilities::ApprovalMode;
 use super::research::PreparedHarness;
 use super::runtime::kind::{CLAUDE_NAMESPACE, CLAUDE_THREAD};
 use super::runtime::local_turns::{
@@ -78,7 +78,7 @@ pub(crate) async fn submit(
     binding: Option<SessionBinding>,
     prepared: PreparedHarness,
     automated: bool,
-    approval_mode: Mode,
+    approval_mode: ApprovalMode,
     auth_mode: crate::agent_runtime::claude::AuthMode,
     control: super::submission::Control,
 ) -> Result<SendTurnResult, RuntimeCommandError> {
@@ -115,7 +115,7 @@ pub(crate) async fn submit(
     let tool_specs = tools::catalog(&prepared.effective);
     let approval_root = root
         .as_ref()
-        .filter(|_| approval_mode != Mode::Sandbox)
+        .filter(|_| approval_mode != ApprovalMode::Sandbox)
         .map(|path| path.to_string_lossy().into_owned());
     let args = protocol::arguments(
         &prepared.effective,
@@ -160,7 +160,7 @@ pub(crate) async fn submit(
         .preflight(async {
             // Only a turn started from the message box runs under Auto.
             process
-                .initialize_with(&tool_specs, approval_mode == Mode::Auto)
+                .initialize_with(&tool_specs, approval_mode == ApprovalMode::Auto)
                 .await
                 .map_err(error)
         })

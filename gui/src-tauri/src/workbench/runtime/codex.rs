@@ -22,7 +22,7 @@ use super::{
     turn_has_live_owner, turn_in_setup, turn_origin, turns, turns_on_connection, with_session,
     RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
-use crate::workbench::chat_approval::Mode;
+use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::live_events;
 use crate::workbench::store::run_store;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
@@ -364,7 +364,7 @@ async fn reconcile_codex_thread(
     let Some(binding) = binding.filter(|binding| codex_reopens(&binding.runtime_namespace)) else {
         return Ok(false);
     };
-    let Some(approval_mode) = [Mode::Ask, Mode::Auto, Mode::Sandbox]
+    let Some(approval_mode) = [ApprovalMode::Ask, ApprovalMode::Auto, ApprovalMode::Sandbox]
         .into_iter()
         .find(|mode| {
             binding.harness_fingerprint.as_deref()

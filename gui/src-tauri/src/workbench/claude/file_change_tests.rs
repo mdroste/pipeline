@@ -239,7 +239,7 @@ sleep 5
     let (id, _) = f.asked(1).await.remove(0);
     crate::workbench::host_requests::resolve(
         f.epoch,
-        approval::METHOD,
+        crate::agent_runtime::events::COMMAND_APPROVAL,
         &id,
         Some(&json!({"decision":"decline"})),
     )

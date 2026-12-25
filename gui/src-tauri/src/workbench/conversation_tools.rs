@@ -204,7 +204,7 @@ struct Context {
     second: bool,
 }
 enum Admission {
-    Run(Context),
+    Run(Box<Context>),
     Recorded(Value),
 }
 fn err(e: impl std::fmt::Display) -> WorkbenchError {
@@ -274,7 +274,7 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
     }
     transaction.execute("INSERT INTO conversation_tool_receipts(id,session_id,binding_id,provider_turn_id,call_id,tool_name,arguments_json,state,started_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'running',?8)",params![receipt,session,binding,turn,call,tool,encoded_arguments,chrono::Utc::now().to_rfc3339()]).map_err(err)?;
     transaction.commit().map_err(err)?;
-    Ok(Admission::Run(Context {
+    Ok(Admission::Run(Box::new(Context {
         session,
         binding,
         thread: thread.into(),
@@ -283,7 +283,7 @@ fn prepare(store: &Store, input: &Value) -> WorkbenchResult<Admission> {
         tool: tool.into(),
         access,
         second,
-    }))
+    })))
 }
 
 /// Refuses a call whose turn ended, or whose conversation no longer has the
@@ -331,7 +331,7 @@ pub(super) async fn handle(
     let params = input.clone();
     let context = match run_store(move |store| prepare(&store, &params)).await? {
         Admission::Recorded(value) => return Ok(value),
-        Admission::Run(context) => context,
+        Admission::Run(context) => *context,
     };
     let work = execute(context.clone(), &call, input, connection, events);
     let (result, interrupted) = tokio::select! { result=work => (result,false), _=cancel.changed() => (Err(WorkbenchError::invalid("Conversation tool was interrupted; its outcome may be unknown. Inspect its result before retrying")),true) };

@@ -1,5 +1,6 @@
 //! Conversation access shared by both providers. The shell, hosted search, and
 //! host-owned web tools have separate authority; none inherits another's access.
+//! When a conversation asks before acting is a setting of its own.
 use super::store::{WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -99,6 +100,36 @@ impl ConversationCapabilities {
             );
         }
         Value::Object(config)
+    }
+}
+
+/// When a conversation asks before its model runs a command or changes a file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ApprovalMode {
+    #[default]
+    Ask,
+    Auto,
+    Sandbox,
+}
+
+impl ApprovalMode {
+    pub(crate) fn parse(value: &Value) -> Option<Self> {
+        match value.as_str()? {
+            "ask" => Some(Self::Ask),
+            "auto" => Some(Self::Auto),
+            "sandbox" => Some(Self::Sandbox),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn codex_fingerprint(self, harness: &str) -> String {
+        // An already loaded thread keeps its approval settings on resume.
+        // Keep legacy fingerprints compatible with the default policy.
+        match self {
+            Self::Ask => harness.to_owned(),
+            Self::Auto => crate::sha256::hex(format!("{harness}:auto")),
+            Self::Sandbox => crate::sha256::hex(format!("{harness}:sandbox-only")),
+        }
     }
 }
 

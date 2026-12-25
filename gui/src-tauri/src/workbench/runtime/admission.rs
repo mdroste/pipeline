@@ -439,8 +439,8 @@ mod tests {
     #[test]
     fn a_queued_message_keeps_the_saved_approvals_and_an_automation_does_not() {
         use super::super::submission::{codex_approval_mode, kept_approval_mode};
-        use crate::workbench::chat_approval::Mode;
-        for saved in [Mode::Ask, Mode::Auto, Mode::Sandbox] {
+        use crate::workbench::capabilities::ApprovalMode;
+        for saved in [ApprovalMode::Ask, ApprovalMode::Auto, ApprovalMode::Sandbox] {
             for origin in [TurnOrigin::Composer, TurnOrigin::FollowUp] {
                 assert_eq!(kept_approval_mode(origin, Some(saved)), Some(saved));
                 let automation = origin == TurnOrigin::Automation;
@@ -824,7 +824,7 @@ mod tests {
         ] {
             let (_stop, stopped) = tokio::sync::watch::channel(false);
             let mut request = send(&session, &format!("submission-queued-{automated}"), "Next");
-            request.queued = (!automated).then(|| super::super::QueuedTurn {
+            request.queued = (!automated).then_some(super::super::QueuedTurn {
                 connection: crate::connections::ConnectionId::Chatgpt,
                 workspace_id: None,
             });

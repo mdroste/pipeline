@@ -8,6 +8,7 @@
 
 use crate::agent_runtime::claude::AuthMode;
 use crate::connections::ConnectionId;
+use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde_json::Value;
 
@@ -97,6 +98,20 @@ pub(crate) fn chosen_connection(overrides: &Value) -> WorkbenchResult<Connection
         }
         Some(_) => Err(WorkbenchError::invalid("Choose a connection.")),
     }
+}
+
+/// When a conversation's settings have its turns ask. ChatGPT asks until the
+/// researcher chooses otherwise; every other connection runs without
+/// questions. API and local connections have no reviewer, so a conversation
+/// that had one asks the researcher instead.
+pub(crate) fn chosen_approval_mode(overrides: &Value) -> WorkbenchResult<ApprovalMode> {
+    let runtime = RuntimeKind::of(chosen_connection(overrides)?);
+    Ok(match ApprovalMode::parse(&overrides["approvalMode"]) {
+        Some(ApprovalMode::Auto) if runtime == RuntimeKind::Api => ApprovalMode::Ask,
+        Some(mode) => mode,
+        None if runtime == RuntimeKind::Codex => ApprovalMode::default(),
+        None => ApprovalMode::Sandbox,
+    })
 }
 
 /// How Claude Code signs in on this connection; `None` for any other.

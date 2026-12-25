@@ -5,7 +5,7 @@
 //! written, in `conversation_tools/file_changes.rs`.
 
 use super::*;
-use crate::workbench::claude::approval::METHOD;
+use crate::agent_runtime::events::COMMAND_APPROVAL;
 use crate::workbench::host_requests::{self, Answer, Request};
 
 /// Whether the call may run. Only a command asks here.
@@ -22,7 +22,7 @@ pub(super) async fn allowed(
         thread: &turn.thread,
         turn: &turn.id,
         prefix: "api-approval",
-        method: METHOD,
+        method: COMMAND_APPROVAL,
         params: json!({
             "command": call.arguments["command"],
             "sandboxRoot": root,
@@ -90,7 +90,7 @@ mod tests {
             let (id, params) = waiting(&turn).expect("the command waits");
             assert_eq!(params["command"], "make tables");
             let answer = json!({ "decision": answer });
-            host_requests::resolve(turn.epoch, METHOD, &id, Some(&answer)).unwrap();
+            host_requests::resolve(turn.epoch, COMMAND_APPROVAL, &id, Some(&answer)).unwrap();
             assert_eq!(asked.await.unwrap(), runs);
         }
         // Stopping the turn withdraws the request, and nothing runs.

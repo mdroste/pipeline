@@ -1,58 +1,15 @@
-//! Chat approval settings and exact, conversation-scoped command grants.
+//! Exact, conversation-scoped command grants.
 //! Only request fingerprints are stored. Each grant also binds to the
 //! executing conversation's harness fingerprint and working directory.
 
-use super::runtime::{kind::chosen_connection, RuntimeKind};
 use super::store::{Store, WorkbenchError, WorkbenchResult};
+use crate::agent_runtime::events::COMMAND_APPROVAL;
 use rusqlite::params;
 use serde_json::{json, Value};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Mode {
-    #[default]
-    Ask,
-    Auto,
-    Sandbox,
-}
-
-impl Mode {
-    pub(crate) fn parse(value: &Value) -> Option<Self> {
-        match value.as_str()? {
-            "ask" => Some(Self::Ask),
-            "auto" => Some(Self::Auto),
-            "sandbox" => Some(Self::Sandbox),
-            _ => None,
-        }
-    }
-
-    /// The mode a conversation's saved settings give its turns. ChatGPT asks
-    /// until the researcher chooses otherwise; every other connection runs
-    /// without questions. API and local connections have no reviewer, so a
-    /// conversation that had one asks the researcher instead.
-    pub(crate) fn chosen(overrides: &Value) -> WorkbenchResult<Self> {
-        let runtime = RuntimeKind::of(chosen_connection(overrides)?);
-        Ok(match Self::parse(&overrides["approvalMode"]) {
-            Some(Self::Auto) if runtime == RuntimeKind::Api => Self::Ask,
-            Some(mode) => mode,
-            None if runtime == RuntimeKind::Codex => Self::default(),
-            None => Self::Sandbox,
-        })
-    }
-
-    pub(crate) fn codex_fingerprint(self, harness: &str) -> String {
-        // An already loaded thread keeps its approval settings on resume.
-        // Keep legacy fingerprints compatible with the default policy.
-        match self {
-            Self::Ask => harness.to_owned(),
-            Self::Auto => crate::sha256::hex(format!("{harness}:auto")),
-            Self::Sandbox => crate::sha256::hex(format!("{harness}:sandbox-only")),
-        }
-    }
-}
-
 pub(crate) fn command_key(method: &str, p: &Value) -> Option<String> {
     let command = p["command"].as_str().filter(|s| !s.trim().is_empty())?;
-    let cwd = p[if method == super::claude::approval::METHOD {
+    let cwd = p[if method == COMMAND_APPROVAL {
         "sandboxRoot"
     } else {
         "cwd"
@@ -101,7 +58,7 @@ pub(crate) fn command_key(method: &str, p: &Value) -> Option<String> {
                 p["commandActions"]
             ])
         }
-        super::claude::approval::METHOD => json!([method, cwd, p["inputKey"].as_str()?]),
+        COMMAND_APPROVAL => json!([method, cwd, p["inputKey"].as_str()?]),
         _ => return None,
     };
     Some(crate::sha256::hex(identity.to_string()))

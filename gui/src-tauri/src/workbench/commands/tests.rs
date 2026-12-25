@@ -447,7 +447,7 @@ async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let fingerprint = crate::workbench::chat_approval::Mode::Sandbox
+    let fingerprint = crate::workbench::capabilities::ApprovalMode::Sandbox
         .codex_fingerprint(&prepared.effective.fingerprint);
     let history =
         crate::workbench::history::codex_context(&store, &session, Some(&binding), &fingerprint)
@@ -461,7 +461,7 @@ async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
         history,
         &prepared,
         root,
-        crate::workbench::chat_approval::Mode::Sandbox,
+        crate::workbench::capabilities::ApprovalMode::Sandbox,
     )
     .await
     .unwrap();
@@ -479,31 +479,31 @@ async fn a_changed_approval_policy_starts_a_new_codex_thread_with_history() {
 /// an automation.
 #[tokio::test]
 async fn an_automated_turn_continues_a_sandbox_conversation_s_own_thread() {
-    use crate::workbench::chat_approval::Mode;
+    use crate::workbench::capabilities::ApprovalMode;
     use crate::workbench::runtime::submission::codex_approval_mode as mode;
     for (saved, automated) in [
-        (None, Mode::Ask),
-        (Some(Mode::Ask), Mode::Ask),
-        (Some(Mode::Sandbox), Mode::Sandbox),
-        (Some(Mode::Auto), Mode::Sandbox),
+        (None, ApprovalMode::Ask),
+        (Some(ApprovalMode::Ask), ApprovalMode::Ask),
+        (Some(ApprovalMode::Sandbox), ApprovalMode::Sandbox),
+        (Some(ApprovalMode::Auto), ApprovalMode::Sandbox),
     ] {
         assert_eq!(mode(saved, true, false), automated);
         assert_eq!(mode(saved, false, false), saved.unwrap_or_default());
-        assert_eq!(mode(saved, true, true), Mode::Sandbox);
+        assert_eq!(mode(saved, true, true), ApprovalMode::Sandbox);
     }
     let store = crate::orchestration::tests::disposable_workspace();
     let (session, binding) = codex_conversation(&store, "automated-sandbox", None);
     let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
     let harness = &prepared.effective.fingerprint;
     // The researcher's last message ran under Sandbox only.
-    let composer = mode(Some(Mode::Sandbox), false, false).codex_fingerprint(harness);
+    let composer = mode(Some(ApprovalMode::Sandbox), false, false).codex_fingerprint(harness);
     store
         .set_binding_harness(&binding.id, &composer, &[])
         .unwrap();
     let binding = store.active_binding(&session).unwrap().unwrap();
     let root = store.runtime_root(&session).unwrap();
     let root = root.to_string_lossy().into_owned();
-    let automated = mode(Some(Mode::Sandbox), true, false);
+    let automated = mode(Some(ApprovalMode::Sandbox), true, false);
     let fingerprint = automated.codex_fingerprint(harness);
     let history =
         crate::workbench::history::codex_context(&store, &session, Some(&binding), &fingerprint)

@@ -3,9 +3,8 @@
 //! timeout withdraws that turn's request and no other.
 
 use super::*;
+use crate::agent_runtime::events::COMMAND_APPROVAL;
 use crate::workbench::host_requests::{self, Answer, Request};
-
-pub(crate) const METHOD: &str = "claude/bash/requestApproval";
 
 const UNCHECKED: &str =
     "Automatic review can't check commands in this conversation, so this one needs your decision.";
@@ -45,7 +44,7 @@ pub(super) async fn answer(
         thread: &turn.thread,
         turn: &turn.id,
         prefix: "claude-approval",
-        method: METHOD,
+        method: COMMAND_APPROVAL,
         params: json!({
             "command": command,
             "sandboxRoot": root,
@@ -79,7 +78,7 @@ mod tests {
         id: &Value,
         result: Option<&Value>,
     ) -> Result<(), crate::workbench::codex::RequestError> {
-        host_requests::resolve(epoch, METHOD, id, result)
+        host_requests::resolve(epoch, COMMAND_APPROVAL, id, result)
     }
 
     fn turn(thread: &str) -> Turn {
@@ -207,7 +206,7 @@ mod tests {
             };
             assert_eq!(params["reason"], reason);
             let rememberable =
-                crate::workbench::chat_approval::command_key(METHOD, &params).is_some();
+                crate::workbench::chat_approval::command_key(COMMAND_APPROVAL, &params).is_some();
             assert_eq!(rememberable, !unchecked);
             resolve(turn.epoch, &request_id, Some(&json!({"decision":"accept"}))).unwrap();
             assert_eq!(waiting.await.unwrap()["behavior"], "allow");

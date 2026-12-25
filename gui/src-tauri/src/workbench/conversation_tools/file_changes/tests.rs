@@ -196,7 +196,13 @@ impl Conversation {
     }
 
     pub(crate) fn answer(&self, id: &Value, decision: &str) -> bool {
-        host_requests::resolve(self.epoch, METHOD, id, Some(&json!({"decision":decision}))).is_ok()
+        host_requests::resolve(
+            self.epoch,
+            FILE_CHANGE_APPROVAL,
+            id,
+            Some(&json!({"decision":decision})),
+        )
+        .is_ok()
     }
 
     fn resolved(&self) -> usize {
@@ -246,7 +252,7 @@ async fn an_edit_changes_nothing_until_the_researcher_accepts_what_it_shows() {
     // answer it, and an accepted request is answered once.
     assert!(host_requests::resolve(
         f.epoch + 1,
-        METHOD,
+        FILE_CHANGE_APPROVAL,
         &id,
         Some(&json!({"decision":"accept"}))
     )
@@ -576,7 +582,7 @@ async fn a_download_shows_its_source_and_is_saved_only_when_accepted() {
 
 #[test]
 fn who_is_asked_follows_the_saved_access_and_the_connection() {
-    let asks = |overrides: Value| Mode::chosen(&overrides).unwrap() == Mode::Ask;
+    let asks = |overrides: Value| chosen_approval_mode(&overrides).unwrap() == ApprovalMode::Ask;
     // ChatGPT asks until told otherwise, and the others only when told to.
     assert!(asks(json!({})));
     assert!(asks(json!({"runtime":"codex"})));

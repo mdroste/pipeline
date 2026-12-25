@@ -54,7 +54,7 @@ pub struct StartThreadRequest {
     pub runtime_workspace_roots: Vec<String>,
     pub permissions: String,
     #[serde(skip)]
-    pub(crate) approval_mode: super::super::chat_approval::Mode,
+    pub(crate) approval_mode: super::super::capabilities::ApprovalMode,
     pub developer_instructions: String,
     #[serde(default)]
     pub base_instructions: Option<String>,
@@ -333,7 +333,7 @@ impl AppServerSupervisor {
         &self,
         workbench_session_id: &str,
         thread_id: &str,
-        access: (&str, super::super::chat_approval::Mode),
+        access: (&str, super::super::capabilities::ApprovalMode),
         cwd: &str,
         runtime_workspace_roots: Vec<String>,
         config: Option<Value>,

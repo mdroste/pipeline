@@ -23,7 +23,7 @@ pub(super) fn arguments(
     model: Option<&str>,
     effort: Option<&str>,
     shell_root: Option<&std::path::Path>,
-    approval_mode: Mode,
+    approval_mode: ApprovalMode,
 ) -> Vec<String> {
     let native_tools = match (shell_root.is_some(), effective.web_search) {
         (true, true) => "Bash,WebSearch,WebFetch",
@@ -47,9 +47,9 @@ pub(super) fn arguments(
         "--strict-mcp-config",
         "--permission-mode",
         match approval_mode {
-            Mode::Ask => "default",
-            Mode::Auto => "auto",
-            Mode::Sandbox => "dontAsk",
+            ApprovalMode::Ask => "default",
+            ApprovalMode::Auto => "auto",
+            ApprovalMode::Sandbox => "dontAsk",
         },
         "--allowedTools",
         if effective.web_search {
@@ -61,7 +61,7 @@ pub(super) fn arguments(
     .into_iter()
     .map(str::to_owned)
     .collect::<Vec<_>>();
-    if approval_mode != Mode::Sandbox {
+    if approval_mode != ApprovalMode::Sandbox {
         args.extend(["--permission-prompt-tool".into(), "stdio".into()]);
     }
     args.extend([
@@ -153,7 +153,7 @@ mod tests {
         let effective = crate::workbench::research::resolve_harness(&store, &session).unwrap();
         assert!(effective.capabilities.private_folder);
         let prompt = |root: Option<&std::path::Path>| {
-            let args = arguments(&effective, None, None, root, Mode::Sandbox);
+            let args = arguments(&effective, None, None, root, ApprovalMode::Sandbox);
             let at = args
                 .iter()
                 .position(|a| a == "--append-system-prompt")

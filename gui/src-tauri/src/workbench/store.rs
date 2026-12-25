@@ -228,7 +228,7 @@ fn validate_overrides(overrides: &Value) -> WorkbenchResult<String> {
         }
     }
     if let Some(mode) = overrides.get("approvalMode") {
-        if super::chat_approval::Mode::parse(mode).is_none() {
+        if super::capabilities::ApprovalMode::parse(mode).is_none() {
             return Err(WorkbenchError::invalid(
                 "Choose Ask, Auto, or Sandbox only for tool approvals",
             ));
