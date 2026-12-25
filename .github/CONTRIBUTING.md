@@ -112,8 +112,10 @@ git config core.hooksPath .githooks
 The hook checks the staged text, not your working files, so unstaged edits
 don't affect it.
 
-For code changes, also run the tests for what you touched. Before you ask for
-review of a release-related change, run everything:
+For code changes, also run the tests for what you touched.
+`node scripts/dev/affected.mjs`, from the repository root, prints the commands
+for your uncommitted files. Before you ask for review of a release-related
+change, run everything:
 
 ```bash
 cd gui
@@ -128,7 +130,8 @@ cargo clippy --locked --all-targets --all-features -- -D warnings
 
 `npm run test:rust` runs the same tests as `cargo test --locked --all-targets`.
 It spreads them over several processes, so tests that share a lock inside the app
-don't hold each other up, and it finishes much sooner.
+don't hold each other up, and it finishes much sooner. To run part of the library
+the same way, give module paths: `npm run test:rust -- workbench::project::`.
 
 On Windows, set `PIPELINE_LINK_TEST_MANIFEST=1` before either command so the
 library test program can start.
@@ -163,7 +166,7 @@ Linux:
 
 ```bash
 scripts/dev/turn.py cargo check --lib --tests
-scripts/dev/turn.py cargo test --locked --lib workbench::project
+scripts/dev/turn.py cargo test --locked --lib -- workbench::project::map::
 scripts/dev/turn.py npx vitest run src/lib/motion.test.ts
 cd gui && ../scripts/dev/turn.py npm run test:rust
 ```

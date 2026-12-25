@@ -915,14 +915,31 @@ one another's internals.
 | Review scheduling | [contracts.rs](../gui/src-tauri/src/pipeline/executor/contracts.rs), [schedule.rs](../gui/src-tauri/src/pipeline/executor/schedule.rs), [run.rs](../gui/src-tauri/src/pipeline/executor/run.rs) | Immutable inputs are separate from scheduling progress. Completed and successful steps remain distinct. Provider failure classification preserves displayed errors. |
 
 From `gui/`, run `npm test -- Manuscript FileWorkspace` for draft changes and
-`npm test -- useWorkspacePageController` for conversation ordering. From
-`gui/src-tauri/`, run `cargo test --locked --lib workbench::runtime` for native
-turn ownership, `cargo test --locked --lib workbench::project` for records and
-recovery, and `cargo test --locked --lib pipeline::executor` for scheduling.
+`npm test -- useWorkspacePageController` for conversation ordering. Run
+`npm run test:rust -- workbench::runtime::` for native turn ownership, `npm run test:rust -- workbench::project::` for records and recovery,
+and `npm run test:rust -- pipeline::executor::` for scheduling. Put
+`../scripts/dev/turn.py` before each when other builds share the computer.
 The structural checks in `gui/frontend-ownership.test.mjs` and
 `scripts/runtime-ownership.test.mjs` enforce these migrated boundaries.
 
 ## Testing
+
+**What to run.** `node scripts/dev/affected.mjs` prints the checks for the
+files you changed. While you move code, format and type-check after each step,
+run one set of focused tests after a few steps, and run everything once at the
+end. A move that compiles can lose a test only if nothing declares its file;
+`node scripts/dev/test-inventory.mjs --diff HEAD` lists lost tests without a
+build.
+
+**Where Rust tests live.** Tests of `part.rs` are in `part/tests.rs`, or at the
+end of a short file. A test's name is its module path, which can differ from the
+file's path. To run one, from `gui/src-tauri/`:
+
+```bash
+../../scripts/dev/turn.py cargo test --locked --lib -- <module::path::name> --exact
+```
+
+`node scripts/dev/where.mjs <folder or word>` lists what each Rust file owns.
 
 [Contributing](../.github/CONTRIBUTING.md) lists the standard checks. Only the
 tests marked "uses quota" below make a signed-in model turn.

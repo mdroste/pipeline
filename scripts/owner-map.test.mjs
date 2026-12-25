@@ -52,3 +52,14 @@ for (const [file, heading] of [
     assert.ok(table.split("\n").filter((row) => row.startsWith("| `")).length > 10);
     assert.deepEqual(missingPaths(table), []);
   });
+
+// CLAUDE.md is a local file, so there is nothing to check without it.
+const GUIDE = path.join(ROOT, "CLAUDE.md");
+test("every Rust path CLAUDE.md names exists", { skip: !fs.existsSync(GUIDE) }, () => {
+  const text = fs.readFileSync(GUIDE, "utf8").replaceAll("/Users/", "");
+  const named = [...text.matchAll(/(?<![\w./-])(?:[\w-]+\/)*[\w*-]+(?:\.rs\b|\/(?=[\s,;:.)`]|$))/gm)].map(([name]) => name);
+  const areas = fs.readdirSync(path.join(ROOT, CRATE));
+  const rust = named.filter((name) => name.startsWith(`${CRATE}/`) || (name.includes("/") && areas.includes(name.split("/")[0])));
+  assert.ok(rust.length > 20, `${rust.length} paths`);
+  assert.deepEqual([...new Set(rust)].filter((name) => !exists(name.startsWith("gui/") ? name : `${CRATE}/${name}`)), []);
+});
