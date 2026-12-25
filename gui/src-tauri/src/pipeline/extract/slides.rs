@@ -2,7 +2,14 @@
 //! configured PDF extractor. Converters work in disposable copies, own bounded
 //! child processes, and publish only a freshly validated PDF. The caller keeps
 //! the workspace alive until it has retained the PDF and rendered page images.
-use super::*;
+use super::{
+    directory_bytes_bounded, latex, open_regular_file, read_latex_capped, run_bounded_output_after,
+    ExtractionResult, MAX_LATEX_SIZE, MAX_STAGED_PDF_BYTES,
+};
+use regex::Regex;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
 use std::time::{Duration, Instant};
 
 mod latex_source;

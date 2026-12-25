@@ -2,7 +2,12 @@
 //! the estimate shown before it starts. Includes resolve as extraction
 //! resolves them; nothing is copied or converted.
 use super::latex::{latex_references, resolve_latex_reference, ResolvedLatexReference};
-use super::*;
+use super::{
+    ext_eq, latex, plan_folder_copy, read_latex_capped, select_main_tex, MainTexSearch,
+    MAX_FOLDER_COPY_FILES, MAX_LATEX_SIZE,
+};
+use std::collections::HashSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Include files one estimate opens. More would not change what it says.
@@ -66,6 +71,7 @@ fn latex_bytes(main: &Path, deadline: Instant) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn a_paper_counts_the_sections_it_includes() {

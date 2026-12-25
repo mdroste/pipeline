@@ -2,9 +2,13 @@
 //! macOS/Linux also confine filesystem reads at the OS boundary. Windows uses
 //! installed native TeX with shell escape disabled; engine flags are not an OS
 //! filesystem sandbox. No automatic WSL or package-installation fallback.
-use super::*;
+use super::super::env;
 use crate::env::ResolvedCommand;
+use regex::Regex;
 use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
 
 pub(super) fn libreoffice() -> Option<ResolvedCommand> {
     for name in ["soffice", "libreoffice"] {

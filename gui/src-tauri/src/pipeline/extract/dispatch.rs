@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    ext_eq, extract_docx, extract_latex, extract_llm, extract_paddle_full, extract_pdf_native,
+    extract_pptx, extraction_log, find_docx_in_dir, find_pdf_in_dir, select_main_tex, staged,
+    ExtractionResult, LLM_EXTRACTION_CONCURRENCY,
+};
+use std::path::{Path, PathBuf};
 
 /// Extract text from a paper file or directory.
 /// When `app` is provided and the pdf_extractor setting is "llm", uses the

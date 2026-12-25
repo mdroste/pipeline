@@ -3,9 +3,12 @@
 //! the shared bounded process runner and private build copy, disables shell
 //! escape, and prevents MiKTeX from installing packages or opening prompts.
 //! Unlike the macOS/Linux route, this is not an OS filesystem sandbox.
-use super::*;
+use super::tools;
 use crate::env::ResolvedCommand;
 use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
 
 #[cfg(windows)]
 pub(super) fn required_engine(engine: &str) -> Result<ResolvedCommand, String> {

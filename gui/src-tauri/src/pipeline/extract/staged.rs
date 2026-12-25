@@ -1,5 +1,9 @@
 //! Resolve captured LaTeX references without reopening the original project.
-use super::*;
+use super::{ext_eq, latex, read_utf8_capped, MAX_LATEX_SIZE};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "_pipeline_source_map.json";
 

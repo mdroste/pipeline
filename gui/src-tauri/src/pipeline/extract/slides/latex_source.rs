@@ -1,7 +1,10 @@
 //! Compile the captured dependency closure, never the live project. Parent-
 //! relative references that staging moved under `_external` are rewritten only
 //! in the disposable build copy using the capture map's validated targets.
-use super::*;
+use super::super::{ext_eq, latex, staged, MAX_SCOPED_SOURCE_FILES, MAX_SCOPED_SOURCE_FILE_BYTES};
+use regex::Regex;
+use std::fs;
+use std::path::Path;
 
 pub(super) fn copy_project(root: &Path, destination: &Path) -> Result<(), String> {
     fs::create_dir(destination).map_err(|e| e.to_string())?;

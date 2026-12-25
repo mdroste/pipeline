@@ -1,4 +1,6 @@
-use super::*;
+use super::{compute_hash, ext_eq, extract_pdftotext_pages, find_command, ExtractionResult};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Extract from a PDF file using a supported native extractor.
 /// The "llm" setting is handled separately in `extract()` since it's async.

@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    open_regular_file, ExtractionResult, MAX_INVENTORY_DIRS, MAX_INVENTORY_ENTRIES,
+    MAX_INVENTORY_HASH_BYTES_PER_FILE,
+};
+use std::fs;
+use std::path::PathBuf;
 
 // ── Generalized ingest modes ────────────────────────────────────────
 //

@@ -5,7 +5,7 @@ import test from "node:test";
 import { blank, isTest, sourceFiles } from "./rust-modules.mjs";
 
 /** App files that open with `use super::*;`, which hides where names come from. */
-const GLOBS = 144;
+const GLOBS = 124;
 /** App files that don't start by saying, in a `//!` line, what they own. */
 const NO_HEADER = 98;
 /** Functions of 300 lines or more. */

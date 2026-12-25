@@ -1,4 +1,8 @@
 use super::*;
+use std::fs;
+use std::path::Path;
+use std::path::PathBuf;
+use std::process::Command as StdCommand;
 
 #[test]
 fn full_parser_cache_identity_uses_verified_content_digests() {

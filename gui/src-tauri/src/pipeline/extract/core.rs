@@ -1,4 +1,9 @@
-use super::*;
+use regex::Regex;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
+use std::sync::LazyLock;
 
 /// Maximum total output size for extracted LaTeX (10 MB).
 pub(super) const MAX_LATEX_SIZE: usize = 10_000_000;

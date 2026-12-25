@@ -21,7 +21,9 @@
 //!   longer separate appendix, also makes the folder ambiguous unless it is
 //!   under a tenth of the largest, like a leftover template. Names are
 //!   compared in sorted order, never in directory-listing order.
-use super::*;
+use super::{ext_eq, latex, read_latex_capped, staged, MAX_LATEX_SIZE};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Classes that hold a figure or table, never the paper.
 const FIGURE_CLASSES: &[&str] = &["standalone"];
@@ -273,6 +275,7 @@ fn document_body(visible: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::stage_selected_source;
     use super::*;
 
     fn write(dir: &Path, name: &str, text: &str) {

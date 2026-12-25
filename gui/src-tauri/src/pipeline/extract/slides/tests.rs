@@ -1,3 +1,6 @@
+use super::super::{
+    document, extract_pdftotext, find_main_tex, render_pdf_pages, stage_selected_source,
+};
 use super::*;
 
 #[test]

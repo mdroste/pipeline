@@ -3,6 +3,8 @@
 
 use super::super::rendering::render_span_with_count;
 use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 fn poppler_available() -> bool {
     ["pdftoppm", "pdfinfo"]

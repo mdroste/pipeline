@@ -1,5 +1,16 @@
 //! Managed full-parser invocation and lifetime.
-use super::*;
+use super::super::{
+    atomic_write_cache, exhibits, extraction_log, paddle_diagnostic_lines, paddle_full_cache_root,
+    read_utf8_capped, stage_hashed_pdf, ExtractionResult, PaddleStructure, ANSI_ESCAPE_SEQUENCE,
+    PADDLE_FULL_ACTIVE_FILE, PADDLE_FULL_STRUCTURE_FILE,
+};
+use super::{
+    activate_paddle_full_cache, full_parser_cache_fingerprint,
+    full_parser_extraction_from_structure, full_parser_page_limit, pdftotext_page_map,
+    run_paddle_full_sidecar, start_paddle_server, SidecarRecognition,
+};
+use std::fs;
+use std::path::Path;
 
 /// Built-in recognition runs on the processor, so the time budget has to grow
 /// with the document. A page took about a minute on a fast laptop. Graphics
@@ -478,6 +489,7 @@ async fn publish_parser_cache(
 mod tests {
     use super::*;
     use crate::engines::PaddleRecognition;
+    use std::path::PathBuf;
 
     #[test]
     fn built_in_recognition_scales_the_budget_with_the_document() {

@@ -3,8 +3,14 @@
 //! in `argv.rs`; a failed fork's files are set aside before its retry.
 
 use super::argv::{refuse_secret_roots, review_args, ClaudeSessionMode, ReviewArgs};
-use super::*;
+use super::{
+    capture_stderr, capture_text_stdout, emit_stderr_tail, finish_streams, last_stderr_hint, log,
+    normalize_cli_root, plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt,
+    spawn_tracked, validate_cli_command_length, verbose_log, wait_for_child, LlmOverrides,
+    MAX_STDOUT_BYTES,
+};
 use crate::review_run::ReviewRun as _;
+use std::process::Stdio;
 
 pub(super) fn is_cli_session_capability_error(error: &str) -> bool {
     let error = error.to_ascii_lowercase();

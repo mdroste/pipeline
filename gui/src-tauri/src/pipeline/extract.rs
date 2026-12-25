@@ -4,13 +4,6 @@ use crate::env;
 use crate::models::ExtractionResult;
 #[cfg(test)]
 pub use folder::ingest_folder;
-use regex::Regex;
-use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command as StdCommand;
-use std::sync::LazyLock;
 
 mod core;
 mod dispatch;

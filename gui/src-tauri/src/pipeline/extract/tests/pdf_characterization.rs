@@ -1,6 +1,9 @@
 //! Fixed output and managed-process failure contracts for PDF extraction.
 
 use super::*;
+use std::fs;
+use std::path::Path;
+use std::process::Command as StdCommand;
 
 #[test]
 fn full_parser_preserves_exact_rendering_and_quality_note_order() {

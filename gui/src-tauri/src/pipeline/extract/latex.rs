@@ -1,7 +1,16 @@
-use super::*;
+use super::{
+    ext_eq, open_regular_file, read_latex_capped, select_main_tex, staged, ScopedSourceContext,
+    MAX_LATEX_SIZE, MAX_SCOPED_SOURCE_FILES, MAX_SCOPED_SOURCE_FILE_BYTES,
+    MAX_SCOPED_SOURCE_TOTAL_BYTES, MAX_STAGED_PDF_BYTES,
+};
 use crate::latex_text::{
     bibliography_targets, latex_without_comments, tex_file_name, TEX_GRAPHICS_PATTERN,
 };
+use regex::Regex;
+use std::collections::{HashSet, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 #[derive(Debug)]
 pub(super) struct LatexReference {

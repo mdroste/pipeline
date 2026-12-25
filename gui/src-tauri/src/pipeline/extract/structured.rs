@@ -1,5 +1,12 @@
 use super::exhibits::{exhibits, image_labels, Exhibit};
-use super::*;
+use super::{
+    ext_eq, read_utf8_capped, PADDLE_FULL_ACTIVE_FILE, PADDLE_FULL_STRUCTURE_FILE,
+    PADDLE_STRUCTURE_FILE, PADDLE_STRUCTURE_SCHEMA,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct PaddleStructure {

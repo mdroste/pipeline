@@ -1,6 +1,8 @@
 //! CLI prompt and workspace planning.
 
-use super::*;
+use super::MAX_DIRECT_PROMPT_LENGTH;
+use std::io::Write;
+use tempfile::TempDir;
 
 /// System instructions are read by the CLI itself, not by a model tool. Keep
 /// even short ones in a private file so their size never consumes argv space.

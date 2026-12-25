@@ -12,7 +12,13 @@
 //! `commands::reuse_artifacts` performs the copy from this plan.
 
 use super::folder::MAX_INVENTORY_FILES;
-use super::*;
+use super::{
+    read_utf8_capped, MAX_INVENTORY_DIRS, MAX_INVENTORY_ENTRIES, MAX_SCOPED_SOURCE_FILE_BYTES,
+    MAX_SCOPED_SOURCE_TOTAL_BYTES,
+};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Generated folders a copy leaves out. The inventory and fan-out globs skip
 /// the same list, so they cover exactly what the copy holds. A package's own

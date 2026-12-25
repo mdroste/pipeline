@@ -2,9 +2,6 @@
 //! command line and its permission rules; `read_probe_tests.rs` checks them
 //! against the installed CLI without a model.
 use super::request::LlmOverrides;
-use std::io::Write;
-use std::process::Stdio;
-use tempfile::TempDir;
 
 pub use super::cli_process::MAX_STDOUT_BYTES;
 use super::cli_process::{

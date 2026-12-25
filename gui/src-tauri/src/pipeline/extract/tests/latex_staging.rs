@@ -1,6 +1,7 @@
 //! Staging a LaTeX project's referenced files into the private source view.
 
 use super::*;
+use std::fs;
 
 #[test]
 fn an_unreadable_figure_or_bibliography_is_skipped_but_unreadable_text_stops_the_review() {

@@ -1,7 +1,5 @@
 //! PDF extraction entry points and the existing managed full-parser owner.
 
-use super::*;
-
 mod attachment;
 mod cache;
 mod full_structure;

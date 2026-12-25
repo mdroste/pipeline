@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    env, exhibits, find_command, pdftotext_page_count, run_bounded_output, stage_pdf_input,
+    BoundedOutput, MAX_RENDERED_PDF_PAGES,
+};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Render each page of a PDF to a compact JPEG in `out_dir` using bundled
 /// pdftoppm. Page images are visual references rather than archival copies:

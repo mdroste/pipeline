@@ -4,7 +4,9 @@
 //! sections, figures and bibliographies belong to it, under the same limits.
 //! Unlike a Review's private copy, files keep their real places, so the
 //! document still builds and reads the same from wherever they are saved.
-use super::*;
+use super::{latex, staged};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 const MAX_READ_FILES: usize = 1_000;
 
