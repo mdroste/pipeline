@@ -337,7 +337,7 @@ fn write_new(path: &Path, text: &str) -> WorkbenchResult<()> {
         .open(path)
         .map_err(err)?;
     file.write_all(text.as_bytes()).map_err(err)?;
-    file.sync_all().map_err(err)
+    crate::safety::sync_file(&file).map_err(err)
 }
 
 fn file_stem(label: &str) -> String {

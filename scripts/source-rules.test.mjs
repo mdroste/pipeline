@@ -116,34 +116,17 @@ test("Review runtime spawns keep the run scope", () => {
 });
 
 // `sync_all` is refused on shares where a plain flush works, so an export or a
-// saved snapshot must not stop on it.
-test("exports and snapshots flush in a way any volume accepts", () => {
-  for (const file of [
-    "workbench/commands/project_files.rs",
-    "workbench/commands/conversation_files.rs",
-    "workbench/commands/studio.rs",
-    "workbench/commands/studio/studio_export.rs",
-    "workbench/commands/research.rs",
-    "commands/export/formats.rs",
-    "workbench/research/papers.rs",
-    "orchestration/durable.rs",
-    "workbench/release/exchange/export.rs",
-    "workbench/shell.rs",
-    "workbench/release/archive/export.rs",
-    "commands/reuse_artifacts.rs",
-    "commands/run_storage.rs",
-    "workbench/project/files.rs",
-    "runs/persistence.rs",
-    "runs/inspection.rs",
-    "runs/retention.rs",
-    "runs/trash.rs",
-    "pipeline/executor/checkpoints.rs",
-    "pipeline/response_journal.rs",
-    "pipeline/api_common/tool_files.rs",
-  ]) {
-    assert.ok(files.has(file), `${file} moved`);
-    assert.ok(!files.get(file).includes("sync_all()"), file);
-  }
+// saved snapshot must not stop on it. `safety::sync_file` makes the plain flush.
+test("files flush in a way any volume accepts", () => {
+  assert.deepEqual(sites(files, ["sync_all()"]), {
+    // The process record beside the engine, on the system drive.
+    "local_models/engine/record.rs": 1,
+    // `sync_file` itself, which falls back to the plain flush.
+    "safety.rs": 1,
+    // The shared Dropbox folder. A sync that can't be sure stops and says so.
+    "workbench/sync/blobs.rs": 1,
+    "workbench/sync/transport.rs": 2,
+  });
 });
 
 // Internal content-addressed writes must work without exclusive renames, which
