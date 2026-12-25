@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import {
   programClient,
   type ResearchActivity as Activity,
@@ -231,7 +231,7 @@ export default function ResearchActivity({
     // The queue reports every stage of every running review; a burst of
     // events reads the list once.
     let queued: number | undefined;
-    const queueEvents = listen("runs:queue", () => {
+    const queueEvents = listenNative("runs:queue", () => {
       if (queued !== undefined) return;
       queued = window.setTimeout(() => {
         queued = undefined;

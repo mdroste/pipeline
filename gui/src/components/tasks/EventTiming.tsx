@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import useLoaded from "../../hooks/useLoaded";
 import { executionClient } from "../../lib/workbench/executionClient";
 import type { EventMatch, EventOutcome, Trigger } from "../../lib/taskTypes";
 import { NumberField } from "./NumberField";
 import Select from "../../ui/Select";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 type EventTrigger = Extract<Trigger, { kind: "event" }>;
 
@@ -37,34 +36,13 @@ export function EventTiming({
   onChange: (trigger: Trigger) => void;
 }) {
   const on = value.on;
-  const [profiles, setProfiles] = useState<
-    { id: string; name: string }[] | null
-  >(null);
-  const [profileError, setProfileError] = useState("");
-  const wantsProfiles = on.event === "run" && !!workspaceId;
-  useEffect(() => {
-    if (!wantsProfiles || !workspaceId) return;
-    let current = true;
-    setProfileError("");
-    void executionClient
-      .listExecutionProfiles(workspaceId)
-      .then((list) => {
-        if (current)
-          setProfiles(
-            list
-              .filter(
-                (profile) => !profile.isBuild && profile.adapter !== "latex",
-              )
-              .map(({ id, name }) => ({ id, name })),
-          );
-      })
-      .catch((e) => {
-        if (current) setProfileError(workbenchErrorMessage(e));
-      });
-    return () => {
-      current = false;
-    };
-  }, [wantsProfiles, workspaceId]);
+  const { value: profiles, error: profileError } = useLoaded(
+    on.event === "run" && workspaceId ? workspaceId : null,
+    async () =>
+      (await executionClient.listExecutionProfiles(workspaceId!)).filter(
+        (profile) => !profile.isBuild && profile.adapter !== "latex",
+      ),
+  );
   const set = (next: EventMatch) => onChange({ ...value, on: next });
   const outcome = (current: EventOutcome) => (
     <Select<EventOutcome>

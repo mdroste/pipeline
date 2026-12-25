@@ -6,7 +6,7 @@
  * one can't put back the state from before an action.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import {
   chatgptAccountClient,
   type AccountStatus,
@@ -90,7 +90,7 @@ export default function useChatgptAccount({
     // `mounted` again by the time the first listener arrives.
     let live = true;
     let dispose: (() => void) | undefined;
-    void listen("chatgpt:account-changed", poll).then((stop) => {
+    void listenNative("chatgpt:account-changed", poll).then((stop) => {
       if (live) dispose = stop;
       else stop();
     });

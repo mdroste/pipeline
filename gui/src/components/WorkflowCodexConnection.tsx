@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import {
   workflowCodexClient,
   type WorkflowCodexStatus,
@@ -83,7 +83,7 @@ export default function WorkflowCodexConnection({
     read();
     let live = true;
     let dispose: (() => void) | undefined;
-    void listen("chatgpt:account-changed", read).then((stop) => {
+    void listenNative("chatgpt:account-changed", read).then((stop) => {
       if (live) dispose = stop;
       else stop();
     });

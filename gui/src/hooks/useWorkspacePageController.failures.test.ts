@@ -1,3 +1,4 @@
+import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
@@ -146,19 +147,19 @@ it("does not let one failed model save block Send afterwards", async () => {
   mocks.updateSession.mockRejectedValueOnce(new Error("revision conflict"));
   act(() => result.current.persistence.saveSelection("chosen", "high"));
   await waitFor(() =>
-    expect(result.current.feedback.error).toContain(
+    expect(result.current.conversation.error).toContain(
       "Couldn't save the model selection",
     ),
   );
   await open(result, "B");
   type(result, "A question in another conversation");
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: "B" }),
   );
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   unmount();
 });
 
@@ -167,10 +168,12 @@ it("does not let a failed draft autosave block Send", async () => {
   mocks.updateSession.mockRejectedValueOnce(new Error("store busy"));
   type(result, "Question");
   await waitFor(() =>
-    expect(result.current.feedback.error).toContain("Draft could not be saved"),
+    expect(result.current.conversation.error).toContain(
+      "Draft could not be saved",
+    ),
   );
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   unmount();
@@ -185,7 +188,7 @@ it("reports a refused send after the researcher left its conversation", async ()
   type(result, "Question");
   let sending!: Promise<unknown>;
   await act(async () => {
-    sending = result.current.conversation.send();
+    sending = result.current.sends.send();
   });
   await waitFor(() => expect(refuse).toBeDefined());
   await open(result, "B");
@@ -195,7 +198,7 @@ it("reports a refused send after the researcher left its conversation", async ()
   });
 
   // Not on the conversation it doesn't belong to, but announced with a way back.
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   expect(mocks.notify).toHaveBeenCalledWith(
     "Message not sent: Sign in to ChatGPT again.",
     "error",
@@ -203,15 +206,15 @@ it("reports a refused send after the researcher left its conversation", async ()
   );
 
   await open(result, "A");
-  expect(result.current.feedback.error).toBe(
+  expect(result.current.conversation.error).toBe(
     "Message not sent: Sign in to ChatGPT again.",
   );
-  expect(result.current.persistence.draft).toBe("Question");
+  expect(openDraft(result.current)).toBe("Question");
 
   // Said once: it does not come back on a later visit.
   await open(result, "B");
   await open(result, "A");
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   unmount();
 });
 
@@ -224,7 +227,7 @@ it("keeps an unconfirmed send as a draft after the researcher left its conversat
   type(result, "Question");
   let sending!: Promise<unknown>;
   await act(async () => {
-    sending = result.current.conversation.send();
+    sending = result.current.sends.send();
   });
   await waitFor(() => expect(lose).toBeDefined());
   await open(result, "B");
@@ -234,8 +237,10 @@ it("keeps an unconfirmed send as a draft after the researcher left its conversat
   });
   expect(mocks.notify).toHaveBeenCalledTimes(1);
   await open(result, "A");
-  expect(result.current.feedback.error).toContain("Delivery is unconfirmed");
-  expect(result.current.persistence.draft).toBe("Question");
+  expect(result.current.conversation.error).toContain(
+    "Delivery is unconfirmed",
+  );
+  expect(openDraft(result.current)).toBe("Question");
   unmount();
 });
 
@@ -266,14 +271,14 @@ it("treats a message the assistant accepted as received even when recording it f
   saved.session.draft = "Question";
   mocks.sessionSnapshot.mockResolvedValue(saved);
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
-  const error = result.current.feedback.error ?? "";
+  const error = result.current.conversation.error ?? "";
   expect(error).toContain("Message received");
   expect(error).toContain("don’t send it again");
   expect(error).not.toContain("Delivery is unconfirmed");
   expect(error).not.toContain("native turn");
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   // The host's saved draft is cleared too, so reopening can't bring it back.
   expect(mocks.updateSession).toHaveBeenCalledWith(
     expect.objectContaining({ sessionId: "A", draft: "" }),
@@ -285,7 +290,7 @@ it("treats a message the assistant accepted as received even when recording it f
 const send = async (result: Result) => {
   type(result, "Question");
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
 };
 
@@ -308,7 +313,7 @@ it("names the reason a turn failed", async () => {
     },
   });
   await waitFor(() =>
-    expect(result.current.feedback.error).toBe(
+    expect(result.current.conversation.error).toBe(
       "The response failed: You have reached your usage limit.",
     ),
   );
@@ -326,7 +331,7 @@ it("still says the response failed when no reason came with it", async () => {
     status: "failed",
     turn: { id: "turn-1", status: "failed", error: null },
   });
-  expect(result.current.feedback.error).toBe("The response failed.");
+  expect(result.current.conversation.error).toBe("The response failed.");
   unmount();
 });
 
@@ -340,8 +345,8 @@ it("redraws an approval when its file change arrives after it", async () => {
     method: "item/fileChange/requestApproval",
     params: { threadId: "thread-A", turnId: "turn-1", itemId: "change-1" },
   });
-  const [request] = result.current.conversation.visibleRequests;
-  const before = result.current.conversation.requestItem;
+  const [request] = result.current.activity.requests;
+  const before = result.current.activity.requestItem;
   expect(before(request)).toBeNull();
   const item = {
     type: "fileChange",
@@ -358,9 +363,9 @@ it("redraws an approval when its file change arrives after it", async () => {
     item,
   });
   // A new lookup means the page drew again with the item.
-  expect(result.current.conversation.requestItem).not.toBe(before);
+  expect(result.current.activity.requestItem).not.toBe(before);
   expect(before(request)).toBeNull();
-  expect(result.current.conversation.requestItem(request)).toEqual(item);
+  expect(result.current.activity.requestItem(request)).toEqual(item);
   unmount();
 });
 
@@ -418,9 +423,9 @@ it("reports an accepted turn that fails after the researcher left", async () => 
       expect.objectContaining({ label: "Open conversation" }),
     ),
   );
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   await open(result, "A");
-  expect(result.current.feedback.error).toBe(problem);
+  expect(result.current.conversation.error).toBe(problem);
   unmount();
 });
 
@@ -447,7 +452,7 @@ it("does not let a later warning replace a waiting failure", async () => {
   );
   await emit({ epoch: 1, kind: "protocolWarning", message: captureFailed });
   await open(result, "A");
-  expect(result.current.feedback.error).toBe(problem);
+  expect(result.current.conversation.error).toBe(problem);
   unmount();
 });
 
@@ -463,7 +468,7 @@ it("carries a warning back to a conversation the researcher left", async () => {
     expect.objectContaining({ label: "Open conversation" }),
   );
   await open(result, "A");
-  expect(result.current.feedback.error).toBe(captureFailed);
+  expect(result.current.conversation.error).toBe(captureFailed);
   unmount();
 });
 
@@ -561,7 +566,7 @@ describe("changing a conversation with none open", () => {
     await waitFor(() => expect(mocks.listSessions).toHaveBeenCalled());
     await act(async () => {});
     expect(result.current.conversation.snapshot).toBeNull();
-    expect(result.current.navigation.sessionId).toBeNull();
+    expect(result.current.selection.sessionId).toBeNull();
   };
 
   it("opens nothing after an archive", async () => {
@@ -627,7 +632,7 @@ it("keeps an autosave failure off the conversation opened after it", async () =>
   await act(async () => {
     fail({ code: "store_busy", message: "The store is busy." });
   });
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   unmount();
 });
 
@@ -647,7 +652,7 @@ it("shows a failed approval decision on its own conversation", async () => {
   };
   let deciding!: Promise<void>;
   await act(async () => {
-    deciding = result.current.conversation.resolve(request as any, {
+    deciding = result.current.activity.resolve(request as any, {
       decision: "accept",
     });
   });
@@ -657,14 +662,14 @@ it("shows a failed approval decision on its own conversation", async () => {
     await deciding;
   });
 
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   expect(mocks.notify).toHaveBeenCalledWith(
     "The connection was lost.",
     "error",
     expect.objectContaining({ label: "Open conversation" }),
   );
   await open(result, "A");
-  expect(result.current.feedback.error).toBe("The connection was lost.");
+  expect(result.current.conversation.error).toBe("The connection was lost.");
   unmount();
 });
 
@@ -679,7 +684,7 @@ describe("a conversation that failed to load", () => {
       { initialProps: props },
     );
     await waitFor(() =>
-      expect(hook.result.current.feedback.error).toBe("The store is busy."),
+      expect(hook.result.current.conversation.error).toBe("The store is busy."),
     );
     expect(hook.result.current.conversation.snapshot).toBeNull();
     return hook;
@@ -688,7 +693,7 @@ describe("a conversation that failed to load", () => {
     await waitFor(() =>
       expect(result.current.conversation.snapshot?.session.id).toBe("A"),
     );
-    expect(result.current.feedback.error).toBeNull();
+    expect(result.current.conversation.error).toBeNull();
   };
 
   it("loads again when its row is clicked", async () => {

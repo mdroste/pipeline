@@ -1,7 +1,7 @@
 /** Small reads owned by each source. Share pending requests and cap native work
  * across repeated modules. Changing views cancels queued reads for the old scope. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import {
   automationClient,
   automationListQuery,
@@ -134,22 +134,20 @@ export function useUpdates() {
       if (now - last.current.data >= FOCUS_REFRESH_MS) refreshData();
       if (now - last.current.accounts >= ACCOUNT_REFRESH_MS) refreshAccounts();
     };
-    const stops = [
-      "tasks:changed",
-      "missions:changed",
-      "discovery:changed",
-    ].map((e) => listen(e, change));
+    const stops = (
+      ["tasks:changed", "missions:changed", "discovery:changed"] as const
+    ).map((e) => listenNative(e, change));
     const off = appEvents.on("conversations-changed", changed);
     const offProjects = appEvents.on("project-notes-changed", changed);
     stops.push(
-      listen<{ kind: string }>("workbench:event", ({ payload }) => {
+      listenNative("workbench:event", ({ payload }) => {
         if (
           payload.kind === "turnCompleted" ||
           payload.kind === "sessionTitleUpdated"
         )
           changed();
       }),
-      listen("chatgpt:account-changed", accountChanged),
+      listenNative("chatgpt:account-changed", accountChanged),
     );
     window.addEventListener("focus", focus);
     return () => {

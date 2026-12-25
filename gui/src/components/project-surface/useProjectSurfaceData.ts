@@ -19,7 +19,7 @@ import {
 import { listenConversationEvents } from "../../lib/workbench/events";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { Workspace } from "../../lib/workbench/sessionTypes";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { appEvents } from "../../lib/appEvents";
 import { currentManuscript } from "../../lib/project-overview/manuscript";
 
@@ -110,14 +110,11 @@ export function useProjectSurfaceData(
     const offTurn = listenConversationEvents(({ payload }) => {
       if (invalidatesProjectHome(payload, workspaceId)) reload();
     }).catch(() => () => {});
-    const offChecks = listen<{ workspaceId: string; error?: string }>(
-      "project-check-completed",
-      ({ payload }) => {
-        if (payload.workspaceId !== workspaceId) return;
-        if (payload.error) reportError(payload.error);
-        reload();
-      },
-    ).catch(() => () => {});
+    const offChecks = listenNative("project-check-completed", ({ payload }) => {
+      if (payload.workspaceId !== workspaceId) return;
+      if (payload.error) reportError(payload.error);
+      reload();
+    }).catch(() => () => {});
     return () => {
       live = false;
       clearTimeout(timer);

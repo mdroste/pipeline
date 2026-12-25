@@ -372,3 +372,13 @@ export function namedInputs(steps: Step[], given: string[] = []): string[] {
   const known = new Set(["item", "index", ...given, ...optional]);
   return [...needed].filter((name) => !known.has(name)).sort();
 }
+
+/** Named inputs are a JSON object of values the steps refer to by name. */
+export function namedInputsValid(text: string) {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}

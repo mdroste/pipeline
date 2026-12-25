@@ -1,3 +1,4 @@
+import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { it, expect, vi } from "vitest";
 import { useWorkspacePageController } from "./useWorkspacePageController";
@@ -91,18 +92,18 @@ it("a failed request resolution recovers the still-pending approval", async () =
   await act(async () => {
     for (const cb of mocks.listeners) cb({ payload: request });
   });
-  expect(result.current.conversation.visibleRequests).toHaveLength(1);
+  expect(result.current.activity.requests).toHaveLength(1);
   mocks.pendingRequests.mockResolvedValue([request]);
   mocks.resolveServerRequest.mockRejectedValue(
     new Error("temporary IPC error"),
   );
   await act(async () => {
-    await result.current.conversation.resolve(request as any, {
+    await result.current.activity.resolve(request as any, {
       decision: "accept",
     });
   });
-  expect(result.current.feedback.error).toContain("temporary IPC error");
-  expect(result.current.conversation.visibleRequests).toHaveLength(1);
+  expect(result.current.conversation.error).toContain("temporary IPC error");
+  expect(result.current.activity.requests).toHaveLength(1);
   expect(mocks.pendingRequests).toHaveBeenCalledTimes(2);
   unmount();
 });
@@ -162,7 +163,7 @@ it("late conversation creation respects newer project navigation", async () => {
   await waitFor(() =>
     expect(result.current.conversation.snapshot?.session.id).toBe("B"),
   );
-  expect(result.current.navigation.workspaceId).toBe("project-B");
+  expect(result.current.selection.workspaceId).toBe("project-B");
   expect(result.current.conversation.snapshot?.session.workspaceId).toBe(
     "project-B",
   );
@@ -189,12 +190,12 @@ it("deduplicates pending approval decisions and reconciles ambiguous acknowledge
   );
   let pending!: Promise<void>;
   act(() => {
-    pending = result.current.conversation.resolve(request, {
+    pending = result.current.activity.resolve(request, {
       decision: "accept",
     });
   });
   await act(async () => {
-    await result.current.conversation.resolve(request, { decision: "accept" });
+    await result.current.activity.resolve(request, { decision: "accept" });
   });
   expect(mocks.resolveServerRequest).toHaveBeenCalledTimes(1);
   mocks.pendingRequests.mockRejectedValueOnce(new Error("offline"));
@@ -204,7 +205,7 @@ it("deduplicates pending approval decisions and reconciles ambiguous acknowledge
   });
   mocks.pendingRequests.mockResolvedValue([]); // Server consumed the first decision.
   await act(async () => {
-    await result.current.conversation.resolve(request, { decision: "accept" });
+    await result.current.activity.resolve(request, { decision: "accept" });
   });
   expect(mocks.resolveServerRequest).toHaveBeenCalledTimes(1);
   unmount();
@@ -236,7 +237,7 @@ async function sendAcknowledged(
   });
   act(() => result.current.persistence.editDraft(text));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(result.current.conversation.active?.turnId).toBe("turn-1");
 }
@@ -347,7 +348,7 @@ it("a slow reconcile of a conversation the user left neither blanks nor reports 
     expect(result.current.conversation.snapshot?.session.id).toBe("B"),
   );
   expect(mocks.conversationSnapshot).not.toHaveBeenCalledWith("A");
-  expect(result.current.feedback.error).toBeNull();
+  expect(result.current.conversation.error).toBeNull();
   unmount();
 });
 
@@ -425,7 +426,7 @@ it("keeps the finished answer and a newer save when the save lands during the re
   expect(after.sequence).toBe(Math.max(before.sequence, read.sequence));
   expect(result.current.conversation.streamStore.get()).toBe("");
   expect(result.current.conversation.pendingUser).toBeNull();
-  expect(result.current.persistence.draft).toBe("Next thought");
+  expect(openDraft(result.current)).toBe("Next thought");
   unmount();
 });
 
@@ -468,8 +469,8 @@ it("a stopped response keeps its prompt in the transcript instead of restoring i
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
   expect(mocks.reconcileSession).toHaveBeenCalledWith("A");
-  expect(result.current.persistence.draft).toBe("");
-  expect(result.current.feedback.error).toBeNull();
+  expect(openDraft(result.current)).toBe("");
+  expect(result.current.conversation.error).toBeNull();
   expect(mocks.updateSession).not.toHaveBeenCalledWith(
     expect.objectContaining({ draft: "Question" }),
   );
@@ -497,15 +498,15 @@ it("keeps an acknowledged message out of the composer when the saved page no lon
     turnId: "turn-1",
     status: "failed",
   });
-  expect(result.current.feedback.error).toBe("The response failed.");
+  expect(result.current.conversation.error).toBe("The response failed.");
   await waitFor(() =>
     expect(result.current.conversation.pendingUser).toBeNull(),
   );
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(result.current.persistence.draft).toBe("");
-  expect(result.current.feedback.error).toBe("The response failed.");
+  expect(openDraft(result.current)).toBe("");
+  expect(result.current.conversation.error).toBe("The response failed.");
   expect(localStorage.getItem("pipeline.pendingDraft.A")).toBeNull();
   expect(mocks.updateSession).not.toHaveBeenCalledWith(
     expect.objectContaining({ draft: "Question" }),
@@ -517,13 +518,13 @@ it("describes a closed connection in plain words", async () => {
   const { result, unmount } = await draftFixture({ activeBinding: binding });
   await sendAcknowledged(result);
   await emit({ epoch: 1, kind: "connectionClosed" });
-  expect(result.current.feedback.error).toBe(
+  expect(result.current.conversation.error).toBe(
     "The connection to the assistant closed before the response finished.",
   );
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
-  expect(result.current.persistence.draft).toBe("");
+  expect(openDraft(result.current)).toBe("");
   unmount();
 });
 
@@ -578,7 +579,7 @@ it("shows approvals for a response running in a conversation the user left and s
     expect(result.current.conversation.snapshot?.session.id).toBe("B"),
   );
   await waitFor(() =>
-    expect(result.current.conversation.activity[0]).toMatchObject({
+    expect(result.current.activity.elsewhere[0]).toMatchObject({
       sessionId: "A",
       title: "Conversation A",
       waiting: 0,
@@ -593,11 +594,11 @@ it("shows approvals for a response running in a conversation the user left and s
   };
   mocks.pendingRequests.mockResolvedValue([approval]);
   await emit(approval);
-  expect(result.current.conversation.activity[0]?.waiting).toBe(1);
-  expect(result.current.conversation.backgroundNotices).toMatchObject([
+  expect(result.current.activity.elsewhere[0]?.waiting).toBe(1);
+  expect(result.current.activity.notices).toMatchObject([
     { sessionId: "A", waiting: 1 },
   ]);
-  expect(result.current.conversation.visibleRequests).toHaveLength(0);
+  expect(result.current.activity.requests).toHaveLength(0);
   // Each conversation responds on its own, so B sends while A waits.
   mocks.sendTurn.mockResolvedValueOnce({
     epoch: 2,
@@ -606,20 +607,20 @@ it("shows approvals for a response running in a conversation the user left and s
   });
   act(() => result.current.persistence.editDraft("A question for B"));
   await act(async () => {
-    await result.current.conversation.send();
+    await result.current.sends.send();
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(2);
   expect(mocks.sendTurn.mock.lastCall?.[0]).toMatchObject({
     sessionId: "B",
     text: "A question for B",
   });
-  expect(result.current.feedback.error).toBeNull();
-  expect(result.current.persistence.draft).toBe("");
+  expect(result.current.conversation.error).toBeNull();
+  expect(openDraft(result.current)).toBe("");
   expect(result.current.conversation.active).toEqual({
     threadId: "thread-B",
     turnId: "turn-2",
   });
-  expect(result.current.conversation.activity[0]).toMatchObject({
+  expect(result.current.activity.elsewhere[0]).toMatchObject({
     sessionId: "A",
     waiting: 1,
   });
@@ -650,7 +651,7 @@ it("gives a file-change approval the files from the live item it refers to", asy
     method: "item/fileChange/requestApproval",
     params: { threadId: "thread-A", turnId: "turn-1", itemId: "change-1" },
   });
-  const [request] = result.current.conversation.visibleRequests;
-  expect(result.current.conversation.requestItem(request)).toEqual(item);
+  const [request] = result.current.activity.requests;
+  expect(result.current.activity.requestItem(request)).toEqual(item);
   unmount();
 });

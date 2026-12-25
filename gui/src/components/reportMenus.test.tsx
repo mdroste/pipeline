@@ -6,12 +6,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createRef, type ComponentProps } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ReportViewer from "./ReportViewer";
 import IssuesTable from "./IssuesTable";
 import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
-import WorkspaceConversationView from "./WorkspaceConversationView";
+import {
+  conversationView,
+  type ConversationViewOptions,
+} from "../test/conversationView";
 import { preloadTranscript } from "./transcriptPreload";
 import { quotedReply } from "../lib/workspaceTranscript";
 import { markdownPlainText } from "../lib/markdownPlainText";
@@ -339,51 +341,22 @@ describe("conversation messages", () => {
   ].join("\n");
   const onDraft = vi.fn();
   const onStop = vi.fn();
-  const view = (
-    props: Partial<ComponentProps<typeof WorkspaceConversationView>> = {},
-  ) => {
-    const renderedItems = props.renderedItems ?? [item("a1", answer)];
-    return (
-      <WorkspaceConversationView
-        header={null}
-        requests={null}
-        composerMenu={null}
-        contextTray={null}
-        snapshot={
-          {
-            workspace: null,
-            session: { id: "chat", workspaceId: "project", overrides: {} },
-            sequence: 1,
-            activeBinding: null,
-            turns: [],
-            items: renderedItems,
-          } as never
-        }
-        renderedItems={renderedItems}
-        totalItems={renderedItems.length}
-        pendingUser={null}
-        streamStore={createStreamStore()}
-        selectedMessage={null}
-        transcriptStart={0}
-        transcriptEnd={renderedItems.length}
-        transcriptRef={createRef()}
-        messageRef={createRef()}
-        error={null}
-        draft=""
-        disabled={false}
-        active={false}
-        submitting={false}
-        contextBusy={false}
-        onDraft={onDraft}
-        onSend={vi.fn()}
-        onStop={onStop}
-        onLatest={vi.fn()}
-        onEarlier={vi.fn()}
-        onNewer={vi.fn()}
-        followLatestRef={{ current: true }}
-        {...props}
-      />
-    );
+  const view = (options: ConversationViewOptions = {}) => {
+    const renderedItems = options.renderedItems ?? [item("a1", answer)];
+    return conversationView({
+      snapshot: {
+        workspace: null,
+        session: { id: "chat", workspaceId: "project", overrides: {} },
+        sequence: 1,
+        activeBinding: null,
+        turns: [],
+        items: renderedItems,
+      } as never,
+      renderedItems,
+      onDraft,
+      onStop,
+      ...options,
+    });
   };
 
   it("lets a table, math, code or link inside a message keep its own menu", () => {

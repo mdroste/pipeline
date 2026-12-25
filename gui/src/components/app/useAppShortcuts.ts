@@ -8,7 +8,7 @@
 // handled key is ignored.
 
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { isMac } from "../../lib/platform";
 import { closeTabOrWindow, watchPresses } from "./closeTab";
 import { MENU_ECHO_MS, dialogOpen } from "./historyNavigation";
@@ -119,9 +119,9 @@ export function useAppShortcuts(handlers: AppShortcutHandlers) {
     const stopWatching = watchPresses();
     const menu = isMac
       ? [
-          listen("menu:new-conversation", fromMenu("newConversation")),
-          listen("menu:open-settings", fromMenu("settings")),
-          listen("menu:close-tab", fromMenu("closeTab")),
+          listenNative("menu:new-conversation", fromMenu("newConversation")),
+          listenNative("menu:open-settings", fromMenu("settings")),
+          listenNative("menu:close-tab", fromMenu("closeTab")),
         ].map((registration) => registration.catch(() => undefined))
       : [];
     return () => {

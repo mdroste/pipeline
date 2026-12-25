@@ -1,10 +1,10 @@
+import useLoaded from "../../hooks/useLoaded";
 import { displayPath } from "../../lib/displayPath";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
 import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { taskClient } from "../../lib/taskClient";
-import type { FileListing } from "../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function PaperInput({
@@ -20,14 +20,12 @@ export default function PaperInput({
 }) {
   const [browsing, setBrowsing] = useState(false);
   const [directory, setDirectory] = useState("");
-  const [listing, setListing] = useState<FileListing | null>(null);
   const [file, setFile] = useState<{
     root: string;
     path: string;
     name: string;
   } | null>(null);
   const [error, setError] = useState("");
-  const [listError, setListError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const session = useRef(sessionId);
   session.current = sessionId;
@@ -35,7 +33,6 @@ export default function PaperInput({
   saved.current = onChange;
   useEffect(() => {
     setDirectory("");
-    setListing(null);
     setBrowsing(false);
   }, [sessionId]);
   useEffect(() => {
@@ -62,23 +59,12 @@ export default function PaperInput({
       alive = false;
     };
   }, [sessionId, value, attempt, onValidChange]);
-  useEffect(() => {
-    let alive = true;
-    setListing(null);
-    setListError("");
-    if (browsing && sessionId)
-      void taskClient
-        .inputFiles(sessionId, directory)
-        .then((next) => {
-          if (alive) setListing(next);
-        })
-        .catch((e) => {
-          if (alive) setListError(workbenchErrorMessage(e));
-        });
-    return () => {
-      alive = false;
-    };
-  }, [sessionId, directory, browsing, attempt]);
+  const { value: listing, error: listError } = useLoaded(
+    browsing && sessionId
+      ? JSON.stringify([sessionId, directory, attempt])
+      : null,
+    () => taskClient.inputFiles(sessionId, directory),
+  );
   async function browse() {
     const selectedSession = sessionId;
     try {

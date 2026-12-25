@@ -254,7 +254,7 @@ that depend on it.
 | `workbench/project/file_browser.rs`, `workbench/project/version_control/` | [Files on Windows](#files-on-windows) |
 | `workbench/claude/wsl.rs`, `workbench/claude/transport.rs` | [Claude Code in WSL2](#claude-code-in-wsl2) |
 | `pipeline/extract/slides/`, `pipeline/extract/slides.rs`, `workbench/research/execution/toolchains/` | [LaTeX on Windows](#latex-on-windows) |
-| `emit.rs`, `agent_runtime/api/`, `gui/src/hooks/workspace/`, `gui/src/components/WorkspaceConversationView.tsx` | [Speed](#speed) |
+| `emit.rs`, `agent_runtime/api/`, `gui/src/hooks/workspace/`, `gui/src/components/workspace/` | [Speed](#speed) |
 | `runs/`, `storage.rs`, `commands/lifecycle.rs`, `commands/run_queue/`, `workbench/runtime/`, `workbench/store/`, `orchestration/` | [Crash recovery](#crash-recovery) |
 | `engines/`, `engines.rs`, `paddle_parser_sidecar.py`, `gui/src-tauri/resources/paddle-parser/`, `scripts/release/llama-vulkan-lock.json` | [Full Parser](#full-parser) |
 | `gui/src-tauri/Cargo.lock`, `gui/package-lock.json`, `scripts/release/poppler-lock.json`, `scripts/release/llama-vulkan-lock.json` | [Notices](#notices) |

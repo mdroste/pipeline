@@ -1,7 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import AppSearch from "./AppSearch";
+import * as ranking from "../lib/searchRanking";
 import { makeSettings } from "../test/settingsFixtures";
 
 const mocks = vi.hoisted(() => ({
@@ -744,4 +751,19 @@ it("keeps the keyboard choice as a higher ranked project arrives", async () => {
   ).toHaveAttribute("aria-activedescendant", row.id);
   await user.keyboard("{Enter}");
   expect(mocks.navigate).toHaveBeenCalledWith({ page: "tasks", taskId: "c" });
+});
+
+it("ranks once for each key while its searches wait for a pause", async () => {
+  render(<AppSearch {...props()} />);
+  const box = await screen.findByRole("combobox", { name: "Search Pipeline" });
+  // The first letter also loads the settings it searches.
+  fireEvent.change(box, { target: { value: "ba" } });
+  await screen.findByRole("option", { name: /Bartik shares/ });
+  await waitFor(() =>
+    expect(screen.queryByText(/^(Loading|Searching)/)).not.toBeInTheDocument(),
+  );
+  const rank = vi.spyOn(ranking, "rankGroups");
+  fireEvent.change(box, { target: { value: "bar" } });
+  expect(rank).toHaveBeenCalledTimes(1);
+  rank.mockRestore();
 });

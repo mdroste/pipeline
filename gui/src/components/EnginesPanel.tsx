@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { engineClient } from "../lib/engineClient";
 import { storageClient } from "../lib/storageClient";
 import { confirmDialog } from "./DialogService";
-import { listen, UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import type { EngineDownloadProgress, EngineStatus } from "../lib/engineTypes";
 import EngineInstallStatus, { type PhaseStatus } from "./EngineInstallStatus";
 import ReportIssueLink from "./ReportIssueLink";
@@ -115,23 +116,17 @@ export default function EnginesPanel({
     setListenersReady(false);
     setListenerError(null);
     void Promise.allSettled([
-      listen<{ engine: string; phase: string; status: string }>(
-        "engines:phase",
-        (e) => {
-          setPhases((p) => ({
-            ...p,
-            [e.payload.phase]: e.payload.status as PhaseStatus,
-          }));
-        },
-      ),
-      listen<{ download: EngineDownloadProgress | null }>(
-        "engines:download",
-        (e) => setDownload(e.payload.download),
-      ),
-      listen<{ line: string }>("engines:log", (e) => {
+      listenNative("engines:phase", (e) => {
+        setPhases((p) => ({
+          ...p,
+          [e.payload.phase]: e.payload.status as PhaseStatus,
+        }));
+      }),
+      listenNative("engines:download", (e) => setDownload(e.payload.download)),
+      listenNative("engines:log", (e) => {
         setLogLines((l) => [...l.slice(-(MAX_LOG_LINES - 1)), e.payload.line]);
       }),
-      listen("engines:changed", () => refresh()),
+      listenNative("engines:changed", () => refresh()),
     ]).then((registrations) => {
       const registered = registrations.flatMap((registration) =>
         registration.status === "fulfilled" ? [registration.value] : [],

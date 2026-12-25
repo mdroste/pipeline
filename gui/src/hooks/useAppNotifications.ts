@@ -1,6 +1,6 @@
 import { listenConversationEvents } from "../lib/workbench/events";
 import { useEffect, useRef } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../lib/nativeEvents";
 import type { QueuedRun } from "../lib/reviewTypes";
 import type { DepsReport } from "../lib/settingsTypes";
 import { claudeSignInEnding, claudeSignInNotice } from "../lib/claudeSignIn";
@@ -11,7 +11,6 @@ import {
   notificationsAllowed,
   workspaceNotice,
   type AppNotice,
-  type AutomationNoticePayload,
 } from "../lib/appNotifications";
 import { taskClient } from "../lib/taskClient";
 
@@ -103,8 +102,8 @@ export function useAppNotifications(
       listenConversationEvents(({ payload }) =>
         handle(workspaceNotice(payload)),
       ),
-      ...["tasks", "missions", "discovery"].map((source) =>
-        listen<AutomationNoticePayload>(`${source}:notice`, ({ payload }) =>
+      ...(["tasks", "missions", "discovery"] as const).map((source) =>
+        listenNative(`${source}:notice`, ({ payload }) =>
           handle(automationNotice(source, payload)),
         ),
       ),

@@ -24,7 +24,6 @@ interface Props {
   hydrate: (id?: string | null) => Promise<void>;
   setSnapshot: (snapshot: ConversationSnapshot | null) => void;
   setSessionId: (id: string | null) => void;
-  setDraft: (draft: string) => void;
   setSessions: (sessions: WorkbenchSession[]) => void;
   setWorkspaceId: (id: string | null) => void;
   setError: (error: string | null) => void;
@@ -39,7 +38,6 @@ export function useWorkspaceSessionMutations({
   hydrate,
   setSnapshot,
   setSessionId,
-  setDraft,
   setSessions,
   setWorkspaceId,
   setError,
@@ -106,7 +104,6 @@ export function useWorkspaceSessionMutations({
     if (open === session.id) {
       setSnapshot(null);
       setSessionId(null);
-      setDraft("");
     }
     await reloadAfter(session, open);
     return true;

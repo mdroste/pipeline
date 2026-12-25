@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkMath from "remark-math";
 import remarkGfm from "remark-gfm";
@@ -21,6 +21,7 @@ import { useRichTextMenu } from "./RichTextMenu";
 import type { MessageMenuTarget } from "./MessageMenuItems";
 import type { ContextMenuController } from "../ui";
 import { keepsNativeMenu } from "../lib/nativeContextMenu";
+import { createBlockSplitter } from "../lib/markdownBlocks";
 import { normalizeMathDelimiters } from "../lib/mathMarkdown";
 import {
   rehypeValidateMath,
@@ -42,7 +43,10 @@ const REHYPE_PLUGINS: PluggableList = [
 ];
 const FALLBACK_REMARK_PLUGINS = [remarkGfm];
 
-/** Markdown, math and file links for one message; parsed again only when its text changes. */
+/**
+ * Markdown, math and file links for one message; parsed again only when its
+ * text changes. Without a `messageId` the message is still arriving.
+ */
 export const TranscriptMarkdown = memo(function TranscriptMarkdown({
   text,
   messageId,
@@ -60,39 +64,84 @@ export const TranscriptMarkdown = memo(function TranscriptMarkdown({
     !/www\./i.test(text)
   )
     return <p>{text}</p>;
-  return <RichMessage text={text} messageId={messageId} />;
+  // Assistants write `\\( \\)` as often as `$`. Copy keeps the original text.
+  const markdown = normalizeMathDelimiters(text);
+  return messageId ? (
+    <SavedMarkdown markdown={markdown} messageId={messageId} />
+  ) : (
+    <LiveMarkdown markdown={markdown} />
+  );
 });
 
-function RichMessage({
-  text,
+const RenderedMarkdown = memo(function RenderedMarkdown({
+  markdown,
+  plugins,
+  options,
+}: {
+  markdown: string;
+  /** Absent once a formula has failed to draw; the text is then shown without math. */
+  plugins?: PluggableList;
+  options?: Options["remarkRehypeOptions"];
+}) {
+  return (
+    <ReactMarkdown
+      urlTransform={fileMarkdownUrlTransform}
+      remarkPlugins={plugins ? REMARK_PLUGINS : FALLBACK_REMARK_PLUGINS}
+      rehypePlugins={plugins}
+      remarkRehypeOptions={options}
+      components={fileMarkdownComponents}
+    >
+      {markdown}
+    </ReactMarkdown>
+  );
+});
+
+function SavedMarkdown({
+  markdown,
   messageId,
 }: {
-  text: string;
-  messageId?: string;
+  markdown: string;
+  messageId: string;
 }) {
-  const plugins = useMemo<PluggableList>(
-    () => (messageId ? REHYPE_PLUGINS : [rehypeValidateMath, streamingMath()]),
-    [messageId],
-  );
   const options = useMemo(
-    () => (messageId ? { clobberPrefix: `message-${messageId}-` } : undefined),
+    () => ({ clobberPrefix: `message-${messageId}-` }),
     [messageId],
   );
-  // Assistants write `\\( \\)` as often as `$`. Copy keeps the original text.
-  const normalized = useMemo(() => normalizeMathDelimiters(text), [text]);
   return (
-    <MathErrorBoundary resetKey={normalized}>
+    <MathErrorBoundary resetKey={markdown}>
       {(fallback) => (
-        <ReactMarkdown
-          urlTransform={fileMarkdownUrlTransform}
-          remarkPlugins={fallback ? FALLBACK_REMARK_PLUGINS : REMARK_PLUGINS}
-          rehypePlugins={fallback ? undefined : plugins}
-          remarkRehypeOptions={options}
-          components={fileMarkdownComponents}
-        >
-          {normalized}
-        </ReactMarkdown>
+        <RenderedMarkdown
+          markdown={markdown}
+          plugins={fallback ? undefined : REHYPE_PLUGINS}
+          options={options}
+        />
       )}
+    </MathErrorBoundary>
+  );
+}
+
+/** An answer still arriving. Its finished blocks keep what they rendered. */
+function LiveMarkdown({ markdown }: { markdown: string }) {
+  const [split] = useState(createBlockSplitter);
+  const [plugins] = useState<PluggableList>(() => [
+    rehypeValidateMath,
+    streamingMath(),
+  ]);
+  const blocks = useMemo(() => split(markdown), [split, markdown]);
+  return (
+    <MathErrorBoundary resetKey={markdown}>
+      {(fallback) =>
+        fallback ? (
+          <RenderedMarkdown markdown={markdown} />
+        ) : (
+          blocks.map((block, index) => (
+            <Fragment key={index}>
+              {index > 0 && "\n"}
+              <RenderedMarkdown markdown={block} plugins={plugins} />
+            </Fragment>
+          ))
+        )
+      }
     </MathErrorBoundary>
   );
 }

@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
-import { useContext, createRef, type ComponentProps } from "react";
+import { useContext, createRef } from "react";
 import { preloadTranscript } from "./transcriptPreload";
 import { beforeAll, afterEach, expect, it, vi } from "vitest";
-import WorkspaceConversationView from "./WorkspaceConversationView";
+import {
+  conversationView,
+  type ConversationViewOptions,
+} from "../test/conversationView";
 import { createStreamStore } from "../hooks/workspace/streamStore";
 import type { TranscriptItem } from "../lib/workbench/sessionTypes";
 import { appEvents } from "../lib/appEvents";
@@ -55,40 +58,15 @@ vi.mock("../lib/workbench/runtimeClient", () => ({ runtimeClient: {} }));
 
 const onSend = vi.fn();
 const onStop = vi.fn();
-const view = (
-  props: Partial<ComponentProps<typeof WorkspaceConversationView>> = {},
-) => (
-  <WorkspaceConversationView
-    header={null}
-    requests={null}
-    composerMenu={<button>Attach</button>}
-    contextTray={null}
-    snapshot={null}
-    renderedItems={[]}
-    totalItems={0}
-    pendingUser={null}
-    streamStore={createStreamStore()}
-    selectedMessage={null}
-    transcriptStart={0}
-    transcriptEnd={0}
-    transcriptRef={createRef()}
-    messageRef={createRef()}
-    error={null}
-    draft=""
-    disabled={false}
-    active={false}
-    submitting={false}
-    contextBusy={false}
-    onDraft={vi.fn()}
-    onSend={onSend}
-    onStop={onStop}
-    onLatest={vi.fn()}
-    onEarlier={vi.fn()}
-    onNewer={vi.fn()}
-    followLatestRef={{ current: true }}
-    {...props}
-  />
-);
+const view = (options: ConversationViewOptions = {}) =>
+  conversationView({
+    composerMenu: <button>Attach</button>,
+    onSend,
+    onStop,
+    totalItems: 0,
+    transcriptEnd: 0,
+    ...options,
+  });
 
 it("uses one control for Send and Stop so the composer row never shifts", () => {
   const page = render(view());
@@ -690,9 +668,7 @@ it("keeps a failed turn's reason in the transcript, after that turn", () => {
             terminalAt: "2026-11-01T10:00:01Z",
           },
         ],
-      } as unknown as ComponentProps<
-        typeof WorkspaceConversationView
-      >["snapshot"],
+      } as unknown as ConversationViewOptions["snapshot"],
     }),
   );
   const failure = screen.getByText(

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { updateClient } from "../../lib/updateClient";
-import { listen } from "@tauri-apps/api/event";
+import { listenNative } from "../../lib/nativeEvents";
 import { open } from "@tauri-apps/plugin-shell";
 import type { UpdateInfo, UpdateStatus } from "../../lib/updateTypes";
 import { dateTimeLabel } from "../../lib/time";
@@ -47,7 +47,7 @@ export default function AppVersionSettings() {
       })
       .catch(() => {});
     // The update banner can change this preference too.
-    const stopListening = listen<UpdateStatus>("update-status", (event) => {
+    const stopListening = listenNative("update-status", (event) => {
       if (live) setUpdateStatus(event.payload);
     }).catch(() => null);
     return () => {

@@ -1,17 +1,9 @@
-import { type Dispatch, type SetStateAction, type RefObject } from "react";
+import type { RefObject } from "react";
 import { runtimeClient } from "../../lib/workbench/runtimeClient";
 import { newOperation } from "../../lib/workspaceSessionState";
 import type { WorkspaceSessionPersistence } from "./useWorkspaceSessionPersistence";
 import type { SendOptions, SubmissionIntents } from "./submissionIntents";
 import { secondSubmissionId } from "../../lib/secondModel";
-interface SubmissionPresentation {
-  contextBusyRef: RefObject<boolean>;
-  followLatestRef: RefObject<boolean>;
-  setSelectedMessage: Dispatch<SetStateAction<string | null>>;
-  setJumpTarget: Dispatch<SetStateAction<string | null>>;
-  /** Shows the newest messages, where the sent one appears. */
-  showLatest: () => void;
-}
 /** Transport ordering: claim, await persistence barriers, dispatch, acknowledge. */
 export function createWorkspaceSubmission(
   intents: SubmissionIntents,
@@ -26,15 +18,14 @@ export function createWorkspaceSubmission(
     | "persistDraft"
   >,
   finishSubmission: (status: string, reason?: string | null) => void,
-  presentation: SubmissionPresentation,
+  contextBusyRef: RefObject<boolean>,
+  /** Shows the newest messages, where the sent one appears. */
+  showNewest: () => void,
 ) {
   return async (options?: SendOptions) => {
-    const ticket = intents.begin(presentation.contextBusyRef.current, options);
+    const ticket = intents.begin(contextBusyRef.current, options);
     if (!ticket) return false;
-    presentation.followLatestRef.current = true;
-    presentation.setSelectedMessage(null);
-    presentation.setJumpTarget(null);
-    presentation.showLatest();
+    showNewest();
     let dispatched = false;
     try {
       await Promise.all([

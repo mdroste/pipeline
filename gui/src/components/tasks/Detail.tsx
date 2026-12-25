@@ -1,6 +1,7 @@
 /** A step automation's detail pane, in the order every type shares: status,
  * name and reason; Results; Start, Pause, Resume, Stop, Open conversation and
  * Delete; Activity; Steps and limits; Technical details. */
+import useAction from "../../hooks/useAction";
 import { RecordedUsage } from "./Budget";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
@@ -70,18 +71,17 @@ function InputForm({
   onError: (error: string) => void;
 }) {
   const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, run: act } = useAction(onError);
   const op = useRef(crypto.randomUUID());
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        setBusy(true);
-        void taskClient
-          .input(run.id, receipt.address, value, op.current)
-          .then(onUpdated)
-          .catch((e) => onError(workbenchErrorMessage(e)))
-          .finally(() => setBusy(false));
+        void act(async () =>
+          onUpdated(
+            await taskClient.input(run.id, receipt.address, value, op.current),
+          ),
+        );
       }}
     >
       <label className="task-field">
@@ -132,8 +132,7 @@ export default function Detail({
   const [moreEvents, setMoreEvents] = useState(false);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const log = useRef<EventLog>(newLog(run.id));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run: act } = useAction();
   const [correctedPapers, setCorrectedPapers] = useState<
     Record<string, string>
   >({});
@@ -163,7 +162,7 @@ export default function Detail({
         if (log.current === current) setError(workbenchErrorMessage(e));
       });
     return current.queue;
-  }, []);
+  }, [setError]);
   useEffect(() => {
     if (log.current.runId !== run.id) {
       log.current = newLog(run.id);
@@ -176,9 +175,7 @@ export default function Detail({
   }, [run.id, run.revision, readEvents]);
   async function control(action: string) {
     if (action === "stop" && !(await confirmStop(run.name))) return;
-    setBusy(true);
-    setError("");
-    try {
+    await act(async () =>
       onUpdated(
         await taskClient.control(
           run,
@@ -192,24 +189,11 @@ export default function Detail({
               )
             : undefined,
         ),
-      );
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+      ),
+    );
   }
   async function perform(action?: () => Promise<unknown>) {
-    if (!action) return;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    if (action) await act(action);
   }
   const receipts = Object.values(run.progress.receipts).sort(
     (a, b) =>

@@ -6,9 +6,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createRef, type ComponentProps } from "react";
+import { createRef } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import WorkspaceConversationView from "../WorkspaceConversationView";
+import { conversationView as view } from "../../test/conversationView";
 import { preloadTranscript } from "../transcriptPreload";
 import { createStreamStore } from "../../hooks/workspace/streamStore";
 import type {
@@ -82,41 +82,6 @@ const snapshot = (
     turns,
     items,
   }) as unknown as ConversationSnapshot;
-
-const view = (
-  props: Partial<ComponentProps<typeof WorkspaceConversationView>> = {},
-) => (
-  <WorkspaceConversationView
-    header={null}
-    requests={null}
-    composerMenu={null}
-    contextTray={null}
-    snapshot={null}
-    renderedItems={[]}
-    totalItems={props.renderedItems?.length ?? 0}
-    transcriptEnd={props.renderedItems?.length ?? 0}
-    pendingUser={null}
-    streamStore={createStreamStore()}
-    selectedMessage={null}
-    transcriptStart={0}
-    transcriptRef={createRef()}
-    messageRef={createRef()}
-    error={null}
-    draft=""
-    disabled={false}
-    active={false}
-    submitting={false}
-    contextBusy={false}
-    onDraft={vi.fn()}
-    onSend={vi.fn()}
-    onStop={vi.fn()}
-    onLatest={vi.fn()}
-    onEarlier={vi.fn()}
-    onNewer={vi.fn()}
-    followLatestRef={{ current: true }}
-    {...props}
-  />
-);
 
 it("offers Retry for the newest failed response and a shortcut for a usage limit", () => {
   const onRetry = vi.fn();
@@ -626,7 +591,7 @@ it("opens an empty conversation with its project, sources, access and starting p
         { name: "main.pdf", role: "main" },
         { name: "Codebook", role: "data_dictionary" },
       ],
-      accessLabel: "Ask before changes",
+      access: "Ask before changes",
       onDraft,
     }),
   );
