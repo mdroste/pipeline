@@ -71,14 +71,15 @@ pub use workspaces::*;
 use crate::workbench::runtime::{
     admit_turn, begin_turn_setup, bind_turn_project, clear_sent_draft, clear_sent_draft_with,
     complete_active_turn, conversation_available, finish_local_turn, finish_turn_setup,
-    run_store_owned, storage_turn_hold, turns, with_turn, Busy, ResolveServerRequest, TurnOrigin,
-    DATABASE_GATE, DATABASE_WORKER_LIMIT,
+    storage_turn_hold, turns, with_turn, Busy, ResolveServerRequest, TurnOrigin,
 };
 use crate::workbench::runtime::{
-    conversation_files_scope, hold_turns, hold_turns_or, run_storage_maintenance, run_store,
-    run_store_exclusive, ActiveTurn, RuntimeCommandError, SendTurnRequest, SendTurnResult,
-    TurnHold, TurnScope,
+    conversation_files_scope, hold_turns, hold_turns_or, run_storage_maintenance, ActiveTurn,
+    RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnHold, TurnScope,
 };
+use crate::workbench::store::{run_store, run_store_exclusive};
+#[cfg(test)]
+use crate::workbench::store::{run_store_owned, DATABASE_GATE, DATABASE_WORKER_LIMIT};
 
 #[cfg(test)]
 use crate::workbench::runtime::turn_has_live_owner;

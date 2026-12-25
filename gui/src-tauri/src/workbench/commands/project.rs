@@ -1,7 +1,7 @@
 //! Project Tauri commands.
 
 use super::*;
-use crate::workbench::runtime::run_store_phased;
+use crate::workbench::store::run_store_phased;
 use crate::workbench::store::WorkbenchSession;
 
 mod studio_export;

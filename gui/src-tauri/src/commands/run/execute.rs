@@ -292,7 +292,7 @@ async fn revision_diff(
     report: &mut crate::models::PipelineReport,
 ) -> Option<String> {
     let handoffs = match identity.review_handoff_id.clone() {
-        Some(id) => crate::workbench::runtime::run_store(move |store| {
+        Some(id) => crate::workbench::store::run_store(move |store| {
             crate::workbench::release::paper_handoffs(&store, &id)
         })
         .await

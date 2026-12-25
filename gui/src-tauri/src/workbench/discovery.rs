@@ -395,7 +395,7 @@ pub(crate) fn lookup_outcome(
 
 pub async fn acquire(workspace: String, query: String, operation: String) -> Result<Value, String> {
     let (ws, op, terms) = (workspace.clone(), operation.clone(), query.clone());
-    let (previous, enabled, contact) = super::runtime::run_store(move |s| {
+    let (previous, enabled, contact) = crate::workbench::store::run_store(move |s| {
         Ok((
             lookup_outcome(&s, &ws, &op, &terms)?,
             super::acquisition::network_enabled(&s, &ws)?,
@@ -411,7 +411,7 @@ pub async fn acquire(workspace: String, query: String, operation: String) -> Res
         return Err("Project literature acquisition is disabled".into());
     }
     let result = super::acquisition::crossref_with_contact(&query, contact.as_deref()).await;
-    super::runtime::run_store(move |s| {
+    crate::workbench::store::run_store(move |s| {
         if !super::acquisition::network_enabled(&s, &workspace)? {
             return Err(WorkbenchError::invalid("Acquisition access was revoked"));
         }
@@ -441,7 +441,7 @@ pub async fn resolve_autonomous_request(
         return false;
     };
     let namespace = supervisor.runtime_namespace();
-    let autonomous = super::runtime::run_store(move |s| {
+    let autonomous = crate::workbench::store::run_store(move |s| {
         let Some(session) = s.session_for_thread(&namespace, &thread)? else {
             return Ok(false);
         };

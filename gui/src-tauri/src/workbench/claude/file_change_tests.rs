@@ -159,7 +159,7 @@ async fn work_in_progress_finishes_when_claude_exits() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     // The tool can't reach the store until Claude has been gone for a while.
-    let store = crate::workbench::runtime::DATABASE_GATE.write().await;
+    let store = crate::workbench::store::DATABASE_GATE.write().await;
     tokio::time::sleep(Duration::from_millis(2500)).await;
     assert_eq!(f.notes(), "One\nTwo\nThree\n");
     assert!(!turn.is_finished());

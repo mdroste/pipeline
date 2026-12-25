@@ -16,12 +16,18 @@ const MAX_SESSIONS_PER_LIST: usize = 500;
 const MAX_WORKSPACES_PER_LIST: usize = 500;
 const MAX_PROJECTED_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
+mod access;
 mod journal;
 mod pool;
 mod projection;
 mod records;
 mod schema;
 
+pub(crate) use access::{
+    run_gated_files_then_store, run_store, run_store_exclusive, run_store_owned, run_store_phased,
+};
+#[cfg(test)]
+pub(crate) use access::{DATABASE_GATE, DATABASE_WORKER_LIMIT};
 use journal::{change_sequence, current_sequence, ensure_operation_unused, insert_change};
 pub(crate) use pool::PooledConnection;
 use projection::{required_json_string, upsert_projected_item, upsert_projected_turn};

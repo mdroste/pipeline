@@ -1,8 +1,9 @@
 //! One sync, or change to its settings, runs at a time. Reading the folder and
 //! writing to it leave the database and every conversation free; only the pass
 //! between them holds both.
+use crate::workbench::store::{run_store, run_store_exclusive};
 use crate::workbench::{
-    runtime::{run_storage_maintenance, run_store, run_store_exclusive, storage_turn_hold},
+    runtime::{run_storage_maintenance, storage_turn_hold},
     store::{WorkbenchError, WorkbenchResult},
     sync::{self, ConfigureRequest, Incoming, Published, ResolveRequest, Status},
 };
@@ -57,7 +58,7 @@ pub async fn workbench_sync_now(
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
     let _syncing = SYNCING.lock().await;
-    let timing = crate::workbench::runtime::timing::Timing::start();
+    let timing = crate::workbench::timing::Timing::start();
     // Files are copied to Dropbox even while a response runs, which only the
     // pass has to wait for.
     let _ = run_store(|store| sync::export_files(&store)).await;

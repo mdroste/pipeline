@@ -261,7 +261,7 @@ pub fn pass(
         locks,
         ..
     } = incoming;
-    let timing = crate::workbench::runtime::timing::Timing::start();
+    let timing = crate::workbench::timing::Timing::start();
     let mut connection = store.connection()?;
     let mut config = active(&connection)?;
     let root = library_root(&connection, &mut config)?;

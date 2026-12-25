@@ -1,4 +1,4 @@
-//! Workspace-owned task binding and turn inspection. Database calls use runtime::run_store.
+//! Workspace-owned task binding and turn inspection. Database calls use crate::workbench::store::run_store.
 use super::project::conversation_copy;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};

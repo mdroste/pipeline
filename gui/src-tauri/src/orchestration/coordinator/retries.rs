@@ -65,9 +65,11 @@ pub(super) async fn cause(
             }
             let session = run.scope.session_id.clone()?;
             let turn = value["turnId"].as_str()?.to_owned();
-            let idle = runtime::run_store(move |s| tasks::turn_only_spoke(&s, &session, &turn))
-                .await
-                .unwrap_or(false);
+            let idle = crate::workbench::store::run_store(move |s| {
+                tasks::turn_only_spoke(&s, &session, &turn)
+            })
+            .await
+            .unwrap_or(false);
             if !idle {
                 return None;
             }

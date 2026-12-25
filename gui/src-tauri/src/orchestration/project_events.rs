@@ -14,7 +14,8 @@
 use super::store::{now, Result, Scope};
 use super::triggers::{EventMatch, ProjectNotice, Trigger};
 use super::Coordinator;
-use crate::workbench::{project::InventoryScan, runtime::run_store_phased};
+use crate::workbench::project::InventoryScan;
+use crate::workbench::store::run_store_phased;
 use serde_json::Value;
 use std::sync::{atomic::Ordering, Arc, OnceLock};
 use tokio::sync::mpsc;
@@ -144,7 +145,7 @@ pub(super) async fn check_trigger(trigger: &Trigger, scope: &Scope, inputs: &Val
     } = on
     {
         let profile = profile.clone();
-        let found = crate::workbench::runtime::run_store(move |s| {
+        let found = crate::workbench::store::run_store(move |s| {
             Ok(
                 crate::workbench::research::list_execution_profiles(&s, &workspace)?
                     .iter()

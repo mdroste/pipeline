@@ -6,11 +6,11 @@
 //! has given up on a call.
 use super::{
     research::EffectiveHarness,
-    runtime::run_store,
     store::{Store, WorkbenchError, WorkbenchResult},
     turn_loop::TurnEvents,
 };
 use crate::connections::{ApiConnection, ConnectionId};
+use crate::workbench::store::run_store;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{

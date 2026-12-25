@@ -1,6 +1,7 @@
 //! Conversation title commands and provider dispatch.
 
-use super::{ensure_event_bridge, run_store, RuntimeCommandError};
+use super::{ensure_event_bridge, RuntimeCommandError};
+use crate::workbench::store::run_store;
 use crate::workbench::{
     api, claude, codex,
     store::{self, UpdateSessionRequest, WorkbenchResult},

@@ -612,7 +612,7 @@ pub(crate) fn launch_pending() {
             let start_store = job_store.clone();
             let finalize_store = job_store.clone();
             let result = async {
-                super::super::runtime::run_store_owned(start_store, move |store| {
+                crate::workbench::store::run_store_owned(start_store, move |store| {
                     start_execution(&store, &start_id)
                 })
                 .await?;
@@ -628,7 +628,7 @@ pub(crate) fn launch_pending() {
                 .map_err(|e| {
                     WorkbenchError::worker(format!("Job worker ended unexpectedly: {e}"), false)
                 })?;
-                super::super::runtime::run_gated_files_then_store(
+                crate::workbench::store::run_gated_files_then_store(
                     finalize_store,
                     move |store| {
                         let staged = stage_outputs(store, &p, &output);
@@ -646,7 +646,7 @@ pub(crate) fn launch_pending() {
             }
             if let Err(error) = result {
                 let failed_id = id.clone();
-                let _=super::super::runtime::run_store_owned(job_store,move |store| {
+                let _=crate::workbench::store::run_store_owned(job_store,move |store| {
                     open_connection(&store)?.execute("UPDATE research_executions SET outcome='outcome_unknown',ended_at=?2,validation_json=?3 WHERE id=?1 AND outcome IN ('queued','running')",params![failed_id,now(),json!({"finalizationError":error.message,"recovery":"Inspect the job and reconcile adopted outputs; the command will not be rerun."}).to_string()]).map_err(|e|WorkbenchError::storage("Failed to record job failure",e))?; Ok(())
                 }).await;
             }

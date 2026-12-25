@@ -74,7 +74,7 @@ impl Store {
     }
 
     pub fn conversation_snapshot(&self, session_id: &str) -> WorkbenchResult<ConversationSnapshot> {
-        let timing = crate::workbench::runtime::timing::Timing::start();
+        let timing = crate::workbench::timing::Timing::start();
         validate_id("session id", session_id)?;
         let mut checkout = self.pooled_connection()?;
         // Scope, turns, messages and the sequence must describe one instant,

@@ -1,7 +1,7 @@
 //! Shared timing, partial text, and event projection for API and Claude turns.
 
-use super::runtime::run_store;
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::Emitter;

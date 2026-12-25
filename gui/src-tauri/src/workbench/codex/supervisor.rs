@@ -118,7 +118,7 @@ pub struct AppServerSupervisor {
 
 impl AppServerSupervisor {
     pub async fn launch(epoch: u64) -> Result<Self, RequestError> {
-        let codex_home = crate::workbench::runtime::run_store(|store| Ok(store.codex_home_path()))
+        let codex_home = crate::workbench::store::run_store(|store| Ok(store.codex_home_path()))
             .await
             .map_err(|error| RequestError::unavailable(error.message))?;
         let account = crate::agent_runtime::codex::chatgpt::connect()
@@ -780,7 +780,7 @@ async fn bind_session_projection(
     runtime_namespace: String,
     provider_thread_id: String,
 ) -> Result<crate::workbench::store::SessionBinding, RequestError> {
-    crate::workbench::runtime::run_store(move |store| {
+    crate::workbench::store::run_store(move |store| {
         store.bind_session(&session_id, &runtime_namespace, &provider_thread_id)
     })
     .await
@@ -792,7 +792,7 @@ async fn record_turn_projection(
     client_submission_id: String,
     provider_turn_id: String,
 ) -> Result<(), RequestError> {
-    crate::workbench::runtime::run_store(move |store| {
+    crate::workbench::store::run_store(move |store| {
         store.record_turn_submission(&binding_id, &client_submission_id, &provider_turn_id)
     })
     .await

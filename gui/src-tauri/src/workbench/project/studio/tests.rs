@@ -356,7 +356,7 @@ async fn durable_job_does_not_hold_database_workers_and_cancels_descendants() {
         let ws = f.ws.clone();
         tokio::time::timeout(
             Duration::from_secs(1),
-            crate::workbench::runtime::run_store_owned(store, move |store| store.workspace(&ws)),
+            crate::workbench::store::run_store_owned(store, move |store| store.workspace(&ws)),
         )
         .await
         .unwrap()

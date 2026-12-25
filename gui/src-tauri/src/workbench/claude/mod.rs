@@ -34,10 +34,11 @@ mod wsl;
 
 use super::chat_approval::Mode;
 use super::research::PreparedHarness;
-use super::runtime::{run_store, RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::{persist_and_publish, TurnEvents, UnsavedText};
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use serde_json::{json, Value};
 use std::sync::{Mutex, OnceLock};
 use tokio::sync::watch;

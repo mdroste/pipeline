@@ -40,10 +40,11 @@ fn identity() -> WorkbenchResult<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 use super::research::PreparedHarness;
-use super::runtime::{run_store, RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::{persist_and_publish, TurnEvents, UnsavedText};
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::watch;

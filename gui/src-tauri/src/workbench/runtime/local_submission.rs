@@ -3,8 +3,8 @@
 //! bookkeeping commits as one transaction, so a send reported as not sent
 //! leaves the conversation as it was: its previous binding, no turn and no
 //! message. Nothing here is ever replayed.
-use super::run_store;
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use crate::workbench::store::{
     LocalTurnRecord, SessionBinding, Store, WorkbenchError, WorkbenchResult,
 };

@@ -1,8 +1,9 @@
 //! Common local-turn completion order: capture, cancel host work, persist/publish,
 //! clear provider ownership, release admission, announce. Providers retain their
 //! partial-text, error item, usage payload, and automatic-title policies.
-use super::{announce_active_turn, finish_local_turn, record_ending, run_store};
+use super::{announce_active_turn, finish_local_turn, record_ending};
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use crate::workbench::{conversation_tools, research, turn_loop::persist_and_publish};
 use tauri::Emitter;
 pub(crate) struct LocalCompletion<'a> {

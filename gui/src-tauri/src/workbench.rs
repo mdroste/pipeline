@@ -26,6 +26,7 @@ pub mod store;
 pub(crate) mod submission;
 pub(crate) mod sync;
 pub(crate) mod tasks;
+pub(crate) mod timing;
 pub mod titles;
 mod transcript_text;
 mod turn_loop;
