@@ -269,6 +269,8 @@ pub use older_records::*;
 
 #[cfg(test)]
 mod harness_contract_tests;
+#[cfg(all(test, target_os = "macos"))]
+mod harness_golden_tests;
 
 // One admitted project read uses one coherent database snapshot.
 pub(crate) use execution::list_executions_with_baseline_on;
