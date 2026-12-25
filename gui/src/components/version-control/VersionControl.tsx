@@ -2,7 +2,7 @@
 // History over a shared list-and-detail layout. Every change happens because the
 // researcher chose it here; see workbench::project::version_control.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { open as openExternal } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import {
   Button,
   IconButton,

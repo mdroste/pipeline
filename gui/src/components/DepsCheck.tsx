@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../lib/externalLinks";
 import type { DepsReport } from "../lib/settingsTypes";
 import {
   PROVIDER_LABELS,
@@ -51,8 +51,9 @@ const openSetupGuide = (
   url: string,
 ) => {
   event.preventDefault();
-  void openUrl(url).catch((error) => {
-    console.warn("Unable to open dependency setup guide:", error);
+  void openExternal(url).then((failed) => {
+    if (failed)
+      console.warn("Unable to open dependency setup guide:", failed.cause);
   });
 };
 

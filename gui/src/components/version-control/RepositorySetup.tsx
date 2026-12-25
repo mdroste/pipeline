@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { open as openExternal } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import { Button, Checkbox, EmptyState, TextField } from "../../ui";
 import type { RepositoryRemote } from "../../lib/repositoryClient";
 import type {

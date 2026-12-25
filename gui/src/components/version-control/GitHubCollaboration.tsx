@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { open } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import type { DeskRecord } from "../../lib/deskClient";
 import type { ProjectHome } from "../../lib/projectClient";
 import {
@@ -81,7 +81,10 @@ export default function GitHubCollaboration({
             )}
             {snapshot.body.pullRequests.map((pr) => (
               <article key={pr.number} className="rounded border p-2 space-y-2">
-                <Button variant="link" onClick={() => void open(pr.url)}>
+                <Button
+                  variant="link"
+                  onClick={() => void openExternal(pr.url)}
+                >
                   #{pr.number} {pr.title}
                 </Button>
                 <p>
@@ -126,7 +129,7 @@ export default function GitHubCollaboration({
               <p key={check.id}>
                 <Button
                   variant="link"
-                  onClick={() => void open(check.html_url)}
+                  onClick={() => void openExternal(check.html_url)}
                 >
                   {check.name}
                 </Button>{" "}
@@ -145,7 +148,7 @@ export default function GitHubCollaboration({
                   Issue #{issue.number}: {issue.title}
                 </summary>
                 <p className="whitespace-pre-wrap">{issue.body}</p>
-                <Button onClick={() => void open(issue.url)}>
+                <Button onClick={() => void openExternal(issue.url)}>
                   Open issue
                 </Button>{" "}
                 <Button
@@ -235,7 +238,10 @@ export default function GitHubCollaboration({
                 </Button>
                 {created && (
                   <p>
-                    <Button variant="link" onClick={() => void open(created)}>
+                    <Button
+                      variant="link"
+                      onClick={() => void openExternal(created)}
+                    >
                       Open created draft
                     </Button>
                   </p>

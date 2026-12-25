@@ -1,5 +1,5 @@
 // A failed Git action or refresh, with the button that fixes it when there is one.
-import { open as openExternal } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import { Button, Notice } from "../../ui";
 import type { RepositoryRemote } from "../../lib/repositoryClient";
 import type { VersionControlAction } from "../../lib/versionControlClient";

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { open as openExternal } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import {
   Button,
   ContextMenu,

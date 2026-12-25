@@ -14,7 +14,7 @@ import {
   pangramSummary,
 } from "./review-setup/PangramCheckRows";
 import { usePangramCheck } from "./review-setup/usePangramCheck";
-import { open as openUrl } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../lib/externalLinks";
 import PaperSelector from "./PaperSelector";
 import WorkflowPanel from "./WorkflowPanel";
 import RunModelChoice from "./RunModelChoice";
@@ -207,7 +207,7 @@ export default function RunSetupPanel({
   const [connecting, setConnecting] = useState(false);
   const pangramFix = {
     connect: () => setConnecting(true),
-    credits: () => void openUrl(PANGRAM_KEYS_URL).catch(() => undefined),
+    credits: () => void openExternal(PANGRAM_KEYS_URL),
     limits: onLimits,
     none: undefined,
   }[pangram.reason?.fix ?? "none"];
