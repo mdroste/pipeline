@@ -332,6 +332,7 @@ class Commands(unittest.TestCase):
             "npm test -- src/a.test.ts": ["test"],
             "npm run test": ["full"],
             "npm run test:rust": ["build", "full"],
+            "npm run test:rust -- workbench::project::": ["build", "test"],
             "npm run test:rust -- --no-run": ["build"],
             "npm run build": ["build"],
             "npm run tauri build": ["build"],

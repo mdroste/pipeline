@@ -6,11 +6,16 @@
 //
 //   node scripts/run-rust-tests.mjs             compile, then run everything
 //   node scripts/run-rust-tests.mjs --no-run    only compile
+//   node scripts/run-rust-tests.mjs workbench::project:: pipeline::executor::
+//                                               only the library's tests under these paths
 //
+// It ends with the failed names and a command that reruns them. Everything the
+// tests printed is in target/rust-tests.log.
 // RUST_TEST_THREADS says how many tests run at once; the default is one per core.
 import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { availableParallelism } from "node:os";
-import { delimiter, dirname, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -95,13 +100,33 @@ export function batchReport(lines) {
   return { passed: count("passed"), failed, ignored: count("ignored"), failures: failed ? failures : [] };
 }
 
+/** What to do with the arguments, or null if they make no sense. */
+export function request(args) {
+  const prefixes = args.filter((argument) => argument !== "--no-run" && argument !== "--");
+  if (prefixes.some((prefix) => prefix.startsWith("-"))) return null;
+  return { compileOnly: args.includes("--no-run"), prefixes };
+}
+
+/** The tests under any of the module paths, or all of them without a path. */
+export function chosen(names, prefixes) {
+  return prefixes.length ? names.filter((name) => prefixes.some((prefix) => name.startsWith(prefix))) : names;
+}
+
+/** The last lines of a run: the failed names and how to run them again. */
+export function summary(total, failures) {
+  const lines = failures.map((name) => `FAILED  ${name}`);
+  lines.push(`library tests: ${total.passed} passed, ${total.failed} failed, ${total.ignored} ignored`);
+  if (failures.length) lines.push(`Rerun them: scripts/dev/turn.py cargo test --locked --lib -- --exact ${failures.join(" ")}`);
+  return lines;
+}
+
 function cargo(args, options) {
   return run("cargo", args, options);
 }
 
-async function compile() {
+async function compile(targets) {
   const messages = [];
-  const { code } = await cargo(["test", "--locked", "--all-targets", "--no-run", "--message-format=json-render-diagnostics"], {
+  const { code } = await cargo(["test", "--locked", targets, "--no-run", "--message-format=json-render-diagnostics"], {
     onLine(line) {
       if (!line.startsWith("{")) return console.error(line);
       messages.push(JSON.parse(line));
@@ -111,7 +136,7 @@ async function compile() {
   return libraryTestProgram(messages);
 }
 
-async function runLibraryTests(program, atOnce) {
+async function runLibraryTests(program, atOnce, prefixes, log) {
   const folder = dirname(program);
   const env = {
     ...process.env,
@@ -126,13 +151,15 @@ async function runLibraryTests(program, atOnce) {
 
   requireGuard(names);
 
-  const waiting = batches(names);
+  const selected = chosen(names, prefixes);
+  if (!selected.length) throw new Error(`No test is under ${prefixes.join(" or ")}.`);
+  const waiting = batches(selected);
   const total = { passed: 0, failed: 0, ignored: 0 };
   const failures = [];
   let unfinished = 0;
   let done = 0;
   const all = waiting.length;
-  console.log(`${names.length} library tests, ${atOnce} at a time in ${all} batches`);
+  console.log(`${selected.length} library tests, ${atOnce} at a time in ${all} batches`);
   await Promise.all(Array.from({ length: atOnce }, async () => {
     for (let batch = waiting.shift(); batch; batch = waiting.shift()) {
       const { code, lines } = await run(program, ["--exact", ...batch], {
@@ -140,6 +167,7 @@ async function runLibraryTests(program, atOnce) {
         // A test that hangs is named while it can still be seen in the log.
         onLine: (line) => line.includes("has been running for over") && console.log(line),
       });
+      log.write(`${lines.join("\n")}\n`);
       const report = batchReport(lines);
       if (report) for (const key of Object.keys(total)) total[key] += report[key];
       if (report) failures.push(...report.failures);
@@ -152,27 +180,37 @@ async function runLibraryTests(program, atOnce) {
     }
   }));
 
-  for (const name of failures) console.log(`FAILED  ${name}`);
-  console.log(`library tests: ${total.passed} passed, ${total.failed} failed, ${total.ignored} ignored`);
+  for (const line of summary(total, failures)) console.log(line);
   const counted = total.passed + total.failed + total.ignored;
-  if (counted !== names.length) console.log(`${names.length - counted} tests have no result.`);
-  return !total.failed && !unfinished && counted === names.length;
+  if (counted !== selected.length) console.log(`${selected.length - counted} tests have no result.`);
+  return !total.failed && !unfinished && counted === selected.length;
 }
 
 async function main(args) {
-  if (args.some((argument) => argument !== "--no-run")) {
-    console.error("Usage: node scripts/run-rust-tests.mjs [--no-run]");
+  const asked = request(args);
+  if (!asked) {
+    console.error("Usage: node scripts/run-rust-tests.mjs [--no-run] [module::path::...]");
     return 2;
   }
-  const program = await compile();
-  if (args.includes("--no-run")) return 0;
+  const { compileOnly, prefixes } = asked;
+  const program = await compile(prefixes.length ? "--lib" : "--all-targets");
+  if (compileOnly) return 0;
   const started = Date.now();
   const atOnce = Math.max(1, Number.parseInt(process.env.RUST_TEST_THREADS ?? "", 10) || availableParallelism());
-  const library = await runLibraryTests(program, atOnce);
-  // The other targets are few and quick, and need what Cargo sets up for them.
-  const others = await cargo(["test", "--locked", "--bins", "--examples", "--test", "*", "--no-fail-fast"], { onLine: (line) => console.log(line) });
-  console.log(`${library && others.code === 0 ? "All tests passed" : "Some tests failed"} in ${Math.round((Date.now() - started) / 1000)} s`);
-  return library && others.code === 0 ? 0 : 1;
+  const file = join(dirname(program), "../../rust-tests.log");
+  const log = createWriteStream(file);
+  const library = await runLibraryTests(program, atOnce, prefixes, log);
+  let others = 0;
+  if (!prefixes.length) {
+    // The other targets are few and quick, and need what Cargo sets up for them.
+    const run = await cargo(["test", "--locked", "--bins", "--examples", "--test", "*", "--no-fail-fast"], { onLine: (line) => console.log(line) });
+    log.write(`${run.lines.join("\n")}\n`);
+    others = run.code;
+  }
+  await new Promise((done) => log.end(done));
+  const passed = library && others === 0;
+  console.log(`${passed ? "All tests passed" : "Some tests failed"} in ${Math.round((Date.now() - started) / 1000)} s. Everything they printed: ${resolve(file)}`);
+  return passed ? 0 : 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.exitCode = await main(process.argv.slice(2));

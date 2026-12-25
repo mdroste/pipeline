@@ -127,7 +127,9 @@ def node_phases(command):
             files = words[2:]
         elif words[:2] == ["run", "test:rust"]:
             compile_only = [*command, *([] if "--" in command else ["--"]), "--no-run"]
-            return [("build", command)] if "--no-run" in rest else [("build", compile_only), ("full", command)]
+            if "--no-run" in rest:
+                return [("build", command)]
+            return [("build", compile_only), ("test" if words[2:] else "full", command)]
         elif words[:2] == ["run", "build"] or words[:3] == ["run", "tauri", "build"]:
             return [("build", command)]
         else:

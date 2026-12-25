@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batches, batchReport, libraryTestProgram, listedTests, requireGuard } from "./run-rust-tests.mjs";
+import { batches, batchReport, chosen, libraryTestProgram, listedTests, request, requireGuard, summary } from "./run-rust-tests.mjs";
 
 const names = (count, length = 40) => Array.from({ length: count }, (_, index) => `area::${String(index).padStart(length - 6, "0")}`);
 
@@ -47,4 +47,21 @@ test("the list and the test program are read from what Cargo prints", () => {
 test("tests that could reach the real home folder are not run", () => {
   assert.throws(() => requireGuard(["workbench::a", "test_home::other"]), /real Pipeline data/);
   requireGuard(["workbench::a", "test_home::tests_never_see_the_real_home_folder"]);
+});
+
+test("module paths choose tests by how their names start", () => {
+  assert.deepEqual(request([]), { compileOnly: false, prefixes: [] });
+  assert.deepEqual(request(["--no-run"]), { compileOnly: true, prefixes: [] });
+  assert.deepEqual(request(["a::", "b::"]).prefixes, ["a::", "b::"]);
+  assert.equal(request(["--nocapture"]), null);
+  const all = ["a::one", "b::a::two", "c::three"];
+  assert.deepEqual(chosen(all, []), all);
+  assert.deepEqual(chosen(all, ["a::", "c::"]), ["a::one", "c::three"]);
+});
+
+test("a run ends with the failed names and the command that reruns them", () => {
+  assert.deepEqual(summary({ passed: 2, failed: 0, ignored: 1 }, []), ["library tests: 2 passed, 0 failed, 1 ignored"]);
+  const lines = summary({ passed: 2, failed: 2, ignored: 0 }, ["a::one", "b::two"]);
+  assert.deepEqual(lines.slice(0, 2), ["FAILED  a::one", "FAILED  b::two"]);
+  assert.match(lines.at(-1), /-- --exact a::one b::two$/);
 });

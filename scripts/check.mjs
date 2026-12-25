@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The fast checks CI runs before any build. `npm run check` in gui/ runs this
 // same list, so a local pass means this part of CI passes. Every check runs,
-// even after a failure, and the failed ones are listed at the end.
-import { spawnSync } from "node:child_process";
+// even after a failure, and the failed ones are listed at the end. With --quiet,
+// a check that passes prints only its name.
+import { spawn } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,16 +23,27 @@ const checks = [
 ];
 
 const grouped = process.env.GITHUB_ACTIONS === "true";
-const failed = [];
-for (const [name, folder, command] of checks) {
-  console.log(grouped ? `::group::${name}` : `\n== ${name}`);
-  const { status, error } = spawnSync(command, {
-    cwd: resolve(repository, folder),
-    shell: true,
-    stdio: "inherit",
+const quiet = process.argv.includes("--quiet");
+
+/** Runs one check and keeps what it prints, in the order it came. */
+function run([name, folder, command]) {
+  return new Promise((done) => {
+    const child = spawn(command, { cwd: resolve(repository, folder), shell: true });
+    let output = "";
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (text) => (output += text));
+    child.on("error", (error) => done({ name, command, passed: false, output: `${output}${error}` }));
+    child.on("close", (code) => done({ name, command, passed: code === 0, output }));
   });
+}
+
+const failed = [];
+// They don't depend on each other, so they run together and report in order.
+for (const running of checks.map(run)) {
+  const { name, command, passed, output } = await running;
+  console.log(grouped ? `::group::${name}` : quiet ? `${passed ? "ok    " : "FAILED"}  ${name}` : `\n== ${name}`);
+  if (!quiet || !passed) console.log(output.trimEnd());
   if (grouped) console.log("::endgroup::");
-  if (error || status !== 0) {
+  if (!passed) {
     failed.push(name);
     if (grouped) console.log(`::error::${name} failed: ${command}`);
   }
