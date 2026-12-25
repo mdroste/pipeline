@@ -1,7 +1,7 @@
 //! Direct Anthropic Messages API client.
 
 use super::api_common::*;
-use super::request::LlmOverrides;
+use super::request::ProviderCall;
 use crate::settings::Settings;
 use std::time::Instant;
 
@@ -229,18 +229,21 @@ fn build_content(
 }
 
 /// Call the Anthropic API directly, with tool-use loop for Read.
-#[allow(clippy::too_many_arguments)]
 pub async fn call_anthropic_api(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    timeout_secs: u64,
-    label: &str,
+    call: ProviderCall<'_>,
     settings: &Settings,
-    read_dirs: &[&str],
-    overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        timeout_secs,
+        label,
+        read_dirs,
+        overrides,
+        ..
+    } = call;
     let start = Instant::now();
     let clock = StepClock::new(start, timeout_secs);
     let model = resolve_model(settings, overrides.model);

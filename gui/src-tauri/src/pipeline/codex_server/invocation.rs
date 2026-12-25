@@ -25,7 +25,8 @@ use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
 use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
 use crate::pipeline::correction::CorrectionSlot;
-use crate::pipeline::{logging, request::LlmOverrides};
+use crate::pipeline::logging;
+use crate::pipeline::request::{LlmOverrides, ProviderCall};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -37,29 +38,11 @@ const UNKNOWN: &str = "[codex-outcome-unknown]";
 /// The server refused to continue or fork a thread, so nothing was submitted.
 const NOT_CONTINUED: &str = "[codex-not-continued]";
 
-#[allow(clippy::too_many_arguments)] // Matches the existing provider dispatcher contract.
-pub async fn call_codex(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    instructions: Option<&str>,
-    timeout_secs: u64,
-    label: &str,
-    roots: &[&str],
-    overrides: &LlmOverrides<'_>,
-) -> Result<String, String> {
+pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
     let pass = logging::current_pass();
-    let operation = run(
-        app,
-        prompt,
-        allowed_tools,
-        instructions,
-        label,
-        roots,
-        overrides,
-    );
+    let operation = run(call);
     let result = tokio::time::timeout(
-        Duration::from_secs(timeout_secs),
+        Duration::from_secs(call.timeout_secs),
         crate::cancellation::await_or_cancel(operation, pass.as_deref()),
     )
     .await;
@@ -70,26 +53,18 @@ pub async fn call_codex(
     }
 }
 
-async fn run(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    instructions: Option<&str>,
-    label: &str,
-    roots: &[&str],
-    overrides: &LlmOverrides<'_>,
-) -> Result<String, String> {
+async fn run(call: ProviderCall<'_>) -> Result<String, String> {
     let account = chatgpt::connect().await?;
     let (connection, _held) = account.connect_when_free(connect()).await?;
     run_connected(
         connection,
-        app,
-        prompt,
-        allowed_tools,
-        instructions,
-        label,
-        roots,
-        overrides,
+        call.app,
+        call.prompt,
+        call.allowed_tools,
+        call.system_prompt,
+        call.label,
+        call.read_dirs,
+        call.overrides,
     )
     .await
 }

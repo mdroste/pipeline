@@ -1,6 +1,6 @@
 //! Provider dispatch.
 
-use super::request::LlmOverrides;
+use super::request::{LlmOverrides, ProviderCall};
 use artifacts::{event_text_preview, supervise_artifact_writes};
 pub(super) mod artifacts;
 use std::{future::Future, pin::Pin};
@@ -136,20 +136,22 @@ fn catalog_lists_effort(
         })
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn call_llm(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    output_format: &str,
-    timeout_secs: u64,
-    label: &str,
+    call: ProviderCall<'_>,
     provider_override: Option<&str>,
-    cwd: Option<&str>,
-    extra_read_dirs: &[&str],
-    overrides: &LlmOverrides<'_>,
 ) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        output_format,
+        timeout_secs,
+        label,
+        cwd,
+        read_dirs: extra_read_dirs,
+        overrides,
+    } = call;
     // Tag every log line this call produces with a unique session id so the
     // frontend can separate concurrently running headless invocations.
     let session_id = crate::pipeline::logging::next_session_id();
@@ -362,6 +364,7 @@ pub async fn call_llm(
             }),
         );
 
+        let call = ProviderCall { overrides, ..call };
         let dispatch: BoxedProviderFuture<'_> = Box::pin(async {
             // Direct API path is an explicit credential-mode choice. A saved key
             // may remain available while subscription mode is active, and must
@@ -372,62 +375,19 @@ pub async fn call_llm(
             }
             match connection {
                 ConnectionId::AnthropicApi => {
-                    return crate::pipeline::api_anthropic::call_anthropic_api(
-                        app,
-                        prompt,
-                        allowed_tools,
-                        system_prompt,
-                        timeout_secs,
-                        label,
-                        &settings,
-                        extra_read_dirs,
-                        overrides,
-                    )
-                    .await;
+                    return crate::pipeline::api_anthropic::call_anthropic_api(call, &settings)
+                        .await;
                 }
                 ConnectionId::OpenAiApi => {
-                    return crate::pipeline::api_openai::call_openai_api(
-                        app,
-                        prompt,
-                        allowed_tools,
-                        system_prompt,
-                        timeout_secs,
-                        label,
-                        &settings,
-                        extra_read_dirs,
-                        overrides,
-                    )
-                    .await;
+                    return crate::pipeline::api_openai::call_openai_api(call, &settings).await;
                 }
                 ConnectionId::GeminiApi => {
-                    return crate::pipeline::api_google::call_google_api(
-                        app,
-                        prompt,
-                        allowed_tools,
-                        system_prompt,
-                        timeout_secs,
-                        label,
-                        &settings,
-                        extra_read_dirs,
-                        overrides,
-                    )
-                    .await;
+                    return crate::pipeline::api_google::call_google_api(call, &settings).await;
                 }
                 // Local OpenAI-compatible server (Ollama, LM Studio, llama.cpp, vLLM).
                 // Always direct HTTP — there is no CLI fallback for this provider.
                 ConnectionId::Local => {
-                    return crate::pipeline::api_local::call_local_api(
-                        app,
-                        prompt,
-                        allowed_tools,
-                        system_prompt,
-                        timeout_secs,
-                        label,
-                        &settings,
-                        extra_read_dirs,
-                        overrides,
-                    )
-                    .await;
+                    return crate::pipeline::api_local::call_local_api(call, &settings).await;
                 }
                 _ => {}
             }
@@ -439,17 +399,7 @@ pub async fn call_llm(
                         if connection.transport(&settings)
                             == crate::connections::Transport::CodexAppServer
                         {
-                            return crate::pipeline::codex_server::call_codex(
-                                app,
-                                prompt,
-                                allowed_tools,
-                                system_prompt,
-                                timeout_secs,
-                                label,
-                                extra_read_dirs,
-                                overrides,
-                            )
-                            .await;
+                            return crate::pipeline::codex_server::call_codex(call).await;
                         }
                         let codex_cwd = cwd.or_else(|| {
                             extra_read_dirs
@@ -457,34 +407,13 @@ pub async fn call_llm(
                                 .copied()
                                 .find(|path| !path.trim().is_empty())
                         });
-                        crate::pipeline::codex::call_codex(
-                            app,
-                            prompt,
-                            allowed_tools,
-                            system_prompt,
-                            output_format,
-                            timeout_secs,
-                            label,
-                            codex_cwd,
-                            overrides,
-                        )
+                        crate::pipeline::codex::call_codex(ProviderCall {
+                            cwd: codex_cwd,
+                            ..call
+                        })
                         .await
                     }
-                    _ => {
-                        call_claude(
-                            app,
-                            prompt,
-                            allowed_tools,
-                            system_prompt,
-                            output_format,
-                            timeout_secs,
-                            label,
-                            cwd,
-                            extra_read_dirs,
-                            overrides,
-                        )
-                        .await
-                    }
+                    _ => call_claude(call).await,
                 }
             });
             if let Some(write_dir) = overrides.write_dir {

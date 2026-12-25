@@ -71,15 +71,19 @@ async fn a_review_step_loads_the_model_and_then_asks_it() {
     let settings = settings(32_768);
     let overrides = crate::pipeline::request::LlmOverrides::default();
     let step = crate::pipeline::api_local::call_local_api(
-        &app,
-        "How many students?",
-        &[],
-        None,
-        20,
-        "Step",
+        crate::pipeline::request::ProviderCall {
+            app: &app,
+            prompt: "How many students?",
+            allowed_tools: &[],
+            system_prompt: None,
+            output_format: "text",
+            timeout_secs: 20,
+            label: "Step",
+            cwd: None,
+            read_dirs: &[],
+            overrides: &overrides,
+        },
         &settings,
-        &[],
-        &overrides,
     );
     let reply = ADDRESSES.scope(apps, step).await;
     assert_eq!(reply.unwrap(), "48,213 students");

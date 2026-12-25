@@ -6,7 +6,7 @@ use super::argv::{refuse_secret_roots, review_args, ClaudeSessionMode, ReviewArg
 use super::{
     capture_stderr, capture_text_stdout, emit_stderr_tail, finish_streams, last_stderr_hint, log,
     normalize_cli_root, plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt,
-    spawn_tracked, validate_cli_command_length, verbose_log, wait_for_child, LlmOverrides,
+    spawn_tracked, validate_cli_command_length, verbose_log, wait_for_child, ProviderCall,
     MAX_STDOUT_BYTES,
 };
 use crate::review_run::ReviewRun as _;
@@ -58,34 +58,17 @@ pub(super) fn remember_warmup_failure(base: &mut Option<String>, error: &str) {
 /// Use one warmed Claude session per compatible model/configuration, then fork
 /// it for every task. If the installed CLI cannot create the base session, the
 /// call falls back to an ordinary self-contained prompt.
-#[allow(clippy::too_many_arguments)]
-pub async fn call_claude(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    output_format: &str,
-    timeout_secs: u64,
-    label: &str,
-    cwd: Option<&str>,
-    extra_read_dirs: &[&str],
-    overrides: &LlmOverrides<'_>,
-) -> Result<String, String> {
+pub async fn call_claude(call: ProviderCall<'_>) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        system_prompt,
+        label,
+        overrides,
+        ..
+    } = call;
     let Some(context) = overrides.shared_context.as_ref() else {
-        return call_claude_inner(
-            app,
-            prompt,
-            allowed_tools,
-            system_prompt,
-            output_format,
-            timeout_secs,
-            label,
-            cwd,
-            extra_read_dirs,
-            overrides,
-            None,
-        )
-        .await;
+        return call_claude_inner(call, None).await;
     };
 
     let model = overrides.model.unwrap_or("");
@@ -123,16 +106,16 @@ pub async fn call_claude(
                     primer_overrides.output_schema = None;
                     let primer_label = format!("{label} · cache warm-up");
                     match call_claude_inner(
-                        app,
-                        &primer,
-                        &[],
-                        system_prompt,
-                        "text",
-                        timeout_secs,
-                        &primer_label,
-                        Some(context.workspace_dir()),
-                        &[],
-                        &primer_overrides,
+                        ProviderCall {
+                            prompt: &primer,
+                            allowed_tools: &[],
+                            output_format: "text",
+                            label: &primer_label,
+                            cwd: Some(context.workspace_dir()),
+                            read_dirs: &[],
+                            overrides: &primer_overrides,
+                            ..call
+                        },
                         Some(ClaudeSessionMode::Start(&id)),
                     )
                     .await
@@ -161,16 +144,7 @@ pub async fn call_claude(
                 format!("{label}: using forked Claude shared-context session"),
             );
             let result = call_claude_inner(
-                app,
-                prompt,
-                allowed_tools,
-                system_prompt,
-                output_format,
-                timeout_secs,
-                label,
-                cwd,
-                extra_read_dirs,
-                overrides,
+                call,
                 Some(ClaudeSessionMode::ResumeFork {
                     id: &base_id,
                     workspace: context.workspace_dir(),
@@ -220,16 +194,11 @@ pub async fn call_claude(
                     let mut fallback_overrides = overrides.clone();
                     fallback_overrides.shared_context = None;
                     return call_claude_inner(
-                        app,
-                        &fallback,
-                        allowed_tools,
-                        system_prompt,
-                        output_format,
-                        timeout_secs,
-                        label,
-                        cwd,
-                        extra_read_dirs,
-                        &fallback_overrides,
+                        ProviderCall {
+                            prompt: &fallback,
+                            overrides: &fallback_overrides,
+                            ..call
+                        },
                         None,
                     )
                     .await;
@@ -257,16 +226,11 @@ pub async fn call_claude(
             let mut fallback_overrides = overrides.clone();
             fallback_overrides.shared_context = None;
             call_claude_inner(
-                app,
-                &fallback,
-                allowed_tools,
-                system_prompt,
-                output_format,
-                timeout_secs,
-                label,
-                cwd,
-                extra_read_dirs,
-                &fallback_overrides,
+                ProviderCall {
+                    prompt: &fallback,
+                    overrides: &fallback_overrides,
+                    ..call
+                },
                 None,
             )
             .await
@@ -274,20 +238,22 @@ pub async fn call_claude(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn call_claude_inner(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    output_format: &str,
-    timeout_secs: u64,
-    label: &str,
-    cwd: Option<&str>,
-    extra_read_dirs: &[&str],
-    overrides: &LlmOverrides<'_>,
+    call: ProviderCall<'_>,
     session_mode: Option<ClaudeSessionMode<'_>>,
 ) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        output_format,
+        timeout_secs,
+        label,
+        cwd,
+        read_dirs: extra_read_dirs,
+        overrides,
+    } = call;
     let prepared_prompt = prepare_cli_prompt(prompt)?;
     if let Some(path) = &prepared_prompt.path {
         log(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::pipeline::request::LlmOverrides;
 #[cfg(unix)]
 use crate::review_run::ReviewRun as _;
 
@@ -784,18 +785,18 @@ async fn a_call_without_a_folder_runs_in_an_empty_private_folder() {
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let text = crate::run_scope::scoped(
         run.scope().clone(),
-        call_claude(
-            &app,
-            "Say hi.",
-            &[],
-            None,
-            "text",
-            30,
-            "Helper",
-            None,
-            &[],
-            &LlmOverrides::default(),
-        ),
+        call_claude(crate::pipeline::request::ProviderCall {
+            app: &app,
+            prompt: "Say hi.",
+            allowed_tools: &[],
+            system_prompt: None,
+            output_format: "text",
+            timeout_secs: 30,
+            label: "Helper",
+            cwd: None,
+            read_dirs: &[],
+            overrides: &LlmOverrides::default(),
+        }),
     )
     .await
     .unwrap();
@@ -853,18 +854,18 @@ async fn a_failed_fork_sets_its_files_aside_before_the_retry() {
     };
     let text = crate::run_scope::scoped(
         run.scope().clone(),
-        call_claude(
-            &app,
-            "Write the notes.",
-            &["Read", "Write"],
-            None,
-            "text",
-            30,
-            "Step",
-            None,
-            &[],
-            &overrides,
-        ),
+        call_claude(crate::pipeline::request::ProviderCall {
+            app: &app,
+            prompt: "Write the notes.",
+            allowed_tools: &["Read", "Write"],
+            system_prompt: None,
+            output_format: "text",
+            timeout_secs: 30,
+            label: "Step",
+            cwd: None,
+            read_dirs: &[],
+            overrides: &overrides,
+        }),
     )
     .await
     .unwrap();

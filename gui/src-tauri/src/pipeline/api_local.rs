@@ -3,7 +3,7 @@
 
 use super::api_common::*;
 use super::api_openai::{build_tools, output_schema};
-use super::request::LlmOverrides;
+use super::request::ProviderCall;
 use crate::connections::ApiProvider;
 use crate::settings::Settings;
 use std::time::Instant;
@@ -78,18 +78,18 @@ fn build_messages(
 ///
 /// Sends the selected thinking level and uses host tools to read documents.
 /// A server that refuses them stops a step that needs its documents.
-#[allow(clippy::too_many_arguments)]
-pub async fn call_local_api(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    timeout_secs: u64,
-    label: &str,
-    settings: &Settings,
-    read_dirs: &[&str],
-    overrides: &LlmOverrides<'_>,
-) -> Result<String, String> {
+pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        timeout_secs,
+        label,
+        read_dirs,
+        overrides,
+        ..
+    } = call;
     let start = Instant::now();
 
     let base_url = settings.local_base_url.trim();

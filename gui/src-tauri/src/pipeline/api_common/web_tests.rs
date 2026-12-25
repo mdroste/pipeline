@@ -662,15 +662,19 @@ async fn local_server_is_charged_to_the_local_counter() {
     crate::run_scope::scoped(
         scope.scope().clone(),
         crate::pipeline::api_local::call_local_api(
-            &app,
-            "test",
-            &[],
-            None,
-            60,
-            "local test",
+            crate::pipeline::request::ProviderCall {
+                app: &app,
+                prompt: "test",
+                allowed_tools: &[],
+                system_prompt: None,
+                output_format: "text",
+                timeout_secs: 60,
+                label: "local test",
+                cwd: None,
+                read_dirs: &[],
+                overrides: &Default::default(),
+            },
             &settings,
-            &[],
-            &Default::default(),
         ),
     )
     .await

@@ -8,7 +8,7 @@ use super::cli_process::{
     verbose_log, wait_for_child,
 };
 use crate::agent_runtime::process::build_provider_command;
-use crate::pipeline::request::LlmOverrides;
+use crate::pipeline::request::ProviderCall;
 
 mod args;
 mod events;
@@ -78,32 +78,21 @@ fn shared_failure_ends_call(error: &str) -> bool {
 
 /// Call `codex exec` and return the text output.
 /// Streams stderr and stdout back to the frontend as `pipeline:log` events.
-#[allow(clippy::too_many_arguments)]
-pub async fn call_codex(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    _output_format: &str,
-    timeout_secs: u64,
-    label: &str,
-    cwd: Option<&str>,
-    overrides: &LlmOverrides<'_>,
-) -> Result<String, String> {
+pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        label,
+        cwd,
+        overrides,
+        ..
+    } = call;
     let Some(context) = overrides.shared_context.as_ref() else {
-        return call_codex_inner(
-            app,
-            prompt,
-            allowed_tools,
-            system_prompt,
-            timeout_secs,
-            label,
-            cwd,
-            overrides,
-            CodexSessionMode::New,
-        )
-        .await
-        .map(|result| result.text);
+        return call_codex_inner(call, CodexSessionMode::New)
+            .await
+            .map(|result| result.text);
     };
 
     let model = overrides.model.unwrap_or("");
@@ -131,14 +120,14 @@ pub async fn call_codex(
             primer_overrides.output_schema = None;
             let primer_label = format!("{label} · cache warm-up");
             match call_codex_inner(
-                app,
-                &primer,
-                &[],
-                system_prompt,
-                timeout_secs,
-                &primer_label,
-                Some(context.workspace_dir()),
-                &primer_overrides,
+                ProviderCall {
+                    prompt: &primer,
+                    allowed_tools: &[],
+                    label: &primer_label,
+                    cwd: Some(context.workspace_dir()),
+                    overrides: &primer_overrides,
+                    ..call
+                },
                 CodexSessionMode::New,
             )
             .await
@@ -198,18 +187,7 @@ pub async fn call_codex(
                 app,
                 format!("{label}: using forked Codex shared-context session"),
             );
-            let result = call_codex_inner(
-                app,
-                prompt,
-                allowed_tools,
-                system_prompt,
-                timeout_secs,
-                label,
-                cwd,
-                overrides,
-                CodexSessionMode::Resume(&branch_id),
-            )
-            .await;
+            let result = call_codex_inner(call, CodexSessionMode::Resume(&branch_id)).await;
             match result {
                 Ok(result) => Ok(result.text),
                 Err(error) if is_session_resume_error(&error) => {
@@ -226,14 +204,11 @@ pub async fn call_codex(
                     let mut fallback_overrides = overrides.clone();
                     fallback_overrides.shared_context = None;
                     call_codex_inner(
-                        app,
-                        &fallback,
-                        allowed_tools,
-                        system_prompt,
-                        timeout_secs,
-                        label,
-                        cwd,
-                        &fallback_overrides,
+                        ProviderCall {
+                            prompt: &fallback,
+                            overrides: &fallback_overrides,
+                            ..call
+                        },
                         CodexSessionMode::New,
                     )
                     .await
@@ -265,14 +240,11 @@ pub async fn call_codex(
             let mut fallback_overrides = overrides.clone();
             fallback_overrides.shared_context = None;
             call_codex_inner(
-                app,
-                &fallback,
-                allowed_tools,
-                system_prompt,
-                timeout_secs,
-                label,
-                cwd,
-                &fallback_overrides,
+                ProviderCall {
+                    prompt: &fallback,
+                    overrides: &fallback_overrides,
+                    ..call
+                },
                 CodexSessionMode::New,
             )
             .await
@@ -281,18 +253,21 @@ pub async fn call_codex(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn call_codex_inner(
-    app: &crate::emit::EventBus,
-    prompt: &str,
-    allowed_tools: &[&str],
-    system_prompt: Option<&str>,
-    timeout_secs: u64,
-    label: &str,
-    cwd: Option<&str>,
-    overrides: &LlmOverrides<'_>,
+    call: ProviderCall<'_>,
     session_mode: CodexSessionMode<'_>,
 ) -> Result<CodexInvocation, String> {
+    let ProviderCall {
+        app,
+        prompt,
+        allowed_tools,
+        system_prompt,
+        timeout_secs,
+        label,
+        cwd,
+        overrides,
+        ..
+    } = call;
     let prepared_output_schema = overrides
         .output_schema
         .map(crate::pipeline::structured::prepare_codex_schema_file)

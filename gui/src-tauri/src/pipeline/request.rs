@@ -44,6 +44,22 @@ pub struct LlmOverrides<'a> {
     pub correction: Option<crate::pipeline::correction::Correction>,
 }
 
+/// One model call as the dispatcher and every provider adapter take it.
+#[derive(Clone, Copy)]
+pub struct ProviderCall<'a> {
+    pub app: &'a crate::emit::EventBus,
+    pub prompt: &'a str,
+    pub allowed_tools: &'a [&'a str],
+    pub system_prompt: Option<&'a str>,
+    /// Read only by the two command-line adapters.
+    pub output_format: &'a str,
+    pub timeout_secs: u64,
+    pub label: &'a str,
+    pub cwd: Option<&'a str>,
+    pub read_dirs: &'a [&'a str],
+    pub overrides: &'a LlmOverrides<'a>,
+}
+
 impl<'a> LlmOverrides<'a> {
     /// The reply limit sent to a service whose requests must name one. The
     /// console reports the same number.

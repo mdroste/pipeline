@@ -10,7 +10,7 @@ mod local_turn;
 
 use super::cli_process::{mark_call_deadline, with_call_deadline};
 use super::providers::call_llm;
-use super::request::{thinking_for, LlmOverrides};
+use super::request::{thinking_for, LlmOverrides, ProviderCall};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU64;
@@ -348,17 +348,19 @@ async fn execute_provider_once(
         let mut call: BoxCallFuture<'_> = Box::pin(with_call_deadline(
             deadline.clone(),
             call_llm(
-                &request.app,
-                &request.prompt,
-                &tool_refs,
-                request.system_prompt.as_deref(),
-                &request.output_format,
-                timeout_secs,
-                label,
+                ProviderCall {
+                    app: &request.app,
+                    prompt: &request.prompt,
+                    allowed_tools: &tool_refs,
+                    system_prompt: request.system_prompt.as_deref(),
+                    output_format: &request.output_format,
+                    timeout_secs,
+                    label,
+                    cwd: request.cwd.as_deref(),
+                    read_dirs: &read_dirs,
+                    overrides,
+                },
                 provider,
-                request.cwd.as_deref(),
-                &read_dirs,
-                overrides,
             ),
         ));
         match tokio::time::timeout(
