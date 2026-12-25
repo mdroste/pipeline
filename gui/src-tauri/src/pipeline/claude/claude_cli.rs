@@ -9,6 +9,7 @@ use super::{
     plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt, spawn_tracked,
     validate_cli_command_length, verbose_log, wait_for_child, ProviderCall, MAX_STDOUT_BYTES,
 };
+use crate::pipeline::cli_session;
 use crate::review_run::ReviewRun as _;
 use std::process::Stdio;
 
@@ -44,14 +45,12 @@ pub(super) fn fork_failure_uses_fallback(error: &str) -> bool {
         && !crate::pipeline::provider_error::is_non_retryable_error(error)
 }
 
-const SESSION_UNAVAILABLE_PREFIX: &str = "unavailable:";
-
 pub(super) fn remember_warmup_failure(base: &mut Option<String>, error: &str) {
     if !error.contains("[claude-auth")
         && !crate::cancellation::is_pipeline_cancellation_error(error)
         && is_cli_session_capability_error(error)
     {
-        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+        cli_session::mark_unavailable(base, error);
     }
 }
 
@@ -86,24 +85,17 @@ pub async fn call_claude(call: ProviderCall<'_>) -> Result<String, String> {
 
     let base_result = {
         let mut base = slot.lock().await;
-        if let Some(id) = base.as_ref() {
-            if let Some(reason) = id.strip_prefix(SESSION_UNAVAILABLE_PREFIX) {
-                Err(reason.to_string())
-            } else {
-                Ok(id.clone())
+        if let Some(settled) = cli_session::read(&base) {
+            match settled {
+                cli_session::Base::Ready(id) => Ok(id),
+                cli_session::Base::Unavailable(reason) => Err(reason),
             }
         } else {
             match crate::pipeline::context_cache::new_session_id() {
                 Err(error) => Err(error),
                 Ok(id) => {
-                    let primer = format!(
-                        "{}\n\nReply with exactly: Context prepared.",
-                        context.content()
-                    );
-                    let mut primer_overrides = overrides.clone();
-                    primer_overrides.shared_context = None;
-                    primer_overrides.write_dir = None;
-                    primer_overrides.output_schema = None;
+                    let primer = cli_session::primer(context);
+                    let primer_overrides = overrides.for_primer();
                     let primer_label = format!("{label} · cache warm-up");
                     match call_claude_inner(
                         ProviderCall {
@@ -163,7 +155,7 @@ pub async fn call_claude(call: ProviderCall<'_>) -> Result<String, String> {
                         // unit and retry goes straight to a self-contained
                         // call instead of re-forking the same dead session.
                         let mut state = slot.lock().await;
-                        *state = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+                        cli_session::mark_unavailable(&mut state, error);
                         drop(state);
                         log(
                             app,
@@ -191,8 +183,7 @@ pub async fn call_claude(call: ProviderCall<'_>) -> Result<String, String> {
                         }
                     }
                     let fallback = context.prefixed_prompt(prompt)?;
-                    let mut fallback_overrides = overrides.clone();
-                    fallback_overrides.shared_context = None;
+                    let fallback_overrides = overrides.self_contained();
                     return call_claude_inner(
                         ProviderCall {
                             prompt: &fallback,
@@ -223,8 +214,7 @@ pub async fn call_claude(call: ProviderCall<'_>) -> Result<String, String> {
                 ),
             );
             let fallback = context.prefixed_prompt(prompt)?;
-            let mut fallback_overrides = overrides.clone();
-            fallback_overrides.shared_context = None;
+            let fallback_overrides = overrides.self_contained();
             call_claude_inner(
                 ProviderCall {
                     prompt: &fallback,
@@ -328,17 +318,7 @@ async fn call_claude_inner(
     })?;
 
     // Log the command (truncated)
-    let display_args: String = cmd_args
-        .iter()
-        .map(|a| {
-            if a.len() > 80 {
-                format!("{}...", a.chars().take(80).collect::<String>())
-            } else {
-                a.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let display_args = cli_session::display_args(&cmd_args);
     verbose_log(app, format!("$ claude {display_args}"));
 
     // In write mode, run from the artifact dir: with acceptEdits, edits are

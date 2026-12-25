@@ -10,6 +10,7 @@ pub(crate) mod call;
 pub mod claude;
 pub(crate) mod cli_paths;
 mod cli_process;
+mod cli_session;
 pub mod codex;
 pub mod codex_server;
 pub mod conditions;

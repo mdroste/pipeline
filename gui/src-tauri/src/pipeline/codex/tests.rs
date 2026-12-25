@@ -111,8 +111,10 @@ fn only_capability_warm_up_failures_disable_the_shared_session() {
         let mut base = None;
         remember_codex_warmup_failure(&mut base, capability);
         assert!(
-            base.as_deref()
-                .is_some_and(|value| value.starts_with(SESSION_UNAVAILABLE_PREFIX)),
+            matches!(
+                cli_session::read(&base),
+                Some(cli_session::Base::Unavailable(_))
+            ),
             "{capability}"
         );
     }

@@ -1,4 +1,5 @@
-//! Legacy Review CLI adapter and subprocess lifecycle.
+//! The older way to reach Codex: one `codex exec` process for each call.
+//! Reviews use the adapter in `codex_server/` unless the settings say otherwise.
 
 use std::process::Stdio;
 use tokio::io::{AsyncWriteExt, BufReader};
@@ -7,6 +8,7 @@ use super::cli_process::{
     capture_stderr, emit_stderr_tail, finish_streams, last_stderr_hint, log, spawn_tracked,
     verbose_log, wait_for_child,
 };
+use super::cli_session;
 use crate::agent_runtime::process::build_provider_command;
 use crate::pipeline::request::ProviderCall;
 
@@ -32,8 +34,6 @@ struct CodexInvocation {
     text: String,
     thread_id: Option<String>,
 }
-
-const SESSION_UNAVAILABLE_PREFIX: &str = "unavailable:";
 
 fn is_session_resume_error(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
@@ -62,7 +62,7 @@ fn remember_codex_warmup_failure(base: &mut Option<String>, error: &str) {
     if !crate::cancellation::is_pipeline_cancellation_error(error)
         && is_codex_session_capability_error(error)
     {
-        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+        cli_session::mark_unavailable(base, error);
     }
 }
 
@@ -103,21 +103,14 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
 
     let base_result = {
         let mut base = slot.lock().await;
-        if let Some(id) = base.as_ref() {
-            if let Some(reason) = id.strip_prefix(SESSION_UNAVAILABLE_PREFIX) {
-                Err(reason.to_string())
-            } else {
-                Ok(id.clone())
+        if let Some(settled) = cli_session::read(&base) {
+            match settled {
+                cli_session::Base::Ready(id) => Ok(id),
+                cli_session::Base::Unavailable(reason) => Err(reason),
             }
         } else {
-            let primer = format!(
-                "{}\n\nReply with exactly: Context prepared.",
-                context.content()
-            );
-            let mut primer_overrides = overrides.clone();
-            primer_overrides.shared_context = None;
-            primer_overrides.write_dir = None;
-            primer_overrides.output_schema = None;
+            let primer = cli_session::primer(context);
+            let primer_overrides = overrides.for_primer();
             let primer_label = format!("{label} · cache warm-up");
             match call_codex_inner(
                 ProviderCall {
@@ -139,7 +132,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
                     }
                     None => {
                         let error = "Codex did not report a reusable thread id".to_string();
-                        *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+                        cli_session::mark_unavailable(&mut base, &error);
                         Err(error)
                     }
                 },
@@ -192,7 +185,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
                 Ok(result) => Ok(result.text),
                 Err(error) if is_session_resume_error(&error) => {
                     let mut base = slot.lock().await;
-                    *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+                    cli_session::mark_unavailable(&mut base, &error);
                     drop(base);
                     log(
                         app,
@@ -201,8 +194,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
                         ),
                     );
                     let fallback = context.prefixed_prompt(prompt)?;
-                    let mut fallback_overrides = overrides.clone();
-                    fallback_overrides.shared_context = None;
+                    let fallback_overrides = overrides.self_contained();
                     call_codex_inner(
                         ProviderCall {
                             prompt: &fallback,
@@ -227,7 +219,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
             }
             if from_fork || is_codex_session_capability_error(&error) {
                 let mut base = slot.lock().await;
-                *base = Some(format!("{SESSION_UNAVAILABLE_PREFIX}{error}"));
+                cli_session::mark_unavailable(&mut base, &error);
                 drop(base);
             }
             log(
@@ -237,8 +229,7 @@ pub async fn call_codex(call: ProviderCall<'_>) -> Result<String, String> {
                 ),
             );
             let fallback = context.prefixed_prompt(prompt)?;
-            let mut fallback_overrides = overrides.clone();
-            fallback_overrides.shared_context = None;
+            let fallback_overrides = overrides.self_contained();
             call_codex_inner(
                 ProviderCall {
                     prompt: &fallback,
@@ -290,17 +281,7 @@ async fn call_codex_inner(
     )?;
 
     // Log the command (truncated)
-    let display_args: String = cmd_args
-        .iter()
-        .map(|a| {
-            if a.len() > 80 {
-                format!("{}...", a.chars().take(80).collect::<String>())
-            } else {
-                a.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
+    let display_args = cli_session::display_args(&cmd_args);
     verbose_log(app, format!("$ codex {display_args}"));
 
     // The cwd defines codex's writable workspace, so in write mode it must

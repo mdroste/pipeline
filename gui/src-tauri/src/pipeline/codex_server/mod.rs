@@ -1,4 +1,5 @@
-//! Default Workflow Codex subscription runtime. No Workspace state is used here.
+//! How reviews reach Codex on a subscription. No Workspace state is used here.
+//! `codex.rs` is the older way, with one process for each call.
 //!
 //! The App Server process starts lazily and serves every run, so calls never
 //! compete for one credential home. It stops after five minutes without use and

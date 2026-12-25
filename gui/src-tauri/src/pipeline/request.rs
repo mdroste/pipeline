@@ -61,6 +61,24 @@ pub struct ProviderCall<'a> {
 }
 
 impl<'a> LlmOverrides<'a> {
+    /// For the call that loads the shared context: no files to write and no
+    /// form its answer must take.
+    pub(crate) fn for_primer(&self) -> Self {
+        Self {
+            write_dir: None,
+            output_schema: None,
+            ..self.self_contained()
+        }
+    }
+
+    /// For a call that carries the shared context in its own prompt.
+    pub(crate) fn self_contained(&self) -> Self {
+        Self {
+            shared_context: None,
+            ..self.clone()
+        }
+    }
+
     /// The reply limit sent to a service whose requests must name one. The
     /// console reports the same number.
     pub(crate) fn output_ceiling(&self) -> u32 {
