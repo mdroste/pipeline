@@ -18,7 +18,8 @@ pub(crate) fn write_blob_atomic(
     bytes: &[u8],
     expected_hash: &str,
 ) -> std::io::Result<()> {
-    use std::io::{Read, Write};
+    use crate::safety::{write_atomic, Folder, Step};
+    use std::io::Read;
     if crate::sha256::hex(bytes) != expected_hash {
         return Err(std::io::Error::other("Blob does not match its hash"));
     }
@@ -29,14 +30,10 @@ pub(crate) fn write_blob_atomic(
             return Ok(());
         }
     }
-    let directory = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("Blob path has no folder"))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(bytes)?;
-    crate::safety::sync_file(temporary.as_file())?;
-    crate::safety::persist_file(temporary, path).map_err(|e| e.error)?;
-    Ok(())
+    write_atomic(path, bytes, false, Folder::Leave).map_err(|(step, error)| match step {
+        Step::Parent => std::io::Error::other("Blob path has no folder"),
+        _ => error,
+    })
 }
 pub(crate) fn now() -> String {
     crate::workbench::ids::now_offset()

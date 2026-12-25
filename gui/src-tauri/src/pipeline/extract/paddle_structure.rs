@@ -343,23 +343,21 @@ pub(super) fn cache_fingerprint(value: &serde_json::Value) -> String {
 }
 
 pub(super) fn atomic_write_cache(path: &Path, content: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    let parent = path.parent().ok_or_else(|| {
-        format!(
-            "Cache path has no parent: {}",
-            crate::external_path::display_path(path)
-        )
-    })?;
-    fs::create_dir_all(parent)
-        .map_err(|error| format!("Failed to create extraction cache: {error}"))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|error| format!("Failed to create extraction cache file: {error}"))?;
-    temporary
-        .write_all(content)
-        .map_err(|error| format!("Failed to write extraction cache: {error}"))?;
-    crate::safety::sync_file(temporary.as_file())
-        .map_err(|error| format!("Failed to flush extraction cache: {error}"))?;
-    crate::safety::persist_file(temporary, path)
-        .map_err(|error| format!("Failed to publish extraction cache: {}", error.error))?;
-    Ok(())
+    use crate::safety::{Folder, Step};
+    crate::safety::write_atomic(path, content, true, Folder::Leave).map_err(|(step, error)| {
+        let what = match step {
+            Step::Parent => {
+                return format!(
+                    "Cache path has no parent: {}",
+                    crate::external_path::display_path(path)
+                )
+            }
+            Step::CreateParent => "Failed to create extraction cache",
+            Step::Create => "Failed to create extraction cache file",
+            Step::Write => "Failed to write extraction cache",
+            Step::Flush | Step::Sync => "Failed to flush extraction cache",
+            Step::Persist | Step::Folder => "Failed to publish extraction cache",
+        };
+        format!("{what}: {error}")
+    })
 }

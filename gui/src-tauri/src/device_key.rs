@@ -221,6 +221,7 @@ pub(crate) fn decrypt_string(stored: &str, key: &[u8; KEY_SIZE]) -> Result<Strin
 /// corrupt the file and concurrent writers can't step on each other's temp file.
 /// On Unix, tempfile creates the file with 0o600 by default (owner-only), which
 /// is what we want since settings may contain encrypted API keys.
+/// Not `safety::write_atomic`, because the permissions are set before the rename.
 pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), String> {
     use std::io::Write as _;
     let dir = path

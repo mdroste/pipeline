@@ -115,18 +115,18 @@ pub(super) fn cache_matches_context(
 }
 
 pub(super) fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    use std::io::Write as _;
-    let parent = path.parent().ok_or("Cache path has no parent")?;
-    std::fs::create_dir_all(parent).map_err(|e| format!("Failed to create model cache: {e}"))?;
-    let mut temp = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|e| format!("Failed to create model cache file: {e}"))?;
-    serde_json::to_writer_pretty(&mut temp, value)
+    use crate::safety::{Folder, Step};
+    let bytes = serde_json::to_vec_pretty(value)
         .map_err(|e| format!("Failed to serialize model cache: {e}"))?;
-    temp.flush()
-        .map_err(|e| format!("Failed to flush model cache: {e}"))?;
-    crate::safety::sync_file(temp.as_file())
-        .map_err(|e| format!("Failed to sync model cache: {e}"))?;
-    crate::safety::persist_file(temp, path)
-        .map_err(|e| format!("Failed to persist model cache: {}", e.error))?;
-    Ok(())
+    crate::safety::write_atomic(path, &bytes, true, Folder::Leave).map_err(|(step, error)| {
+        let what = match step {
+            Step::Parent => return "Cache path has no parent".into(),
+            Step::CreateParent => "Failed to create model cache",
+            Step::Create | Step::Write => "Failed to create model cache file",
+            Step::Flush => "Failed to flush model cache",
+            Step::Sync => "Failed to sync model cache",
+            Step::Persist | Step::Folder => "Failed to persist model cache",
+        };
+        format!("{what}: {error}")
+    })
 }

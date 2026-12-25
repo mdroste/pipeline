@@ -67,6 +67,8 @@ pub(super) fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
     publish_with_barrier(path, bytes, sync_directory)
 }
 
+/// Not `safety::write_atomic`: every new folder is flushed too, and on
+/// Windows the rename itself waits for the drive.
 fn publish_with_barrier(
     path: &Path,
     bytes: &[u8],

@@ -191,6 +191,8 @@ fn already_published(path: &Path, bytes: &[u8]) -> WorkbenchResult<bool> {
     }
     Ok(true)
 }
+/// Not `safety::write_atomic`, because it looks for another computer's copy between
+/// the flush and the rename.
 pub fn publish(path: &Path, bytes: &[u8]) -> WorkbenchResult<()> {
     if already_published(path, bytes)? {
         return Ok(());

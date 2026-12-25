@@ -138,6 +138,8 @@ pub fn status() -> Result<CliToolsStatus, String> {
     })
 }
 
+/// Not `safety::write_atomic`: this one replaces the file at once, without the
+/// wait on Windows for a program that holds it.
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temp =
         tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing command directory")?)

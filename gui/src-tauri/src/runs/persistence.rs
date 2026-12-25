@@ -46,23 +46,22 @@ pub fn load_manifest(run_id: &str) -> Result<RunManifest, String> {
 }
 
 pub(super) fn write_text_atomic(dir: &Path, name: &str, content: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    let destination = dir.join(name);
-    let mut temp = tempfile::NamedTempFile::new_in(dir)
-        .map_err(|error| format!("Failed to create recovery temp file: {error}"))?;
-    temp.write_all(content)
-        .map_err(|error| format!("Failed to write recovery temp file: {error}"))?;
-    temp.flush()
-        .map_err(|error| format!("Failed to flush recovery temp file: {error}"))?;
-    crate::safety::sync_file(temp.as_file())
-        .map_err(|error| format!("Failed to sync recovery temp file: {error}"))?;
-    crate::safety::persist_file(temp, destination)
-        .map_err(|error| format!("Failed to publish recovered file: {}", error.error))?;
-    #[cfg(unix)]
-    fs::File::open(dir)
-        .and_then(|directory| crate::safety::sync_file(&directory))
-        .map_err(|error| format!("Failed to sync recovery directory: {error}"))?;
-    Ok(())
+    use crate::safety::{Folder, Step};
+    crate::safety::write_atomic(&dir.join(name), content, false, Folder::Must).map_err(
+        |(step, error)| {
+            let what = match step {
+                Step::Parent | Step::CreateParent | Step::Create => {
+                    "Failed to create recovery temp file"
+                }
+                Step::Write => "Failed to write recovery temp file",
+                Step::Flush => "Failed to flush recovery temp file",
+                Step::Sync => "Failed to sync recovery temp file",
+                Step::Persist => "Failed to publish recovered file",
+                Step::Folder => "Failed to sync recovery directory",
+            };
+            format!("{what}: {error}")
+        },
+    )
 }
 
 pub(super) fn register_recovered_artifact(

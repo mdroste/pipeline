@@ -442,15 +442,13 @@ fn write_record(directory: &Path, sample: &Sample) -> Result<(), String> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let directory = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("File has no folder"))?;
-    fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    temporary.write_all(bytes)?;
-    crate::safety::sync_file(temporary.as_file())?;
-    crate::safety::persist_file(temporary, path).map_err(|error| error.error)?;
-    Ok(())
+    use crate::safety::{Folder, Step};
+    crate::safety::write_atomic(path, bytes, true, Folder::Leave).map_err(
+        |(step, error)| match step {
+            Step::Parent => std::io::Error::other("File has no folder"),
+            _ => error,
+        },
+    )
 }
 
 /// Sixteen lowercase hexadecimal characters: nothing that could name a file

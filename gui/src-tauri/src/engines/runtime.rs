@@ -8,7 +8,6 @@ use super::{
     MAX_LAYOUT_MODEL_EXTRACTED_BYTES, MAX_PADDLE_MODEL_BYTES, PADDLE_PARSER_SCRIPT,
     PADDLE_RUNTIME_VERSION, PYTHON_VERSION,
 };
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub(super) fn paddle_paths_at(root: &Path) -> Option<PaddleEnginePaths> {
@@ -422,26 +421,20 @@ pub(super) fn parser_runtime_reusable_for_sidecar_refresh(root: &Path) -> bool {
 }
 
 fn atomic_replace_runtime_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| format!("Managed runtime path has no parent: {}", path.display()))?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|error| format!("Failed to create parser refresh file: {error}"))?;
-    temporary
-        .write_all(bytes)
-        .map_err(|error| format!("Failed to write parser refresh file: {error}"))?;
-    temporary
-        .flush()
-        .map_err(|error| format!("Failed to flush parser refresh file: {error}"))?;
-    crate::safety::sync_file(temporary.as_file())
-        .map_err(|error| format!("Failed to sync parser refresh file: {error}"))?;
-    crate::safety::persist_file(temporary, path)
-        .map_err(|error| format!("Failed to publish parser refresh file: {}", error.error))?;
-    #[cfg(unix)]
-    if let Ok(directory) = std::fs::File::open(parent) {
-        crate::safety::sync_landed(&directory);
-    }
-    Ok(())
+    use crate::safety::{Folder, Step};
+    crate::safety::write_atomic(path, bytes, false, Folder::Try).map_err(|(step, error)| {
+        let what = match step {
+            Step::Parent => {
+                return format!("Managed runtime path has no parent: {}", path.display())
+            }
+            Step::CreateParent | Step::Create => "Failed to create parser refresh file",
+            Step::Write => "Failed to write parser refresh file",
+            Step::Flush => "Failed to flush parser refresh file",
+            Step::Sync => "Failed to sync parser refresh file",
+            Step::Persist | Step::Folder => "Failed to publish parser refresh file",
+        };
+        format!("{what}: {error}")
+    })
 }
 
 /// Caller must hold the managed-engine guard. Each file replacement is atomic;

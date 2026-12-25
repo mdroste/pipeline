@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 mod persist;
 pub use persist::{persist_file, rename_retrying};
-pub(crate) use persist::{private_directory, private_write};
+pub(crate) use persist::{private_directory, private_write, write_atomic, Folder, Step};
 mod read_root;
 pub use read_root::ReadRoot;
 

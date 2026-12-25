@@ -78,6 +78,71 @@ fn persist_until(
     }
 }
 
+/// The step of [`write_atomic`] that failed. Callers choose the words.
+pub(crate) enum Step {
+    /// The path has no folder.
+    Parent,
+    CreateParent,
+    Create,
+    Write,
+    Flush,
+    Sync,
+    Persist,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Folder,
+}
+
+/// What to do about the folder's own entry for the new file. A power cut can lose
+/// the entry although the file's bytes are safe. Only Unix can flush it.
+pub(crate) enum Folder {
+    Leave,
+    /// Flush it, and only report a drive that can't.
+    Try,
+    /// Flush it or fail. The new file is in place even then.
+    Must,
+}
+
+/// Replaces `path` with `bytes`. They are written and flushed to a new file beside
+/// it first, so a crash or a full disk leaves the old file whole.
+pub(crate) fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    create_parent: bool,
+    folder: Folder,
+) -> Result<(), (Step, std::io::Error)> {
+    use std::io::Write as _;
+    let at = |step| move |error| (step, error);
+    let parent = path.parent().ok_or_else(|| {
+        (
+            Step::Parent,
+            std::io::Error::other("The path has no folder"),
+        )
+    })?;
+    if create_parent {
+        std::fs::create_dir_all(parent).map_err(at(Step::CreateParent))?;
+    }
+    let mut file = NamedTempFile::new_in(parent).map_err(at(Step::Create))?;
+    file.write_all(bytes).map_err(at(Step::Write))?;
+    file.flush().map_err(at(Step::Flush))?;
+    super::sync_file(file.as_file()).map_err(at(Step::Sync))?;
+    persist_file(file, path).map_err(|failed| (Step::Persist, failed.error))?;
+    #[cfg(unix)]
+    match folder {
+        Folder::Leave => {}
+        Folder::Try => {
+            if let Ok(folder) = std::fs::File::open(parent) {
+                super::sync_landed(&folder);
+            }
+        }
+        Folder::Must => std::fs::File::open(parent)
+            .and_then(|folder| super::sync_file(&folder))
+            .map_err(at(Step::Folder))?,
+    }
+    #[cfg(not(unix))]
+    let _ = folder;
+    Ok(())
+}
+
 pub(crate) fn private_directory(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
     if std::fs::symlink_metadata(path)
@@ -97,13 +162,11 @@ pub(crate) fn private_directory(path: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn private_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let parent = path.parent().ok_or("Missing runtime file parent")?;
-    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-    file.write_all(bytes).map_err(|e| e.to_string())?;
-    super::sync_file(file.as_file()).map_err(|e| e.to_string())?;
-    persist_file(file, path).map_err(|e| e.to_string())?;
-    Ok(())
+    write_atomic(path, bytes, false, Folder::Leave).map_err(|(step, error)| match step {
+        Step::Parent => "Missing runtime file parent".into(),
+        Step::Persist => format!("failed to persist temporary file: {error}"),
+        _ => error.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -176,6 +239,24 @@ mod tests {
             std::fs::read_to_string(target).unwrap(),
             "new complete content"
         );
+    }
+
+    #[test]
+    fn a_failed_write_says_where_it_stopped_and_keeps_the_old_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("kept/settings.json");
+        let stopped = |create| write_atomic(&target, b"new", create, Folder::Must);
+        assert!(matches!(stopped(false), Err((Step::Create, _))));
+        stopped(true).map_err(|(_, error)| error).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        // A folder in the file's place can't be replaced by a file.
+        let taken = dir.path().join("taken");
+        std::fs::create_dir(&taken).unwrap();
+        std::fs::write(taken.join("inside"), "old").unwrap();
+        let failed = write_atomic(&taken, b"new", true, Folder::Leave);
+        assert!(matches!(failed, Err((Step::Persist, _))));
+        assert!(taken.join("inside").exists());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[cfg(windows)]

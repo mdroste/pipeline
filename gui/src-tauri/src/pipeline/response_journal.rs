@@ -97,27 +97,20 @@ fn bounded_text(text: &str) -> (&str, bool) {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    let directory = path
-        .parent()
-        .ok_or("Response journal path has no parent directory")?;
-    std::fs::create_dir_all(directory)
-        .map_err(|error| format!("Failed to create response journal: {error}"))?;
-    let mut temp = tempfile::NamedTempFile::new_in(directory)
-        .map_err(|error| format!("Failed to create response journal temp file: {error}"))?;
-    temp.write_all(bytes)
-        .map_err(|error| format!("Failed to write response journal: {error}"))?;
-    temp.flush()
-        .map_err(|error| format!("Failed to flush response journal: {error}"))?;
-    crate::safety::sync_file(temp.as_file())
-        .map_err(|error| format!("Failed to sync response journal: {error}"))?;
-    crate::safety::persist_file(temp, path)
-        .map_err(|error| format!("Failed to publish response journal: {}", error.error))?;
-    #[cfg(unix)]
-    std::fs::File::open(directory)
-        .and_then(|directory| crate::safety::sync_file(&directory))
-        .map_err(|error| format!("Failed to sync response journal directory: {error}"))?;
-    Ok(())
+    use crate::safety::{Folder, Step};
+    crate::safety::write_atomic(path, bytes, true, Folder::Must).map_err(|(step, error)| {
+        let what = match step {
+            Step::Parent => return "Response journal path has no parent directory".into(),
+            Step::CreateParent => "Failed to create response journal",
+            Step::Create => "Failed to create response journal temp file",
+            Step::Write => "Failed to write response journal",
+            Step::Flush => "Failed to flush response journal",
+            Step::Sync => "Failed to sync response journal",
+            Step::Persist => "Failed to publish response journal",
+            Step::Folder => "Failed to sync response journal directory",
+        };
+        format!("{what}: {error}")
+    })
 }
 
 fn reserve_journal_bytes(directory: &Path, bytes: usize) -> Result<(), String> {
