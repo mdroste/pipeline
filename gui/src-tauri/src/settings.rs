@@ -1,6 +1,17 @@
 //! Persisted settings and compatibility policy, with run-scoped snapshot access.
 //! Serialization, model resolution, validation, and locked persistence retain
 //! separate owners while the existing settings API remains available here.
+//!
+//! Which loader to call:
+//!
+//! | Loader | For |
+//! | --- | --- |
+//! | `review_run::settings::load` | Code that may run inside a review: its frozen settings there, the saved ones elsewhere. |
+//! | `load_persisted` | The saved settings for showing or for a default. A damaged file is set aside and defaults are used. |
+//! | `load_persisted_required` | Work that must not go on with defaults. A damaged file or key is an error. |
+//! | `load_as_saved` | Changing the whole record and saving it: also an error, and no default is filled in. |
+//! | `load_with_warnings` | `load_persisted`, with what was ignored in words. |
+//! | `load_with_diagnostics` | The same, with the providers whose key can't be read. |
 
 mod extraction;
 mod model_policy;

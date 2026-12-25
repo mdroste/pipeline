@@ -19,6 +19,8 @@ pub struct WorkspaceModel {
     pub supported_reasoning_efforts: Vec<ReasoningEffortOption>,
 }
 
+/// The models a conversation offers for one connection. The list a provider gave, with
+/// its tiers, is `model_catalog::ModelCatalog`.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCatalog {

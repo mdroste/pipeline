@@ -11,6 +11,8 @@ pub struct ModelRole {
     pub model: String,
 }
 
+/// The models one provider lists, with the tiers they fill. What a conversation offers
+/// is `connections::models::ModelCatalog`.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ModelCatalog {
     pub provider: String,

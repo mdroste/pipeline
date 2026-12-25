@@ -1,4 +1,5 @@
-//! Workflow-owned adapter for durable cross-mode tasks. No Workspace runtime state.
+//! Runs a Review for an automation, through the owner of Reviews. The app commands of
+//! the automations are in `orchestration/commands.rs`. No Workspace runtime state.
 //! A prepared Review keeps no keys: dispatch binds this device's keys with the
 //! same rule as a queued re-run, so a local key never reaches another address.
 use super::{
