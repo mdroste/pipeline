@@ -202,7 +202,7 @@ Each module's header comment has the details.
 | `agent_runtime/codex/chatgpt/` | The shared ChatGPT account |
 | `agent_runtime/claude.rs` | Claude subscription check |
 | `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, which call the services below |
-| `workbench/runtime/storage.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
+| `workbench/store/access.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
 | `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
@@ -616,7 +616,7 @@ A request for the primary model to respond leaves the composer draft alone.
 Pipeline never retries an ambiguous send.
 
 **Database gate.** Every production store operation goes through the helpers
-in `workbench/runtime/storage.rs`. Ordinary work shares a read gate and four
+in `workbench/store/access.rs`. Ordinary work shares a read gate and four
 blocking workers. Whole-store export and restore take the gate exclusively.
 Process waits hold neither a worker nor the gate. Blocking workers own their
 admission guards until completion, including after a caller cancels its wait.
