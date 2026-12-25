@@ -18,7 +18,8 @@ const MAX_STREAM_FLUSH_MS = 300;
 const MAX_SLOW_FLUSH_MS = 1000;
 
 /**
- * Each flush parses the whole answer, so a long answer flushes less often. A
+ * A long answer flushes less often: each flush lays the message out again, and
+ * parses its open block, or all of it when it defines links or footnotes. A
  * render slower than half the interval stretches it, so the main thread stays
  * at least half idle while a long answer streams.
  */
