@@ -23,6 +23,7 @@ function registeredCommands() {
   const handler = lib.match(/generate_handler!\[([\s\S]*?)\]\s*\)/)?.[1];
   assert.ok(handler, "lib.rs must register commands with generate_handler!");
   return handler
+    .replace(/\/\/.*$/gm, "")
     .split(",")
     .map((entry) => entry.trim().split("::").pop())
     .filter(Boolean);
