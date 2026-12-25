@@ -17,7 +17,7 @@ guides and add an entry to the newest section of the
 
 ## Set up a development build
 
-Use Node.js 24.18.0 (from [`gui/.nvmrc`](../gui/.nvmrc)) and Rust 1.97.1 (from
+Use Node.js 24.18.0 (from [`gui/.nvmrc`](../gui/.nvmrc)) and Rust 1.101.0 (from
 [`rust-toolchain.toml`](../rust-toolchain.toml)). Then, from a checkout:
 
 ```bash

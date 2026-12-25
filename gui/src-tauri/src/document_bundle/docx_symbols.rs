@@ -81,7 +81,7 @@ pub(crate) fn symbol_char(element: &BytesStart<'_>) -> char {
             .try_get_attribute(name)
             .ok()
             .flatten()
-            .map(|value| String::from_utf8_lossy(&value.value).into_owned())
+            .map(|value| value.value.into_owned())
     };
     attribute("w:font")
         .zip(attribute("w:char"))

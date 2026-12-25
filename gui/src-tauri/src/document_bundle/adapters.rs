@@ -427,8 +427,8 @@ pub(super) fn parse_docx(path: &Path) -> Result<ParsedDocx, String> {
     // bounds costs its section, not the document — with an inline note, since
     // this stage has no other quality-note channel.
     for (name, heading, element) in [
-        ("word/footnotes.xml", "Footnotes", b"w:footnote".as_slice()),
-        ("word/endnotes.xml", "Endnotes", b"w:endnote".as_slice()),
+        ("word/footnotes.xml", "Footnotes", "w:footnote"),
+        ("word/endnotes.xml", "Endnotes", "w:endnote"),
     ] {
         let notes = read_docx_optional_xml(path, name).and_then(|part| {
             part.map(|xml| super::docx_xml::notes(&xml, element))

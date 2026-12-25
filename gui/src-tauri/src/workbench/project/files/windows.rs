@@ -610,7 +610,7 @@ pub(super) fn delete(file: &File) -> io::Result<()> {
     {
         return Err(error);
     }
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let info = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     let ok = unsafe {
         SetFileInformationByHandle(
             file.as_raw_handle(),
@@ -698,7 +698,7 @@ mod tests {
         fs::create_dir(&outside).unwrap();
         junction(&root.join("escape"), &outside);
         let safe = super::super::SafeRoot::open(&root).unwrap();
-        let hash = super::super::super::hash;
+        use super::super::super::hash;
         let first = hash(b"first");
         // New files create their folders; links and existing names are refused.
         safe.replace("notes/new.md", None, false, Some(b"first"), false, "new")

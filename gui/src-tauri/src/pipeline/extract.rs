@@ -6,7 +6,6 @@ use crate::models::ExtractionResult;
 pub use folder::ingest_folder;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -23,7 +23,7 @@ impl WriteReservation {
         scope
             .review()
             .write_count
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| (used < MAX_WRITES_PER_RUN).then_some(used + 1),
@@ -32,7 +32,7 @@ impl WriteReservation {
         if scope
             .review()
             .write_bytes
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| {
@@ -42,7 +42,7 @@ impl WriteReservation {
             )
             .is_err()
         {
-            let _ = scope.review().write_count.fetch_update(
+            let _ = scope.review().write_count.try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(1)),
@@ -67,12 +67,12 @@ impl WriteReservation {
 impl Drop for WriteReservation {
     fn drop(&mut self) {
         if !self.committed {
-            let _ = self.scope.review().write_count.fetch_update(
+            let _ = self.scope.review().write_count.try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(1)),
             );
-            let _ = self.scope.review().write_bytes.fetch_update(
+            let _ = self.scope.review().write_bytes.try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(self.bytes)),

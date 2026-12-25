@@ -126,8 +126,7 @@ pub(crate) fn stock_deslopify() -> PipelineConfig {
 use migrations::{
     archive_retired_profile, compact_builtin_auto_review_prompts, migrate_builtin_catalog,
     migrate_legacy_files, migrate_renamed_builtin_ids, migrate_review_quality_prompt_defaults,
-    prompt_digest, record_fresh_install_markers, refresh_builtin_auto_review_contracts,
-    CATALOG_MIGRATION_MARKERS,
+    record_fresh_install_markers, refresh_builtin_auto_review_contracts, CATALOG_MIGRATION_MARKERS,
 };
 #[cfg(test)]
 use persistence::load_profile_at;

@@ -370,7 +370,7 @@ fn repair_unrecorded_copies(
             };
             if more
                 || bytes.len() as u64 != entry.bytes
-                || super::short_sha256(&bytes) != entry.sha256
+                || crate::sha256::short(&bytes) != entry.sha256
             {
                 continue;
             }
@@ -447,7 +447,6 @@ impl RebuiltPages {
 /// readers accept a rebuilt page that differs from its recorded checksum
 /// only because this check passed.
 fn verify_captured_pdf(run_dir: &Path, rel: &str, pdf: &Path) -> Result<(), String> {
-    use sha2::{Digest as _, Sha256};
     let changed = || format!("The PDF for this run's page images changed since capture: {rel}");
     let manifest = read_utf8_at_most(
         &run_dir.join("manifest.json"),
@@ -461,11 +460,8 @@ fn verify_captured_pdf(run_dir: &Path, rel: &str, pdf: &Path) -> Result<(), Stri
         .iter()
         .find(|entry| entry.rel_path == rel)
         .ok_or_else(changed)?;
-    let mut file = crate::safety::open_regular_file(pdf)?;
-    let mut digest = Sha256::new();
-    let bytes = std::io::copy(&mut file, &mut digest)
+    let (hash, bytes) = crate::sha256::reader(crate::safety::open_regular_file(pdf)?)
         .map_err(|error| format!("Cannot read {rel}: {error}"))?;
-    let hash = format!("{:x}", digest.finalize());
     if entry.sha256.is_empty()
         || bytes != entry.bytes
         || (entry.sha256 != hash && entry.sha256 != hash[..16])

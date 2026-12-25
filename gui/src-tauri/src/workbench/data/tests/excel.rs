@@ -3,12 +3,12 @@ use super::stata::{codes, column};
 use super::*;
 use std::io::Write;
 
-fn xlsx(parts: &[(&str, String)]) -> Vec<u8> {
+fn xlsx(parts: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default();
     for (name, body) in parts {
         zip.start_file(*name, options).unwrap();
-        zip.write_all(body.as_bytes()).unwrap();
+        zip.write_all(body).unwrap();
     }
     zip.finish().unwrap().into_inner()
 }
@@ -62,6 +62,10 @@ pub(super) fn workbook(sheet1: &str, extra: &[(&str, String)]) -> Vec<u8> {
         parts.retain(|(n, _)| n != name);
         parts.push((name, body.clone()));
     }
+    let parts: Vec<_> = parts
+        .into_iter()
+        .map(|(n, b)| (n, b.into_bytes()))
+        .collect();
     xlsx(&parts)
 }
 pub(super) const SHEET: &str = concat!(
@@ -329,6 +333,35 @@ fn viewer_pages_keep_blank_rows_past_the_preview_length() {
     assert_eq!(inside.rows[50], [None, None]);
     assert_eq!(inside.rows[139][0].as_deref(), Some("r239"));
     assert_eq!(inside.rows.len(), 140);
+}
+
+#[test]
+fn cell_text_keeps_spaces_and_refuses_unknown_entities_and_broken_bytes() {
+    let read = |cell: &[u8]| {
+        let sheet = [
+            br#"<worksheet><sheetData><row><c t="inlineStr"><is><t>name</t></is></c></row><row><c t="inlineStr"><is><t>"#,
+            cell,
+            b"</t></is></c></row></sheetData></worksheet>",
+        ]
+        .concat();
+        let book =
+            r#"<workbook xmlns:r="r"><sheets><sheet name="A" r:id="1"/></sheets></workbook>"#;
+        let rels = r#"<Relationships><Relationship Id="1" Type="x/worksheet" Target="s.xml"/></Relationships>"#;
+        let bytes = xlsx(&[
+            ("xl/workbook.xml", book.into()),
+            ("xl/_rels/workbook.xml.rels", rels.into()),
+            ("xl/s.xml", sheet),
+        ]);
+        xlsx::read(&bytes, None, Some(0)).map(|(_, window)| window.unwrap().rows[0][0].clone())
+    };
+    let shown = read("x  &#x3B1;&lt;y\r\nz<![CDATA[ &amp; ]]>".as_bytes()).unwrap();
+    assert_eq!(shown.as_deref(), Some("x  α<y\nz &amp; "));
+    // Three-byte characters cross every buffer the reader fills. A preview
+    // shows only the start of a cell.
+    let long = "ふ".repeat(20_000);
+    assert!(long.starts_with(&read(long.as_bytes()).unwrap().unwrap()));
+    assert!(read(b"&unknown;").is_err());
+    assert!(read(b"caf\xE9").is_err());
 }
 
 #[test]

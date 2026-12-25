@@ -103,7 +103,7 @@ mod tests {
         ] {
             fs::write(root.join(file), b"x").unwrap();
         }
-        let hash = format!("{:x}", Sha256::digest(b"x"));
+        let hash = crate::sha256::hex(b"x");
         let integrity = write_install_integrity(
             &root,
             &[

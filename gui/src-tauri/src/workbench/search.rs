@@ -494,7 +494,7 @@ pub struct SearchPage {
 pub fn search(store: &Store, r: SearchRequest) -> WorkbenchResult<SearchPage> {
     super::desk::check_text(&r.query, 1000)?;
     let state = status(store, &r.workspace_id)?;
-    let identity = super::desk::hash(format!("{}:{:?}", r.query, r.kind).as_bytes());
+    let identity = crate::sha256::hex(format!("{}:{:?}", r.query, r.kind).as_bytes());
     let mut after = 0i64;
     if let Some(cursor) = r.cursor {
         let parts = cursor.split(':').collect::<Vec<_>>();

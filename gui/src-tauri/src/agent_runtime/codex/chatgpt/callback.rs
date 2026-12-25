@@ -8,7 +8,6 @@
 //! ever came. One that updates itself as it opens drops the page it was given.
 
 use reqwest::Url;
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -175,8 +174,9 @@ fn parse(request: &str, expected: &Expected) -> Option<Visit> {
         return None;
     }
     // Comparing digests says nothing through timing about where they differ.
-    let same =
-        |given: &str, own: &str| Sha256::digest(given.as_bytes()) == Sha256::digest(own.as_bytes());
+    let same = |given: &str, own: &str| {
+        crate::sha256::digest(given.as_bytes()) == crate::sha256::digest(own.as_bytes())
+    };
     if same(target, &expected.start) {
         return Some(Visit::Start);
     }

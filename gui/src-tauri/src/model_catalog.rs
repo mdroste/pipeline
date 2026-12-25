@@ -210,7 +210,6 @@ fn read_cache(provider: &str, transport: &str, settings: &Settings) -> Option<Ca
 }
 
 fn catalog_credential_fingerprint(provider: &str, transport: &str, settings: &Settings) -> String {
-    use sha2::{Digest as _, Sha256};
     let credential = if transport == "api" {
         match provider {
             "claude" => settings.anthropic_api_key.as_str(),
@@ -222,14 +221,14 @@ fn catalog_credential_fingerprint(provider: &str, transport: &str, settings: &Se
     } else {
         "installed-cli-account"
     };
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     digest.update(b"pipeline model catalog credential v1\0");
     digest.update(provider.as_bytes());
     digest.update(b"\0");
     digest.update(transport.as_bytes());
     digest.update(b"\0");
     digest.update(credential.as_bytes());
-    format!("{:x}", digest.finalize())
+    digest.hex()
 }
 
 fn cache_matches_context(
@@ -271,8 +270,7 @@ fn bundled_policy() -> Policy {
 }
 
 fn bundled_policy_fingerprint() -> String {
-    use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(BUNDLED_POLICY.as_bytes()))
+    crate::sha256::hex(BUNDLED_POLICY.as_bytes())
 }
 
 async fn response_bytes_limited(

@@ -22,8 +22,6 @@ pub(crate) use planning::apply_plan;
 pub mod commands;
 pub mod model;
 mod prompts;
-#[cfg(all(feature = "e2e", debug_assertions))]
-pub(crate) mod qualification;
 pub(crate) mod storage;
 #[cfg(test)]
 mod tests;

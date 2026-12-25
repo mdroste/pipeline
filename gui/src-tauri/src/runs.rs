@@ -102,9 +102,7 @@ pub use writer::RunWriter;
 use crate::file_viewer::normalize_external_path;
 #[cfg(test)]
 use history::sort_newest_first;
-use inspection::{
-    agent_response_label, inspect_file, read_at_most, read_utf8_at_most, short_sha256,
-};
+use inspection::{agent_response_label, inspect_file, read_at_most, read_utf8_at_most};
 use persistence::{
     recovery_failure, register_recovered_artifact, register_recovered_directory, write_manifest,
     write_text_atomic,

@@ -4,7 +4,7 @@
 use super::types::ExecutionProfile;
 use super::{cancelled_executions, launch::launch_manifest, run_profile_process, toolchains};
 use crate::workbench::project;
-use crate::workbench::research::{hash_bytes, jobs, new_id};
+use crate::workbench::research::{jobs, new_id};
 use crate::workbench::store::{RuntimeFileOwner, Store, WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -107,7 +107,7 @@ pub(crate) fn start(store: &Store, request: ArtifactRunRequest) -> WorkbenchResu
     }
     let (relative, bytes) =
         project::conversation_file_bytes(store, &target.session_id, &target.path)?;
-    if relative != target.path || hash_bytes(&bytes) != expected_hash {
+    if relative != target.path || crate::sha256::hex(&bytes) != expected_hash {
         return Err(WorkbenchError::conflict(
             "The script changed. Reload the saved file before running it.",
         ));
@@ -482,7 +482,7 @@ mod tests {
             store,
             ArtifactRunRequest {
                 target: target.clone(),
-                expected_hash: hash_bytes(source.as_bytes()),
+                expected_hash: crate::sha256::hex(source.as_bytes()),
             },
         )
         .unwrap()

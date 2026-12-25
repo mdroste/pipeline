@@ -7,7 +7,6 @@
 use super::auth::{self, Grant, Provider, Selection};
 use crate::settings;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -82,10 +81,10 @@ pub(crate) enum Change {
 }
 
 fn location(local: &Path, scope: &[u8]) -> PathBuf {
-    let scope = Sha256::digest(scope);
+    let scope = crate::sha256::hex(scope);
     local
         .join("providers")
-        .join(format!("dashboard-v1-{scope:x}.enc"))
+        .join(format!("dashboard-v1-{scope}.enc"))
 }
 
 struct Store {
@@ -138,10 +137,10 @@ impl Store {
 
     // Bind ciphertext to this use and folder, even if someone copies a file.
     fn file_key(&self) -> Result<[u8; 32], String> {
-        let mut hash = Sha256::new();
+        let mut hash = crate::sha256::Hasher::new();
         hash.update((self.key)()?);
         hash.update(self.path.file_name().ok_or(READ_ERROR)?.as_encoded_bytes());
-        Ok(hash.finalize().into())
+        Ok(hash.digest())
     }
 
     fn read(&self) -> Result<Vec<Source>, String> {

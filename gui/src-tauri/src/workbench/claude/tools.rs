@@ -44,8 +44,7 @@ pub(super) async fn message(
             let thread = turn.thread.clone();
             let turn_id = turn.id.clone();
             // MCP request IDs are untrusted and not suitable database IDs.
-            use sha2::{Digest, Sha256};
-            let call_id = format!("claude-{:x}", Sha256::digest(format!("{turn_id}:{}", id)));
+            let call_id = format!("claude-{}", crate::sha256::hex(format!("{turn_id}:{}", id)));
             let params = json!({"threadId":thread,"turnId":turn_id,"callId":call_id,"tool":name,"arguments":input});
             let response = if super::super::conversation_tools::owns(&name) {
                 // Boxed because this future is too large for a thread's stack unoptimized.

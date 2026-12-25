@@ -1,7 +1,6 @@
 use super::*;
 use crate::dashboard::sign_in_tests::SERVICE;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use tauri::ipc::InvokeResponseBody;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -90,7 +89,7 @@ async fn desktop_login_uses_loopback_and_exchanges_the_matching_verifier() {
                 assert_eq!(fields["code"], "verified");
                 assert_eq!(
                     *expected.lock().unwrap(),
-                    URL_SAFE_NO_PAD.encode(Sha256::digest(fields["code_verifier"]))
+                    URL_SAFE_NO_PAD.encode(crate::sha256::digest(fields["code_verifier"]))
                 );
                 return json!({"access_token":"google","refresh_token":"private","expires_in":3600});
             }

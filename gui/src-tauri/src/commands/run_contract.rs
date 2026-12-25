@@ -15,7 +15,6 @@ use crate::{
     settings::Settings,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::Path,
@@ -58,7 +57,7 @@ fn provider(
     effort: String,
 ) -> serde_json::Value {
     serde_json::json!({"provider":id,"transport":settings.model_transport(id),"model":selection.unwrap_or_else(|| settings.model_selection(id)),"effort":effort,
-        "endpoint_digest":(id == "local").then(||format!("{:x}",Sha256::digest(settings.local_base_url.as_bytes())))})
+        "endpoint_digest":(id == "local").then(||crate::sha256::hex(settings.local_base_url.as_bytes()))})
 }
 fn fallback(settings: &Settings) -> Option<serde_json::Value> {
     settings.usage_limit_fallback_agent().map(|id| {
@@ -143,8 +142,8 @@ impl OrientationRecipe {
             "schema": resolved,
             "model": provider(settings, agent, settings.orientation_model_selection(agent), settings.orientation_effort(agent)),
             "mode": mode,
-            "document_digest": format!("{:x}",Sha256::digest(text.as_bytes())),
-            "source_record_digest": source_record.map(|r|format!("{:x}",Sha256::digest(r.as_bytes()))),
+            "document_digest": crate::sha256::hex(text.as_bytes()),
+            "source_record_digest": source_record.map(|r|crate::sha256::hex(r.as_bytes())),
         });
         // Only indexed planning reads supporting texts. Even an empty list
         // must differ from an older record that did not identify its inputs.

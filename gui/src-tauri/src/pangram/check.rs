@@ -15,7 +15,6 @@ use crate::models::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::time::Duration;
 
 /// Marks the record this module writes, so a finished run is recognized.
@@ -68,8 +67,7 @@ fn number(words: usize) -> String {
 type Saved<'a> = &'a (dyn Fn(&str) -> Option<Value> + Sync);
 
 pub(super) async fn run(request: Request<'_>, saved: Saved<'_>) -> Result<Value, String> {
-    let hash_of =
-        |selection: &Selection| format!("{:x}", Sha256::digest(selection.text.as_bytes()));
+    let hash_of = |selection: &Selection| crate::sha256::hex(selection.text.as_bytes());
     let receipts = request.receipts;
     let approval = &request.options.approval;
     let receipt = receipts.find(approval)?;

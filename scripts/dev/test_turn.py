@@ -315,7 +315,7 @@ class Commands(unittest.TestCase):
     def test_what_each_command_needs(self):
         for text, kinds in {
             "cargo check --lib --tests": ["build"],
-            "cargo +1.97.1 clippy --locked --all-targets -- -D warnings": ["build"],
+            "cargo +1.101.0 clippy --locked --all-targets -- -D warnings": ["build"],
             "cargo test --no-run --lib": ["build"],
             "cargo test": ["build", "full"],
             "cargo test --locked --all-targets --no-fail-fast": ["build", "full"],
@@ -346,7 +346,7 @@ class Commands(unittest.TestCase):
                     os.environ.pop(name, None)
                 return turn.environment("build", Path("."), list(command)).get("RUSTC_WRAPPER", "")
 
-        for command in (["cargo", "check"], ["cargo", "clippy", "--locked"], ["cargo", "+1.97.1", "check"]):
+        for command in (["cargo", "check"], ["cargo", "clippy", "--locked"], ["cargo", "+1.101.0", "check"]):
             self.assertTrue(os.access(wrapper(*command), os.X_OK), command)
         for command in (["cargo", "build"], ["cargo", "test"], ["npm", "run", "check"]):
             self.assertEqual(wrapper(*command), "", command)

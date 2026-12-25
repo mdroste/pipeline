@@ -287,7 +287,7 @@ fn replaying_a_page_whose_image_is_gone_says_so() {
         .unwrap();
     let image = f.store.root_path().join("blobs/page.jpg");
     fs::write(&image, b"jpeg bytes").unwrap();
-    let image_hash = hash_bytes(b"jpeg bytes");
+    let image_hash = crate::sha256::hex(b"jpeg bytes");
     let connection = f.store.connection().unwrap();
     connection.execute("INSERT INTO artifacts (id, workspace_id, content_hash, media_kind, size_bytes, origin, storage_reference, created_at) VALUES ('page', ?1, ?2, 'page_image', 10, 'paper_page_render', ?3, 't')", params![f.workspace_id, image_hash, image.to_string_lossy()]).unwrap();
     let stored = without_page_images(

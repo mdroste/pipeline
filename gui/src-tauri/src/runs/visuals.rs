@@ -1,6 +1,6 @@
 //! Restore only the three visual subtrees owned by a Review. Read through
 //! pinned directories and publish verified bytes atomically in the new run.
-use super::{short_sha256, RunManifest, RunWriter};
+use super::{RunManifest, RunWriter};
 use crate::document_bundle::{DocumentBundle, DocumentQualityNote, VisualIdentity};
 use std::{collections::HashSet, fs::File, io::Read, path::Path};
 
@@ -158,7 +158,7 @@ impl RunWriter {
                 };
                 let len = bytes.len() as u64;
                 remaining = remaining.saturating_sub(len);
-                let digest = short_sha256(&bytes);
+                let digest = crate::sha256::short(&bytes);
                 let differs = asset
                     .identity
                     .as_ref()

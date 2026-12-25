@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 
 /// A validated, normalized, portable workflow. The canonical JSON is the
 /// immutable representation embedded in run artifacts and hashed for
@@ -46,8 +45,7 @@ impl WorkflowDocument {
 }
 
 fn workflow_fingerprint(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    format!("sha256:{digest:x}")
+    format!("sha256:{}", crate::sha256::hex(bytes))
 }
 
 fn sort_json(value: &mut serde_json::Value) {

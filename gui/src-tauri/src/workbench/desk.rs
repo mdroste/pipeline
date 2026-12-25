@@ -3,13 +3,9 @@ use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 pub(crate) fn err(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Research desk", e)
-}
-pub(crate) fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
 }
 /// Stores `bytes` at the content-addressed `path` by writing and syncing a
 /// temporary file, then renaming it into place, so a full disk or a crash leaves
@@ -22,13 +18,13 @@ pub(crate) fn write_blob_atomic(
     expected_hash: &str,
 ) -> std::io::Result<()> {
     use std::io::{Read, Write};
-    if hash(bytes) != expected_hash {
+    if crate::sha256::hex(bytes) != expected_hash {
         return Err(std::io::Error::other("Blob does not match its hash"));
     }
     if let Ok(file) = crate::safety::open_regular_file(path) {
         let mut stored = Vec::new();
         file.take(bytes.len() as u64 + 1).read_to_end(&mut stored)?;
-        if hash(&stored) == expected_hash {
+        if crate::sha256::hex(&stored) == expected_hash {
             return Ok(());
         }
     }
@@ -119,7 +115,10 @@ pub(crate) fn operation_record(
     operation: &str,
 ) -> WorkbenchResult<Option<DeskRecord>> {
     check_text(operation, 200)?;
-    let id = format!("desk_{}", hash(format!("{ws}:{operation}").as_bytes()));
+    let id = format!(
+        "desk_{}",
+        crate::sha256::hex(format!("{ws}:{operation}").as_bytes())
+    );
     store.connection()?.query_row("SELECT id,workspace_id,kind,title,body_json,content_hash,supersedes,created_at FROM desk_records WHERE workspace_id=?1 AND id=?2", params![ws,id], record_row).optional().map_err(err)
 }
 /// Internal constructors validate typed bodies before committing an immutable version.
@@ -137,12 +136,15 @@ pub(crate) fn insert(
     check_text(operation, 200)?;
     let encoded = serde_json::to_string(&body).map_err(err)?;
     check_text(&encoded, 256 * 1024)?;
-    let identity = hash(
+    let identity = crate::sha256::hex(
         serde_json::to_string(&json!([ws, kind, title, body, supersedes]))
             .map_err(err)?
             .as_bytes(),
     );
-    let id = format!("desk_{}", hash(format!("{ws}:{operation}").as_bytes()));
+    let id = format!(
+        "desk_{}",
+        crate::sha256::hex(format!("{ws}:{operation}").as_bytes())
+    );
     if let Some(previous) = operation_record(store, ws, operation)? {
         if previous.content_hash != identity {
             return Err(WorkbenchError::conflict(

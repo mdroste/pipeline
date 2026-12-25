@@ -428,10 +428,12 @@ fn identify_checks(manifest_dir: &Path) {
                 }
             }
         }
-        println!(
-            "cargo:rustc-env=PIPELINE_CHECK_{group}={:x}",
-            digest.finalize()
-        );
+        let hash: String = digest
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!("cargo:rustc-env=PIPELINE_CHECK_{group}={hash}");
     }
 }
 

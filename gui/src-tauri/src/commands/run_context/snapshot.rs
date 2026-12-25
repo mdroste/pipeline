@@ -44,8 +44,6 @@ impl RunSnapshot {
 pub(in crate::commands) fn settings_for_snapshot_fingerprint(
     settings: &crate::settings::Settings,
 ) -> crate::settings::Settings {
-    use sha2::{Digest as _, Sha256};
-
     let mut fingerprint_settings = settings.clone();
     // Queue scheduling is not part of what a run executes; changing it must
     // not invalidate prepared launches.
@@ -57,12 +55,12 @@ pub(in crate::commands) fn settings_for_snapshot_fingerprint(
         ("local", &mut fingerprint_settings.local_api_key),
     ] {
         if !secret.is_empty() {
-            let mut secret_hash = Sha256::new();
+            let mut secret_hash = crate::sha256::Hasher::new();
             secret_hash.update(b"pipeline run snapshot secret v1\0");
             secret_hash.update(label.as_bytes());
             secret_hash.update(b"\0");
             secret_hash.update(secret.as_bytes());
-            *secret = format!("<digest:{:x}>", secret_hash.finalize());
+            *secret = format!("<digest:{}>", secret_hash.hex());
         }
     }
     fingerprint_settings
@@ -81,8 +79,6 @@ pub(in crate::commands) fn stable_snapshot_fingerprint<T: serde::Serialize>(
 pub(in crate::commands) fn stable_content_fingerprint<T: serde::Serialize>(
     value: &T,
 ) -> Result<String, serde_json::Error> {
-    use sha2::{Digest as _, Sha256};
-
     fn sort_object_keys(value: &mut serde_json::Value) {
         match value {
             serde_json::Value::Object(object) => {
@@ -105,7 +101,7 @@ pub(in crate::commands) fn stable_content_fingerprint<T: serde::Serialize>(
     let mut canonical = serde_json::to_value(value)?;
     sort_object_keys(&mut canonical);
     let encoded = serde_json::to_vec(&canonical)?;
-    let digest = format!("{:x}", Sha256::digest(encoded));
+    let digest = crate::sha256::hex(encoded);
     Ok(digest)
 }
 

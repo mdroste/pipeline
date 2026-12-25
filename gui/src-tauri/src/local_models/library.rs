@@ -493,14 +493,13 @@ mod tests {
     use super::super::engine::tests::Bench;
     use super::super::hub::tests::SITE_FOR_TEST;
     use super::*;
-    use sha2::{Digest as _, Sha256};
     use std::time::Duration;
 
     fn version(label: &str, body: &[u8]) -> Version {
         let piece = Piece {
             name: format!("Q/Toy-{label}.gguf"),
             bytes: body.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(body)),
+            sha256: crate::sha256::hex(body),
         };
         Version {
             label: label.into(),

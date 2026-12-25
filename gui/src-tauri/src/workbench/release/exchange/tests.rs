@@ -4,7 +4,7 @@ use crate::workbench::research::{self, CreateNoteRequest, ImportPaperRequest};
 use crate::workbench::store::CreateWorkspaceRequest;
 use rusqlite::params;
 use std::collections::BTreeSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use zip::write::SimpleFileOptions;
 
 mod artifact_ids;

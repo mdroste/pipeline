@@ -4,7 +4,6 @@ use crate::pipeline::orient::{
     OrientationSample, INDEXED_ORIENTATION_NOTICE, ORIENTATION_EXCERPTS_NOTICE,
 };
 use crate::pipeline_config::PipelineConfig;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 
 /// How two notes from reading a PDF start. Neither limits what a review covers:
@@ -342,7 +341,7 @@ fn reproducibility_hash(
         "products": products,
     });
     let bytes = serde_json::to_vec(&payload).unwrap_or_default();
-    format!("{:x}", Sha256::digest(bytes))
+    crate::sha256::hex(bytes)
 }
 
 #[cfg(test)]

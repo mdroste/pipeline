@@ -37,9 +37,8 @@ pub struct SupportingInput {
 impl SupportingInput {
     /// Preserve the planner's order in both the inventory and the reuse key.
     pub(crate) fn identities(inputs: &[Self]) -> Value {
-        use sha2::{Digest, Sha256};
         Value::Array(inputs.iter().map(|input| {
-            json!({"key":input.key,"text_sha256":format!("{:x}",Sha256::digest(input.text.as_bytes()))})
+            json!({"key":input.key,"text_sha256":crate::sha256::hex(input.text.as_bytes())})
         }).collect())
     }
 }

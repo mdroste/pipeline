@@ -4,9 +4,8 @@ use super::now;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 #[cfg(test)]
 pub use export::export_archive;
-use sha2::{Digest as _, Sha256};
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 mod about_you;
@@ -47,28 +46,9 @@ fn validate_absolute_file(path: &str, extension: &str) -> WorkbenchResult<PathBu
 }
 
 fn hash_reader(reader: impl Read) -> WorkbenchResult<String> {
-    copy_and_hash(reader, std::io::sink())
-        .map(|(_, hash)| hash)
+    crate::sha256::reader(reader)
+        .map(|(hash, _)| hash)
         .map_err(|error| WorkbenchError::storage("Failed to hash archive content", error))
-}
-
-fn copy_and_hash(mut reader: impl Read, mut writer: impl Write) -> std::io::Result<(u64, String)> {
-    let mut digest = Sha256::new();
-    let mut count = 0;
-    let mut buffer = [0u8; 64 * 1024];
-    loop {
-        let read = match reader.read(&mut buffer) {
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            result => result?,
-        };
-        if read == 0 {
-            break;
-        }
-        writer.write_all(&buffer[..read])?;
-        digest.update(&buffer[..read]);
-        count += read as u64;
-    }
-    Ok((count, format!("{:x}", digest.finalize())))
 }
 
 pub(super) fn safe_archive_name(name: &str) -> bool {

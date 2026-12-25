@@ -10,7 +10,6 @@
 
 use super::*;
 use crate::workbench::history;
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -39,12 +38,12 @@ struct Memory {
 static KEPT: LazyLock<Mutex<HashMap<String, Memory>>> = LazyLock::new(Default::default);
 
 fn digest(messages: &[Value]) -> [u8; 32] {
-    let mut hash = Sha256::new();
+    let mut hash = crate::sha256::Hasher::new();
     for message in messages {
         hash.update(message.to_string().as_bytes());
         hash.update([0]);
     }
-    hash.finalize().into()
+    hash.digest()
 }
 
 /// History bytes a connection's model should get.

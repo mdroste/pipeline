@@ -45,7 +45,7 @@ impl OutputBudget {
     fn reserve_bytes(&self, bytes: usize) -> Result<(), String> {
         let result = self
             .0
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 current
                     .checked_add(bytes)
                     .filter(|total| *total <= crate::safety::MAX_RUN_OUTPUT_BYTES)

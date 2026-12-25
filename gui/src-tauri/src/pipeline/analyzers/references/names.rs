@@ -6,7 +6,6 @@
 use super::{bounded, label, Reference};
 use crate::pipeline::analyzers::fold;
 use serde::Serialize;
-use sha2::{Digest as _, Sha256};
 
 /// Something a check could not cover. It is saved as its text; the kind names
 /// its finding, so that the same gap is the same finding in every review.
@@ -83,9 +82,7 @@ pub(super) fn identity(reference: &Reference) -> String {
         .or_else(|| named("doi", reference.doi.as_deref().unwrap_or_default()))
         .unwrap_or_else(|| {
             let text = format!("{}{}", reference.key, folded(unnumbered(&reference.text)));
-            let digest = Sha256::digest(text.as_bytes());
-            let hash = digest[..8].iter().map(|byte| format!("{byte:02x}"));
-            format!("text-{}", hash.collect::<String>())
+            format!("text-{}", crate::sha256::short(text))
         })
 }
 

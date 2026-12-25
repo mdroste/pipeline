@@ -414,7 +414,7 @@ async fn a_word_check_sent_with_its_cells_can_still_be_collected() {
         approval: APPROVAL.into(),
         state: State::Failed,
         task: "task".into(),
-        text: format!("{:x}", Sha256::digest(text.as_bytes())),
+        text: crate::sha256::hex(text.as_bytes()),
         words: 100,
         appendices: false,
         run: "run-1".into(),

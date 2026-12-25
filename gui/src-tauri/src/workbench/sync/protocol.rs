@@ -2,7 +2,6 @@
 use super::{err, WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
@@ -33,9 +32,6 @@ pub struct Version {
     pub value: Value,
 }
 
-pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 pub fn hash_id(value: &str) -> bool {
     value.len() == 64
         && value
@@ -118,7 +114,9 @@ impl Version {
     fn content_hash(&self) -> WorkbenchResult<String> {
         let mut value = serde_json::to_value(self).map_err(err)?;
         value.as_object_mut().unwrap().remove("id");
-        Ok(digest(&serde_json::to_vec(&canonical(value)).map_err(err)?))
+        Ok(crate::sha256::hex(
+            &serde_json::to_vec(&canonical(value)).map_err(err)?,
+        ))
     }
     pub fn validate(&self) -> WorkbenchResult<()> {
         if !(OLDEST_FORMAT..=FORMAT).contains(&self.format) {
@@ -150,14 +148,14 @@ pub fn value_hash(value: &Value) -> String {
     if let Some(fields) = value.as_object_mut() {
         fields.remove(ACTIVITY_DATE);
     }
-    digest(&serde_json::to_vec(&value).unwrap_or_default())
+    crate::sha256::hex(serde_json::to_vec(&value).unwrap_or_default())
 }
 /// `value_hash` of a value from its compact `serde_json::to_vec` bytes, taken
 /// without its activity date. The same: objects are `BTreeMap`s (no
 /// `preserve_order`), so `canonical` changes nothing;
 /// `canonical_is_the_identity` guards that.
 pub fn value_hash_of_encoded(encoded: &[u8]) -> String {
-    digest(encoded)
+    crate::sha256::hex(encoded)
 }
 /// The fingerprint of a deletion.
 pub static NULL_HASH: LazyLock<String> = LazyLock::new(|| value_hash(&Value::Null));

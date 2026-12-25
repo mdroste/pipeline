@@ -345,7 +345,7 @@ async fn execute_provider_once(
         // Heap-pin the cross-provider state machine. In debug builds, placing
         // it beneath generic task-local wrappers caused large nested poll
         // frames on the orchestration worker stack.
-        let mut call = Box::pin(with_call_deadline(
+        let mut call: BoxCallFuture<'_> = Box::pin(with_call_deadline(
             deadline.clone(),
             call_llm(
                 &request.app,

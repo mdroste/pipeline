@@ -448,3 +448,43 @@ fn without_a_byte_reader_a_word_paper_is_not_read() {
     );
     assert_eq!(map.state, "no_paper");
 }
+
+#[test]
+fn text_word_left_broken_costs_only_itself() {
+    let broken = |xml: String| {
+        xml.replace("BROKEN", "\u{1}")
+            .into_bytes()
+            .iter()
+            .map(|b| if *b == 1 { 0xFF } else { *b })
+            .collect::<Vec<u8>>()
+    };
+    let xml = format!(
+        "<w:document {NAMESPACES}><w:body>{}{}</w:body></w:document>",
+        paragraph(
+            "",
+            &[run("a &amp; &#945;&unknown;<![CDATA[<b>]]>"), run("BROKEN")].concat()
+        ),
+        paragraph("", &run("after  ü")),
+    );
+    let body = docx::body(&broken(xml)).unwrap();
+    assert!(body.paragraphs[0].text.starts_with("a & α<b>"));
+    assert_eq!(body.paragraphs[1].text, "after ü");
+    let comment = |id: u8, text: &str| {
+        format!(
+            r#"<w:comment w:id="{id}" w:author="A &lt; ü">{}</w:comment>"#,
+            paragraph("", &run(text))
+        )
+    };
+    let xml = format!(
+        "<w:comments {NAMESPACES}>{}{}</w:comments>",
+        comment(1, "BROKEN"),
+        comment(2, "b &gt; ü")
+    );
+    let comments = docx::comments(&broken(xml));
+    assert_eq!(comments["2"].text, "b > ü");
+    assert_eq!(comments["2"].author.as_deref(), Some("A < ü"));
+    let core = docx::properties(&broken(
+        "<p><a:title>BROKEN</a:title><a:creator> Ana &amp; Zoë </a:creator></p>".into(),
+    ));
+    assert_eq!(core["creator"], "Ana & Zoë");
+}

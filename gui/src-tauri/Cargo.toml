@@ -2,20 +2,16 @@
 name = "pipeline-gui"
 version = "1.8.5"
 description = "Desktop agent orchestration suite for academic research and review"
-homepage = "https://github.com/mdroste/pipeline"
 repository = "https://github.com/mdroste/pipeline"
 license = "MIT"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.95"
 # Two bins (pipeline-gui + pipeline-cli); disambiguate `cargo run` / `tauri dev`.
 default-run = "pipeline-gui"
 
 [features]
 # Small compatibility command in desktop releases; no duplicate execution engine.
 cli-launcher = []
-# Compiles an embedded WebDriver server into test binaries for `npm run test:e2e`,
-# which runs by hand. Official release artifacts do not enable this feature.
-e2e = ["dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]
 
 [lib]
 name = "pipeline_gui_lib"
@@ -34,18 +30,16 @@ cc = "1"
 tauri-build = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-jsonschema = { version = "0.49.9", default-features = false }
-sha2 = "0.10"
+jsonschema = { version = "0.67.0", default-features = false }
+sha2 = "0.11"
 
 [dependencies]
-jsonschema = { version = "0.49.9", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
-tauri-plugin-wdio = { version = "1", optional = true }
-tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 ammonia = "4.2.5"
 html5ever = "0.40.1"
 encoding_rs = "0.8"
@@ -66,23 +60,23 @@ chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10.4"
 regex = "1"
 memchr = "2"
-quick-xml = "0.41"
-sha2 = "0.10"
+quick-xml = "0.42"
+sha2 = "0.11"
 ring = "0.17"
 pulldown-cmark = { version = "0.13.5", default-features = false, features = ["html"] }
 # Same reqwest and TLS stack as tauri-plugin-updater: one reqwest, ring as the
 # only crypto provider (installed by `http_client::builder`), OS trust roots.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-base64 = "0.22"
+base64 = "0.23"
 minisign-verify = "0.3"
 aes-gcm = "0.11"
 getrandom = "0.4"
 flate2 = "1"
 tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-rusqlite = { version = "0.41.0", default-features = false, features = ["backup", "bundled"] }
-lopdf = { version = "0.46", default-features = false }
+rusqlite = { version = "0.44.0", default-features = false, features = ["backup", "bundled"] }
+lopdf = { version = "0.48", default-features = false }
 trash = "5.2"
 tiff = "0.11"
 png = "0.18"
@@ -93,7 +87,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Rpc", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_IO", "Win32_System_Registry", "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Rpc", "Win32_NetworkManagement_WindowsFilteringPlatform", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

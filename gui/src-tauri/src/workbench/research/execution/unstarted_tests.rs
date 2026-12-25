@@ -106,7 +106,7 @@ fn unstarted_executions_do_not_adopt_or_attribute_existing_outputs() {
         assert_eq!(count, 0);
         // Legacy malformed receipts must not show up as producing evidence either.
         store.connection().unwrap().execute("UPDATE research_executions SET output_manifest_json=?2 WHERE id=?1",
-            rusqlite::params![receipt.id, json!({"artifacts":[{"path":"result.txt","contentHash":crate::workbench::desk::hash(b"from an earlier run")}]}).to_string()]).unwrap();
+            rusqlite::params![receipt.id, json!({"artifacts":[{"path":"result.txt","contentHash":crate::sha256::hex(b"from an earlier run")}]}).to_string()]).unwrap();
         let context = crate::workbench::project::capture_context(
             &store,
             &ws,

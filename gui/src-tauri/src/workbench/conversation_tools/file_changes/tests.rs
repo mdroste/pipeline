@@ -146,7 +146,7 @@ impl Conversation {
     }
 
     pub(crate) fn edit_as(&self, events: Arc<dyn TurnEvents>, id: &str, content: &str) -> Running {
-        let hash = format!("{:x}", Sha256::digest(self.notes()));
+        let hash = crate::sha256::hex(self.notes());
         self.call_as(
             events,
             id,

@@ -48,7 +48,7 @@ pub fn preview_rows(
         .take(MAX_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(err)?;
-    if bytes.len() as u64 > MAX_BYTES || desk::hash(&bytes) != v.content_hash {
+    if bytes.len() as u64 > MAX_BYTES || crate::sha256::hex(&bytes) != v.content_hash {
         return Err(WorkbenchError::invalid(
             "Dataset capture failed integrity verification",
         ));

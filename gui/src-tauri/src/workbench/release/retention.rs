@@ -10,7 +10,6 @@ use crate::workbench::store::{
 };
 use rusqlite::{params, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -567,13 +566,17 @@ pub struct PrunePlan {
     pub preview_token: String,
 }
 
-fn fingerprint_tree(path: &Path, digest: &mut Sha256, budget: &mut usize) -> WorkbenchResult<()> {
+fn fingerprint_tree(
+    path: &Path,
+    digest: &mut crate::sha256::Hasher,
+    budget: &mut usize,
+) -> WorkbenchResult<()> {
     *budget = budget
         .checked_sub(1)
         .ok_or_else(|| WorkbenchError::invalid("Storage preview exceeded 200,000 entries"))?;
     // A path removed since the listing still changes the token, so applying
     // an older preview asks for a new one instead of failing.
-    let missing = |digest: &mut Sha256| -> WorkbenchResult<()> {
+    let missing = |digest: &mut crate::sha256::Hasher| -> WorkbenchResult<()> {
         digest.update(b"missing\0");
         digest.update(path.to_string_lossy().as_bytes());
         Ok(())
@@ -672,7 +675,7 @@ pub fn prune_storage(store: &Store, mut request: PruneRequest) -> WorkbenchResul
         }
     }
     let bytes = entries.iter().map(|e| e.bytes).sum();
-    let mut digest = Sha256::new();
+    let mut digest = crate::sha256::Hasher::new();
     digest.update(b"workspace-prune-v1\0");
     digest.update(
         serde_json::to_vec(&(store.root_path(), &request.categories, &entries)).map_err(err)?,
@@ -681,7 +684,7 @@ pub fn prune_storage(store: &Store, mut request: PruneRequest) -> WorkbenchResul
     for entry in &entries {
         fingerprint_tree(Path::new(&entry.path), &mut digest, &mut budget)?;
     }
-    let preview_token = format!("{:x}", digest.finalize());
+    let preview_token = digest.hex();
     if !request.apply {
         return Ok(PrunePlan {
             entries,

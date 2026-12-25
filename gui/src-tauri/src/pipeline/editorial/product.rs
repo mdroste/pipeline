@@ -4,7 +4,6 @@
 use super::{Candidates, Verification, STAGES};
 use crate::models::{DocumentEdit, EditBrief, EditQuestion, EditSet, RetainedPassage, StepOutput};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -29,7 +28,7 @@ pub(super) fn place(location: &str) -> (String, Option<u32>) {
 
 pub(crate) fn source_hash(source: Option<&str>) -> String {
     source
-        .map(|text| format!("{:x}", Sha256::digest(text.as_bytes())))
+        .map(|text| crate::sha256::hex(text.as_bytes()))
         .unwrap_or_default()
 }
 

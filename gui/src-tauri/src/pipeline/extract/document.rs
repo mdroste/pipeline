@@ -170,7 +170,7 @@ pub(super) fn find_docx_in_dir(dir: &Path) -> Option<PathBuf> {
 
 pub(super) fn extract_docx(path: &Path) -> Result<ExtractionResult, String> {
     let (text, identity) = crate::document_bundle::docx_text_and_identity(path)?;
-    let hash = content_hash(identity.as_bytes());
+    let hash = crate::sha256::short(identity.as_bytes());
     Ok(ExtractionResult {
         text,
         method: "docx".to_string(),

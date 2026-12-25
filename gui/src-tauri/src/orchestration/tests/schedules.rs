@@ -370,10 +370,10 @@ async fn browser_removal_preserves_schedules_that_did_not_use_it() {
         "network":effective.command_network,"capabilities":effective.capabilities,
         "modules":effective.enabled_modules});
     legacy["capabilities"]["browser"] = json!(false);
-    source.access = Some(crate::workbench::desk::hash(legacy.to_string().as_bytes()));
+    source.access = Some(crate::sha256::hex(legacy.to_string().as_bytes()));
     crate::workbench::tasks::occurrence_session(&w, &source, &store::id(), "Weekly").unwrap();
     legacy["capabilities"]["browser"] = json!(true);
-    source.access = Some(crate::workbench::desk::hash(legacy.to_string().as_bytes()));
+    source.access = Some(crate::sha256::hex(legacy.to_string().as_bytes()));
     assert!(
         crate::workbench::tasks::occurrence_session(&w, &source, &store::id(), "Weekly")
             .unwrap_err()

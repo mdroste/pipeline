@@ -18,7 +18,6 @@
 
 use super::{now, Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
 use rusqlite::{params, Connection, OptionalExtension as _, TransactionBehavior};
-use sha2::{Digest as _, Sha256};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -111,8 +110,8 @@ pub(crate) fn portable_reference(reference: &str) -> String {
             format!("{PORTABLE_PREFIX}{}", parts[at + 1..].join("/"))
         }
         _ => format!(
-            "{PORTABLE_PREFIX}unknown-{:x}",
-            Sha256::digest(reference.as_bytes())
+            "{PORTABLE_PREFIX}unknown-{}",
+            crate::sha256::hex(reference.as_bytes())
         ),
     }
 }

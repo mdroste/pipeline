@@ -230,7 +230,7 @@ fn a_record_sent_by_an_earlier_version_is_dated_when_it_was_sent() {
     version.created_at = "2026-06-01T12:00:00+00:00".into();
     let mut body = serde_json::to_value(&version).unwrap();
     body.as_object_mut().unwrap().remove("id");
-    version.id = protocol::digest(&serde_json::to_vec(&body).unwrap());
+    version.id = crate::sha256::hex(serde_json::to_vec(&body).unwrap());
     let root = folder.path().join("Pipeline Sync/revisions");
     std::fs::write(
         root.join(format!("{}.json", version.id)),

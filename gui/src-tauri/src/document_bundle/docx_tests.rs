@@ -467,7 +467,6 @@ fn headings_are_found_whatever_language_word_named_their_style_in() {
 
 #[test]
 fn a_word_bundle_records_the_bytes_of_the_file_it_read() {
-    use sha2::{Digest, Sha256};
     let directory = tempfile::tempdir().unwrap();
     let path = write_docx(
         directory.path(),
@@ -486,7 +485,7 @@ fn a_word_bundle_records_the_bytes_of_the_file_it_read() {
     )
     .unwrap()
     .bundle;
-    let expected = format!("{:x}", Sha256::digest(fs::read(&path).unwrap()))[..16].to_string();
+    let expected = crate::sha256::short(fs::read(&path).unwrap());
     assert_eq!(bundle.origins[0].sha256.as_deref(), Some(expected.as_str()));
 
     // An older bundle has no such field, and other inputs never write one.

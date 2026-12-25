@@ -129,7 +129,7 @@ fn default_profile_rename_does_not_retire_existing_bindings() {
     effective.preset.description = "No research instructions or automatic context.".into();
     assert_eq!(
         fingerprint,
-        hash_bytes(&serde_json::to_vec(&effective).unwrap())
+        crate::sha256::hex(serde_json::to_vec(&effective).unwrap())
     );
 }
 

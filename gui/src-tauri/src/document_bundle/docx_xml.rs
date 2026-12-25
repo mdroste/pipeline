@@ -107,14 +107,14 @@ struct Walk {
 }
 
 /// The heading level of a `w:pStyle` value such as `Heading2`.
-fn heading_level(style: &[u8]) -> Option<usize> {
+fn heading_level(style: &str) -> Option<usize> {
     let digits = style
-        .strip_prefix(b"Heading")
-        .or_else(|| style.strip_prefix(b"heading"))?;
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+        .strip_prefix("Heading")
+        .or_else(|| style.strip_prefix("heading"))?;
+    if digits.is_empty() || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
         return None;
     }
-    let level: usize = std::str::from_utf8(digits).ok()?.parse().unwrap_or(1);
+    let level: usize = digits.parse().unwrap_or(1);
     Some(level.clamp(1, 6))
 }
 
@@ -125,17 +125,17 @@ fn is_substantive_note(element: &BytesStart<'_>) -> bool {
         .try_get_attribute("w:type")
         .ok()
         .flatten()
-        .is_none_or(|kind| kind.value.as_ref() == b"normal")
+        .is_none_or(|kind| kind.value.as_ref() == "normal")
 }
 
 /// The character an element inside a run stands for. The comment scanner uses
 /// this too, so a quote from the extracted text matches the document.
 pub(crate) fn inline_character(element: &BytesStart<'_>) -> Option<char> {
     match element.name().as_ref() {
-        b"w:tab" | b"w:ptab" => Some('\t'),
-        b"w:br" | b"w:cr" => Some('\n'),
-        b"w:noBreakHyphen" => Some('-'),
-        b"w:sym" => Some(symbol_char(element)),
+        "w:tab" | "w:ptab" => Some('\t'),
+        "w:br" | "w:cr" => Some('\n'),
+        "w:noBreakHyphen" => Some('-'),
+        "w:sym" => Some(symbol_char(element)),
         _ => None,
     }
 }
@@ -143,13 +143,13 @@ pub(crate) fn inline_character(element: &BytesStart<'_>) -> Option<char> {
 /// The characters an event inside `w:t` or `m:t` contributes.
 fn character_data(event: &Event<'_>) -> Option<String> {
     match event {
-        Event::Text(e) => e.decode().ok().map(|value| value.into_owned()),
-        Event::CData(e) => e.decode().ok().map(|value| value.into_owned()),
+        Event::Text(e) => Some(e.to_string()),
+        Event::CData(e) => Some(e.to_string()),
         Event::GeneralRef(e) => {
             if let Ok(Some(c)) = e.resolve_char_ref() {
                 return Some(c.to_string());
             }
-            let encoded = format!("&{};", e.decode().ok()?);
+            let encoded = format!("&{};", &**e);
             quick_xml::escape::unescape(&encoded)
                 .ok()
                 .map(|value| value.into_owned())
@@ -185,7 +185,7 @@ impl Walk {
         }
         if !std::mem::replace(&mut open.style_read, true) {
             open.paragraph.outline =
-                style.and_then(|style| self.styles.get(style.value.as_ref()).copied());
+                style.and_then(|style| self.styles.get(&*style.value).copied());
         }
     }
 
@@ -242,7 +242,7 @@ impl Walk {
         &mut self,
         element: &BytesStart<'_>,
         empty: bool,
-        note: Option<&[u8]>,
+        note: Option<&str>,
     ) -> Result<(), String> {
         if !empty && self.stack.len() >= MAX_XML_DEPTH {
             return Err(NESTING_ERROR.into());
@@ -262,9 +262,9 @@ impl Walk {
         if let Some(character) = inline_character(element) {
             self.unreadable_symbols += usize::from(character == UNREADABLE_SYMBOL);
             self.visible(character.encode_utf8(&mut [0; 4]));
-        } else if name == b"w:pStyle" {
+        } else if name == "w:pStyle" {
             self.record_heading(element);
-        } else if name == b"w:outlineLvl" {
+        } else if name == "w:outlineLvl" {
             self.record_level(element);
         }
         let in_row = self
@@ -272,7 +272,7 @@ impl Walk {
             .last()
             .is_some_and(|table| table.row.is_some());
         if empty {
-            if name == b"w:tc" && in_row {
+            if name == "w:tc" && in_row {
                 if let Some(row) = self.open_tables.last_mut().and_then(|t| t.row.as_mut()) {
                     row.push(String::new());
                 }
@@ -280,28 +280,28 @@ impl Walk {
             return Ok(());
         }
         let frame = match name {
-            b"w:del" | b"w:moveFrom" => self.hide(),
-            b"mc:AlternateContent" => Frame::Alternate { read: false },
-            b"mc:Choice" | b"mc:Fallback" => self.branch(),
-            b"w:t" | b"m:t" => {
+            "w:del" | "w:moveFrom" => self.hide(),
+            "mc:AlternateContent" => Frame::Alternate { read: false },
+            "mc:Choice" | "mc:Fallback" => self.branch(),
+            "w:t" | "m:t" => {
                 self.in_text = true;
                 Frame::Text
             }
-            b"w:p" => {
+            "w:p" => {
                 self.open_paragraphs.push(OpenParagraph::default());
                 Frame::Paragraph
             }
-            b"w:tbl" => {
+            "w:tbl" => {
                 self.open_tables.push(OpenTable::default());
                 Frame::Table
             }
-            b"w:tr" if !self.open_tables.is_empty() => {
+            "w:tr" if !self.open_tables.is_empty() => {
                 if let Some(table) = self.open_tables.last_mut() {
                     table.row = Some(Vec::new());
                 }
                 Frame::Row
             }
-            b"w:tc" if in_row => {
+            "w:tc" if in_row => {
                 if let Some(table) = self.open_tables.last_mut() {
                     table.cell = Some(String::new());
                 }
@@ -386,7 +386,7 @@ impl Walk {
     }
 }
 
-fn walk(xml: &str, note: Option<&[u8]>, styles: &HeadingStyles) -> Result<Walk, String> {
+fn walk(xml: &str, note: Option<&str>, styles: &HeadingStyles) -> Result<Walk, String> {
     let mut reader = Reader::from_str(xml);
     let mut walk = Walk {
         styles: styles.clone(),
@@ -427,7 +427,7 @@ pub(super) fn body(xml: &str, styles: &HeadingStyles) -> Result<Body, String> {
 
 /// The substantive notes of a footnotes or endnotes part, each joined into one
 /// line. `element` is the note's tag name, such as `w:footnote`.
-pub(super) fn notes(xml: &str, element: &[u8]) -> Result<Notes, String> {
+pub(super) fn notes(xml: &str, element: &str) -> Result<Notes, String> {
     let walk = walk(xml, Some(element), &HeadingStyles::default())?;
     Ok(Notes {
         items: walk.notes,
@@ -442,9 +442,9 @@ pub(super) fn text(xml: &str) -> String {
     let mut output = String::new();
     loop {
         match reader.read_event() {
-            Ok(Event::Start(e)) if matches!(e.name().as_ref(), b"w:t" | b"m:t") => in_text = true,
+            Ok(Event::Start(e)) if matches!(e.name().as_ref(), "w:t" | "m:t") => in_text = true,
             Ok(Event::Start(e) | Event::Empty(e)) => output.extend(inline_character(&e)),
-            Ok(Event::End(e)) if matches!(e.name().as_ref(), b"w:t" | b"m:t") => in_text = false,
+            Ok(Event::End(e)) if matches!(e.name().as_ref(), "w:t" | "m:t") => in_text = false,
             Ok(Event::Eof) | Err(_) => break,
             Ok(event) if in_text => {
                 if let Some(value) = character_data(&event) {
@@ -482,11 +482,10 @@ pub(super) fn equations(
                 let mut declared = None::<BTreeMap<String, String>>;
                 for attr in e.attributes() {
                     let attr = attr.map_err(|e| format!("Invalid DOCX attribute: {e}"))?;
-                    if attr.key.as_ref() == b"xmlns" || attr.key.as_ref().starts_with(b"xmlns:") {
-                        declared.get_or_insert_with(|| (*parent).clone()).insert(
-                            String::from_utf8_lossy(attr.key.as_ref()).into_owned(),
-                            String::from_utf8_lossy(&attr.value).into_owned(),
-                        );
+                    if attr.key.as_ref() == "xmlns" || attr.key.as_ref().starts_with("xmlns:") {
+                        declared
+                            .get_or_insert_with(|| (*parent).clone())
+                            .insert(attr.key.as_ref().to_owned(), attr.value.into_owned());
                     }
                 }
                 let scope = match declared {
@@ -505,15 +504,15 @@ pub(super) fn equations(
                     }
                 };
                 namespaces.push(scope);
-                if capture.is_none() && matches!(e.name().as_ref(), b"m:oMath" | b"m:oMathPara") {
+                if capture.is_none() && matches!(e.name().as_ref(), "m:oMath" | "m:oMathPara") {
                     let mut start = e.to_owned();
                     let present: Vec<_> = start
                         .attributes()
                         .filter_map(Result::ok)
-                        .map(|a| a.key.as_ref().to_vec())
+                        .map(|a| a.key.as_ref().to_owned())
                         .collect();
                     for (key, value) in namespaces.last().unwrap().iter() {
-                        if !present.iter().any(|k| k == key.as_bytes()) {
+                        if !present.contains(key) {
                             start.push_attribute((key.as_str(), value.as_str()));
                         }
                     }
@@ -603,5 +602,16 @@ mod tests {
         assert!(math[0].contains(r#"xmlns:m="inner""#), "{}", math[0]);
         assert!(math[1].contains(r#"xmlns:m="outer""#), "{}", math[1]);
         assert!(!math[1].contains("inner"), "{}", math[1]);
+    }
+    #[test]
+    fn text_keeps_its_spaces_and_skips_what_it_cannot_read() {
+        let xml = concat!(
+            "<w:document><w:p><w:r><w:t xml:space=\"preserve\">  a&#160;b\r\nc\t</w:t>",
+            "<w:t>&unknown;&#xD800;<![CDATA[<&amp;]]>ふ</w:t></w:r></w:p></w:document>",
+        );
+        let expected = "  a\u{a0}b\r\nc\t<&amp;ふ";
+        assert_eq!(text(xml), expected);
+        let body = body(xml, &HeadingStyles::default()).unwrap();
+        assert_eq!(body.paragraphs[0].text, expected);
     }
 }

@@ -8,7 +8,6 @@ use crate::pipeline::claude::normalize_cli_root;
 /// made valid IDs such as `a.b` and `a_b` share one report file, so one step
 /// could silently ingest another step's output.
 pub(crate) fn step_slug(step_key: &str) -> String {
-    use sha2::{Digest as _, Sha256};
     let mut readable = String::new();
     let mut previous_dash = false;
     for character in step_key.chars() {
@@ -36,7 +35,7 @@ pub(crate) fn step_slug(step_key: &str) -> String {
     } else {
         readable
     };
-    let digest = format!("{:x}", Sha256::digest(step_key.as_bytes()));
+    let digest = crate::sha256::hex(step_key.as_bytes());
     format!("{readable}--{}", &digest[..12])
 }
 

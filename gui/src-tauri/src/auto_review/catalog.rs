@@ -64,9 +64,8 @@ pub const SLIDE_DECK_GENRE: &str = "genre_slide_deck";
 include!(concat!(env!("OUT_DIR"), "/auto_review_catalog.rs"));
 
 pub fn catalog_revision() -> &'static str {
-    use sha2::{Digest as _, Sha256};
     static REVISION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut digest = Sha256::new();
+        let mut digest = crate::sha256::Hasher::new();
         digest.update(b"pipeline auto-review catalog v1\0");
         for shared_contract in [SUBJECT_REVIEW_BASE, METHOD_REVIEW_BASE] {
             digest.update(shared_contract.as_bytes());
@@ -113,7 +112,7 @@ pub fn catalog_revision() -> &'static str {
                 digest.update(b"\0");
             }
         }
-        format!("sha256:{:x}", digest.finalize())
+        format!("sha256:{}", digest.hex())
     });
     REVISION.as_str()
 }

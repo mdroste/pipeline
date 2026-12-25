@@ -1,7 +1,7 @@
 //! Durable per-turn configuration and context snapshots.
 
 use super::harness::{resolve_harness, resolve_harness_as};
-use super::{hash_bytes, new_id, now, EffectiveHarness, PreparedHarness, HARNESS_SCHEMA_VERSION};
+use super::{new_id, now, EffectiveHarness, PreparedHarness, HARNESS_SCHEMA_VERSION};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::json;
@@ -24,7 +24,7 @@ pub(crate) fn prepare_turn_as(
     let timestamp = now();
     let config_body = stored_config_body(&effective)?;
     let context_hash = (!effective.context_preview.is_empty())
-        .then(|| hash_bytes(effective.context_preview.as_bytes()));
+        .then(|| crate::sha256::hex(effective.context_preview.as_bytes()));
     let context_manifest = serde_json::to_string(&json!({"workspaceId":effective.workspace_id,"presetId":effective.preset.id,"fingerprint":effective.fingerprint,"truncated":effective.context_truncated,"bytes":effective.context_preview.len(),"contentHash":context_hash,"selection":crate::workbench::desk::context(store,session_id)?})).map_err(|error| WorkbenchError::storage("Failed to encode context manifest", error))?;
     let body_reference = match &context_hash {
         None => None,

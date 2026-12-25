@@ -49,11 +49,6 @@ pub(in crate::pipeline_config) fn matches_prior_stock_full_review(
     Ok(false)
 }
 
-pub(in crate::pipeline_config) fn prompt_digest(prompt: &str) -> String {
-    use sha2::{Digest as _, Sha256};
-    format!("{:x}", Sha256::digest(prompt.as_bytes()))
-}
-
 pub(in crate::pipeline_config) fn migrate_shipped_prompt_defaults(
     profile: &mut ProfileData,
 ) -> bool {
@@ -64,7 +59,7 @@ pub(in crate::pipeline_config) fn migrate_shipped_prompt_defaults(
     const ACADEMIC_MERGE: &str = "320a872359321270bd37632bd8c08720d558bdd81c0f8da29ec9fb5f68a09aea";
     let mut changed = false;
     for step in &mut profile.steps {
-        let replacement = match prompt_digest(&step.prompt).as_str() {
+        let replacement = match crate::sha256::hex(&step.prompt).as_str() {
             OLD_EDITOR => prompts::compiled_default("editor_synthesis"),
             OLD_EDITOR_ISSUES => prompts::compiled_default("editor_synthesis_issues"),
             _ => None,
@@ -75,7 +70,7 @@ pub(in crate::pipeline_config) fn migrate_shipped_prompt_defaults(
         }
     }
     if matches!(
-        prompt_digest(&profile.merge.prompt).as_str(),
+        crate::sha256::hex(&profile.merge.prompt).as_str(),
         OLD_MERGE | ACADEMIC_MERGE
     ) {
         if let Some(replacement) = prompts::compiled_default("merge") {
@@ -97,7 +92,8 @@ pub(in crate::pipeline_config) fn migrate_efficient_retrieval_defaults(
         "ad7af438fed68f08e4f2e85de9155314f9579d6d96a4c960fb4b53b5ff0e7555";
 
     let mut changed = false;
-    let parallel_replacement = match prompt_digest(&profile.parallel_context_template).as_str() {
+    let parallel_replacement = match crate::sha256::hex(&profile.parallel_context_template).as_str()
+    {
         OLD_PARALLEL_CONTEXT => prompts::compiled_default("parallel_context"),
         OLD_GENERIC_PARALLEL_CONTEXT => prompts::compiled_default("parallel_context_generic"),
         _ => None,
@@ -108,7 +104,7 @@ pub(in crate::pipeline_config) fn migrate_efficient_retrieval_defaults(
     }
 
     for step in &mut profile.steps {
-        if prompt_digest(&step.prompt) == OLD_VALIDATE_FEEDBACK {
+        if crate::sha256::hex(&step.prompt) == OLD_VALIDATE_FEEDBACK {
             if let Some(replacement) = prompts::compiled_default("validate_feedback") {
                 step.prompt = replacement.to_string();
                 changed = true;
@@ -134,7 +130,7 @@ pub(in crate::pipeline_config) fn migrate_review_quality_prompt_defaults(
         "fa49fa759b553c171ed721d2cc8696b1f083a891e237be01ace245188761a744";
 
     let mut changed = false;
-    if prompt_digest(&profile.parallel_context_template) == OLD_PARALLEL_CONTEXT {
+    if crate::sha256::hex(&profile.parallel_context_template) == OLD_PARALLEL_CONTEXT {
         if let Some(replacement) = prompts::compiled_default("parallel_context") {
             profile.parallel_context_template = replacement.to_string();
             changed = true;
@@ -142,7 +138,7 @@ pub(in crate::pipeline_config) fn migrate_review_quality_prompt_defaults(
     }
 
     for step in &mut profile.steps {
-        let replacement = match prompt_digest(&step.prompt).as_str() {
+        let replacement = match crate::sha256::hex(&step.prompt).as_str() {
             OLD_CONTRIBUTION => prompts::compiled_default("contribution"),
             OLD_TECHNICAL => prompts::compiled_default("technical"),
             OLD_EMPIRICAL => prompts::compiled_default("empirical"),

@@ -394,7 +394,7 @@ fn missing_or_corrupt_document_bytes_wait_without_replacing_existing_research() 
     a.store.connection().unwrap().execute("INSERT INTO artifacts(id,workspace_id,content_hash,media_kind,size_bytes,origin,storage_reference,created_at) VALUES('artifact','project','hash','text',8,'import',?1,'2026-12-01')",[blob.to_string_lossy().as_ref()]).unwrap();
     a.run();
     let root = Path::new(&status(&a.store).unwrap().config.unwrap().folder).to_path_buf();
-    let transport_blob = root.join("blobs").join(protocol::digest(b"document"));
+    let transport_blob = root.join("blobs").join(crate::sha256::hex(b"document"));
     fs::remove_file(&transport_blob).unwrap();
     let result = b.run();
     assert!(!result.pending.is_empty());
