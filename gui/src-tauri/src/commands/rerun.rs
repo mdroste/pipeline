@@ -286,7 +286,7 @@ async fn rerun_review(
     // As for a one-off CLI run, the run records the workflow it executes
     // without changing the persisted active profile.
     settings.active_profile = workflow.profile_id.clone();
-    let _settings_snapshot = crate::settings::freeze_for_run(settings.clone());
+    let _settings_snapshot = crate::review_run::settings::freeze_for_run(settings.clone());
     let _budget = crate::pipeline::budget::review::begin(&settings, start);
 
     preflight_run_storage(std::path::Path::new(&parent.input_path))?;

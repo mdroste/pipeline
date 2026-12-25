@@ -532,8 +532,9 @@ pub(super) fn render_page_images(
             })
             .collect(),
     };
-    let timeout =
-        std::time::Duration::from_secs(crate::settings::load().pdf_extraction_timeout_secs);
+    let timeout = std::time::Duration::from_secs(
+        crate::review_run::settings::load().pdf_extraction_timeout_secs,
+    );
     let render = |range: &[String]| {
         let mut args: Vec<String> = PAGE_IMAGE_PROFILE
             .iter()

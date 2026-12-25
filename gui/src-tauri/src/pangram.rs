@@ -180,7 +180,7 @@ pub(crate) fn approve(config: &mut PipelineConfig, approval: &Approval) -> Resul
 
 /// The most a review may cost, when Settings has a limit.
 fn spending_limit() -> Option<f64> {
-    let limit = crate::settings::load().review_max_cost_usd;
+    let limit = crate::review_run::settings::load().review_max_cost_usd;
     (limit.is_finite() && limit > 0.0).then_some(limit)
 }
 

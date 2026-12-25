@@ -58,7 +58,9 @@ fn pdftotext_output(path: &Path) -> Result<String, String> {
     let output = run_bounded_output(
         command,
         "pdftotext",
-        std::time::Duration::from_secs(crate::settings::load().pdf_extraction_timeout_secs),
+        std::time::Duration::from_secs(
+            crate::review_run::settings::load().pdf_extraction_timeout_secs,
+        ),
         crate::pipeline::claude::MAX_STDOUT_BYTES,
         None,
     )?;

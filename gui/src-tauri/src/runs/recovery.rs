@@ -288,7 +288,7 @@ pub(super) fn recover_resumable_run_dir(
     );
     let report_json = super::serialize_report(&report)?;
     write_text_atomic(dir, "report.json", &report_json)?;
-    let settings = crate::settings::load();
+    let settings = crate::review_run::settings::load();
     let markdown = crate::output::render_markdown(
         &report,
         &manifest.profile_name,

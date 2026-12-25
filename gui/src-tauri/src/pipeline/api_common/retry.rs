@@ -371,7 +371,7 @@ mod admission_tests {
                 review_max_calls: 1,
                 ..Default::default()
             };
-            let _settings = crate::settings::freeze_for_run(settings);
+            let _settings = crate::review_run::settings::freeze_for_run(settings);
             let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
             let request = crate::http_client::builder()
                 .build()

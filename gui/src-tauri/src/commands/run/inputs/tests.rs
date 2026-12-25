@@ -50,7 +50,7 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
     let bus: crate::emit::EventBus = recorded.clone();
     let active = crate::run_scope::ActiveScope::begin("named-input-lifetime-fixture");
     crate::run_scope::scoped(active.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(crate::settings::Settings {
+        let _settings = crate::review_run::settings::freeze_for_run(crate::settings::Settings {
             pdf_extractor: "pdftotext".into(),
             ..Default::default()
         });

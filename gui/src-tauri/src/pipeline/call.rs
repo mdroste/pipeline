@@ -112,7 +112,7 @@ impl OwnedRequest {
             model_policy: None,
             effort: None,
             model_resolved: false,
-            settings: Arc::new(crate::settings::load()),
+            settings: Arc::new(crate::review_run::settings::load()),
             shared_context: None,
             correction: None,
             pdf_attachment: None,

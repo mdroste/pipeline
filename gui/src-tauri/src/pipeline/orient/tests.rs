@@ -271,7 +271,7 @@ async fn orientation_succeeds_first_time_when_extraction_has_more_notes_than_the
     // A private run scope, so the frozen settings reach only this call.
     let run = crate::run_scope::ActiveScope::begin("orientation-host-notes-test");
     let survey = crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(settings);
+        let _settings = crate::review_run::settings::freeze_for_run(settings);
         build_paper_orientation(
             &app,
             &extraction,
@@ -342,7 +342,7 @@ async fn registry_planning_batches_evidence_and_never_uses_an_invalid_final_plan
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
         let run = crate::run_scope::ActiveScope::begin("registry-planning-test");
         let result = crate::run_scope::scoped(run.scope().clone(), async {
-            let _settings = crate::settings::freeze_for_run(settings);
+            let _settings = crate::review_run::settings::freeze_for_run(settings);
             build_paper_orientation(
                 &app,
                 &extraction,

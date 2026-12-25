@@ -76,7 +76,7 @@ async fn run_new_review(
         ..
     } = snapshot;
     pipeline_config::apply_agent_defaults(&mut config, &settings);
-    let _settings_snapshot = crate::settings::freeze_for_run(settings.clone());
+    let _settings_snapshot = crate::review_run::settings::freeze_for_run(settings.clone());
     let _budget = crate::pipeline::budget::review::begin(&settings, pipeline_start);
 
     let paper = std::path::Path::new(paper_path);

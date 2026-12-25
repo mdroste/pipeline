@@ -165,7 +165,7 @@ async fn two_validation_calls_reset_the_reader_and_reassemble_ranked_decisions()
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let scope = crate::run_scope::ActiveScope::begin("two-validation-batches");
     let result = crate::run_scope::scoped(scope.scope().clone(), async {
-        let _guard = crate::settings::freeze_for_run(settings.clone());
+        let _guard = crate::review_run::settings::freeze_for_run(settings.clone());
         let run = run_inputs(&app, &settings, "", Some(root));
         run_sequential_step(&run, &step(), Arc::new(vec![synthesis(10)])).await
     })

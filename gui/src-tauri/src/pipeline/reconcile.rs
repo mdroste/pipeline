@@ -58,7 +58,7 @@ pub async fn reconcile_with_model(
     current: &PipelineReport,
     choice: Option<ComparisonModel>,
 ) -> Result<String, String> {
-    let settings = comparison_settings(crate::settings::load(), choice.as_ref())?;
+    let settings = comparison_settings(crate::review_run::settings::load(), choice.as_ref())?;
     let prior_outputs = prior.outputs();
     let current_outputs = current.outputs();
 
@@ -305,7 +305,7 @@ mod tests {
             if consumed {
                 crate::pipeline::budget::review::record_provider_attempt().unwrap();
             }
-            let _settings = crate::settings::freeze_for_run(settings);
+            let _settings = crate::review_run::settings::freeze_for_run(settings);
             reconcile(&app, &report("2026-01-01"), &report("2026-02-01")).await
         })
         .await;

@@ -160,7 +160,7 @@ pub async fn call_llm(
         let settings = overrides
             .settings
             .cloned()
-            .unwrap_or_else(crate::settings::load);
+            .unwrap_or_else(crate::review_run::settings::load);
         let provider = provider_override.unwrap_or(&settings.preferred_provider);
         let provider = if provider.is_empty() {
             "claude"

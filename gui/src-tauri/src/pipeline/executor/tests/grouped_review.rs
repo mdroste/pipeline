@@ -163,7 +163,7 @@ async fn two_isolated_groups_publish_one_ranked_report_under_custom_step_ids() {
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let scope = crate::run_scope::ActiveScope::begin("grouped-review");
     let result = crate::run_scope::scoped(scope.scope().clone(), async {
-        let _guard = crate::settings::freeze_for_run(settings.clone());
+        let _guard = crate::review_run::settings::freeze_for_run(settings.clone());
         let empty = Default::default();
         execute_steps(ExecutionRequest {
             app: &app,
@@ -239,7 +239,7 @@ async fn run_design(settings: &crate::settings::Settings, key: &str) -> Executio
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let scope = crate::run_scope::ActiveScope::begin(key);
     crate::run_scope::scoped(scope.scope().clone(), async {
-        let _guard = crate::settings::freeze_for_run(settings.clone());
+        let _guard = crate::review_run::settings::freeze_for_run(settings.clone());
         let empty = Default::default();
         execute_steps(ExecutionRequest {
             app: &app,
@@ -747,7 +747,7 @@ async fn exercise_reader(reuse: bool) {
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let scope = crate::run_scope::ActiveScope::begin("focused-evidence");
     let result = crate::run_scope::scoped(scope.scope().clone(), async {
-        let _guard = crate::settings::freeze_for_run(settings.clone());
+        let _guard = crate::review_run::settings::freeze_for_run(settings.clone());
         let empty = Default::default();
         execute_steps(ExecutionRequest {
             app: &app,

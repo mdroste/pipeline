@@ -17,6 +17,8 @@ use crate::pipeline::budget::RunBudget;
 use crate::run_scope::{self, paddle, RunScope};
 use crate::settings::Settings;
 
+pub(crate) mod settings;
+
 #[derive(Default)]
 pub(crate) struct ReviewState {
     pub(crate) allowance: OnceLock<crate::usage_allowance::Allowance>,

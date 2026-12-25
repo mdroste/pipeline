@@ -17,7 +17,7 @@ pub async fn extract(
     // Resolve the effective extraction method: profile override beats global.
     // An explicit profile "auto" or empty string inherits the global policy;
     // global "auto" selects an installed Full Parser, then LLM otherwise.
-    let settings = crate::settings::load();
+    let settings = crate::review_run::settings::load();
     let cfg_method = extraction_cfg.method.trim();
     let configured_method = if cfg_method.is_empty() || cfg_method == "auto" {
         settings.pdf_extractor.as_str()

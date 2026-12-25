@@ -62,7 +62,7 @@ async fn review(note: &str, cached: bool) -> Vec<String> {
     };
     let run = crate::run_scope::ActiveScope::begin(format!("author-note-{cached}"));
     crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(settings.clone());
+        let _settings = crate::review_run::settings::freeze_for_run(settings.clone());
         let dir = tempfile::tempdir().unwrap();
         let paper = dir.path().join("paper.txt");
         std::fs::write(&paper, "DOCUMENT_SENTINEL").unwrap();

@@ -238,7 +238,7 @@ async fn a_failed_call_repeats_the_same_prompt_and_costs_no_repair() {
     let run = crate::run_scope::ActiveScope::begin("planning-retry-test");
     let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
     let planned = crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(crate::settings::Settings {
+        let _settings = crate::review_run::settings::freeze_for_run(crate::settings::Settings {
             preferred_provider: "local".into(),
             default_orientation_agent: "local".into(),
             local_base_url: url,

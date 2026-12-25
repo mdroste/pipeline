@@ -325,7 +325,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         .ok_or_else(|| format!("Path contains invalid UTF-8: {}", path.display()))?;
     let original_source_path = path_str.to_string();
 
-    let settings = crate::settings::load();
+    let settings = crate::review_run::settings::load();
     let attach = provider_uses_direct_api(&settings);
     if settings.preferred_provider == "local" {
         return Err(

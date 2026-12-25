@@ -7,7 +7,6 @@ mod model_policy;
 mod persistence;
 mod quarantine;
 mod recovery;
-mod run_snapshot;
 mod types;
 mod validation;
 
@@ -22,7 +21,6 @@ pub use persistence::{
 };
 pub(crate) use persistence::{load_as_saved, save_edits, STORED_SECRET};
 pub use recovery::{discard_undecryptable_secret, load_with_diagnostics};
-pub use run_snapshot::{freeze_for_run, load, verbose_logging};
 pub use types::{ModelSelection, Settings, StepModels};
 pub use validation::sanitize_cli_arg;
 pub(crate) use validation::validate_local_base_url;

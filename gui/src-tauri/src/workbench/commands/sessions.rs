@@ -34,7 +34,7 @@ pub async fn workbench_create_session(
     request: CreateSessionRequest,
 ) -> WorkbenchResult<Mutation<WorkbenchSession>> {
     run_store(move |store| {
-        let overrides = default_session_overrides(&crate::settings::load())?;
+        let overrides = default_session_overrides(&crate::settings::load_persisted())?;
         store.create_session_with_overrides(request, overrides.as_ref())
     })
     .await

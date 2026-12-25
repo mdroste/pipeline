@@ -1,8 +1,7 @@
 //! Immutable Review settings and their run-scoped guard lifetime.
 
-use super::recovery::load_with_warnings;
-use super::types::Settings;
-use crate::review_run::ReviewRun as _;
+use super::ReviewRun as _;
+use crate::settings::{load_persisted, Settings};
 
 /// Releases a run's frozen settings snapshot when the run ends.
 pub struct RunSettingsGuard {
@@ -29,7 +28,7 @@ pub fn freeze_for_run(settings: Settings) -> RunSettingsGuard {
 pub fn load() -> Settings {
     crate::run_scope::current()
         .frozen_settings()
-        .unwrap_or_else(|| load_with_warnings().0)
+        .unwrap_or_else(load_persisted)
 }
 
 /// `load().verbose_logging`, without copying a frozen snapshot. Verbose
@@ -37,5 +36,8 @@ pub fn load() -> Settings {
 pub fn verbose_logging() -> bool {
     crate::run_scope::current()
         .read_frozen_settings(|settings| settings.verbose_logging)
-        .unwrap_or_else(|| load_with_warnings().0.verbose_logging)
+        .unwrap_or_else(|| load_persisted().verbose_logging)
 }
+
+#[cfg(test)]
+mod tests;

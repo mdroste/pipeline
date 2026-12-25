@@ -297,7 +297,7 @@ pub(super) async fn build(
         artifact_root,
         supporting,
     )?;
-    let settings = crate::settings::load();
+    let settings = crate::review_run::settings::load();
     let provider = settings.orientation_agent().to_string();
     let selection = settings.orientation_model_selection(&provider);
     let resolution =

@@ -171,7 +171,7 @@ async fn a_copy_of_the_second_workflow_scans_edits_by_part_and_checks() {
     };
     let run = crate::run_scope::ActiveScope::begin("deslopify-fixture");
     let result = crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(settings.clone());
+        let _settings = crate::review_run::settings::freeze_for_run(settings.clone());
         let temp = tempfile::tempdir().unwrap();
         let paper = temp.path().join("paper.txt");
         std::fs::write(&paper, &source).unwrap();
@@ -313,7 +313,7 @@ async fn review(url: String, source: &str) -> crate::pipeline::executor::Executi
     };
     let run = crate::run_scope::ActiveScope::begin("deslopify-reading-fixture");
     crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(settings.clone());
+        let _settings = crate::review_run::settings::freeze_for_run(settings.clone());
         let temp = tempfile::tempdir().unwrap();
         let paper = temp.path().join("paper.txt");
         std::fs::write(&paper, source).unwrap();
@@ -438,7 +438,7 @@ async fn a_copy_of_the_first_workflow_still_retries_invalid_quotes_and_verificat
     };
     let run = crate::run_scope::ActiveScope::begin("declaude-contract-fixture");
     crate::run_scope::scoped(run.scope().clone(), async {
-        let _settings = crate::settings::freeze_for_run(settings.clone());
+        let _settings = crate::review_run::settings::freeze_for_run(settings.clone());
         let temp = tempfile::tempdir().unwrap();
         let paper = temp.path().join("paper.txt"); std::fs::write(&paper, SOURCE).unwrap();
         let survey = temp.path().join("orientation.json");
