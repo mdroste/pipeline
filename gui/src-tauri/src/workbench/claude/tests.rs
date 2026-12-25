@@ -275,7 +275,7 @@ async fn claude_subscription_handshake_probe() {
 #[tokio::test]
 #[ignore = "Uses subscription quota for one small model turn and an inert MCP fixture"]
 async fn claude_subscription_model_probe() {
-    let executable = crate::deps::resolve_command("claude").unwrap();
+    let executable = crate::env::resolve_command("claude").unwrap();
     let mut version = executable.command(["--version"]);
     crate::agent_runtime::claude::configure_native_auth(&mut version);
     let version = crate::process::run_bounded_independent(

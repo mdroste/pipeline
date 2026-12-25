@@ -26,7 +26,7 @@ fn selected(root: &Path) -> WorkbenchResult<(repository::RepositoryStatus, Strin
 }
 
 fn gh(root: &Path, args: &[&str]) -> WorkbenchResult<Vec<u8>> {
-    let executable = crate::deps::find_on_path("gh").ok_or_else(|| WorkbenchError::invalid("Install GitHub CLI and sign in with gh auth login to use collaboration. Local Git remains available."))?;
+    let executable = crate::env::find_on_path("gh").ok_or_else(|| WorkbenchError::invalid("Install GitHub CLI and sign in with gh auth login to use collaboration. Local Git remains available."))?;
     let mut command = std::process::Command::new(executable);
     command
         .args(args)

@@ -114,7 +114,7 @@ fn same_directory(left: &Path, right: &Path) -> bool {
 /// standalone commands, but sends no authenticated model turn.
 pub async fn run_qualification_probe() -> Result<QualificationProbeReport, String> {
     let resolved =
-        crate::deps::resolve_command("codex").ok_or("No launchable Codex CLI was found on PATH")?;
+        crate::env::resolve_command("codex").ok_or("No launchable Codex CLI was found on PATH")?;
     let executable = resolved.discovered_path().display().to_string();
     let cli = installed_version(&resolved).await?;
     if !cli.meets_minimum {

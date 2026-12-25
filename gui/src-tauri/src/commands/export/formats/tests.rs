@@ -326,7 +326,7 @@ fn running_reviews_are_not_exported() {
 
 #[test]
 fn annotated_pdf_uses_the_verified_original() {
-    if crate::deps::resolve_command("pdftotext").is_none() {
+    if crate::env::resolve_command("pdftotext").is_none() {
         eprintln!("skipping: pdftotext is not installed");
         return;
     }

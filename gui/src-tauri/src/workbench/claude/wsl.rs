@@ -10,7 +10,7 @@ use std::{
 
 #[derive(Clone)]
 pub(super) struct Environment {
-    wsl: crate::deps::ResolvedCommand,
+    wsl: crate::env::ResolvedCommand,
     home: String,
     claude: String,
     python: String,
@@ -60,7 +60,7 @@ fn detect() -> Detection {
     if !wsl2_distribution_registered() {
         return Detection::Missing;
     }
-    let Some(wsl) = crate::deps::resolve_command("wsl.exe") else {
+    let Some(wsl) = crate::env::resolve_command("wsl.exe") else {
         return Detection::Missing;
     };
     let script="import os,shutil,json; p=os.path.expanduser('~/.local/bin')+':/usr/local/bin:/usr/bin:/bin'; names={n:shutil.which(n,path=p) for n in ['claude','python3','bwrap','socat','setsid']}; k=open('/proc/sys/kernel/osrelease').read().lower(); print(json.dumps(dict(home=os.path.expanduser('~'),kernel=k,**names)))";
@@ -185,7 +185,7 @@ mod registry {
 }
 
 fn classify(
-    wsl: crate::deps::ResolvedCommand,
+    wsl: crate::env::ResolvedCommand,
     probe: Result<crate::process::BoundedOutput, String>,
 ) -> Detection {
     match probe {
@@ -196,7 +196,7 @@ fn classify(
 }
 
 fn parse(
-    wsl: crate::deps::ResolvedCommand,
+    wsl: crate::env::ResolvedCommand,
     output: &crate::process::BoundedOutput,
 ) -> Option<Environment> {
     if !output.status.success() || output.stdout_truncated {
@@ -381,7 +381,7 @@ impl Environment {
 }
 
 pub(super) struct OwnedGroup {
-    wsl: crate::deps::ResolvedCommand,
+    wsl: crate::env::ResolvedCommand,
     python: String,
     record: PathBuf,
 }
@@ -515,7 +515,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_cold_wsl_asks_for_a_retry_and_never_falls_back_to_native_windows() {
-        let wsl = || crate::deps::resolve_command("sh").unwrap();
+        let wsl = || crate::env::resolve_command("sh").unwrap();
         let waiting = classify(wsl(), Err("Subprocess timed out after 45s".into()));
         let message = waiting.environment().err().unwrap();
         assert!(message.contains("Try again"));

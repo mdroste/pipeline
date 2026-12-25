@@ -13,7 +13,7 @@ pub(crate) fn plan_ready() -> bool {
     !cfg!(test)
         && crate::home::dir()
             .is_some_and(|home| plan_saved(&super::account_root(&home), Store::open))
-        && crate::deps::resolve_command("codex").is_some()
+        && crate::env::resolve_command("codex").is_some()
 }
 
 fn plan_saved(root: &Path, open: fn(&Path) -> Result<Store, String>) -> bool {

@@ -276,7 +276,7 @@ fn rejects_unreadable_pdfs_and_reviews_without_findings() {
 
 #[test]
 fn poppler_word_boxes_place_highlights_on_upright_and_rotated_pages() {
-    if crate::deps::resolve_command("pdftotext").is_none() {
+    if crate::env::resolve_command("pdftotext").is_none() {
         eprintln!("skipping: pdftotext is not installed");
         return;
     }
@@ -334,7 +334,7 @@ fn poppler_word_boxes_place_highlights_on_upright_and_rotated_pages() {
         );
     }
 
-    if let Some(pdfinfo) = crate::deps::resolve_command("pdfinfo") {
+    if let Some(pdfinfo) = crate::env::resolve_command("pdfinfo") {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("annotated.pdf");
         std::fs::write(&path, &annotated.bytes).unwrap();

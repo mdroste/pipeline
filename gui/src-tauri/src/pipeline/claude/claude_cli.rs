@@ -382,7 +382,7 @@ async fn call_claude_inner(
         let command = scope
             .claude_command()
             .get_or_try_init(|| async {
-                crate::deps::resolve_command("claude")
+                crate::env::resolve_command("claude")
                     .ok_or_else(|| "Install Claude Code first.".to_string())
             })
             .await?;

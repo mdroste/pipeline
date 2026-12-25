@@ -131,7 +131,7 @@ impl AppServerSupervisor {
     }
 
     async fn launch_with_codex_home(epoch: u64, codex_home: PathBuf) -> Result<Self, RequestError> {
-        let resolved = crate::deps::resolve_command("codex").ok_or_else(|| {
+        let resolved = crate::env::resolve_command("codex").ok_or_else(|| {
             RequestError::unavailable("No launchable Codex CLI was found on PATH")
         })?;
         let launcher = resolved

@@ -111,8 +111,8 @@ pub(in crate::pipeline::extract) fn pdftotext_page_count(path: &Path) -> Result<
 
 pub(in crate::pipeline::extract) fn find_command(
     name: &str,
-) -> Option<crate::deps::ResolvedCommand> {
-    crate::deps::resolve_command(name)
+) -> Option<crate::env::ResolvedCommand> {
+    crate::env::resolve_command(name)
 }
 
 /// Per-page character counts from pdftotext output (pages are separated by

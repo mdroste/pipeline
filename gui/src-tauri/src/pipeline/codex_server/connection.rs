@@ -137,7 +137,7 @@ impl Connection {
             for path in [&home, &cwd, &attempts] {
                 private_directory(path)?;
             }
-            let resolved = crate::deps::resolve_command("codex").ok_or("Codex is not installed")?;
+            let resolved = crate::env::resolve_command("codex").ok_or("Codex is not installed")?;
             let launcher = resolved.canonical_program()?;
             private_write(&home.join("config.toml"), config(&launcher)?.as_bytes())?;
             let startup = super::journal::startup(&attempts)?;

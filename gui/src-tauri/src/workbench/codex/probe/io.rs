@@ -48,7 +48,7 @@ pub(super) async fn read_capped<R: AsyncRead + Unpin>(
 }
 
 pub(in crate::workbench::codex) async fn installed_version(
-    resolved: &crate::deps::ResolvedCommand,
+    resolved: &crate::env::ResolvedCommand,
 ) -> Result<DetectedCodexVersion, String> {
     let mut command = resolved.command(["--version"]);
     crate::env::configure_silent_command(&mut command);

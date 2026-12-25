@@ -31,7 +31,7 @@ pub(crate) struct ReviewState {
     pub(crate) write_bytes: AtomicUsize,
     /// The Claude Code executable whose subscription sign-in this run verified
     /// on its first Claude call. Later calls in the run reuse it.
-    claude_command: tokio::sync::OnceCell<crate::deps::ResolvedCommand>,
+    claude_command: tokio::sync::OnceCell<crate::env::ResolvedCommand>,
 }
 
 static SETTINGS_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -105,7 +105,7 @@ pub(crate) trait ReviewRun {
 
     /// Only caches the executable for a run. Authentication must be checked
     /// before every process; the shared fallback does not cache even the path.
-    fn claude_command(&self) -> &tokio::sync::OnceCell<crate::deps::ResolvedCommand> {
+    fn claude_command(&self) -> &tokio::sync::OnceCell<crate::env::ResolvedCommand> {
         &self.review().claude_command
     }
 }

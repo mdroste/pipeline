@@ -41,7 +41,7 @@ fn unavailable_reason() -> Option<String> {
     }
     #[cfg(target_os = "linux")]
     {
-        if crate::deps::resolve_command("bwrap").is_none() {
+        if crate::env::resolve_command("bwrap").is_none() {
             return Some("Install bubblewrap to use commands. Command internet access also needs slirp4netns, iproute2, iptables and util-linux.".into());
         }
         std::fs::OpenOptions::new()

@@ -3,12 +3,12 @@
 //! installed native TeX with shell escape disabled; engine flags are not an OS
 //! filesystem sandbox. No automatic WSL or package-installation fallback.
 use super::*;
-use crate::deps::ResolvedCommand;
+use crate::env::ResolvedCommand;
 use std::ffi::{OsStr, OsString};
 
 pub(super) fn libreoffice() -> Option<ResolvedCommand> {
     for name in ["soffice", "libreoffice"] {
-        if let Some(command) = crate::deps::resolve_command(name) {
+        if let Some(command) = crate::env::resolve_command(name) {
             return Some(command);
         }
     }
@@ -79,7 +79,7 @@ pub(super) fn tex_engine(source: &str) -> Result<String, String> {
 
 #[cfg(not(windows))]
 pub(super) fn tex_command(engine: &str) -> Option<ResolvedCommand> {
-    crate::deps::resolve_command(engine).or_else(|| {
+    crate::env::resolve_command(engine).or_else(|| {
         let path = Path::new("/Library/TeX/texbin").join(engine);
         path.is_file().then(|| ResolvedCommand::direct(path))
     })
@@ -146,7 +146,7 @@ pub(super) fn confined_tex_command(
     }
     #[cfg(target_os = "linux")]
     {
-        let sandbox = crate::deps::resolve_command("bwrap")
+        let sandbox = crate::env::resolve_command("bwrap")
             .ok_or("Install bubblewrap to enable isolated Beamer compilation")?;
         let mut command = sandbox.command([
             "--die-with-parent",

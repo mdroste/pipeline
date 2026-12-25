@@ -132,7 +132,7 @@ impl Git {
     }
     pub(super) fn open(root: &Path) -> Option<Self> {
         Some(Self {
-            binary: crate::deps::find_working_git()?,
+            binary: crate::env::find_working_git()?,
             root: root.to_path_buf(),
             guard: Mutex::new(None),
         })

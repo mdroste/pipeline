@@ -155,7 +155,7 @@ fn latexmk_for(config: &BuildConfig, engine: Option<&Path>) -> Option<PathBuf> {
         None => research::tex_program("latexmk"),
     }?;
     // MiKTeX installs latexmk without the Perl it needs.
-    (!is_miktex(&found) || crate::deps::find_on_path("perl").is_some()).then_some(found)
+    (!is_miktex(&found) || crate::env::find_on_path("perl").is_some()).then_some(found)
 }
 fn is_miktex(program: &Path) -> bool {
     fs::canonicalize(program)
@@ -617,7 +617,7 @@ pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value
         .filter(|p| p.is_file());
     let mut cmd = std::process::Command::new(
         sibling
-            .or_else(|| crate::deps::find_on_path("synctex"))
+            .or_else(|| crate::env::find_on_path("synctex"))
             .ok_or_else(|| {
                 WorkbenchError::invalid("SyncTeX is unavailable; use source/page navigation")
             })?,

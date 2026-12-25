@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn isolated_environment_removes_provider_credentials() {
         let temporary = tempfile::tempdir().unwrap();
-        let resolved = crate::deps::ResolvedCommand::direct("/bin/echo".into());
+        let resolved = crate::env::ResolvedCommand::direct("/bin/echo".into());
         let command =
             prepare_isolated_command(&resolved, temporary.path(), temporary.path()).unwrap();
         let removals: Vec<_> = command

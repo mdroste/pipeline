@@ -126,7 +126,7 @@ pub fn pdf_page_count(pdf: &Path) -> Option<u32> {
         .or_else(|| pdftotext_page_count(pdf).ok())
 }
 
-fn pdfinfo_page_count(bin: crate::deps::ResolvedCommand, pdf: &Path) -> Option<u32> {
+fn pdfinfo_page_count(bin: crate::env::ResolvedCommand, pdf: &Path) -> Option<u32> {
     let mut command = bin.command([pdf.as_os_str()]);
     command.env("LC_ALL", "C");
     let output =

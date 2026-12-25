@@ -16,11 +16,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
+mod command;
 #[cfg(test)]
 mod resource_tests;
 mod silent_command;
 #[cfg(windows)]
 mod windows_path;
+#[cfg(all(test, unix))]
+pub(crate) use command::resolve_command_in;
+pub(crate) use command::{
+    configure_probe_command, find_on_path, find_working_git, probe_resolved, resolve_command,
+    resolve_command_at, ResolvedCommand, PROBE_OUTPUT_LIMIT, PROBE_TIMEOUT,
+};
 pub use silent_command::{build_silent_command, configure_silent_command};
 
 /// Successful base-PATH resolution, cached for the app session. A failed

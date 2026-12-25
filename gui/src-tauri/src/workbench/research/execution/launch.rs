@@ -82,7 +82,7 @@ pub(crate) fn launch_manifest(profile: &ExecutionProfile) -> WorkbenchResult<Val
     let pathext = profile_environment(profile, "PATHEXT")
         .map(std::ffi::OsString::from)
         .or_else(|| std::env::var_os("PATHEXT"));
-    let resolved = crate::deps::resolve_command_at(&profile.argv[0], std::ffi::OsStr::new(&path),
+    let resolved = crate::env::resolve_command_at(&profile.argv[0], std::ffi::OsStr::new(&path),
         Path::new(&profile.cwd), cfg!(windows), pathext.as_deref())
         .ok_or_else(|| WorkbenchError::invalid("Execution program is missing or not executable. Install it or configure its absolute path; arbitrary batch wrappers are unsupported."))?;
     let prefix: Vec<String> = resolved

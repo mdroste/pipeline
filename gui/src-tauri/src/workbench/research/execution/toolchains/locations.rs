@@ -583,7 +583,7 @@ fn on_path(found: &mut Found<'_>) {
             continue;
         }
         for name in names {
-            let Some(resolved) = crate::deps::resolve_command_at(
+            let Some(resolved) = crate::env::resolve_command_at(
                 name,
                 &host.path,
                 &cwd,

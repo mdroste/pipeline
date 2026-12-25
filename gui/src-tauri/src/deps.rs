@@ -1,14 +1,11 @@
 //! Dependency detection for the GUI startup check.
 
-use crate::env;
+use crate::env::{
+    self, configure_probe_command, find_on_path, probe_resolved, resolve_command, ResolvedCommand,
+    PROBE_OUTPUT_LIMIT, PROBE_TIMEOUT,
+};
 use serde::Serialize;
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
-
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
-const PROBE_OUTPUT_LIMIT: usize = 1024 * 1024;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DepStatus {
@@ -127,14 +124,9 @@ pub fn unavailable_backup(
 }
 
 mod checks;
-mod command;
 
 pub use checks::run_providers;
 pub(crate) use checks::{check_snapshot, ProbeScope};
-use command::{configure_probe_command, probe_resolved};
-pub(crate) use command::{
-    find_on_path, find_working_git, resolve_command, resolve_command_at, ResolvedCommand,
-};
 
 #[cfg(all(test, unix))]
 use checks::check_claude_auth;
@@ -143,8 +135,6 @@ use checks::{
     cli_auth_status, google_dependency, parse_host_port, pdf_dependency_requirements,
     pdf_extraction_may_run, required_providers,
 };
-#[cfg(test)]
-use command::{resolve_command_in, windows_pathexts};
 
 #[cfg(test)]
 mod tests;

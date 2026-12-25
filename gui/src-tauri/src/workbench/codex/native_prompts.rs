@@ -185,7 +185,7 @@ pub async fn catalog(pipeline_home: PathBuf) -> Result<NativePromptCatalog, Stri
         tokio::task::spawn_blocking(move || read_catalog(&pipeline_home, standard_home.as_deref()))
             .await
             .map_err(|error| format!("Could not inspect native prompt cache: {error}"))?;
-    if let Some(resolved) = crate::deps::resolve_command("codex") {
+    if let Some(resolved) = crate::env::resolve_command("codex") {
         match super::probe::installed_version(&resolved).await {
             Ok(version) => catalog.installed_version = Some(version.version),
             Err(_) => catalog

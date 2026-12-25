@@ -167,7 +167,7 @@ pub(crate) fn validate_auth_status(
 }
 
 pub(crate) fn auth_status(
-    command: &crate::deps::ResolvedCommand,
+    command: &crate::env::ResolvedCommand,
     mode: AuthMode,
 ) -> Result<Value, String> {
     let args = sandbox_auth_args(mode, None, &["auth".into(), "status".into()]);
@@ -192,11 +192,11 @@ pub(crate) fn auth_status(
 }
 
 pub(crate) async fn verified_subscription_with_status(
-) -> Result<(crate::deps::ResolvedCommand, Value), String> {
+) -> Result<(crate::env::ResolvedCommand, Value), String> {
     verified_auth_with_status(AuthMode::Subscription).await
 }
 
-pub(crate) async fn verified_auth(mode: AuthMode) -> Result<crate::deps::ResolvedCommand, String> {
+pub(crate) async fn verified_auth(mode: AuthMode) -> Result<crate::env::ResolvedCommand, String> {
     verified_auth_with_status(mode)
         .await
         .map(|(resolved, _)| resolved)
@@ -204,17 +204,17 @@ pub(crate) async fn verified_auth(mode: AuthMode) -> Result<crate::deps::Resolve
 
 pub(crate) async fn verified_auth_with_status(
     mode: AuthMode,
-) -> Result<(crate::deps::ResolvedCommand, Value), String> {
-    let resolved = crate::deps::resolve_command("claude")
+) -> Result<(crate::env::ResolvedCommand, Value), String> {
+    let resolved = crate::env::resolve_command("claude")
         .ok_or_else(|| format!("Install Claude Code first. {}", mode.error()))?;
     verified_resolved_auth(resolved, mode).await
 }
 
 /// Authentication is checked for every process, including a reused executable.
 pub(crate) async fn verified_resolved_auth(
-    resolved: crate::deps::ResolvedCommand,
+    resolved: crate::env::ResolvedCommand,
     mode: AuthMode,
-) -> Result<(crate::deps::ResolvedCommand, Value), String> {
+) -> Result<(crate::env::ResolvedCommand, Value), String> {
     let status = retry_auth_probe(|| {
         let probe = resolved.clone();
         async move {
@@ -246,7 +246,7 @@ where
 }
 
 pub(crate) fn verified_auth_command(
-    resolved: &crate::deps::ResolvedCommand,
+    resolved: &crate::env::ResolvedCommand,
     mode: AuthMode,
     sandbox: Option<&Value>,
     args: &[String],
@@ -256,7 +256,7 @@ pub(crate) fn verified_auth_command(
 }
 
 fn prompt_command(
-    resolved: &crate::deps::ResolvedCommand,
+    resolved: &crate::env::ResolvedCommand,
     args: Vec<String>,
     cwd: Option<&str>,
 ) -> tokio::process::Command {

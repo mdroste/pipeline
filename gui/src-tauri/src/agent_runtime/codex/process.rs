@@ -162,7 +162,7 @@ impl Drop for OwnedProcess {
 }
 
 pub(crate) fn prepare_isolated_command(
-    resolved: &crate::deps::ResolvedCommand,
+    resolved: &crate::env::ResolvedCommand,
     codex_home: &Path,
     cwd: &Path,
 ) -> Result<std::process::Command, String> {

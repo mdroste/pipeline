@@ -88,7 +88,7 @@ pub fn can_start(app: LocalApp) -> bool {
 
 /// Whether the app is on this computer, started or not.
 pub fn installed(app: LocalApp) -> bool {
-    can_start(app) || (app == LocalApp::Ollama && crate::deps::find_on_path("ollama").is_some())
+    can_start(app) || (app == LocalApp::Ollama && crate::env::find_on_path("ollama").is_some())
 }
 
 /// Opens an app and waits until its server answers.

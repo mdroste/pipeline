@@ -180,7 +180,7 @@ impl PageSearch<'_> {
 /// the PDF. The copy keeps helper processes away from the user's folders
 /// (on macOS a child process needs its own permission to read them).
 pub fn pdftotext_bbox_layout(pdf: &[u8]) -> Result<Vec<PageWords>, String> {
-    let program = crate::deps::resolve_command("pdftotext").ok_or(
+    let program = crate::env::resolve_command("pdftotext").ok_or(
         "Pipeline's PDF text tool (pdftotext) is unavailable, so it cannot find quotations in the PDF",
     )?;
     let staging = tempfile::Builder::new()

@@ -158,7 +158,7 @@ fn modes_reject_each_others_accounts_and_unknown_console_methods() {
 fn saved_runtime_identity_selects_billing_and_prompt_commands_enforce_it() {
     for mode in [AuthMode::Subscription, AuthMode::Api] {
         assert_eq!(AuthMode::from_runtime(mode.runtime()).unwrap(), mode);
-        let resolved = crate::deps::ResolvedCommand::direct("fake-claude".into());
+        let resolved = crate::env::ResolvedCommand::direct("fake-claude".into());
         let cmd = verified_auth_command(&resolved, mode, None, &["-p".into()], None);
         let cmd = cmd.as_std();
         assert_eq!(cmd.get_program(), resolved.program());
@@ -184,7 +184,7 @@ async fn rechecks_the_account_even_when_the_executable_is_reused() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fake-claude");
-    let command = crate::deps::ResolvedCommand::direct(path.clone());
+    let command = crate::env::ResolvedCommand::direct(path.clone());
     for (status, accepted) in [
         (subscription(), true),
         (console(), false),

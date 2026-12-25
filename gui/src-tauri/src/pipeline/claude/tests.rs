@@ -486,7 +486,7 @@ async fn a_deadline_killed_fork_reports_a_timeout_and_starts_no_fallback() {
     let run = crate::run_scope::ActiveScope::begin("claude-deadline-fork-test");
     run.scope()
         .claude_command()
-        .set(crate::deps::ResolvedCommand::direct(script))
+        .set(crate::env::ResolvedCommand::direct(script))
         .unwrap();
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let context = crate::pipeline::context_cache::PreparedContext::new(
@@ -540,7 +540,7 @@ async fn a_claude_plan_call_starts_nothing_until_the_notice_is_confirmed() {
     let run = crate::run_scope::ActiveScope::begin("claude-plan-notice-test");
     run.scope()
         .claude_command()
-        .set(crate::deps::ResolvedCommand::direct(script))
+        .set(crate::env::ResolvedCommand::direct(script))
         .unwrap();
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let mut request = crate::pipeline::call::OwnedRequest::new(&app, "step", "Step", "Review", 30);
@@ -779,7 +779,7 @@ async fn a_call_without_a_folder_runs_in_an_empty_private_folder() {
     let run = crate::run_scope::ActiveScope::begin("claude-private-cwd-test");
     run.scope()
         .claude_command()
-        .set(crate::deps::ResolvedCommand::direct(script))
+        .set(crate::env::ResolvedCommand::direct(script))
         .unwrap();
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let text = crate::run_scope::scoped(
@@ -837,7 +837,7 @@ async fn a_failed_fork_sets_its_files_aside_before_the_retry() {
     let run = crate::run_scope::ActiveScope::begin("claude-fork-set-aside-test");
     run.scope()
         .claude_command()
-        .set(crate::deps::ResolvedCommand::direct(script))
+        .set(crate::env::ResolvedCommand::direct(script))
         .unwrap();
     let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
     let context = crate::pipeline::context_cache::PreparedContext::new(

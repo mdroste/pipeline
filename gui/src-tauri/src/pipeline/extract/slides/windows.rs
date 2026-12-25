@@ -4,7 +4,7 @@
 //! escape, and prevents MiKTeX from installing packages or opening prompts.
 //! Unlike the macOS/Linux route, this is not an OS filesystem sandbox.
 use super::*;
-use crate::deps::ResolvedCommand;
+use crate::env::ResolvedCommand;
 use std::ffi::OsString;
 
 #[cfg(windows)]
@@ -25,7 +25,7 @@ pub(super) fn required_engine(engine: &str) -> Result<ResolvedCommand, String> {
     let texlive = PathBuf::from(format!("{}\\texlive", drive.to_string_lossy()));
     select_engine(
         engine,
-        crate::deps::resolve_command(engine),
+        crate::env::resolve_command(engine),
         candidates(engine, &roots, &texlive),
     )
 }

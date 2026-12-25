@@ -9,7 +9,7 @@ pub(super) fn available(wsl: Option<&super::wsl::Environment>) -> bool {
     } else if cfg!(target_os = "linux") {
         ["bwrap", "socat"]
             .iter()
-            .all(|tool| crate::deps::resolve_command(tool).is_some())
+            .all(|tool| crate::env::resolve_command(tool).is_some())
     } else {
         wsl.is_some()
     }

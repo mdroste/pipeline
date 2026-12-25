@@ -26,7 +26,7 @@ pub(crate) fn build_provider_command(
     cwd: Option<&str>,
     args: &[String],
 ) -> Result<Command, String> {
-    let resolved = crate::deps::resolve_command(program).ok_or_else(|| {
+    let resolved = crate::env::resolve_command(program).ok_or_else(|| {
         format!(
             "No launchable {program} CLI was found on PATH. On Windows, reinstall it with npm if its command shim is missing or damaged."
         )

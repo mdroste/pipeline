@@ -1,3 +1,14 @@
+//! Finds the program behind a command name, and probes it.
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) const PROBE_OUTPUT_LIMIT: usize = 1024 * 1024;
+
 /// A command resolved to the exact program and fixed prefix arguments that can
 /// actually be passed to `CreateProcess`/`execve`.
 ///
@@ -7,10 +18,6 @@
 /// shell syntax. We therefore resolve a standard npm shim either to its native
 /// package executable or to `node.exe` plus its JavaScript entry point, and
 /// preserve every later argument as a distinct process argument.
-use super::*;
-use std::sync::Mutex;
-use std::time::Instant;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResolvedCommand {
     /// Path shown in dependency diagnostics (the CLI itself or its npm shim).
@@ -84,7 +91,7 @@ impl ResolvedCommand {
 
 const DEFAULT_WINDOWS_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
 
-pub(super) fn windows_pathexts(value: Option<&OsStr>) -> Vec<String> {
+pub(crate) fn windows_pathexts(value: Option<&OsStr>) -> Vec<String> {
     let raw = value
         .and_then(|v| v.to_str())
         .filter(|v| !v.trim().is_empty())
@@ -288,7 +295,7 @@ fn resolve_windows_candidate(
     })
 }
 
-pub(super) fn resolve_command_in(
+pub(crate) fn resolve_command_in(
     name: &str,
     directories: &[PathBuf],
     windows: bool,
@@ -330,7 +337,7 @@ pub(super) fn resolve_command_in(
 /// Resolve a PATH command to a representation that is safe to launch with
 /// arbitrary arguments. On Windows this honors PATHEXT and unwraps npm shims.
 pub(crate) fn resolve_command(name: &str) -> Option<ResolvedCommand> {
-    let path = OsString::from(env::full_path());
+    let path = OsString::from(super::full_path());
     let current_dir = std::env::current_dir().ok();
     let directories: Vec<PathBuf> = std::env::split_paths(&path)
         // Preserve the prior resolver's behavior: empty PATH entries do not
@@ -439,11 +446,11 @@ pub(crate) fn find_working_git() -> Option<PathBuf> {
     works.then_some(path)
 }
 
-pub(super) fn configure_probe_command(command: &mut Command) {
-    command.env("PATH", env::full_path());
+pub(crate) fn configure_probe_command(command: &mut Command) {
+    command.env("PATH", super::full_path());
 }
 
-pub(super) fn probe_resolved(command: &ResolvedCommand, version_args: &[&str]) -> Option<String> {
+pub(crate) fn probe_resolved(command: &ResolvedCommand, version_args: &[&str]) -> Option<String> {
     let mut process = command.command(version_args);
     configure_probe_command(&mut process);
     let output =
@@ -506,3 +513,7 @@ mod git_probe_tests {
         }));
     }
 }
+
+#[cfg(test)]
+#[path = "command_tests.rs"]
+mod tests;

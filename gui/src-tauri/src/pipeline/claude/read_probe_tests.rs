@@ -195,8 +195,8 @@ fn tool_result<'a>(bodies: &'a [Value], id: &str) -> Option<&'a Value> {
 #[ignore = "Runs the installed Claude Code against a local mock API; no account or model turn"]
 fn claude_review_read_confinement_probe() {
     let resolved = std::env::var_os("PIPELINE_CLAUDE_PROBE_BIN")
-        .map(|path| crate::deps::ResolvedCommand::direct(path.into()))
-        .or_else(|| crate::deps::resolve_command("claude"))
+        .map(|path| crate::env::ResolvedCommand::direct(path.into()))
+        .or_else(|| crate::env::resolve_command("claude"))
         .expect("Install Claude Code or set PIPELINE_CLAUDE_PROBE_BIN");
 
     let root_dir = tempfile::tempdir().unwrap();

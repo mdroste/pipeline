@@ -74,7 +74,7 @@ pub(super) async fn finish(root: &Path, user_home: &Path) -> Result<(), String> 
 }
 
 async fn sign_out(root: &Path) -> Result<(), String> {
-    let resolved = crate::deps::resolve_command("codex").ok_or("Codex is not installed")?;
+    let resolved = crate::env::resolve_command("codex").ok_or("Codex is not installed")?;
     let (home, empty) = (root.join("codex"), root.join("empty"));
     private_directory(&empty)?;
     private_write(

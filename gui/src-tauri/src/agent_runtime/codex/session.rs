@@ -3,7 +3,7 @@
 use super::compatibility::{detected_version, DetectedCodexVersion, MINIMUM_CODEX_VERSION};
 use super::process::{capture_stderr, prepare_isolated_command, OwnedProcess};
 use super::{AppServerClient, InitializeResult};
-use crate::deps::ResolvedCommand;
+use crate::env::ResolvedCommand;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -131,7 +131,7 @@ pub(crate) async fn installed_version() -> Result<String, String> {
     {
         return Ok(version.clone());
     }
-    let resolved = tokio::task::spawn_blocking(|| crate::deps::resolve_command("codex"))
+    let resolved = tokio::task::spawn_blocking(|| crate::env::resolve_command("codex"))
         .await
         .map_err(|error| error.to_string())?
         .ok_or("Install the Codex command-line tool to use ChatGPT.")?;
@@ -160,7 +160,7 @@ impl NativeSession {
     /// Configuration remains with the caller; launch the same resolved binary
     /// used to prepare its permission profile.
     pub async fn launch_resolved(
-        resolved: &crate::deps::ResolvedCommand,
+        resolved: &crate::env::ResolvedCommand,
         home: &Path,
         cwd: &Path,
         epoch: u64,
@@ -296,7 +296,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let resolved = crate::deps::ResolvedCommand::direct(executable);
+        let resolved = crate::env::ResolvedCommand::direct(executable);
         let result = NativeSession::launch_resolved(
             &resolved,
             root.path(),
@@ -318,7 +318,7 @@ mod tests {
         assert!(!root.path().join("app-server-started").exists());
     }
 
-    fn version_stub(root: &Path, reported: &str) -> crate::deps::ResolvedCommand {
+    fn version_stub(root: &Path, reported: &str) -> crate::env::ResolvedCommand {
         let executable = root.join("codex");
         let probes = root.join("probes");
         std::fs::write(
@@ -330,7 +330,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-        crate::deps::ResolvedCommand::direct(executable)
+        crate::env::ResolvedCommand::direct(executable)
     }
 
     fn probe_count(root: &Path) -> usize {
