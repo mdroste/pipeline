@@ -14,6 +14,7 @@ pub(crate) mod batch;
 pub(crate) mod export;
 mod guard;
 pub(crate) mod lifecycle;
+mod local_advice;
 pub(crate) mod maintenance;
 pub(crate) mod model_roster;
 pub(crate) mod orchestration;

@@ -291,9 +291,8 @@ pub async fn check_headless_plan(
         &options.extra_inputs,
     )
     .await;
-    input_notices.extend(
-        crate::local_models::advice::notices(&snapshot.settings, &config, &usage_estimate).await,
-    );
+    input_notices
+        .extend(super::local_advice::notices(&snapshot.settings, &config, &usage_estimate).await);
     let mut stages = executor::execution_plan(&config)?;
     if let Some(stage) = stages.iter_mut().find(|stage| stage.kind == "extracting") {
         stage.label = executor::input_processing_label(resolved_interpretation).to_string();

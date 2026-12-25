@@ -255,7 +255,7 @@ pub async fn get_execution_plan(
     )
     .await;
     let local_notices =
-        crate::local_models::advice::notices(&snapshot.settings, &planning_config, &usage_estimate);
+        super::local_advice::notices(&snapshot.settings, &planning_config, &usage_estimate);
     let folder_notices = super::reuse_artifacts::folder_capture_notices(
         &planning_config,
         &snapshot.settings,

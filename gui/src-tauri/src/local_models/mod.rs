@@ -6,7 +6,6 @@
 //! routing belong to `connections/local_apps.rs`, and each runtime makes its
 //! own calls. [`lm_studio`] loads a model there with the chosen context size.
 
-pub mod advice;
 pub mod apps;
 pub mod check;
 pub mod commands;
