@@ -474,6 +474,7 @@ fn find_file_named(root: &Path, name: &str) -> Option<PathBuf> {
     None
 }
 
+mod archives;
 mod download;
 mod gpu_recognition;
 mod gpu_runtime;
@@ -491,7 +492,9 @@ mod process;
 mod rename;
 mod runtime;
 mod storage;
+mod uv;
 
+pub(crate) use archives::*;
 pub use gpu_setup::schedule_default_gpu_setup;
 pub use installer_io::*;
 pub(crate) use native_paths::native_path;
@@ -499,6 +502,7 @@ pub use operations::*;
 pub(crate) use rename::rename_when_free;
 pub use runtime::*;
 pub use storage::*;
+pub(crate) use uv::*;
 
 use download::*;
 use gpu_recognition::*;
