@@ -38,6 +38,20 @@ public release was not tracked as a stable release series.
   conversation with no project, small slips in a tool call are corrected, and a
   model that repeats one call is asked for its answer.
 - Manage local models from the command line with `pipeline-cli models`.
+- Type in long conversations without delay, and follow long answers smoothly while
+  they arrive. Typing no longer redraws the conversation, and only the newest part
+  of an answer is laid out again.
+- Open review history faster. Pipeline reads only the reviews that changed since you
+  last opened it.
+- Free memory between reviews. The ChatGPT process for reviews stops after five
+  minutes without use and starts again when needed.
+- See why something failed in automations and settings, where some messages said
+  only "[object Object]".
+- Rerun a review that has to be planned again and see all of its usage. The planning
+  calls were left out.
+- Keep a review's plan when you stop it just before its first step.
+- On Windows, get a message when a file can't go to the Recycle Bin. It used to be
+  deleted for good.
 
 ## 1.8.5 — 2026-12-24
 
