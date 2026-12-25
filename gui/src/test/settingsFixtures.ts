@@ -39,6 +39,7 @@ export function makeSettings(): Settings {
     max_saved_runs: 0,
     max_saved_run_bytes: 5_000_000_000,
     claude_access_mode: "subscription",
+    claude_plan_notice: 1,
     codex_access_mode: "subscription",
     antigravity_access_mode: "subscription",
     anthropic_api_key: "",

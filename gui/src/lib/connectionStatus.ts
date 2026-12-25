@@ -12,6 +12,8 @@ export type ConnectionState =
   | "connected"
   | "sign-in-needed"
   | "api-key-needed"
+  /** A signed-in Claude plan whose notice is not confirmed yet. */
+  | "confirmation-needed"
   | "problem"
   | "not-checked"
   /** Transient: a check is under way. */
@@ -30,6 +32,7 @@ const PRESENTATION: Record<ConnectionState, ConnectionPresentation> = {
   connected: { tone: "ok", label: "Connected" },
   "sign-in-needed": { tone: "attention", label: "Sign-in needed" },
   "api-key-needed": { tone: "attention", label: "API key needed" },
+  "confirmation-needed": { tone: "attention", label: "Confirmation needed" },
   problem: { tone: "error", label: "Problem" },
   "not-checked": { tone: "idle", label: "Not checked" },
   checking: { tone: "idle", label: "Checking…" },
@@ -69,6 +72,8 @@ export function dependencyConnectionState(
 ): ConnectionState {
   if (!dep) return loading ? "checking" : "not-checked";
   if (dependencyAvailable(dep)) return "connected";
+  if (dep.plan_notice_needed && dep.cli_auth_status === "signed_in")
+    return "confirmation-needed";
   // API-mode providers report "direct API" in place of a CLI version; Google
   // is always an API key.
   if (dep.version === "direct API" || dep.name === "Google API")

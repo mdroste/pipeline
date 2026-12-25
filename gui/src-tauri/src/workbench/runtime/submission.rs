@@ -326,6 +326,8 @@ pub(crate) async fn submit_turn(
                 runtime["runtime"].as_str().unwrap_or("claude"),
             )
             .map_err(WorkbenchError::invalid)?;
+            crate::workbench::claude::plan_notice_confirmed(auth_mode)
+                .map_err(WorkbenchError::invalid)?;
             crate::usage_allowance::claude_dispatch(auth_mode).map_err(WorkbenchError::invalid)?;
             return crate::workbench::claude::submit(
                 desktop(app)?,

@@ -5,7 +5,15 @@ import { open as openUrl } from "@tauri-apps/plugin-shell";
 import type { DepsReport, Settings } from "../../lib/settingsTypes";
 import type { ModelCatalog } from "../../lib/reviewModelTypes";
 
+import Checkbox from "../../ui/Checkbox";
 import Notice from "../../ui/Notice";
+import {
+  CLAUDE_PLAN_EFFECT,
+  CLAUDE_PLAN_STATEMENT,
+  claudePlanAnswer,
+  claudePlanConfirmed,
+} from "../../lib/claudePlanNotice";
+import { ClaudePlanRulesLink } from "../ClaudePlanDialog";
 import CredentialField from "./CredentialField";
 import LocalServerUrl from "./LocalServerUrl";
 import ConnectionStatus from "./ConnectionStatus";
@@ -227,6 +235,26 @@ export function ProvidersSection({
             )}
           </p>
         )}
+        {/* Shown for every connection: a conversation can use a Claude plan
+            whichever connection reviews use. */}
+        <div
+          id="claude-plan-notice"
+          tabIndex={-1}
+          className="settings-anchor mt-3"
+        >
+          <Checkbox
+            label={CLAUDE_PLAN_STATEMENT}
+            description={
+              <>
+                {CLAUDE_PLAN_EFFECT} <ClaudePlanRulesLink />
+              </>
+            }
+            checked={claudePlanConfirmed(settings)}
+            onChange={(confirmed) =>
+              setSettings({ ...settings, ...claudePlanAnswer(confirmed) })
+            }
+          />
+        </div>
         <ReviewSaveFeedback />
       </SettingsCard>
       <SettingsCard id="openai-provider">

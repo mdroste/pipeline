@@ -183,6 +183,7 @@ fn usage_limit_backup_is_not_needed_to_start_a_run() {
 #[test]
 fn a_backup_is_flagged_only_when_it_could_not_run() {
     let dependency = |name: &str, found: bool, authenticated: Option<bool>| DepStatus {
+        plan_notice_needed: false,
         name: name.into(),
         found,
         version: String::new(),
@@ -781,6 +782,7 @@ fn non_windows_cli_setup_retains_package_manager_commands() {
 #[test]
 fn unverified_cli_authentication_fails_closed() {
     let status = |name: &str, found: bool| DepStatus {
+        plan_notice_needed: false,
         name: name.to_string(),
         found,
         version: String::new(),
@@ -798,8 +800,33 @@ fn unverified_cli_authentication_fails_closed() {
 }
 
 #[test]
+fn a_signed_in_claude_plan_is_not_ready_until_its_notice_is_confirmed() {
+    let claude = |plan_notice_needed: bool| DepStatus {
+        plan_notice_needed,
+        name: "Claude CLI".to_string(),
+        found: true,
+        version: "2.1.0".to_string(),
+        path: String::new(),
+        required: true,
+        hint: String::new(),
+        help_url: None,
+        authenticated: Some(true),
+        sign_in_ends: None,
+        cli_auth_status: Some(CliAuthStatus::SignedIn),
+    };
+    assert!(dependency_ready(&claude(false)));
+    assert!(!dependency_ready(&claude(true)));
+    // The interface is told only when the notice is what is missing.
+    let waiting = serde_json::to_value(claude(true)).unwrap();
+    assert_eq!(waiting["plan_notice_needed"], true);
+    let ready = serde_json::to_value(claude(false)).unwrap();
+    assert!(ready.get("plan_notice_needed").is_none());
+}
+
+#[test]
 fn model_access_requires_every_required_provider() {
     let status = |name: &str, required: bool, found: bool, authenticated: Option<bool>| DepStatus {
+        plan_notice_needed: false,
         name: name.to_string(),
         found,
         version: String::new(),
@@ -829,6 +856,7 @@ fn model_access_requires_every_required_provider() {
 #[test]
 fn required_native_dependencies_do_not_need_authentication_metadata() {
     let status = |found| DepStatus {
+        plan_notice_needed: false,
         name: "pdftotext".to_string(),
         found,
         version: String::new(),

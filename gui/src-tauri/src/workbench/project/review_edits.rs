@@ -517,19 +517,43 @@ fn lacking(
     missing::missing(&change.keep, &old, &text(source), &text(reading.new.raw))
 }
 
+/// Where a passage is in the paper's files, and the LaTeX it has there.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Located {
+    pub path: String,
+    /// The line its first word is on, counted from 1.
+    pub line: usize,
+    /// For the author to write from, when it can be shown whole.
+    pub text: Result<String, Reason>,
+}
+
+/// Find a passage in `files`.
+pub fn locate(
+    files: &[(String, String)],
+    change: &AcceptedChange,
+    tex: bool,
+) -> Result<Located, Reason> {
+    let corpus = Corpus::new(files);
+    let found = corpus.find(&Reading::new(change, "", tex))?;
+    let file = &corpus.files[corpus.file_of(&found)?];
+    let (first, last) = (found.span.start, found.span.end - 1);
+    let start = corpus.tokens[first].start;
+    // With its last footnotes, for the author to keep them where they belong.
+    let end = hanging(file.raw, &corpus.tokens, last);
+    Ok(Located {
+        path: file.path.to_string(),
+        line: file.raw[..start].matches('\n').count() + 1,
+        text: own::shown(file.raw, &file.clean, start..end),
+    })
+}
+
 /// The LaTeX a passage has in `files`, for the author to write from.
 pub fn source_of(
     files: &[(String, String)],
     change: &AcceptedChange,
     tex: bool,
 ) -> Result<String, Reason> {
-    let corpus = Corpus::new(files);
-    let found = corpus.find(&Reading::new(change, "", tex))?;
-    let file = &corpus.files[corpus.file_of(&found)?];
-    let (first, last) = (found.span.start, found.span.end - 1);
-    // With its last footnotes, for the author to keep them where they belong.
-    let end = hanging(file.raw, &corpus.tokens, last);
-    own::shown(file.raw, &file.clean, corpus.tokens[first].start..end)
+    locate(files, change, tex)?.text
 }
 
 /// A footnote that is left without text goes with its command. `notes` are the

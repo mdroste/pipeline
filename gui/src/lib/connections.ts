@@ -1,4 +1,5 @@
 /** Connection names and saved IDs are shared with the native app. */
+import { claudePlanConfirmed } from "./claudePlanNotice";
 import type { DepsReport, Settings } from "./settingsTypes";
 import registry from "../../connections.json";
 
@@ -80,6 +81,8 @@ export function connectionAvailability(
   if (id === "openai-api") return key(settings.openai_api_key);
   if (id === "anthropic-api") return key(settings.anthropic_api_key);
   if (id === "google-api") return key(settings.google_api_key);
+  // A Claude plan waits for its notice, whatever the sign-in says.
+  if (id === "claude" && !claudePlanConfirmed(settings)) return "missing";
   if (!report) return "unknown";
   const dependency = (...names: string[]) =>
     report.deps.find(({ name }) => names.includes(name));

@@ -8,13 +8,15 @@ use serde_json::{Map, Value};
 
 /// Settings a restore leaves alone: API keys never leave a computer, and an
 /// access mode or Codex backend depends on the sign-ins and tools found here,
-/// and a local model's context size on this computer's memory.
+/// and a local model's context size on this computer's memory. The Claude plan
+/// notice is confirmed by whoever uses this computer, never by a backup.
 pub(super) const DEVICE_SETTINGS: &[&str] = &[
     "anthropic_api_key",
     "openai_api_key",
     "google_api_key",
     "local_api_key",
     "claude_access_mode",
+    "claude_plan_notice",
     "codex_access_mode",
     "antigravity_access_mode",
     "codex_backend",

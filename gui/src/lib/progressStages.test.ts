@@ -171,63 +171,66 @@ describe("Deslopify's steps", () => {
   const rows = (stages: ReturnType<typeof show>) =>
     stages.map(({ label, status }) => [label, status]);
 
-  it("are three, with reading and naming habits in one row", () => {
+  it("are four, each under its own name", () => {
     expect(rows(show([], { kind: "idle" }))).toEqual([
-      ["Read", "pending"],
+      ["Read every paragraph", "pending"],
+      ["Name the habits", "pending"],
       ["Write suggestions", "pending"],
       ["Check the meaning", "pending"],
     ]);
-    const [row] = show([reading("done"), ran(match, "done"), naming("done")]);
-    expect(row).toMatchObject({
-      label: "Read",
+    const [reads, names] = show([
+      reading("done"),
+      ran(match, "done"),
+      naming("done"),
+    ]);
+    expect(reads).toMatchObject({
+      label: "Read every paragraph",
       status: "done",
       startedAt: 1_000,
-      endedAt: 90_000,
+      endedAt: 61_000,
     });
-    expect(row.subitems.map((item) => item.label)).toEqual([
+    expect(reads.subitems.map((item) => item.label)).toEqual([
       "Pages 1–14",
       "Pages 15–28",
       "Test passages",
-      "Pages 1–6, from paragraph 1",
     ]);
+    expect(names).toMatchObject({
+      label: "Name the habits",
+      status: "done",
+      startedAt: 62_000,
+      endedAt: 90_000,
+    });
   });
 
-  it("keep that row running until both stages finish", () => {
-    const active = (history: RuntimeStage[]) => {
-      const [row] = show(history);
-      return [row.status, row.endedAt];
-    };
-    expect(active([reading("running")])).toEqual(["active", undefined]);
+  it("finish reading before the habits are named", () => {
+    const status = (history: RuntimeStage[]) =>
+      show(history)
+        .slice(0, 2)
+        .map((row) => row.status);
+    expect(status([reading("running")])).toEqual(["active", "pending"]);
     // The model-free step between the two has no row of its own.
-    expect(active([reading("done"), ran(match, "active")])).toEqual([
-      "active",
-      undefined,
+    expect(rows(show([reading("done"), ran(match, "active")]))).toEqual([
+      ["Read every paragraph", "done"],
+      ["Name the habits", "pending"],
+      ["Write suggestions", "pending"],
+      ["Check the meaning", "pending"],
     ]);
     // A part that failed doesn't stop the rest.
     expect(
-      active([reading("error"), ran(match, "done"), naming("active")]),
-    ).toEqual(["active", undefined]);
-    expect(
-      show([reading("error"), ran(match, "done"), naming("done")])[0].status,
-    ).toBe("failed");
+      status([reading("error"), ran(match, "done"), naming("active")]),
+    ).toEqual(["failed", "active"]);
   });
 
-  it("show a failed step between the two in their row", () => {
-    const [row, ...rest] = show([reading("done"), ran(match, "failed")], {
+  it("show a failed step between the two in a row of its own", () => {
+    const stages = show([reading("done"), ran(match, "failed")], {
       kind: "error",
       message: "The document changed",
       failedAt: "synthesizing",
     });
-    expect(row.label).toBe("Read");
-    expect(row.status).toBe("failed");
-    expect(row.subitems.map(({ label, status }) => [label, status])).toEqual([
-      ["Pages 1–14", "done"],
-      ["Pages 15–28", "done"],
-      ["Test passages", "done"],
-      ["Match the verdicts", "error"],
+    expect(rows(stages)).toEqual([
+      ["Read every paragraph", "done"],
+      ["Match the verdicts", "failed"],
       ["Name the habits", "pending"],
-    ]);
-    expect(rows(rest)).toEqual([
       ["Write suggestions", "pending"],
       ["Check the meaning", "pending"],
     ]);
@@ -249,7 +252,8 @@ describe("Deslopify's steps", () => {
         ]),
       ),
     ).toEqual([
-      ["Read", "done"],
+      ["Read every paragraph", "done"],
+      ["Name the habits", "skipped"],
       ["Write suggestions", "skipped"],
       ["Check the meaning", "skipped"],
     ]);

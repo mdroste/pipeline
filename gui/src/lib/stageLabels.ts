@@ -58,20 +58,7 @@ function extractingLabel(executorLabel?: string | null): string {
 const PARALLEL_STAGES = [
   { prefix: "declaude_edit_", label: "Edit the prose" },
   { prefix: "declaude_referee_", label: "Edit the prose" },
-  { prefix: "declaude_find_", label: "Read" },
 ] as const;
-
-/** The prefix a parallel stage takes its name from. Neighboring stages with the
- *  same one do one job, so the step list gives them one row. */
-export function sharedPrefix(
-  kind: string | null | undefined,
-  stepIds: readonly string[] = [],
-): string | undefined {
-  if (kind !== "dispatching" || !stepIds.length) return undefined;
-  return PARALLEL_STAGES.find(({ prefix }) =>
-    stepIds.every((id) => id.startsWith(prefix)),
-  )?.prefix;
-}
 
 /**
  * The researcher-facing name of one stage. A stage with a single step takes
@@ -89,9 +76,12 @@ export function stageLabel(
   } = {},
 ): string {
   if (kind === "extracting") return extractingLabel(options.executorLabel);
-  const prefix = sharedPrefix(kind, options.stepIds);
-  const named = PARALLEL_STAGES.find((stage) => stage.prefix === prefix);
-  if (named) return named.label;
+  if (kind === "dispatching" && options.stepIds?.length) {
+    const named = PARALLEL_STAGES.find(({ prefix }) =>
+      options.stepIds!.every((id) => id.startsWith(prefix)),
+    );
+    if (named) return named.label;
+  }
   if (
     (kind === "synthesizing" || kind === "dispatching") &&
     options.stepLabels?.length === 1 &&

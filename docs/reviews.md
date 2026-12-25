@@ -224,13 +224,14 @@ Deslopify finds the paragraphs in your draft that read as AI, and helps you cut
 or reword them. It isn't a copyeditor. It leaves a sentence that is only long,
 dull, or hard to follow.
 
-1. **Read.** A reader judges every paragraph, with the footnotes and the notes
-   under tables and figures. A second reader then goes through the paragraphs
-   that read as AI and names what each sentence does wrong, if anything.
-2. **Write suggestions.** A writer offers up to three ways to fix each of those
+1. **Read every paragraph.** A reader judges every paragraph, with the
+   footnotes and the notes under tables and figures.
+2. **Name the habits.** A second reader goes through the paragraphs that read
+   as AI and names what each sentence does wrong, if anything.
+3. **Write suggestions.** A writer offers up to three ways to fix each of those
    sentences. Pipeline drops a suggestion that loses a number, a citation, a
    cross-reference, a footnote, or a formula.
-3. **Check the meaning.** A checker compares each suggestion with your sentence.
+4. **Check the meaning.** A checker compares each suggestion with your sentence.
    It rejects one that changes what the sentence says or how sure it is. It
    rejects a cut only when a fact would go with the sentence, or the text around
    it would mislead.
@@ -248,7 +249,7 @@ already says so. You don't need one.
 
 | Verdict | What it means |
 |---|---|
-| **Reads as AI** | The paragraph has clear signs of AI writing |
+| **Reads as AI** | The paragraph has clear signs of AI writing, and the reader doesn't take it for your own |
 | **No clear signs** | The reader found none. AI may still have edited it |
 
 A verdict is one model's reading. It can't show who wrote a passage. Light
@@ -280,7 +281,8 @@ why the paragraph reads as AI.
 #### Work through the report
 
 The report opens on **Edits**. A table counts, for each section, the paragraphs
-that read as AI, those with no clear signs, and those you've decided. **Paper**
+that read as AI, the sentences to edit, the paragraphs with no clear signs, and
+those you've decided. **Paper**
 shows your text with the paragraphs that read as AI shaded. Select one to decide
 on it there. Exports leave the shading out. If you also ran a
 [Pangram Check](#check-a-paper-with-pangram) on the same file, **Pangram labels**
@@ -289,8 +291,17 @@ adds what Pangram says of each paragraph.
 Start with **Cuts**, a list of the sentences you can delete anywhere in the
 paper, each between the sentences beside it. Then go through the sections: the
 abstract, introduction, and conclusion first, and the notes and appendices last.
-Each paragraph shows the words the reader noticed, a short reason, and your
-choices:
+Each paragraph answers two questions separately:
+
+| Line | What it tells you |
+|---|---|
+| **Reads as AI** | Why the reader gave that verdict. The words it noticed are highlighted in the paragraph |
+| **Sentences** | What the second reader found in the writing: the number of sentences to edit, **No habits found**, or **Not checked** |
+
+A sentence to edit names its habit, and the words that show it are underlined.
+A paragraph can read as AI and have no sentence to edit. Then the verdict is
+all the report has, and you decide whether to rewrite the paragraph. Your
+choices are:
 
 | Choice | What it does |
 |---|---|
@@ -316,15 +327,19 @@ haven't used, and **Continue my draft** returns to it.
 
 Some sentences come with a question only you can answer, and some have no
 suggestion good enough to offer. Select the page to see the passage in
-**Sources**. J and K move between paragraphs, and Enter takes the first choice.
+**Sources**. **Open in Files** opens the paragraph in your LaTeX, at its line,
+when the paper is in a [project](projects.md). It works for a review of a PDF
+as well as of LaTeX, and asks for the project if it can't tell which one. J and
+K move between paragraphs, and Enter takes the first choice.
 Pipeline saves your choices with the review. They don't change your document.
 When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
 
-Pipeline writes suggestions for up to 40 paragraphs: the abstract, introduction,
-and conclusion first, then the rest of the paper in order. The others show the
-words the reader noticed, the reason, **Write my own**, and **Keep mine**. If you
-plan to rewrite a whole section, choose **I'll rewrite this section**. That takes
-its paragraphs out of the count and lists what your new text has to keep.
+The second reader checks the sentences of up to 40 paragraphs: the abstract,
+introduction, and conclusion first, then the rest of the paper in order. The
+others say **Not checked** and offer **Write my own** and **Keep mine**. A line
+under the table says how many paragraphs were checked. If you plan to rewrite a
+whole section, choose **I'll rewrite this section**. That takes its paragraphs
+out of the count and lists what your new text has to keep.
 
 **Repeated sentences** lists sentences and passages your document repeats word
 for word and the pages they are on. Pipeline finds these without a model. It

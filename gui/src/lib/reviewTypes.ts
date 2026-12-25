@@ -285,6 +285,9 @@ export interface ReadParagraph {
   /** What the reader noticed in one that reads as AI. */
   quote?: string;
   reason?: string;
+  /** Whether a second reader went through the sentences of one that reads as
+   *  AI. Only so many get that far. Absent when the review doesn't say. */
+  checked?: boolean;
   text: string;
 }
 

@@ -8,9 +8,9 @@
 //! there are, and says nothing about the rest. Judging, naming, and writing never
 //! share a call: a model asked to improve what it finds finds things to improve.
 //!
-//! The reading step's IDs start with `declaude_find`, which the run page, Match
-//! my writing, and the usage estimate go by. The model-free steps between the
-//! others are bookkeeping, which `editorial::v3` does.
+//! The IDs of the two reading steps start with `declaude_find`, which Match my
+//! writing goes by. The model-free steps between the others are bookkeeping,
+//! which `editorial::v3` does.
 //!
 //! `v1`, `v2`, and `v3` are the workflows it replaced.
 

@@ -110,6 +110,10 @@ pub struct ReadParagraph {
     pub quote: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// Whether a second reader went through its sentences for habits, for one
+    /// that reads as AI: only so many get that far. None when nothing says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
     pub text: String,
 }
 

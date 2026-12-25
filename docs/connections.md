@@ -156,11 +156,24 @@ The interrupted call still counts against your plan.
    [Anthropic's instructions](https://code.claude.com/docs/en/setup).
 2. In a terminal, run `claude auth login` and sign in with your Claude
    subscription account.
-3. For reviews, open **Settings → Models → Anthropic** and choose
-   **Claude Code · Subscription** under **Connection**. If Anthropic is your
-   default provider, change **Connection** under **Default model**.
-4. For a conversation, choose **Claude Code** in the conversation's model
+3. Open **Settings → Models → Anthropic** and select the box that begins
+   **I understand that using my Claude plan in Pipeline**.
+4. For reviews, choose **Claude Code · Subscription** under **Connection** on
+   the same card. If Anthropic is your default provider, change **Connection**
+   under **Default model**.
+5. For a conversation, choose **Claude Code** in the conversation's model
    picker, then pick a model and a **Thinking** level.
+
+Pipeline doesn't use a Claude plan on this computer until you select that box.
+Anthropic's terms likely allow this use but don't say so for Pipeline, and
+Anthropic can change them or restrict an account at any time; see
+[Provider terms](#provider-terms). Until you select it, the **Anthropic** card
+shows **Confirmation needed**, and reviews, conversations, automations, and
+`pipeline-cli` stop before anything is sent to Claude. The same box is on the
+**Welcome** card, and the **Get started** guide offers **Review notice** beside
+Claude. Clear the box to stop using the plan. Restoring settings from another
+computer doesn't select it. **Claude Code · Console billing** and
+**Direct API · API key** don't need it.
 
 Claude Code handles its own sign-in, and Pipeline never reads your Claude
 credentials. Pipeline checks the selected billing mode before every Claude
@@ -328,7 +341,23 @@ tools but has no shell.
 
 ## Provider terms
 
-Anthropic lets a product run the unmodified Claude Code tool when:
+Each provider decides how an app like Pipeline may use its models. This is
+Pipeline's reading of their published terms. No provider has endorsed Pipeline.
+
+| Provider | Your plan | API key |
+| --- | --- | --- |
+| ChatGPT | Allowed | Allowed |
+| Claude | Likely allowed | Allowed |
+| Gemini | Not allowed | Allowed |
+
+OpenAI lets free, open-source apps that run on your computer use your ChatGPT
+plan through **Sign in with ChatGPT**, once you allow it. Pipeline signs in under
+its own name, uses the plan only for your work in Pipeline, and keeps the sign-in
+on your computer. See
+[OpenAI's Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+
+Anthropic lets you sign in to the unmodified Claude Code tool with your own
+plan, including when another product runs the tool, when:
 
 - each user signs in and pays under their own Anthropic agreement;
 - the product's developer accepts Anthropic's Commercial Terms;
@@ -337,14 +366,16 @@ Anthropic lets a product run the unmodified Claude Code tool when:
 
 Pipeline runs the published tool and uses Anthropic's own sign-in. It accepts a
 Claude subscription or a Console sign-in, and not Claude Code's other sign-in
-methods. Anthropic hasn't endorsed Pipeline. See
+methods. Anthropic hasn't said whether Pipeline meets these conditions, and it
+may enforce or change its rules without notice. That is why Pipeline asks you to
+[confirm the Claude plan notice](#connect-claude-code) before it uses a Claude
+plan. See
 [Anthropic's product-hosting and authentication guidance](https://code.claude.com/docs/en/legal-and-compliance#can-customers-offer-claude-code-in-their-products).
 
-OpenAI lets free, open-source apps that run on your computer use your ChatGPT
-plan through **Sign in with ChatGPT**, once you allow it. Pipeline signs in under
-its own name, uses the plan only for your work in Pipeline, and keeps the sign-in
-on your computer. OpenAI hasn't endorsed Pipeline. See
-[OpenAI's Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/).
+Google doesn't let other software use the sign-in from its own tools, such as
+Gemini CLI, so Pipeline connects to Gemini with an API key only. See
+[Google's Gemini CLI terms](https://github.com/google-gemini/gemini-cli/blob/main/docs/tos-privacy.md)
+and the [Gemini API terms](https://ai.google.dev/gemini-api/terms).
 
 ## Add an API key
 
@@ -476,7 +507,9 @@ Conversations**.
 ## If a connection fails
 
 Each provider card in **Settings → Models** shows its status: **Connected**,
-**Sign-in needed**, **API key needed**, **Problem**, or **Not checked**. The
-OpenAI card's status follows the ChatGPT account. Choose **Check connection**
+**Sign-in needed**, **API key needed**, **Confirmation needed**, **Problem**, or
+**Not checked**. The OpenAI card's status follows the ChatGPT account.
+**Confirmation needed** means a Claude plan is signed in and waits for the
+[Claude plan notice](#connect-claude-code). Choose **Check connection**
 on the provider's card and read the message. For common problems, see
 [Support](../.github/SUPPORT.md#common-problems).

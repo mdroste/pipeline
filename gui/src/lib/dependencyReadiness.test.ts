@@ -50,6 +50,22 @@ it.each(["signed_out", "unknown"] as const)(
   },
 );
 
+it("does not count a signed-in Claude plan whose notice is unconfirmed", () => {
+  const claude: DepStatus = {
+    ...provider("Claude CLI", false),
+    authenticated: undefined,
+    cli_auth_status: "signed_in",
+    plan_notice_needed: true,
+  };
+  expect(systemDependenciesReady({ ready: false, deps: [claude] })).toBe(false);
+  expect(
+    systemDependenciesReady({
+      ready: false,
+      deps: [{ ...claude, plan_notice_needed: false }],
+    }),
+  ).toBe(true);
+});
+
 it("accepts direct API access even when the provider CLI is signed out", () => {
   expect(
     systemDependenciesReady({

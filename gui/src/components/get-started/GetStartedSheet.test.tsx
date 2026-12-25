@@ -5,6 +5,7 @@ import {
   GET_STARTED_KEY,
   openGetStarted,
   readGetStarted,
+  saveGetStarted,
 } from "../../lib/getStarted";
 import { router } from "../../lib/router";
 import type { DepStatus, DepsReport } from "../../lib/settingsTypes";
@@ -135,8 +136,11 @@ const sheet = () =>
 const exampleReview = () =>
   screen.findByRole("dialog", { name: "Example review" }, { timeout: 5_000 });
 
+// These tests begin after the Welcome card, which a first launch shows before
+// the guide; Welcome.test.tsx covers the card.
 beforeEach(() => {
   localStorage.clear();
+  saveGetStarted({ welcomed: true });
   invoke.mockReset().mockImplementation(respond);
 });
 
@@ -233,6 +237,7 @@ describe("Get started sheet", () => {
   });
 
   it("does not open by itself over an existing installation", async () => {
+    localStorage.clear();
     localStorage.setItem("pipeline.ui.route", "#/home");
     renderHost();
     await act(async () => {});
@@ -574,7 +579,12 @@ describe("Get started sheet", () => {
   it("reopens an old four-step position at the last step", async () => {
     localStorage.setItem(
       GET_STARTED_KEY,
-      JSON.stringify({ version: 1, dismissedAt: null, step: 3 }),
+      JSON.stringify({
+        version: 1,
+        dismissedAt: null,
+        step: 3,
+        welcomed: true,
+      }),
     );
     renderHost();
     expect(

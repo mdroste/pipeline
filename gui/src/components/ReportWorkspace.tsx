@@ -580,6 +580,7 @@ export default function ReportWorkspace({
               runId={runId ?? null}
               onOpen={canOpenEvidence ? openEdit : undefined}
               loadSource={latex.loadSource}
+              onSource={latex.openSource}
               latexControl={latex.control}
             />
           </ReaderSettingsContext.Provider>

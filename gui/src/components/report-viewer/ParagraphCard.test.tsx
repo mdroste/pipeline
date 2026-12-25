@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ReadingCard } from "../../lib/reading";
 import type { Annotations } from "../report-workspace/findingNotes";
@@ -51,11 +51,12 @@ function Host({
   card = CARD,
   start = {},
   loadSource,
+  ...more
 }: {
   card?: ReadingCard;
   start?: Annotations;
   loadSource?: LoadSource;
-}) {
+} & Pick<ComponentProps<typeof ParagraphCard>, "onSource" | "namePassage">) {
   const [saved, setSaved] = useState(start);
   const [opened, setOpened] = useState<boolean>();
   annotations = saved;
@@ -80,6 +81,7 @@ function Host({
         }))
       }
       loadSource={loadSource}
+      {...more}
     />
   );
 }
@@ -508,5 +510,115 @@ describe("a paragraph card", () => {
     expect(
       screen.queryByRole("button", { name: "Use your earlier draft" }),
     ).toBeNull();
+  });
+});
+
+describe("why a paragraph reads as AI, and what its sentences need", () => {
+  const facts = () =>
+    screen
+      .getAllByRole("term")
+      .map((term) => `${term.textContent}: ${term.nextSibling?.textContent}`);
+  const checked = (checked: boolean | undefined, sentences = false) => ({
+    ...CARD,
+    paragraph: { ...CARD.paragraph, checked },
+    sentences: sentences ? CARD.sentences : [],
+  });
+
+  it("are told apart, each under its own name", () => {
+    const { unmount } = render(<Host card={checked(true, true)} />);
+    expect(facts()).toEqual([
+      "Reads as AI: Every sentence has the same shape.",
+      "Sentences: 1 to edit",
+    ]);
+    // Each name looks like the words it is about: the reader's on gray, and a
+    // habit's underlined in its row as in the text.
+    const text = screen.getByRole("blockquote");
+    expect(text.querySelector("mark.is-quote")).toHaveTextContent(
+      "The gain is largest",
+    );
+    expect(screen.getByText("Reads as AI")).toHaveClass("is-quote");
+    expect(text.querySelector("mark.is-habit")).toHaveTextContent(
+      "also reflects",
+    );
+    const row = screen.getByRole("list", { name: "Sentences" });
+    expect(row.querySelector("mark.is-habit")).toHaveTextContent(
+      "also reflects",
+    );
+    expect(screen.getByText("Empty caveat")).toHaveAttribute(
+      "title",
+      "States a limit or a defense that changes nothing for the reader",
+    );
+    unmount();
+  });
+
+  it("say when no habit was found, and when nobody looked", () => {
+    const { rerender } = render(<Host card={checked(true)} />);
+    expect(facts()[1]).toBe("Sentences: No habits found");
+    rerender(<Host card={checked(false)} />);
+    expect(facts()[1]).toBe("Sentences: Not checked");
+    // An earlier review doesn't say which.
+    rerender(<Host card={checked(undefined)} />);
+    expect(facts()).toEqual([
+      "Reads as AI: Every sentence has the same shape.",
+    ]);
+    // A paragraph with only a line a chat window left doesn't read as AI.
+    rerender(<Host card={{ ...CARD, whole: undefined }} />);
+    expect(screen.queryByRole("term")).toBeNull();
+    expect(screen.getByRole("article")).toHaveTextContent("Empty caveat");
+  });
+
+  it("say when a sentence has no suggestion", () => {
+    const [mark] = CARD.sentences;
+    render(<Host card={{ ...CARD, sentences: [{ ...mark, versions: [] }] }} />);
+    expect(
+      screen.getByText("No suggestion was good enough to offer."),
+    ).toBeVisible();
+    expect(press("Keep “Empty caveat”")).toBeVisible();
+  });
+
+  it("names another paragraph as the author knows it", () => {
+    const card = {
+      ...CARD,
+      paragraph: {
+        ...CARD.paragraph,
+        reason: "Repeats P3’s claim, P9 and P400.",
+      },
+    };
+    const { rerender } = render(
+      <Host
+        card={card}
+        namePassage={(paragraph) =>
+          paragraph === 3
+            ? { label: "Edit 2", href: "#card-2" }
+            : paragraph === 9
+              ? { label: "the passage on p. 4" }
+              : undefined
+        }
+      />,
+    );
+    const reason = () => screen.getAllByRole("definition")[0];
+    expect(reason()).toHaveTextContent(
+      "Repeats Edit 2’s claim, the passage on p. 4 and P400.",
+    );
+    expect(screen.getByRole("link", { name: "Edit 2" })).toHaveAttribute(
+      "href",
+      "#card-2",
+    );
+    // Without names the reason stays as the reader wrote it.
+    rerender(<Host card={card} />);
+    expect(reason()).toHaveTextContent("Repeats P3’s claim, P9 and P400.");
+  });
+
+  it("opens its paragraph in the project's files", async () => {
+    const user = userEvent.setup();
+    const onSource = vi.fn();
+    const { rerender } = render(<Host onSource={onSource} />);
+    await user.click(press("Open in Files"));
+    expect(onSource).toHaveBeenLastCalledWith(CARD.whole);
+    rerender(<Host card={{ ...CARD, whole: undefined }} onSource={onSource} />);
+    await user.click(press("Open in Files"));
+    expect(onSource).toHaveBeenLastCalledWith(CARD.sentences[0]);
+    rerender(<Host />);
+    expect(screen.queryByRole("button", { name: "Open in Files" })).toBeNull();
   });
 });

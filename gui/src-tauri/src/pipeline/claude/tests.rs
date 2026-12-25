@@ -623,7 +623,10 @@ async fn a_deadline_killed_fork_reports_a_timeout_and_starts_no_fallback() {
     let mut request = crate::pipeline::call::OwnedRequest::new(&app, "step", "Step", "Review", 2);
     request.agent = Some("claude".to_string());
     request.model_resolved = true;
-    request.settings = Arc::new(crate::settings::Settings::default());
+    request.settings = Arc::new(crate::settings::Settings {
+        claude_plan_notice: crate::agent_runtime::claude::PLAN_NOTICE,
+        ..Default::default()
+    });
     request.shared_context = Some(Arc::new(context));
 
     let error = crate::run_scope::scoped(
@@ -636,6 +639,50 @@ async fn a_deadline_killed_fork_reports_a_timeout_and_starts_no_fallback() {
     assert!(error.contains("timed out after 2s"), "{error}");
     let started = std::fs::read_to_string(&calls).unwrap();
     assert_eq!(started.lines().collect::<Vec<_>>(), ["warm-up", "fork"]);
+}
+
+/// Until the Claude plan notice is confirmed, a review call on the plan ends
+/// before Claude Code is started at all, and is not retried. The script stands
+/// in for the Claude CLI and logs each start.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_claude_plan_call_starts_nothing_until_the_notice_is_confirmed() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
+
+    let directory = tempfile::tempdir().unwrap();
+    let calls = directory.path().join("calls");
+    let script = directory.path().join("claude");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho started >> '{calls}'\nprintf '%s\\n' '{{\"type\":\"result\",\"result\":\"Done.\"}}'\n",
+            calls = calls.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run = crate::run_scope::ActiveScope::begin("claude-plan-notice-test");
+    run.scope()
+        .claude_command()
+        .set(crate::deps::ResolvedCommand::direct(script))
+        .unwrap();
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let mut request = crate::pipeline::call::OwnedRequest::new(&app, "step", "Step", "Review", 30);
+    request.agent = Some("claude".to_string());
+    request.model_resolved = true;
+    request.settings = Arc::new(crate::settings::Settings::default());
+
+    let error = crate::run_scope::scoped(
+        run.scope().clone(),
+        crate::pipeline::call::execute_text(request),
+    )
+    .await
+    .unwrap_err();
+
+    assert!(error.contains("Confirm the Claude plan notice"), "{error}");
+    assert!(!calls.exists(), "Claude Code was started: {error}");
 }
 
 #[test]

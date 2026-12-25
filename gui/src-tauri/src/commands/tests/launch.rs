@@ -9,6 +9,7 @@ fn workflow_dependency_uses_live_connection_instead_of_cli_probe() {
     use crate::pipeline::codex_server::connection::ConnectionStatus;
 
     let mut dep = DepStatus {
+        plan_notice_needed: false,
         name: "Codex CLI".into(),
         found: false,
         version: String::new(),

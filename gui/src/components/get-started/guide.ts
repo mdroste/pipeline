@@ -1,6 +1,7 @@
 // Content and pure status derivation for the Get started sheet.
 
 import type { AccountStatus } from "../../lib/chatgptAccountClient";
+import { claudePlanConfirmed } from "../../lib/claudePlanNotice";
 import {
   chatgptConnectionState,
   dependencyConnectionState,
@@ -158,6 +159,7 @@ function chatgptRow({
 function claudeRow({
   dependencies,
   dependenciesLoading,
+  settings,
 }: ConnectionInputs): ConnectionRow {
   const row = {
     id: "claude" as const,
@@ -178,8 +180,15 @@ function claudeRow({
       detail:
         "Install Claude Code, run `claude auth login` in Terminal, then choose Check again.",
     };
-  if (claude.cli_auth_status === "signed_in")
-    return { ...row, state: "connected" };
+  if (claude.cli_auth_status === "signed_in") {
+    // Saved settings answer first; the check's own flag covers the moment
+    // before they load. With Console billing the sign-in is not a plan.
+    const waits = settings
+      ? settings.claude_access_mode !== "code_api" &&
+        !claudePlanConfirmed(settings)
+      : claude.plan_notice_needed === true;
+    return { ...row, state: waits ? "confirmation-needed" : "connected" };
+  }
   if (claude.cli_auth_status === "signed_out")
     return {
       ...row,

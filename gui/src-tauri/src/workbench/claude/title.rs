@@ -60,6 +60,7 @@ pub(crate) async fn side_call(
     prompt: &str,
     limit: Duration,
 ) -> Result<String, String> {
+    super::plan_notice_confirmed(auth_mode)?;
     // Dropping a timed-out process kills it.
     tokio::time::timeout(limit, async {
         for model in models {

@@ -5,7 +5,7 @@
 use super::marks::placed;
 use super::verdicts::Verdicts;
 use super::{counted, paragraph_number, reports, Mark, Marked, Passage, Version};
-use crate::models::Verdict;
+use crate::models::{StepOutput, Verdict};
 use crate::pipeline::analyzers::prose::leftovers;
 use crate::pipeline::analyzers::UpstreamReport;
 use crate::pipeline::editorial::v2::merge::Folded;
@@ -134,6 +134,36 @@ pub(super) fn leftovers(passages: &[Passage]) -> Vec<Mark> {
     marks
 }
 
+/// The paragraphs a reader answered for, with a habit or without, of those
+/// that read as AI.
+fn checked<'a>(named: impl Iterator<Item = &'a Named>, verdicts: &Verdicts) -> Vec<usize> {
+    let mut numbers: Vec<usize> = named
+        .flat_map(|named| &named.sentences)
+        .filter_map(|sentence| paragraph_number(&sentence.paragraph))
+        .filter(|number| verdicts.is(*number, Verdict::Ai))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+}
+
+/// The same for a finished review whose record doesn't say, from the answers
+/// it saved. None when it saved none, and then nothing is known.
+pub(super) fn checked_in(outputs: &[StepOutput]) -> Option<HashSet<usize>> {
+    let named: Vec<Named> = outputs
+        .iter()
+        .filter(|output| !output.skipped)
+        .filter_map(|output| serde_json::from_str(&output.raw_text).ok())
+        .collect();
+    (!named.is_empty()).then(|| {
+        named
+            .iter()
+            .flat_map(|named| &named.sentences)
+            .filter_map(|sentence| paragraph_number(&sentence.paragraph))
+            .collect()
+    })
+}
+
 /// The marks in the paragraphs `verdicts` sent on, in document order.
 pub(super) fn marks(
     verdicts: &Verdicts,
@@ -147,6 +177,7 @@ pub(super) fn marks(
     let named = reports::<Named>(upstream);
     result.note_missing(&named, "No habits were named for");
     result.batches.clear();
+    result.checked = checked(named.iter().map(|(_, named)| named), verdicts);
     let mut marks = if verdicts.test.passed {
         leftovers(passages)
     } else {

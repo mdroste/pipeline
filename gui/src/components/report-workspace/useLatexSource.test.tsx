@@ -1,9 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RunManifest } from "../../lib/artifactTypes";
 import { savedPaper } from "../../lib/latexPaper";
 import type { DocumentEdit, EditSet } from "../../lib/reviewTypes";
+import { router } from "../../lib/router";
 import useLatexSource, { type LatexSource } from "./useLatexSource";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -46,10 +47,18 @@ const project = (id: string, name: string, root: string) => ({
 
 let source: unknown;
 let roots: string[];
+const navigate = vi.spyOn(router, "navigate");
 beforeEach(() => {
   localStorage.clear();
   notify.mockReset();
-  source = { root: "draft/schools.tex", text: latex, reason: null };
+  navigate.mockReset().mockResolvedValue(true);
+  source = {
+    root: "draft/schools.tex",
+    path: "draft/sections/intro.tex",
+    line: 12,
+    text: latex,
+    reason: null,
+  };
   roots = ["draft/schools.tex", "old/schools.tex"];
   invoke.mockReset().mockImplementation(async (command: string, args) => {
     if (command === "workbench_list_workspaces")
@@ -85,14 +94,24 @@ function Report({
   set = reading,
   file = "/work/schools/schools.pdf",
   mode,
+  project,
 }: {
   set?: EditSet;
   file?: string;
   mode?: string;
+  project?: string;
 }) {
-  found = useLatexSource("run-1", set, manifest(file, mode));
+  found = useLatexSource("run-1", set, manifest(file, mode), project);
   return <>{found.control}</>;
 }
+const opened = (projectId: string, file: string, fileLine: number) => ({
+  page: "workspace",
+  projectId,
+  surface: "project",
+  destination: "files",
+  file,
+  fileLine,
+});
 it("has the LaTeX at once in a review of LaTeX", async () => {
   const { container, rerender } = render(<Report file="/work/schools.tex" />);
   expect(await found.loadSource!(paragraph)).toBe(paragraph.original);
@@ -193,4 +212,132 @@ it("falls back to the likeliest paper when the chosen one is gone", async () => 
     await screen.findByRole("combobox", { name: /Paper/ }),
   ).toHaveTextContent("draft/schools.tex");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("opens a paragraph in the project that holds the reviewed file", async () => {
+  render(<Report />);
+  found.openSource!(paragraph);
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith("workbench_review_edit_source", {
+    workspaceId: "p2",
+    runId: "run-1",
+    edit: "P2",
+    root: null,
+  });
+  expect(navigate).toHaveBeenLastCalledWith(
+    opened("p2", "draft/sections/intro.tex", 12),
+  );
+  // Nothing was picked for the report by looking.
+  expect(savedPaper("run-1")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens it in the paper picked for the report, or where the report came from", async () => {
+  localStorage.setItem(
+    "pipeline.ui.latexPapers",
+    '[["run-1","p1","old/schools.tex"]]',
+  );
+  const { unmount } = render(<Report />);
+  found.openSource!(paragraph);
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith(
+    "workbench_review_edit_source",
+    expect.objectContaining({ workspaceId: "p1", root: "old/schools.tex" }),
+  );
+  unmount();
+  localStorage.clear();
+  navigate.mockClear();
+  // A file that is in no project, in a report opened from one.
+  render(<Report file="/elsewhere/schools.pdf" project="p1" />);
+  found.openSource!(paragraph);
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenLastCalledWith(
+      opened("p1", "draft/sections/intro.tex", 12),
+    ),
+  );
+});
+
+it("opens a paragraph of a review of LaTeX too", async () => {
+  const { container } = render(<Report file="/work/schools/schools.tex" />);
+  expect(container).toBeEmptyDOMElement();
+  found.openSource!(paragraph);
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenLastCalledWith(
+      opened("p2", "draft/sections/intro.tex", 12),
+    ),
+  );
+});
+
+it("asks for the project when nothing says which, and goes on from the answer", async () => {
+  const user = userEvent.setup();
+  render(<Report file="/elsewhere/schools.tex" />);
+  found.openSource!(paragraph);
+  const dialog = await screen.findByRole("dialog");
+  expect(navigate).not.toHaveBeenCalled();
+  await user.click(
+    await within(dialog).findByRole("combobox", { name: /Project/ }),
+  );
+  await user.click(await screen.findByRole("option", { name: "Schools" }));
+  await vi.waitFor(() =>
+    expect(
+      within(dialog).getByRole("button", { name: "Use this LaTeX" }),
+    ).toBeEnabled(),
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Use this LaTeX" }),
+  );
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenLastCalledWith(
+      opened("p2", "draft/sections/intro.tex", 12),
+    ),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(savedPaper("run-1")).toEqual({
+    projectId: "p2",
+    root: "draft/schools.tex",
+  });
+});
+
+it("says when the paragraph isn't in the paper, and offers another", async () => {
+  render(<Report />);
+  source = {
+    root: "draft/schools.tex",
+    path: null,
+    line: null,
+    text: null,
+    reason: "notFound",
+  };
+  found.openSource!(paragraph);
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+  expect(navigate).not.toHaveBeenCalled();
+  const [message, kind, action] = notify.mock.lastCall!;
+  expect([message, kind, action.label]).toEqual([
+    "This paragraph wasn’t found in schools.tex.",
+    "info",
+    "Choose a project…",
+  ]);
+  act(() => action.run());
+  expect(await screen.findByRole("dialog")).toBeVisible();
+
+  // A paragraph that can't be shown whole still opens where it starts.
+  notify.mockClear();
+  source = {
+    root: "draft/schools.tex",
+    path: "draft/schools.tex",
+    line: 40,
+    text: null,
+    reason: "formatting",
+  };
+  found.openSource!(paragraph);
+  await vi.waitFor(() =>
+    expect(navigate).toHaveBeenLastCalledWith(
+      opened("p2", "draft/schools.tex", 40),
+    ),
+  );
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("has nothing to open for a Word file", () => {
+  render(<Report file="/work/schools/schools.docx" />);
+  expect(found.openSource).toBeUndefined();
 });

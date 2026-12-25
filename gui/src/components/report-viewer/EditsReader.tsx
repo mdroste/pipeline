@@ -373,6 +373,8 @@ interface Props {
   notice?: ReactNode;
   /** The project's LaTeX, for a review whose reader judged every paragraph. */
   loadSource?: LoadSource;
+  /** Opens the paragraph of an edit there. */
+  onSource?: (edit: DocumentEdit) => void;
   latexControl?: ReactNode;
 }
 

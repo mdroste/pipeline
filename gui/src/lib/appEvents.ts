@@ -24,6 +24,8 @@ export interface AppEventMap {
   /** Assistant settings that conversations inherit were saved, for one
    * project or, without a project, as the app's defaults. */
   "assistant-settings-changed": { workspaceId: string | null };
+  /** The Claude plan notice was answered outside Settings (lib/claudePlanNotice). */
+  "claude-plan-notice-changed": { claude_plan_notice: number };
   "projects-changed": { updated?: Workspace };
   "project-notes-changed": { workspaceId: string };
   /** A folder was added to the project, renamed, moved, or removed. */

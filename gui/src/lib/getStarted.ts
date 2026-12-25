@@ -1,5 +1,5 @@
 // First-run guided setup: a device-local record of whether the researcher has
-// closed the Get started sheet.
+// seen the Welcome card and closed the Get started sheet.
 
 export const GET_STARTED_KEY = "pipeline.ui.getStarted.v1";
 
@@ -16,9 +16,18 @@ export interface GetStartedRecord {
   pendingSettings?: boolean;
   /** The guide opened by itself, on a first launch. */
   offered?: boolean;
+  /** The Welcome card was answered: continued or closed. */
+  welcomed?: boolean;
+  /**
+   * The Claude plan notice was put in front of the researcher once, on the
+   * Welcome card or by itself after an update. Later it waits in the guide
+   * and Settings.
+   */
+  planNoticeOffered?: boolean;
 }
 
-export type GetStartedView = "setup" | "example" | "project-example";
+export type GetStartedView =
+  "welcome" | "setup" | "example" | "project-example";
 
 const EMPTY: GetStartedRecord = {
   version: 1,
@@ -40,6 +49,8 @@ export function parseGetStarted(raw: string | null): GetStartedRecord | null {
         ? { step: record.step }
         : {}),
       ...(record.offered === true ? { offered: true } : {}),
+      ...(record.welcomed === true ? { welcomed: true } : {}),
+      ...(record.planNoticeOffered === true ? { planNoticeOffered: true } : {}),
       ...(typeof record.pendingSettings === "boolean"
         ? { pendingSettings: record.pendingSettings }
         : {}),
@@ -112,6 +123,14 @@ export function shouldOfferGetStarted(
   } catch {
     return false;
   }
+}
+
+/** What a first launch opens: the Welcome card once, then the guide. */
+export function firstRunView(
+  storage: Pick<Storage, "getItem" | "length" | "key"> = localStorage,
+): GetStartedView | null {
+  if (!shouldOfferGetStarted(storage)) return null;
+  return readGetStarted(storage)?.welcomed ? "setup" : "welcome";
 }
 
 // Open requests from Home and Settings. Requests carry no state of their own,

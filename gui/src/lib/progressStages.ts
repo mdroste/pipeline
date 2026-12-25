@@ -1,9 +1,8 @@
 // The review's progress as display rows: the planned schedule matched to the
-// stages the executor has reported, one row per stage, or per run of stages
-// that do one job. Shared by the step list and the Now view of the in-progress
-// review page; Preview folds preparation into one numbered row with
-// `numberedStages`. Stage names come from stageLabels; the executor's
-// scheduling labels are never displayed.
+// stages the executor has reported, one row per stage. Shared by the step list
+// and the Now view of the in-progress review page; Preview folds preparation
+// into one numbered row with `numberedStages`. Stage names come from
+// stageLabels; the executor's scheduling labels are never displayed.
 
 import { isCancellationMessage } from "./runViews";
 import { reviewStepLabel } from "./autoReview";
@@ -14,7 +13,7 @@ import type {
   ReviewRoutingSummary,
 } from "./reviewRuntimeTypes";
 import type { ExecutionPlanStage } from "./pipelineHelpers";
-import { STAGE_LABELS, sharedPrefix, stageLabel } from "./stageLabels";
+import { STAGE_LABELS, stageLabel } from "./stageLabels";
 
 /** Human elapsed time from a millisecond span: 5 → "5s", 125 → "2m 5s". */
 export function fmtElapsed(ms: number): string {
@@ -261,67 +260,6 @@ function combinedProcessingStatus(stages: DisplayStage[]): DisplayStatus {
   return "pending";
 }
 
-/** The status of stages that share a row. A part that failed doesn't end the
- *  row's work while a later stage runs, or while one is about to. */
-function joinedStatus(stages: DisplayStage[], live: boolean): DisplayStatus {
-  const has = (status: DisplayStatus) =>
-    stages.some((stage) => stage.status === status);
-  const begun = has("done") || has("failed");
-  if (has("active") || (live && begun && has("pending"))) return "active";
-  if (has("failed")) return "failed";
-  if (has("done")) return "done";
-  return has("pending") ? "pending" : "skipped";
-}
-
-/** Stages that share a row, with the rows of each below it. */
-function joined(stages: DisplayStage[], live: boolean): DisplayStage {
-  const [first] = stages;
-  if (stages.length === 1) return first;
-  const status = joinedStatus(stages, live);
-  const started = stages.filter((stage) => stage.startedAt !== undefined);
-  return {
-    ...first,
-    status,
-    cancelled: status === "failed" && allCancelled(stages),
-    subitems: stages.flatMap((stage) => stage.subitems),
-    startedAt: started[0]?.startedAt,
-    endedAt: status === "active" ? undefined : started.at(-1)?.endedAt,
-  };
-}
-
-/** The stages as rows. Steps that only prepare or tidy what the next one uses
- *  take no time, so they show only when they fail. Neighbors that share a
- *  prefix share a row, with a failed step between them. */
-function rowsOf(
-  stages: DisplayStage[],
-  plan: ExecutionPlanStage[],
-  live: boolean,
-): DisplayStage[] {
-  const rows: { prefix?: string; stages: DisplayStage[] }[] = [];
-  let failed: DisplayStage[] = [];
-  const addFailed = () => {
-    rows.push(...failed.map((stage) => ({ stages: [stage] })));
-    failed = [];
-  };
-  stages.forEach((stage, index) => {
-    if (plan[index].bookkeeping) {
-      if (stage.status === "failed") failed.push(stage);
-      return;
-    }
-    const prefix = sharedPrefix(stage.kind, plan[index].stepIds);
-    const last = rows.at(-1);
-    if (prefix && last?.prefix === prefix) {
-      last.stages.push(...failed, stage);
-      failed = [];
-    } else {
-      addFailed();
-      rows.push({ prefix, stages: [stage] });
-    }
-  });
-  addFailed();
-  return rows.map((row) => joined(row.stages, live));
-}
-
 export interface ProgressInput {
   state: PipelineState;
   plan?: ExecutionPlanStage[];
@@ -566,10 +504,11 @@ export function buildProgressStages({
     };
   });
 
-  const stages = rowsOf(
-    plannedStages,
-    effectivePlan,
-    !isError && state.kind !== "done",
+  // Steps that only prepare or tidy what the next one uses take no time, so
+  // they show only when they fail.
+  const stages = plannedStages.filter(
+    (stage, index) =>
+      !effectivePlan[index].bookkeeping || stage.status === "failed",
   );
   // Routing can arrive before preparation finishes. Reveal the whole roster
   // together, including any per-reviewer merges. Keep started work inspectable

@@ -7,8 +7,9 @@ import {
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Skeleton from "../../ui/Skeleton";
+import { openGetStarted } from "../../lib/getStarted";
 import { SectionHeader, SettingsCard, Toggle } from "./controls";
-import { ReviewSaveFeedback } from "./SaveState";
+import { ReviewSaveFeedback, SettingRow } from "./SaveState";
 import CommandLineSettings from "./CommandLineSettings";
 
 /** The operating system as researchers name it, not its internal ID. */
@@ -69,6 +70,9 @@ export default function AdvancedSettings({
           }
         />
         <ReviewSaveFeedback />
+        <SettingRow id="welcome-card" label="Welcome card">
+          <Button onClick={() => openGetStarted("welcome")}>Show again</Button>
+        </SettingRow>
       </SettingsCard>
       <SettingsCard id="workspace-diagnostics">
         <SectionHeader title="Installed tools" />

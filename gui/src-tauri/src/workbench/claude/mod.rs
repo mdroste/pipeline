@@ -57,6 +57,18 @@ fn running() -> &'static Mutex<Vec<Running>> {
     RUNNING.get_or_init(Default::default)
 }
 
+/// Stops a model call on the Claude subscription until the plan notice is
+/// confirmed. The saved setting is read at each start, so confirming or
+/// withdrawing it applies from the next message.
+pub(crate) fn plan_notice_confirmed(
+    mode: crate::agent_runtime::claude::AuthMode,
+) -> Result<(), String> {
+    crate::agent_runtime::claude::plan_notice_confirmed(
+        mode,
+        crate::settings::load_persisted().claude_plan_notice,
+    )
+}
+
 pub(crate) fn selected(overrides: &Value) -> WorkbenchResult<bool> {
     match overrides.get("runtime") {
         None => Ok(false),

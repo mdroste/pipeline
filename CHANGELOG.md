@@ -3,6 +3,34 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
+## Unreleased
+
+- See what each provider allows when you first open Pipeline. A **Welcome** card
+  shows that ChatGPT and Claude work with your plan or an API key and Gemini with
+  an API key only. **Settings → Advanced → Diagnostics → Welcome card** shows it
+  again.
+- Confirm a notice before Pipeline uses a Claude plan. Anthropic's terms likely
+  allow this use but don't say so for Pipeline, and Anthropic can change them or
+  restrict an account at any time. If you already use a Claude plan, Pipeline
+  asks once when it opens; until you choose **I understand**, reviews,
+  conversations, automations, and `pipeline-cli` stop before anything is sent to
+  Claude. Console billing and API keys aren't affected.
+- Tell why a paragraph reads as AI from what is wrong with its writing. Each
+  paragraph in a **Deslopify** report now has two lines: **Reads as AI** gives
+  the reader's reason, and **Sentences** says how many sentences to edit, **No
+  habits found**, or **Not checked**. Reports you already have show the same.
+- Open a paragraph of a **Deslopify** report in your LaTeX with **Open in
+  Files**. It finds the paragraph in the project's paper and opens the file at
+  that line, for a review of a PDF as well as of LaTeX.
+- See where the suggestions are in a **Deslopify** report. The table counts the
+  sentences to edit in each section, and a line under it says how many
+  paragraphs had their sentences checked.
+- Follow a reason that names another paragraph. It used to show the reader's
+  own numbering, such as “P5”, and now links to that edit or names its page.
+- Stop calling a paragraph AI when the reader takes it for your own. **Deslopify**
+  marked some of these because their score was just over the line. New reviews
+  leave them out; a report you already have keeps its verdicts.
+
 ## 1.8.5 — 2026-12-24
 
 - Update the page reader in the **Full Parser** to llama.cpp 1.2.0, which prepares

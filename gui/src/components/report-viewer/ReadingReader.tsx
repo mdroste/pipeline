@@ -36,7 +36,7 @@ import {
   type ReadingCut,
   type ReadingSection,
 } from "../../lib/reading";
-import type { EditReading, EditSet } from "../../lib/reviewTypes";
+import type { DocumentEdit, EditReading, EditSet } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import IconButton from "../../ui/IconButton";
@@ -51,6 +51,7 @@ import ParagraphCard, {
   isWriting,
   type Choices,
   type LoadSource,
+  type NamePassage,
 } from "./ParagraphCard";
 import {
   ReaderSettingsContext,
@@ -143,6 +144,8 @@ interface Props {
   notice?: ReactNode;
   /** Finds a paragraph in the project's LaTeX, for the author's own wording. */
   loadSource?: LoadSource;
+  /** Opens the paragraph of an edit in the project's LaTeX. */
+  onSource?: (edit: DocumentEdit) => void;
   /** Picks the project that LaTeX is in. */
   latexControl?: ReactNode;
 }
@@ -162,6 +165,7 @@ function Reading({
   onOpen,
   notice,
   loadSource,
+  onSource,
   latexControl,
 }: Props & { reading: EditReading }) {
   const instance = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -228,6 +232,27 @@ function Reading({
     () => withoutOverlaps(cards.values(), notes.annotations),
     [cards, notes.annotations],
   );
+  // The reader names other paragraphs by numbers of its own ("P12"). The
+  // author knows them by their edit, or by their page. A paper that writes
+  // such names itself, as for percentiles, keeps every reason as it is.
+  const namePassage = useMemo<NamePassage | undefined>(() => {
+    if (reading.paragraphs.some((row) => /\bP\d+\b/.test(row.text)))
+      return undefined;
+    const edits = new Map(
+      [...cards.values()].map((card) => [card.paragraph.number, card.number]),
+    );
+    const rows = new Map(reading.paragraphs.map((row) => [row.number, row]));
+    return (paragraph) => {
+      const edit = edits.get(paragraph);
+      if (edit !== undefined)
+        return { label: `Edit ${edit}`, href: `#${cardId(edit)}` };
+      const row = rows.get(paragraph);
+      if (!row) return undefined;
+      return {
+        label: row.page ? `the passage on p. ${row.page}` : "another passage",
+      };
+    };
+  }, [cards, reading, cardId]);
 
   const [view, setView] = useState<View>("edits");
   // The cuts that were open when their list was, or null while it's closed.
@@ -486,6 +511,8 @@ function Reading({
     onDecide: decide,
     onOpen,
     loadSource,
+    onSource,
+    namePassage,
   });
   const done = (what: string) => (
     <Done

@@ -32,6 +32,52 @@
 .cut-beside {
   color: var(--ui-muted);
 }
+/* Why the paragraph reads as AI, and what was found in its sentences, each
+   under its own name. The first name sits on the gray of the words the reader
+   quoted, and a habit's words are underlined here as they are in the text. */
+.report-content .card-facts {
+  margin: 0 0 0.6em;
+  font-size: var(--ui-text-body);
+  color: var(--ui-muted);
+}
+.card-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 1em;
+  padding-block: 0.15em;
+}
+.report-content .card-facts dt {
+  flex: none;
+  width: 6.5em;
+  margin: 0;
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.report-content .card-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.card-facts mark.is-quote {
+  padding: 0.05em 0.3em;
+  margin-inline: -0.3em;
+  border-radius: var(--ui-radius-xs);
+  background: color-mix(in srgb, var(--ui-text) 13%, transparent);
+  color: inherit;
+}
+.card-habit mark.is-habit {
+  background: none;
+  color: inherit;
+  text-decoration: underline 1.5px;
+  text-underline-offset: 0.25em;
+}
+.report-content .card-sentence > .card-note {
+  margin: 0.3em 0 0;
+}
+/* The page in the document, then the paragraph in the project's LaTeX. */
+.review-reader .reader-actions .edit-place + .edit-place {
+  margin-left: var(--ui-space-3);
+}
 .report-content :is(.card-sentences, .card-versions, .own-keep ul) {
   margin: 0;
   padding: 0;

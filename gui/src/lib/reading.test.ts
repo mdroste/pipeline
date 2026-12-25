@@ -17,6 +17,10 @@ import {
   readingCards,
   readingProgress,
   readingSections,
+  reasonParts,
+  sentenceEdits,
+  sentencesChecked,
+  sentenceState,
   withoutOverlaps,
   workOrder,
   type Decisions,
@@ -556,4 +560,73 @@ it("reads wording that took in the sentence before it beside the next one", () =
   expect(
     neighbors(item, item.sentences[0], { M1: { status: "accept" } }),
   ).toEqual({ before: "", after: LAST });
+});
+
+describe("what is known of a paragraph's sentences", () => {
+  const card = (
+    fields: Partial<ReadParagraph>,
+    sentences: DocumentEdit[] = [],
+  ) => ({ paragraph: paragraph(fields), sentences });
+
+  it("is apart from how the paragraph reads", () => {
+    expect(sentenceState(card({ checked: true }, [sentence({})]))).toBe(
+      "edits",
+    );
+    expect(sentenceState(card({ checked: true }))).toBe("none");
+    expect(sentenceState(card({ checked: false }))).toBe("unchecked");
+    // An earlier review doesn't say, and what a chat window left is found in
+    // any paragraph.
+    expect(sentenceState(card({}))).toBeNull();
+    expect(sentenceState(card({}, [sentence({})]))).toBe("edits");
+  });
+
+  it("is counted for a section and for the paper", () => {
+    const rows = [
+      paragraph({ number: 1, checked: true }),
+      paragraph({ number: 2, checked: false }),
+      paragraph({ number: 3, verdict: "clear" }),
+    ];
+    const reading = { test: {} as never, paragraphs: rows };
+    expect(sentencesChecked(reading)).toEqual({ checked: 1, ai: 2 });
+    expect(
+      sentencesChecked({
+        ...reading,
+        paragraphs: rows.map(({ checked: _, ...row }) => row),
+      }),
+    ).toBeNull();
+    const cards = [
+      { number: 1, paragraph: rows[0], sentences: [sentence({})] },
+      {
+        number: 2,
+        paragraph: rows[1],
+        sentences: [sentence({ id: "M2" }), sentence({ id: "M3" })],
+      },
+    ];
+    expect(sentenceEdits({ cards })).toBe(3);
+  });
+});
+
+it("sets apart the paragraphs a reason names by the reader's numbers", () => {
+  const parts = (reason: string, text = "Plain text.") =>
+    reasonParts({ reason, text });
+  expect(parts("It lists without saying why.")).toEqual([
+    "It lists without saying why.",
+  ]);
+  expect(parts("Repeats P5’s claim, as P12 and P7 do.")).toEqual([
+    "Repeats ",
+    5,
+    "’s claim, as ",
+    12,
+    " and ",
+    7,
+    " do.",
+  ]);
+  expect(parts("P3 says it first.")).toEqual([3, " says it first."]);
+  // Part of a longer word is no paragraph, and neither is a name the
+  // paragraph uses itself, such as a percentile.
+  expect(parts("See GDP5 and CP12.")).toEqual(["See GDP5 and CP12."]);
+  expect(parts("The P50 gap repeats.", "The P50 gap widened.")).toEqual([
+    "The P50 gap repeats.",
+  ]);
+  expect(parts("")).toEqual([]);
 });

@@ -1,7 +1,7 @@
 //! The LaTeX a plan looks in: one paper of the project's folder and every
 //! file it includes. Earlier drafts kept beside it are never searched.
 
-use super::{plan, source_of, AcceptedChange, Placed, Plan, Reason, Unplaced};
+use super::{locate, plan, AcceptedChange, Placed, Plan, Reason, Unplaced};
 use crate::workbench::project::map::{tex_papers, tex_sources, Folder, Prepared, SourceFile};
 use crate::workbench::project::{files, hash, inventory};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
@@ -44,6 +44,10 @@ pub struct EditPlan {
 pub struct ParagraphSource {
     /// The main file, or None when the project has no LaTeX paper.
     pub root: Option<String>,
+    /// The file the paragraph is in and the line it starts on, when it was
+    /// found, so the editor can open there.
+    pub path: Option<String>,
+    pub line: Option<usize>,
     pub text: Option<String>,
     /// Why there is no text, when there is a paper.
     pub reason: Option<Reason>,
@@ -193,17 +197,31 @@ pub fn paragraph_source(
     let (_, drafts) = drafts(prepared, reviewed, root)?;
     let mut first = ParagraphSource::default();
     for draft in drafts {
-        match source_of(&draft.texts, passage, tex) {
+        let found = locate(&draft.texts, passage, tex);
+        let (place, text) = match found {
+            Ok(found) => (Some((found.path, found.line)), found.text),
+            Err(reason) => (None, Err(reason)),
+        };
+        let (path, line) = place.unzip();
+        match text {
             Ok(text) => {
                 return Ok(ParagraphSource {
                     root: Some(draft.root),
+                    path,
+                    line,
                     text: Some(text),
                     reason: None,
                 })
             }
-            Err(reason) if first.root.is_none() => {
-                first.root = Some(draft.root);
-                first.reason = Some(reason);
+            // A paragraph that can't be shown whole can still be opened.
+            Err(reason) if first.root.is_none() || (first.path.is_none() && path.is_some()) => {
+                first = ParagraphSource {
+                    root: Some(draft.root),
+                    path,
+                    line,
+                    text: None,
+                    reason: Some(reason),
+                };
             }
             Err(_) => {}
         }
@@ -364,10 +382,15 @@ mod tests {
         let made = source(None).unwrap();
         assert_eq!(made.root.as_deref(), Some("draft/schools.tex"));
         assert_eq!(made.text.as_deref(), Some(INTRO.trim()));
+        // The file it is in and its line there, for the editor to open.
+        let place = |made: &ParagraphSource| (made.path.clone(), made.line);
         assert_eq!(
-            source(Some("main.tex")).unwrap().root.as_deref(),
-            Some("main.tex")
+            place(&made),
+            (Some("draft/sections/intro.tex".to_string()), Some(1))
         );
+        let other = source(Some("main.tex")).unwrap();
+        assert_eq!(other.root.as_deref(), Some("main.tex"));
+        assert_eq!(place(&other), (Some("main.tex".to_string()), Some(5)));
         assert!(source(Some("gone.tex")).is_err());
 
         // What the author writes from it goes into the same file.
@@ -383,6 +406,7 @@ mod tests {
         // Without the paragraph there is a reason, and without a paper neither.
         std::fs::write(f.root.join("draft/sections/intro.tex"), "Gone.\n").unwrap();
         let made = source(None).unwrap();
+        assert_eq!(place(&made), (None, None));
         assert_eq!((made.text, made.reason), (None, Some(Reason::NotFound)));
         let empty = fixture();
         let prepared = prepare(&empty.store, &empty.ws).unwrap();

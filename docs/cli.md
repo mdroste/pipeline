@@ -9,6 +9,9 @@ Only one of the app and the command can use your ChatGPT plan at a time. The app
 keeps it from the first time it uses ChatGPT until you quit, so quit the app
 before you run a review on ChatGPT from Terminal.
 
+To run a review on a Claude plan, first
+[confirm the Claude plan notice](connections.md#connect-claude-code) in the app.
+
 ## Find or build the command
 
 Open **Settings → Advanced → Command-line tools** and choose **Install

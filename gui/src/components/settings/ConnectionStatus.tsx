@@ -6,6 +6,7 @@ import { ReviewSaveState } from "./SaveState";
 import ReportIssueLink from "../ReportIssueLink";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import type { ConnectionState } from "../../lib/connectionStatus";
+import { claudePlanConfirmed } from "../../lib/claudePlanNotice";
 import ConnectionPill from "./ConnectionPill";
 import Button from "../../ui/Button";
 import Tooltip from "../../ui/Tooltip";
@@ -61,13 +62,21 @@ export default function ConnectionStatus({
       checkGeneration.current += 1;
     };
   }, [key, subscription, settings.claude_access_mode, settings.local_base_url]);
+  // A signed-in Claude plan is connected only once its notice is confirmed.
+  // Console billing through Claude Code needs none.
+  const signedIn: ConnectionState =
+    provider === "claude" &&
+    settings.claude_access_mode === "subscription" &&
+    !claudePlanConfirmed(settings)
+      ? "confirmation-needed"
+      : "connected";
   const state: ConnectionState = error
     ? "problem"
     : checked
-      ? "connected"
+      ? signedIn
       : subscription
         ? dependency?.cli_auth_status === "signed_in"
-          ? "connected"
+          ? signedIn
           : dependency?.cli_auth_status === "signed_out"
             ? "sign-in-needed"
             : "not-checked"
