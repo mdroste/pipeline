@@ -1,9 +1,7 @@
 //! What a conversation's settings come to, before any text is written from them.
 
 use super::super::catalog::OWN_WRITING;
-use super::super::config::{
-    find_preset, load_config, marks_role, merge_config, ABOUT_YOU_KEY, DEFAULT_MODE,
-};
+use super::super::config::{find_preset, load_config, marks_role, merge_config, ABOUT_YOU_KEY};
 use super::super::{
     harness_modules, open_connection, validate_id, HarnessModule, HarnessPreset,
     ModuleAvailability, WorkspaceConfig, DEFAULT_CONTEXT_BYTES, MAX_CONTEXT_BYTES,
@@ -13,6 +11,7 @@ use crate::researcher::Writing;
 use crate::workbench::project::conversation_copy;
 use crate::workbench::release::{find_recipe, ResearchRecipe};
 use crate::workbench::runtime_kind::chosen_connection;
+use crate::workbench::store::session_defaults::DEFAULT_MODE;
 use crate::workbench::store::{SessionSnapshot, Store, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;

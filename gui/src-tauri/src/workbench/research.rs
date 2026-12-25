@@ -36,7 +36,7 @@ const MAX_SEARCH_RESULTS: usize = 100;
 mod types;
 pub use types::*;
 mod catalog;
-pub use catalog::{current_preset_id, harness_modules};
+pub use catalog::harness_modules;
 
 mod config;
 mod context;
@@ -45,7 +45,7 @@ mod snapshots;
 mod tool_catalog;
 
 pub use config::{clone_preset, harness_catalog, load_config, save_config, update_preset};
-pub(crate) use config::{inherited_mode, marks_role, ROLE_OVERRIDE};
+pub(crate) use config::{marks_role, ROLE_OVERRIDE};
 pub use harness::{fingerprint_without_result, resolve_harness};
 pub(crate) use harness::{
     offered, resolve_access, resolve_automation_harness, resolve_harness_as, Access, ToolAccess,

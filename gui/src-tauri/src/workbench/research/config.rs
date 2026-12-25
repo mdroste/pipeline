@@ -1,6 +1,6 @@
 //! Workspace configuration inheritance and editable harness presets.
 
-use super::catalog::{builtin_presets, current_modules, current_preset_id};
+use super::catalog::{builtin_presets, current_modules};
 use super::{
     append_change, harness_modules, json_object, new_id, now, open_connection, validate_id,
     validate_text, BasePromptUpdate, ClonePresetRequest, HarnessCatalog, HarnessPreset,
@@ -8,6 +8,7 @@ use super::{
     FIELD_CONVENTIONS_KEY, HARNESS_SCHEMA_VERSION, MAX_FIELD_CONVENTIONS_BYTES,
     MAX_INSTRUCTIONS_BYTES, TOOL_CATALOG_VERSION, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
+use crate::workbench::store::session_defaults::current_preset_id;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension as _, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -22,37 +23,6 @@ pub(crate) const ROLE_OVERRIDE: &str = "automationRole";
 
 pub(crate) fn marks_role(overrides: &Value) -> bool {
     overrides.get(ROLE_OVERRIDE).and_then(Value::as_bool) == Some(true)
-}
-
-/// The access mode a conversation has until it, its project, or the app's
-/// defaults choose another.
-pub(super) const DEFAULT_MODE: &str = "inspect";
-
-/// The access mode a conversation inherits: its project's, then the app's
-/// default, in the order harness resolution merges them. One small read, so
-/// opening a conversation can name its access without resolving a harness.
-/// `None` when the saved value is not a mode, which resolution also refuses.
-pub(crate) fn inherited_mode(
-    connection: &rusqlite::Connection,
-    workspace_id: Option<&str>,
-) -> WorkbenchResult<Option<String>> {
-    for scope in workspace_id.into_iter().chain(["global"]) {
-        let saved: Option<String> = connection
-            .query_row(
-                "SELECT CASE WHEN json_valid(body_json) AND json_type(body_json,'$.mode')='text'
-                    THEN json_extract(body_json,'$.mode') END
-                 FROM workspace_configs WHERE scope_key=?1",
-                [scope],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| WorkbenchError::storage("Failed to read assistant access", error))?
-            .flatten();
-        if let Some(mode) = saved {
-            return Ok(matches!(mode.as_str(), "inspect" | "edit").then_some(mode));
-        }
-    }
-    Ok(Some(DEFAULT_MODE.to_string()))
 }
 
 fn config_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceConfig> {

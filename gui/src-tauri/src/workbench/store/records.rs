@@ -307,7 +307,7 @@ pub(super) fn read_list_row(row: &Row<'_>, summary: bool) -> rusqlite::Result<Wo
         // Conversations saved on a retired built-in profile use its successor.
         preset_id: row
             .get::<_, Option<String>>(4)?
-            .map(crate::workbench::research::current_preset_id),
+            .map(super::session_defaults::current_preset_id),
         overrides: parse_json(overrides, 5)?,
         draft: if summary {
             let text = row.get_ref(6)?.as_str().map_err(|e| {

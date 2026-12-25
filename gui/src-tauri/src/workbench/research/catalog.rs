@@ -18,31 +18,9 @@ pub fn harness_modules() -> Vec<HarnessModule> {
     ]
 }
 
-/// Built-in profiles that were folded into the current lineup, and the profile
-/// each one's conversations and copies now use. The audits they described are
-/// recipes, and field conventions belong to the project.
-const RETIRED_PRESETS: &[(&str, &str)] = &[
-    ("research_assistant", "research"),
-    ("econ_research", "research"),
-    ("empirical_audit", "research"),
-    ("theory_audit", "research"),
-    ("literature_review", "research"),
-    ("paper_revision", "writing"),
-    ("code_review", "data_code"),
-];
-
 /// Instruction-pack modules that never added text or tools. Saved profiles may
 /// still list them.
 const RETIRED_MODULES: &[&str] = &["research_structure", "empirical_audit", "theory_audit"];
-
-/// The profile a saved ID now means. Custom profile IDs are generated, so they
-/// never collide with a retired built-in ID.
-pub fn current_preset_id(id: String) -> String {
-    RETIRED_PRESETS
-        .iter()
-        .find(|(retired, _)| *retired == id)
-        .map_or(id, |(_, current)| (*current).to_string())
-}
 
 /// A saved module list without modules that no longer exist.
 pub(super) fn current_modules(modules: Vec<String>) -> Vec<String> {

@@ -586,6 +586,7 @@ mod tests;
 mod runtime;
 pub(crate) use runtime::LocalTurnRecord;
 mod session_cleanup;
+pub(crate) mod session_defaults;
 mod sessions;
 pub use sessions::IndexCursor;
 mod views;

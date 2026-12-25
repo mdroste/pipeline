@@ -1,7 +1,7 @@
 //! Views persistence operations.
 
+use super::session_defaults::inherited_mode;
 use super::*;
-use crate::workbench::research::inherited_mode;
 
 pub(crate) enum RuntimeFileOwner {
     Private,
