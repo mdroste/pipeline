@@ -17,6 +17,8 @@ const checks = [
   // new test in this folder is included on every system.
   ["Script tests", ".", 'node --test "scripts/*.test.mjs"'],
   ["Interface lint", ".", "node scripts/check-lint.mjs"],
+  // Includes the preview pages in gui/e2e/, which no build compiles.
+  ["Interface types", "gui", "npx tsc -p tsconfig.e2e.json"],
   ["UI design-system contracts", ".", "node scripts/check-ui-contracts.mjs"],
   ["Documentation links", ".", "node scripts/check-markdown-links.mjs"],
   ["Documentation style", ".", "node scripts/check-doc-style.mjs"],

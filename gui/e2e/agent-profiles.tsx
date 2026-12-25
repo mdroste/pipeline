@@ -257,7 +257,7 @@ function Fixture() {
       >
         <WorkspaceHarnessEditor
           snapshot={snapshot}
-          onSnapshot={setSnapshot}
+          onSnapshot={(next) => setSnapshot((now) => ({ ...now, ...next }))}
           onClose={() => {}}
         />
       </div>

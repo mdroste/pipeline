@@ -207,7 +207,6 @@ const manuscript = {
   revision: { id: "rev-v8", paperId: "paper-minwage", inputKind: "source_tree", entrypoint: "/Users/mike/Papers/minwage/paper", dependencyManifest: {}, contentHash: "hash-v8", textReference: null, compiledArtifactId: null, extraction: { status: "complete" }, captureComplete: true, capturedAt: "2026-09-29T15:00:00Z" },
 };
 const emptyHome = {
-  overviewLayout: "compactDesk",
   settings: { id: "home", workspaceId: workspace.id, kind: "home", revision: 1, updatedAt: now, body: { manuscriptRevisionId: null, baselineExecutionId: null, briefNoteIds: [], excludedNoteIds: [], ignoredPaths: [], layout: "reading" } },
   notes: [] as unknown[], noteHistory: [], tasks: [] as unknown[], anchors: [], papers: [] as unknown[], executions: [] as unknown[],
   ledger: { claims: [], evidence: [], staleClaims: [] as string[], unsupportedAcceptedClaims: [] as string[] },
@@ -454,9 +453,6 @@ const commandData: Record<string, unknown> = {
   workbench_codex_model_catalog: workspaceModelCatalog,
   workbench_claude_model_catalog: { models: [{ id: "sonnet", model: "sonnet", displayName: "Sonnet", description: "Balanced reasoning and writing", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: efforts("low", "medium", "high") }, { id: "haiku", model: "haiku", displayName: "Haiku", description: "Fastest for quick answers", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: [] }] },
   workbench_project_home: projectHome,
-  workbench_set_overview_layout: ({layout}: {layout:string}) => {
-    projectHome.overviewLayout = layout;
-  },
   workbench_project_review_links: [],
   workbench_project_index: [
     {

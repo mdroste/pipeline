@@ -21,7 +21,6 @@ function Fixture() {
       <NavRail
         activePage={surface?.page ?? "home"}
         transientNavigation={!!surface?.page}
-        hasCurrentRun={false}
         dependenciesReady
         dependenciesLoading={false}
         width={216}

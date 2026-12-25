@@ -37,7 +37,7 @@ const settings = {
   openai_api_key: "",
   google_api_key: "",
   local_base_url: "http://localhost:11434/v1",
-} as Settings;
+} as Partial<Settings> as Settings;
 const config = {
   steps: [
     "Claims and contribution",
@@ -60,7 +60,7 @@ const config = {
   merge: { enabled: true, agents: [], prompt: "Combine reviews." },
   extraction: { input_mode: "document", method: "pdftotext" },
   use_orientation: true,
-} as PipelineConfig;
+} as Partial<PipelineConfig> as PipelineConfig;
 const names: Record<string, string> = {
   claude: "Claude Exact",
   codex: query.has("live-defaults") ? "GPT-5.6 Sol" : "GPT Exact",
@@ -288,11 +288,11 @@ function Fixture() {
                 : undefined
             }
             onConfigureWorkflow={() => {}}
-            onGenerate={() => {}}
             onConnectModel={() => {}}
             onPaperPathChange={() => {}}
             onInputSelectionChange={setSelection}
             onPrivacyDetails={() => {}}
+            onStart={() => {}}
             onParallelOverridesChange={setOverrides}
             onProfileChange={() => setVersion((n) => n + 1)}
             onRetryConfig={() => {}}

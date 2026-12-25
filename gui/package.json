@@ -20,6 +20,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "typecheck": "tsc && tsc -p tsconfig.e2e.json",
     "clean": "node ../scripts/clean-build-artifacts.mjs",
     "test:clean": "node --test ../scripts/clean-build-artifacts.test.mjs",
     "prune": "node ../scripts/prune-cargo-target.mjs",

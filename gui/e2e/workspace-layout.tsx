@@ -1,6 +1,6 @@
 // Development-only geometry fixture. All IPC is replaced before mounting; no
 // native runtime, credentials, files, commands, or model calls are used.
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import WorkspacePage from "../src/components/WorkspacePage";
 import { workspaceClient } from "../src/lib/workbench/workspaceClient";
@@ -439,7 +439,7 @@ function Fixture() {
           Workspace
         </nav>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <WorkspacePage onOpenSettings={() => {}} />
+          <WorkspacePage />
         </div>
       </div>
       <output

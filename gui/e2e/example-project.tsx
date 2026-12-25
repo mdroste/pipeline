@@ -22,7 +22,6 @@ function Fixture() {
         activePage={surface?.page ?? "home"}
         transientNavigation={!!surface?.page}
         transientProjectNavigation={surface?.projectNavigation}
-        hasCurrentRun={false}
         dependenciesReady
         dependenciesLoading={false}
         width={216}
