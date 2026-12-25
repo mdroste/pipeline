@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 pub const CONTRACT: &str = "self-discovery-v1";
 pub const BATCH: usize = 5;
-pub const MAX_IDEA_AGENTS: u8 = 8;
+pub use crate::workbench::discovery::idea_team::MAX_IDEA_AGENTS;
 fn no_agents(n: &u8) -> bool {
     *n == 0
 }
