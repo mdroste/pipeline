@@ -1,3 +1,4 @@
+use super::latex::STAGING_NOTES_FILE;
 use super::*;
 use std::fs;
 use std::path::Path;

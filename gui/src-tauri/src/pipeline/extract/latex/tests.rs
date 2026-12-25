@@ -1,5 +1,6 @@
 //! LaTeX staging and expansion regression coverage.
 use super::*;
+use std::fs;
 
 #[test]
 fn a_bare_input_is_expanded_and_staged_like_a_braced_one() {

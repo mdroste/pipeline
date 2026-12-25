@@ -1,6 +1,7 @@
 //! Staging a LaTeX project's referenced files into the private source view.
 
-use super::*;
+use super::super::latex::STAGING_NOTES_FILE;
+use super::super::stage_latex_project;
 use std::fs;
 
 #[test]

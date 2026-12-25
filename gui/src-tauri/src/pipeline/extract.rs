@@ -23,7 +23,9 @@ mod structured;
 
 use core::*;
 use document::*;
-use latex::*;
+use latex::extract_latex;
+#[cfg(test)]
+use latex::stage_latex_project;
 use pdf::*;
 #[cfg(test)]
 use rendering::rendered_page_limit;
