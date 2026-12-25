@@ -1,6 +1,11 @@
 //! Capture exact evidence and manuscript bytes through the owning adapters.
-use super::*;
+use super::{
+    adapters, engine, research, run_store, store, validate, workspace, Coordinator, Investigation,
+    Manuscript, Paper, PaperVersion, Phase, Portfolio, Result, TaskRun,
+};
 use crate::orchestration::adapters::SnapshotFailure;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// Why a reply could not be taken up. Only a reply at fault may use a repair turn.
 pub(super) enum Rejection {

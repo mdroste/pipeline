@@ -4,7 +4,9 @@
 //! 64 MiB. The folder is filled in order of what the reviewer needs most and
 //! stops at the limit, so a long or data-heavy paper is still reviewed; the
 //! prompt names whatever was left out.
-use super::*;
+use super::{PaperVersion, Phase, Portfolio};
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 const BUDGET: u64 = 64 * 1024 * 1024;
 

@@ -117,7 +117,9 @@ if (!target.length)
     const module = paths.get(file).join("::");
     const own = scope(module);
     // A module's name is often a variable's too, and then nothing follows it.
-    const wanted = (name) => !own.has(name) && (!moduleNames.has(name) || new RegExp(`\\b${name}::`).test(text));
+    // `Result` comes with Rust unless the parent itself has another one.
+    const parent = scope(module.split("::").slice(0, -1).join("::"));
+    const wanted = (name) => !own.has(name) && (name !== "Result" || parent.has(name)) && (!moduleNames.has(name) || new RegExp(`\\b${name}::`).test(text));
     const uses = [...words(text)].filter(wanted).map((name) => origin(module, name)).filter(Boolean);
     state.set(file, new Set(uses));
     write(file, text.replace(GLOB, () => lines(uses)));

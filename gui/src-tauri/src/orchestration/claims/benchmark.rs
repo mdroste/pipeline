@@ -1,11 +1,13 @@
 //! Fixed scientific examples and answer key. The empirical cases recompute the
 //! sample statistic from retained rows. A synthetic terminal receipt represents
 //! the approved check, not a claim that a provider conducted this experiment.
-use super::*;
+use super::{Comparison, Inspection, Kind, Role, Submission, Verdict};
 use crate::orchestration::{
     adapters,
     store::{Scope, Store},
 };
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 pub(crate) struct Case {
     pub claim: String,
     pub scope: String,

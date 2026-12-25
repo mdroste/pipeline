@@ -1,4 +1,5 @@
 //! Large portfolio exchanges and the archive paths needed to reconstruct evidence.
+use super::Value;
 use super::*;
 use std::io::{Cursor, Read};
 

@@ -1,7 +1,8 @@
 //! Copies native team observations into the action's existing journal area.
 //! These records describe progress only and never determine execution outcomes.
-use super::*;
+use super::{atomic_json, err, Result};
 use crate::workbench::{discovery::idea_team, tasks::activity::Snapshot};
+use serde_json::Value;
 use tokio::sync::watch;
 
 #[allow(clippy::too_many_arguments)]

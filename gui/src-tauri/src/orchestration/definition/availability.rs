@@ -1,5 +1,6 @@
 //! Validate order without introducing implicit dependencies between branches.
-use super::*;
+use super::{prompt_bindings, Action, Binding, Condition, Step};
+use std::collections::BTreeSet;
 type Outputs = BTreeSet<String>;
 
 fn binding(value: &Binding, available: &Outputs, previous: &Outputs) -> Result<(), String> {

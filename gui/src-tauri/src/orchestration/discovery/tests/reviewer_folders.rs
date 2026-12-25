@@ -1,4 +1,5 @@
 //! What a step's isolated folder holds, and how long it is kept.
+use super::Value;
 use super::*;
 
 const MIB: u64 = 1024 * 1024;

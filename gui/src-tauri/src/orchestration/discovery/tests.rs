@@ -1,5 +1,6 @@
 use super::*;
 use crate::orchestration::{definition::*, state::Progress};
+use serde_json::Value;
 use std::io::Read as _;
 
 mod claim_benchmarks;
