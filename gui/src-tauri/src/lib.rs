@@ -4,6 +4,7 @@ mod agent_runtime;
 mod app_close;
 mod app_menu;
 mod auto_review;
+mod cancellation;
 mod cli;
 mod cli_tools;
 mod commands;
@@ -35,6 +36,7 @@ mod pangram;
 mod pipeline;
 mod pipeline_config;
 mod process;
+mod process_tree;
 mod projects;
 mod prompts;
 mod public_web;
@@ -123,72 +125,8 @@ pub fn run() {
                 app_close::reset_guards(webview.app_handle());
             }
         })
-        .register_asynchronous_uri_scheme_protocol(
-            file_stream::SCHEME,
-            |context, request, responder| {
-                let is_main = context.webview_label() == "main";
-                // Honor the configured dev server without allowing arbitrary local origins.
-                let dev_origin = context
-                    .app_handle()
-                    .config()
-                    .build
-                    .dev_url
-                    .as_ref()
-                    .map(|url| url.origin().ascii_serialization());
-                tauri::async_runtime::spawn(async move {
-                    let permit = file_stream::admit(&request, is_main).await;
-                    let (response, _permit) = tokio::task::spawn_blocking(move || {
-                        (
-                            file_stream::handle(&request, is_main, dev_origin.as_deref()),
-                            Some(permit),
-                        )
-                    })
-                    .await
-                    .unwrap_or_else(|_| {
-                        let mut response = tauri::http::Response::new(Vec::new());
-                        *response.status_mut() = tauri::http::StatusCode::INTERNAL_SERVER_ERROR;
-                        (response, None)
-                    });
-                    responder.respond(response);
-                });
-            },
-        )
-        .setup(|app| {
-            main_window::create(app)?;
-            if let Some(instance) = instance {
-                let handle = app.handle().clone();
-                instance.serve(move || app_close::show_main_window(&handle));
-            }
-            // Pin storage before any recovery or background work opens a store.
-            // Settings remains accessible if a configured drive is unavailable.
-            let _ = storage::data_root();
-            env::initialize_resources(app.path().resource_dir().ok());
-            // Listing %TEMP% can be slow, so it doesn't hold the first paint.
-            std::thread::spawn(commands::cleanup_stale_print_exports);
-            engines::schedule_stale_managed_engine_cleanup();
-            std::thread::spawn(cli_tools::refresh_installed);
-            engines::schedule_default_gpu_setup(crate::emit::from_app(app.handle().clone()));
-            // Recovery scales with run history, so it must not hold the window
-            // blank. The coordinator still starts after it.
-            let handle = app.handle().clone();
-            std::thread::spawn(move || {
-                let _ = runs::recover_resumable_runs();
-                orchestration::start_if_present(handle);
-                // Deleting expired runs can take as long as the disk does, so
-                // it waits until the coordinator is running. So does shrinking
-                // saved reports, which also covers runs saved before it existed.
-                let _ = runs::empty_expired_trash();
-                runs::enable_background_compaction();
-            });
-            // The login shell can take seconds, so its PATH is ready before the
-            // first provider check has to wait for it.
-            std::thread::spawn(|| {
-                let _ = env::full_path();
-            });
-            workbench::startup::start();
-            updates::start(app.handle().clone());
-            Ok(())
-        })
+        .register_asynchronous_uri_scheme_protocol(file_stream::SCHEME, file_stream::answer)
+        .setup(|app| setup(app, instance))
         .invoke_handler(tauri::generate_handler![
             app_close::set_app_close_guard,
             app_close::acknowledge_quit_request,
@@ -666,6 +604,48 @@ pub fn run() {
         });
 }
 
+/// What the app starts once its window can open. `instance` is absent when another
+/// copy of the app can't be asked to show itself.
+fn setup(
+    app: &mut tauri::App,
+    instance: Option<single_instance::Instance>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    main_window::create(app)?;
+    if let Some(instance) = instance {
+        let handle = app.handle().clone();
+        instance.serve(move || app_close::show_main_window(&handle));
+    }
+    // Pin storage before any recovery or background work opens a store.
+    // Settings remains accessible if a configured drive is unavailable.
+    let _ = storage::data_root();
+    env::initialize_resources(app.path().resource_dir().ok());
+    // Listing %TEMP% can be slow, so it doesn't hold the first paint.
+    std::thread::spawn(commands::cleanup_stale_print_exports);
+    engines::schedule_stale_managed_engine_cleanup();
+    std::thread::spawn(cli_tools::refresh_installed);
+    engines::schedule_default_gpu_setup(crate::emit::from_app(app.handle().clone()));
+    // Recovery scales with run history, so it must not hold the window
+    // blank. The coordinator still starts after it.
+    let handle = app.handle().clone();
+    std::thread::spawn(move || {
+        let _ = runs::recover_resumable_runs();
+        orchestration::start_if_present(handle);
+        // Deleting expired runs can take as long as the disk does, so
+        // it waits until the coordinator is running. So does shrinking
+        // saved reports, which also covers runs saved before it existed.
+        let _ = runs::empty_expired_trash();
+        runs::enable_background_compaction();
+    });
+    // The login shell can take seconds, so its PATH is ready before the
+    // first provider check has to wait for it.
+    std::thread::spawn(|| {
+        let _ = env::full_path();
+    });
+    workbench::startup::start();
+    updates::start(app.handle().clone());
+    Ok(())
+}
+
 /// Stop every runtime that owns child processes. Runs on normal exit and
 /// before the Windows updater ends the process, which skips the exit event.
 fn stop_runtimes() {
@@ -745,6 +725,3 @@ mod smoke_tests {
         assert!(stops.find("keep_for_next_launch()").unwrap() < coordinator);
     }
 }
-
-mod cancellation;
-mod process_tree;

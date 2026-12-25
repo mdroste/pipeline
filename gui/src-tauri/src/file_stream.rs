@@ -150,6 +150,35 @@ pub fn revoke(token: &str) {
     registry().entries.remove(token);
 }
 
+/// Answers the app's own address for file bytes, off the main thread.
+pub fn answer(
+    context: tauri::UriSchemeContext<'_, tauri::Wry>,
+    request: Request<Vec<u8>>,
+    responder: tauri::UriSchemeResponder,
+) {
+    let is_main = context.webview_label() == "main";
+    // Honor the configured dev server without allowing arbitrary local origins.
+    let dev_origin = context
+        .app_handle()
+        .config()
+        .build
+        .dev_url
+        .as_ref()
+        .map(|url| url.origin().ascii_serialization());
+    tauri::async_runtime::spawn(async move {
+        let permit = admit(&request, is_main).await;
+        let (response, _permit) = tokio::task::spawn_blocking(move || {
+            (
+                handle(&request, is_main, dev_origin.as_deref()),
+                Some(permit),
+            )
+        })
+        .await
+        .unwrap_or_else(|_| (status(StatusCode::INTERNAL_SERVER_ERROR), None));
+        responder.respond(response);
+    });
+}
+
 /// Large responses share one maximum whole-file allowance, rounded
 /// up to parts. Ranges and small files use just the reader slots. Waiting
 /// for bytes happens before taking a reader, leaving room for scrubbing.
