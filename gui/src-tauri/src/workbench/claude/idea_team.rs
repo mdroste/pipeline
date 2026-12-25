@@ -1,7 +1,7 @@
 //! Native Claude Code idea team. The lead has only Agent(idea-researcher);
 //! children have no tools. CLI task/result envelopes establish who actually ran.
 use super::{budget::OutputBudget, protocol, transport::Process};
-use crate::workbench::discovery::idea_team::{Children, INSTRUCTIONS};
+use crate::workbench::idea_agents::{Children, INSTRUCTIONS};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 

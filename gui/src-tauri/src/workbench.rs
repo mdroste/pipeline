@@ -15,6 +15,7 @@ pub(crate) mod discovery;
 pub mod error;
 pub(crate) mod history;
 pub(crate) mod host_requests;
+pub(crate) mod idea_agents;
 mod live_events;
 pub(crate) mod missions;
 pub mod project;

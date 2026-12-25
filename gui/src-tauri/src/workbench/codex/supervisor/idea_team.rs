@@ -1,7 +1,7 @@
 //! A discovery lead and its native children share a disposable server. Its
 //! process group and private home are reclaimed on success, timeout or Stop.
 use super::*;
-use crate::workbench::discovery::idea_team::{Children, INSTRUCTIONS};
+use crate::workbench::idea_agents::{Children, INSTRUCTIONS};
 
 pub(crate) fn config(count: u8) -> Value {
     json!({"web_search":"disabled","features.multi_agent":true,"agents.max_threads":count,
