@@ -6,7 +6,7 @@ import test from "node:test";
 import { uses } from "./rust-modules.mjs";
 
 /** Pairs that use each other today. Lower it when you remove one. */
-const PAIRS = 47;
+const PAIRS = 44;
 
 /** Imports from a lower layer into a higher one today. Lower it when you remove one. */
 const UPWARD = 28;

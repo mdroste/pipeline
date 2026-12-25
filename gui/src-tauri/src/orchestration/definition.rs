@@ -3,6 +3,10 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 mod availability;
 
+/// How a researcher approves a check that changed, in the words of the page
+/// that does it. Captured plans have no such page.
+pub(crate) const APPROVE_CHECK: &str = "Approve it in Project settings → Commands: choose Run, check the command, then choose Authorize this command and run";
+
 pub const VERSION: u32 = 1;
 pub const MAX_STEPS: usize = 128;
 pub const MAX_INSTANCES: usize = 2048;

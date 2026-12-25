@@ -1,6 +1,6 @@
 //! Deleting an ended investigation.
 use super::*;
-use crate::orchestration::deletion::Kind;
+use crate::orchestration::coordinator::deletion::Kind;
 
 #[tokio::test]
 async fn a_deleted_investigation_archives_the_conversations_its_project_lists() {

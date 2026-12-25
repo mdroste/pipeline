@@ -1,9 +1,10 @@
 //! Ordered scheduling, admission, durable receipts and worker dispatch.
-use super::adapters::execute;
-use super::definition::Action;
-use super::state::{Advance, Progress, Ready, Receipt, TIME_LIMIT_REACHED};
-use super::store::{err, now, Result, TaskRun};
-use super::{adapters, discovery, missions, retries, state, store, Coordinator};
+use super::{retries, Coordinator};
+use crate::orchestration::adapters::execute;
+use crate::orchestration::definition::Action;
+use crate::orchestration::state::{Advance, Progress, Ready, Receipt, TIME_LIMIT_REACHED};
+use crate::orchestration::store::{err, now, Result, TaskRun};
+use crate::orchestration::{adapters, discovery, missions, state, store};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{atomic::Ordering, Arc};
@@ -13,7 +14,7 @@ use tokio::sync::watch;
 /// A conversation step takes its own conversation's slot: two steps in one
 /// conversation take turns, and steps in different conversations run side by
 /// side, beside any composer turn elsewhere.
-pub(super) fn conversation_kind(scope: &store::Scope) -> String {
+pub(in crate::orchestration) fn conversation_kind(scope: &store::Scope) -> String {
     match &scope.session_id {
         Some(session) => format!("workspace:{session}"),
         None => "workspace".into(),
@@ -23,7 +24,7 @@ pub(super) fn conversation_kind(scope: &store::Scope) -> String {
 /// Runs one action until it ends, its parent stops it, or its time runs out.
 /// The action stops the same way in the last two cases, so only this envelope
 /// can say which one happened.
-pub(super) async fn time_limited<F>(
+pub(in crate::orchestration) async fn time_limited<F>(
     timeout: std::time::Duration,
     mut parent_stop: watch::Receiver<bool>,
     action: impl FnOnce(watch::Receiver<bool>) -> F,
@@ -88,7 +89,7 @@ fn busy(active: &HashMap<String, (String, watch::Sender<bool>)>, kind: &str) -> 
 }
 
 impl Coordinator {
-    pub(super) async fn run(self: Arc<Self>) {
+    pub(in crate::orchestration) async fn run(self: Arc<Self>) {
         loop {
             if self.stopping.load(Ordering::Acquire) {
                 break;
@@ -109,7 +110,7 @@ impl Coordinator {
         }
     }
 
-    pub(super) async fn tick(self: &Arc<Self>) -> Result<()> {
+    pub(in crate::orchestration) async fn tick(self: &Arc<Self>) -> Result<()> {
         let _gate = self.gate.lock().await;
         // Shutdown has signalled every action to stop; start nothing new.
         if self.stopping.load(Ordering::Acquire) {

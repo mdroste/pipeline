@@ -225,7 +225,7 @@ pub fn run() {
             orchestration::discovery::commands::discovery_events,
             orchestration::commands::task_list,
             orchestration::commands::automation_list,
-            orchestration::deletion::automation_delete,
+            orchestration::coordinator::deletion::automation_delete,
             orchestration::commands::task_get,
             orchestration::commands::task_events,
             orchestration::commands::task_control,

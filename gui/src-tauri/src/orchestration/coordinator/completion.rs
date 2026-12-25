@@ -6,13 +6,14 @@
 //! its own error on its receipt; the run keeps the reason it already gave, and
 //! the researcher is not told a second time.
 use super::retries::Cause;
-use super::store::{now, Result, Store, TaskRun};
-use super::{adapters, discovery, missions, state, Coordinator};
+use super::Coordinator;
+use crate::orchestration::store::{now, Result, Store, TaskRun};
+use crate::orchestration::{adapters, discovery, missions, state};
 use serde_json::Value;
 
 /// The event for a step that asks the researcher something. Only this one is
 /// announced: other branches go on starting steps while the question waits.
-pub(super) const INPUT_REQUESTED: &str = "inputRequested";
+pub(in crate::orchestration) const INPUT_REQUESTED: &str = "inputRequested";
 /// Why a run stopped when Pipeline quit while one of its steps was running.
 pub(crate) const QUIT_DURING_STEP: &str = "Pipeline quit while this step was running.";
 
@@ -131,7 +132,7 @@ impl Coordinator {
     }
 
     #[cfg(test)]
-    pub(super) async fn complete(
+    pub(in crate::orchestration) async fn complete(
         &self,
         task: &str,
         address: &str,
@@ -141,7 +142,7 @@ impl Coordinator {
             .await
     }
 
-    pub(super) async fn publish_completion(
+    pub(in crate::orchestration) async fn publish_completion(
         &self,
         task: &str,
         address: &str,
@@ -207,10 +208,9 @@ impl Coordinator {
         // no reason of its own, as a turn this step stopped records, or when
         // Pipeline is quitting. The receipt still records the turn's ending.
         let mut stopped_turn = None;
-        if result
-            .as_ref()
-            .is_err_and(|e| !e.starts_with("task_busy:") && e != super::state::TIME_LIMIT_REACHED)
-        {
+        if result.as_ref().is_err_and(|e| {
+            !e.starts_with("task_busy:") && e != crate::orchestration::state::TIME_LIMIT_REACHED
+        }) {
             use adapters::contract::{lookup, Outcome};
             let mut steps = Vec::new();
             crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);

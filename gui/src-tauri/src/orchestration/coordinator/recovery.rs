@@ -1,7 +1,8 @@
 //! Existing durable-result search and reconciliation order.
-use super::store::{now, Result, TaskRun};
-use super::{adapters, Coordinator};
+use super::Coordinator;
+use crate::orchestration::adapters;
 use crate::orchestration::durable::atomic_json;
+use crate::orchestration::store::{now, Result, TaskRun};
 use serde_json::Value;
 
 impl Coordinator {
@@ -23,7 +24,10 @@ impl Coordinator {
                 r.state == "unknown"
                     && steps.iter().any(|s| {
                         s.id == r.step_id
-                            && matches!(s.action, super::definition::Action::Workspace { .. })
+                            && matches!(
+                                s.action,
+                                crate::orchestration::definition::Action::Workspace { .. }
+                            )
                     })
             })
             .map(|r| r.operation.clone())

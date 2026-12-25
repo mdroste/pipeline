@@ -838,7 +838,7 @@ async fn a_step_stopped_by_quitting_says_pipeline_quit() {
     assert_eq!(run.state, "attention");
     assert_eq!(
         run.reason.as_deref(),
-        Some(crate::orchestration::completion::QUIT_DURING_STEP)
+        Some(crate::orchestration::coordinator::completion::QUIT_DURING_STEP)
     );
     assert_eq!(
         run.progress.receipts[&addresses[0]].error.as_deref(),
@@ -848,7 +848,7 @@ async fn a_step_stopped_by_quitting_says_pipeline_quit() {
     let notices = m.store.take_notices().unwrap();
     assert_eq!(
         notices[0].payload["reason"],
-        crate::orchestration::completion::QUIT_DURING_STEP
+        crate::orchestration::coordinator::completion::QUIT_DURING_STEP
     );
 }
 

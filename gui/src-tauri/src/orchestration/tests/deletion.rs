@@ -3,7 +3,7 @@
 use super::coordinator::old_blob;
 use super::coordinator::{coordinator_fixture, finished_run};
 use super::*;
-use crate::orchestration::deletion::Kind;
+use crate::orchestration::coordinator::deletion::Kind;
 
 fn count(m: &Coordinator, sql: &str) -> i64 {
     m.store

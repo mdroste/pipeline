@@ -5,8 +5,9 @@
 //! to a research automation or seed a schedule are never candidates. Blobs are
 //! shared by content, so one goes only when no surviving record names it. A
 //! deleted automation leaves its newest blobs for a later pass to sweep.
-use super::store::{err, is_operation, now, ActionJournal, Result, Store, TaskRun};
-use super::{adapters, Coordinator};
+use super::Coordinator;
+use crate::orchestration::adapters;
+use crate::orchestration::store::{err, is_operation, now, ActionJournal, Result, Store, TaskRun};
 use rusqlite::params;
 use serde_json::json;
 use std::collections::HashSet;
@@ -64,7 +65,7 @@ impl Store {
     }
 
     /// Journals of this run, including attempts that a Retry replaced.
-    pub(super) fn run_operations(&self, run: &TaskRun) -> Result<Vec<String>> {
+    pub(in crate::orchestration) fn run_operations(&self, run: &TaskRun) -> Result<Vec<String>> {
         let c = self.connection()?;
         let mut q=c.prepare("SELECT DISTINCT json_extract(j.value,'$.operation') FROM events e, json_each(CASE WHEN json_valid(e.detail) THEN e.detail ELSE '{}' END,'$.attempts') j WHERE e.run_id=?1 AND e.kind='retry'").map_err(err)?;
         let mut operations = q
@@ -84,7 +85,7 @@ impl Store {
 
     /// A pin is released through the journal, and nothing else knows which
     /// Review it holds, so a run with a pinned Review waits for a later pass.
-    pub(super) fn remove_unpinned_runs(
+    pub(in crate::orchestration) fn remove_unpinned_runs(
         &self,
         runs: &[TaskRun],
         pinned: impl Fn(&str) -> Result<bool>,
@@ -124,7 +125,7 @@ impl Store {
         Ok(removed.len())
     }
 
-    pub(super) fn clear_journals(&self, operations: &[String]) -> Result<()> {
+    pub(in crate::orchestration) fn clear_journals(&self, operations: &[String]) -> Result<()> {
         for operation in operations {
             let path = self.journal(operation);
             if path.dir().try_exists().map_err(err)? {
@@ -137,7 +138,11 @@ impl Store {
     /// Records that a deletion left blobs unnamed, and sweeps now when `keep`
     /// is given, which the caller does only with nothing dispatched. A sweep
     /// spares blobs too new to judge, so later passes sweep again.
-    pub(super) fn blobs_unnamed(&self, time: i64, keep: Option<HashSet<String>>) -> Result<()> {
+    pub(in crate::orchestration) fn blobs_unnamed(
+        &self,
+        time: i64,
+        keep: Option<HashSet<String>>,
+    ) -> Result<()> {
         self.set_preference(BLOBS_UNNAMED, &json!(time))?;
         keep.map_or(Ok(()), |named| self.sweep_blobs(named))
     }
@@ -214,7 +219,7 @@ fn read_journal(path: &Path) -> Result<String> {
 impl Coordinator {
     /// Called under the gate with nothing dispatched, so no snapshot can sit
     /// between its blob and the record that names it.
-    pub(super) async fn retain(&self) {
+    pub(in crate::orchestration) async fn retain(&self) {
         if !self
             .active
             .lock()

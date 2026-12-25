@@ -11,17 +11,17 @@
 //! The scheduler then moves it to the retry journal, which frees the address,
 //! and the step is dispatched as a new action. It did nothing, so it doesn't
 //! count against an action limit.
-use super::adapters;
-use super::definition::Kind;
-use super::state::TIME_LIMIT_REACHED;
-use super::state::{self, Progress, Ready, Receipt};
-use super::store::{now, Result, Store, TaskRun};
 use crate::connections::ConnectionId;
+use crate::orchestration::adapters;
+use crate::orchestration::definition::Kind;
+use crate::orchestration::state::TIME_LIMIT_REACHED;
+use crate::orchestration::state::{self, Progress, Ready, Receipt};
+use crate::orchestration::store::{now, Result, Store, TaskRun};
 use crate::workbench::{runtime, tasks};
 use serde_json::Value;
 
 /// The receipt state of a failed attempt that is waiting to run again.
-pub(super) const RETRYING: &str = "retrying";
+pub(in crate::orchestration) const RETRYING: &str = "retrying";
 /// Seconds before each automatic attempt; after the last, the run needs you.
 const DELAYS: [i64; 3] = [60, 300, 1800];
 /// The waits when a plan's limit was reached and its reset isn't known, as with
@@ -31,7 +31,7 @@ const UNKNOWN_RESETS: [i64; 3] = [3600, 7200, 7200];
 const RESET_MARGIN: i64 = 60;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Cause {
+pub(in crate::orchestration) enum Cause {
     /// A read-only step failed, or the provider could not be reached.
     Unavailable,
     /// The subscription's usage limit was reached, with its reset if known.
@@ -39,7 +39,7 @@ pub(super) enum Cause {
 }
 
 /// Why a step's failure may be repeated; None when it needs the researcher.
-pub(super) async fn cause(
+pub(in crate::orchestration) async fn cause(
     store: &Store,
     run: &TaskRun,
     ready: &Ready,
@@ -140,7 +140,12 @@ fn unreachable(value: &Value) -> bool {
 
 /// When this step runs again, or None once it has used its automatic attempts
 /// or would only run past a deadline.
-pub(super) fn next(run: &TaskRun, address: &str, cause: Cause, time: i64) -> Option<i64> {
+pub(in crate::orchestration) fn next(
+    run: &TaskRun,
+    address: &str,
+    cause: Cause,
+    time: i64,
+) -> Option<i64> {
     let used = run.progress.retries.get(address).copied().unwrap_or(0) as usize;
     let delay = *DELAYS.get(used)?;
     let at = match cause {
@@ -160,7 +165,7 @@ pub(super) fn next(run: &TaskRun, address: &str, cause: Cause, time: i64) -> Opt
 }
 
 /// What the run says while it waits to try again.
-pub(super) fn reason(cause: Cause, error: &str, at: i64) -> String {
+pub(in crate::orchestration) fn reason(cause: Cause, error: &str, at: i64) -> String {
     let when = when(at, chrono::Local::now());
     match cause {
         Cause::UsageLimit { .. } => format!("Usage limit reached. Trying again {when}."),
@@ -191,7 +196,7 @@ fn when(at: i64, now: chrono::DateTime<chrono::Local>) -> String {
 
 impl TaskRun {
     /// When this run tries a failed step again, while it only waits for that.
-    pub(super) fn retry_wait(&self) -> Option<i64> {
+    pub(in crate::orchestration) fn retry_wait(&self) -> Option<i64> {
         let receipts = self.progress.receipts.values();
         receipts
             .filter(|r| self.state == "waiting" && r.state == RETRYING)
@@ -201,7 +206,7 @@ impl TaskRun {
 
     /// Holds a failed step until it runs again, and returns what the run says
     /// meanwhile. None when it has to ask the researcher instead.
-    pub(super) fn wait_to_retry(
+    pub(in crate::orchestration) fn wait_to_retry(
         &mut self,
         address: &str,
         cause: Cause,
@@ -254,7 +259,7 @@ impl TaskRun {
 
 impl Progress {
     /// Takes the failed attempts whose time has come, freeing their addresses.
-    pub(super) fn due_retries(&mut self, time: i64) -> Vec<Receipt> {
+    pub(in crate::orchestration) fn due_retries(&mut self, time: i64) -> Vec<Receipt> {
         let due: Vec<String> = self
             .receipts
             .iter()
@@ -267,7 +272,7 @@ impl Progress {
     }
 
     /// Makes every waiting attempt due. False when none is waiting.
-    pub(super) fn hurry_retries(&mut self, time: i64) -> bool {
+    pub(in crate::orchestration) fn hurry_retries(&mut self, time: i64) -> bool {
         let mut any = false;
         for receipt in self.receipts.values_mut() {
             if receipt.state == RETRYING {
@@ -279,7 +284,7 @@ impl Progress {
     }
 
     /// Ends the waits a stop or a new schedule run leaves behind.
-    pub(super) fn drop_retries(&mut self) {
+    pub(in crate::orchestration) fn drop_retries(&mut self) {
         for receipt in self.receipts.values_mut() {
             if receipt.state == RETRYING {
                 receipt.state = "failed".into();

@@ -9,8 +9,9 @@
 //!
 //! Workspace goes first and the record last, so a failure partway leaves an
 //! automation that can be deleted again, never files that no record owns.
-use super::store::{err, is_operation, now, Result, Store, TaskRun, DELETED};
-use super::{adapters, discovery, missions, Coordinator};
+use super::Coordinator;
+use crate::orchestration::store::{err, is_operation, now, Result, Store, TaskRun, DELETED};
+use crate::orchestration::{adapters, discovery, missions};
 use crate::workbench::store::run_store;
 use crate::workbench::{self};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
@@ -124,7 +125,7 @@ impl Store {
     /// Lets go of the Reviews these actions ran, which stay in Review history,
     /// then removes the journals. The journal is the only record of which
     /// Review an action holds, so a Review that can't be released stops here.
-    pub(super) fn release_and_clear(
+    pub(in crate::orchestration) fn release_and_clear(
         &self,
         operations: &[String],
         release: impl Fn(&str, &str) -> Result<()>,
@@ -193,7 +194,11 @@ impl Store {
 }
 
 impl Coordinator {
-    pub(super) async fn delete_automation(&self, kind: Kind, id: String) -> Result<()> {
+    pub(in crate::orchestration) async fn delete_automation(
+        &self,
+        kind: Kind,
+        id: String,
+    ) -> Result<()> {
         // Nothing can start, finish or save a step of it meanwhile.
         let _gate = self.gate.lock().await;
         let key = id.clone();

@@ -165,7 +165,7 @@ async fn a_turn_the_step_stopped_keeps_the_reason_it_was_stopped() {
         (
             true,
             stopped,
-            crate::orchestration::completion::QUIT_DURING_STEP,
+            crate::orchestration::coordinator::completion::QUIT_DURING_STEP,
         ),
     ] {
         m.stopping
@@ -449,7 +449,7 @@ async fn a_changed_check_is_pinned_again_only_once_the_researcher_approves_it() 
 
 #[tokio::test]
 async fn only_a_turn_that_did_nothing_but_talk_is_sent_again() {
-    use crate::orchestration::retries::{cause, Cause};
+    use crate::orchestration::coordinator::retries::{cause, Cause};
     let (_temp, m) = coordinator_fixture();
     let w = disposable_workspace();
     for (did, expected) in [("reasoning", Some(Cause::Unavailable)), ("toolCall", None)] {
@@ -535,7 +535,7 @@ async fn a_follow_up_goes_out_after_the_conversation_was_used() {
 #[tokio::test]
 async fn a_message_that_never_left_during_an_outage_is_tried_again() {
     use crate::orchestration::adapters::contract;
-    use crate::orchestration::retries::{cause, Cause};
+    use crate::orchestration::coordinator::retries::{cause, Cause};
     let _turn = exclusive_turn_state().await;
     let w = disposable_workspace();
     let (_temp, m) = coordinator_fixture();

@@ -516,8 +516,8 @@ fn a_mission_saved_before_availability_was_tracked_still_reads() {
 
 #[tokio::test]
 async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner() {
+    use crate::orchestration::coordinator::retries::{Cause, RETRYING};
     use crate::orchestration::managed::{hurry_child, pause_child};
-    use crate::orchestration::retries::{Cause, RETRYING};
     let (_temp, s, mut m) = fixture();
     let c = coordinator(s.clone());
     let chain = child_chain(&m).unwrap();
@@ -581,7 +581,7 @@ async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner
 
 #[tokio::test]
 async fn pausing_during_an_action_holds_its_next_attempt_until_resume() {
-    use crate::orchestration::retries::{Cause, RETRYING};
+    use crate::orchestration::coordinator::retries::{Cause, RETRYING};
     for busy in [false, true] {
         let (_temp, s, mut m) = fixture();
         let c = coordinator(s.clone());

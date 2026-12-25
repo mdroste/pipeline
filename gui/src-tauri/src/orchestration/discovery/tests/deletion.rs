@@ -1,6 +1,6 @@
 //! Deleting an ended discovery with what only it owned in the project.
 use super::*;
-use crate::orchestration::deletion::Kind;
+use crate::orchestration::coordinator::deletion::Kind;
 
 #[tokio::test]
 async fn a_deleted_discovery_takes_its_hidden_conversations_and_folders_with_it() {

@@ -3,7 +3,7 @@ use super::coordinator::coordinator_fixture;
 use super::schedules::interval_schedule;
 use super::*;
 use crate::orchestration::commands::{control, keep_pins};
-use crate::orchestration::retries::{self, Cause, RETRYING};
+use crate::orchestration::coordinator::retries::{self, Cause, RETRYING};
 use crate::orchestration::store::{AfterFailure, Schedule};
 use crate::orchestration::triggers::{EventKind, EventMatch, Outcome, ProjectNotice, Trigger};
 
