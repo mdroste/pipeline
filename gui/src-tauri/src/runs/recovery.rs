@@ -15,7 +15,7 @@ use std::path::Path;
 /// run to recoverable Trash; startup recovery still honors old tombstones.
 pub(super) const DELETE_TOMBSTONE: &str = "manifest.deleting.json";
 
-fn resumable_status(status: &str) -> bool {
+pub(super) fn resumable_status(status: &str) -> bool {
     matches!(status, "partial" | "failed" | "cancelled" | "interrupted")
 }
 
