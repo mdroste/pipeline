@@ -105,7 +105,19 @@ fn import_profile_envelope(
                     "This profile was made with a newer version of Pipeline (schema v{schema_version}). Update the app to import it."
                 ));
             }
-            pipeline_config::import_profile_data(&name, steps, merge, outputs, context_cache, use_orientation, orientation_prompt, orientation_schema, extraction, parallel_context_template, variables)
+            pipeline_config::import_profile_data(pipeline_config::ProfileData {
+name,
+steps,
+merge,
+outputs,
+context_cache,
+use_orientation,
+orientation_prompt,
+orientation_schema,
+extraction,
+parallel_context_template,
+variables,
+})
         }
         pipeline_config::ExportEnvelope::Step { .. } => {
             Err("This file contains a single step, not a profile. Use Import on the pipeline page to add it to the current profile.".into())

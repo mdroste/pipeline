@@ -264,7 +264,7 @@ fn step_ref_empty_id() {
 
 #[test]
 fn runtime_placeholders_in_inserted_values_are_opaque() {
-    use crate::pipeline::executor::prompts::expand_template_with_context;
+    use crate::pipeline::executor::prompts::{expand_template_with_context, PromptPaths};
     let vars = std::collections::HashMap::from([
         ("secret".into(), "secret-value".into()),
         ("literal".into(), "{input:private}".into()),
@@ -277,14 +277,17 @@ fn runtime_placeholders_in_inserted_values_are_opaque() {
     }];
     let prompt = expand_template_with_context(
         "{last_output} {var:literal} {var:secret}",
-        "",
-        "",
         &prior,
-        "",
-        "",
-        "",
-        &vars,
-        &inputs,
+        &PromptPaths {
+            orientation_path: "",
+            survey_hint: "",
+            paper_text_path: "",
+            document_bundle_path: "",
+            source_path: "",
+            artifact_root: None,
+            vars: &vars,
+            inputs: &inputs,
+        },
     )
     .unwrap();
     assert_eq!(

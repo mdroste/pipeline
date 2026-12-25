@@ -76,14 +76,16 @@ async fn review(note: &str, cached: bool) -> Vec<String> {
         };
         crate::pipeline::orient::build_paper_orientation(
             &app,
-            &extraction,
-            None,
-            Some("Orientation task {input_text}"),
-            Some(&json!({"type":"object"})),
-            None,
-            Some(note),
-            None,
-            &[],
+            crate::pipeline::orient::OrientationInput {
+                extraction: &extraction,
+                bundle: None,
+                template: Some("Orientation task {input_text}"),
+                schema: Some(&json!({"type":"object"})),
+                source_read_root: None,
+                author_note: Some(note),
+                artifact_root: None,
+                supporting: &[],
+            },
         )
         .await
         .unwrap();

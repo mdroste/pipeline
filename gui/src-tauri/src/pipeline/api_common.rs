@@ -241,7 +241,7 @@ use crate::agent_runtime::api::tool_output::{
     google_tool_result_parts, responses_tool_output,
 };
 use execution::execute_tool;
-use retry::{format_api_error, send_with_status_retry};
+use retry::{format_api_error, send_with_status_retry, RequestScope};
 use tool_access::validate_tool_path;
 use tool_files::{
     read_bytes_limited, read_file_for_tool_limited, read_image_for_tool, read_pdf_for_tool,

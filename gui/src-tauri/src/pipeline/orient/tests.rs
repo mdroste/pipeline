@@ -274,14 +274,16 @@ async fn orientation_succeeds_first_time_when_extraction_has_more_notes_than_the
         let _settings = crate::review_run::settings::freeze_for_run(settings);
         build_paper_orientation(
             &app,
-            &extraction,
-            None,
-            Some("Survey {input_text}"),
-            Some(&schema),
-            None,
-            None,
-            None,
-            &[],
+            OrientationInput {
+                extraction: &extraction,
+                bundle: None,
+                template: Some("Survey {input_text}"),
+                schema: Some(&schema),
+                source_read_root: None,
+                author_note: None,
+                artifact_root: None,
+                supporting: &[],
+            },
         )
         .await
     })
@@ -345,14 +347,16 @@ async fn registry_planning_batches_evidence_and_never_uses_an_invalid_final_plan
             let _settings = crate::review_run::settings::freeze_for_run(settings);
             build_paper_orientation(
                 &app,
-                &extraction,
-                None,
-                Some("Plan {input_text}"),
-                Some(&schema),
-                None,
-                None,
-                None,
-                &[],
+                OrientationInput {
+                    extraction: &extraction,
+                    bundle: None,
+                    template: Some("Plan {input_text}"),
+                    schema: Some(&schema),
+                    source_read_root: None,
+                    author_note: None,
+                    artifact_root: None,
+                    supporting: &[],
+                },
             )
             .await
         })

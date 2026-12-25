@@ -12,12 +12,14 @@ async fn native_api_connection_survives_resolution_and_saved_call_records() {
             .await
             .unwrap();
     let record = call_record(
-        "step",
-        "claude",
-        "claude",
-        &resolution,
-        Some("sonnet"),
-        "",
+        CallFacts {
+            role: "step",
+            provider: "claude",
+            agent: "claude",
+            resolution: &resolution,
+            reported_model: Some("sonnet"),
+            effort: "",
+        },
         1,
         CallUsage::default(),
     );
@@ -51,12 +53,14 @@ fn role_and_attempt_saturation_survive_shared_record_construction() {
         "usage_limit_fallback_merge",
     ] {
         let record = call_record(
-            role,
-            "codex",
-            "agent",
-            &resolution,
-            Some("catalog-model"),
-            "high",
+            CallFacts {
+                role,
+                provider: "codex",
+                agent: "agent",
+                resolution: &resolution,
+                reported_model: Some("catalog-model"),
+                effort: "high",
+            },
             9,
             CallUsage {
                 provider_attempts: u64::MAX,
@@ -129,12 +133,14 @@ fn an_unset_effort_is_recorded_empty_rather_than_as_default() {
         supported_efforts: vec![],
     };
     let record = call_record(
-        "step",
-        "codex",
-        "codex",
-        &resolution,
-        None,
-        "  ",
+        CallFacts {
+            role: "step",
+            provider: "codex",
+            agent: "codex",
+            resolution: &resolution,
+            reported_model: None,
+            effort: "  ",
+        },
         1,
         CallUsage::default(),
     );

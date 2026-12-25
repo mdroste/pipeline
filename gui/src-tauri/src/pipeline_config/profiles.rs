@@ -13,8 +13,8 @@ use super::{
     validate_profile_data, validate_profile_id, validate_profile_steps, validate_unique_step_ids,
     wire_implicit_context, ContextCacheConfig, ExportEnvelope, ExtractionConfig,
     LegacyPostStepConfig, LegacyRefereeConfig, MergeConfig, OutputConfig, PipelineConfig,
-    ProfileData, ProfileExport, ProfileSummary, StepConfig, VarSpec, WorkflowDocument,
-    BUILTIN_PROFILES, CURRENT_SCHEMA_VERSION, PAPER_REVIEW_ID,
+    ProfileData, ProfileExport, ProfileSummary, WorkflowDocument, BUILTIN_PROFILES,
+    CURRENT_SCHEMA_VERSION, PAPER_REVIEW_ID,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -413,36 +413,17 @@ pub fn import_envelope(json: &str) -> Result<ExportEnvelope, String> {
     Err("Unrecognized file format".into())
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn import_profile_data(
-    name: &str,
-    steps: Vec<StepConfig>,
-    merge: MergeConfig,
-    outputs: OutputConfig,
-    context_cache: ContextCacheConfig,
-    _use_orientation: bool,
-    orientation_prompt: String,
-    orientation_schema: Option<serde_json::Value>,
-    extraction: ExtractionConfig,
-    parallel_context_template: String,
-    variables: Vec<VarSpec>,
-) -> Result<ProfileSummary, String> {
+/// Save an imported workflow under a new ID. `use_orientation: false` in an
+/// older file is not kept.
+pub fn import_profile_data(mut profile: ProfileData) -> Result<ProfileSummary, String> {
     let _ = ensure_migrated();
     let _lock = lock_profile_mutations()?;
-    validate_unique_step_ids(&steps)?;
-    validate_dependencies(&steps)?;
-    validate_enabled_sequential_step(&steps)?;
+    validate_unique_step_ids(&profile.steps)?;
+    validate_dependencies(&profile.steps)?;
+    validate_enabled_sequential_step(&profile.steps)?;
     let fallback = format!("imported-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
-    let id = profile_id_for(name, &fallback, &profiles_dir()?)?;
-    let mut profile = ProfileData::new(name, steps, merge);
-    profile.outputs = outputs;
-    profile.context_cache = context_cache;
+    let id = profile_id_for(&profile.name, &fallback, &profiles_dir()?)?;
     profile.use_orientation = true;
-    profile.orientation_prompt = orientation_prompt;
-    profile.orientation_schema = orientation_schema;
-    profile.extraction = extraction;
-    profile.parallel_context_template = parallel_context_template;
-    profile.variables = variables;
     save_profile_unlocked(&id, &profile)?;
     Ok(profile_summary(id, &profile))
 }
@@ -450,19 +431,10 @@ pub fn import_profile_data(
 /// Install a validated portable workflow as a new profile. Installation is
 /// explicit; `run --workflow` never mutates the profile store.
 pub fn install_workflow_document(workflow: &WorkflowDocument) -> Result<ProfileSummary, String> {
-    import_profile_data(
-        &workflow.name,
-        workflow.config.steps.clone(),
-        workflow.config.merge.clone(),
-        workflow.config.outputs.clone(),
-        workflow.config.context_cache.clone(),
-        workflow.config.use_orientation,
-        workflow.config.orientation_prompt.clone(),
-        workflow.config.orientation_schema.clone(),
-        workflow.config.extraction.clone(),
-        workflow.config.parallel_context_template.clone(),
-        workflow.config.variables.clone(),
-    )
+    import_profile_data(ProfileData::from_config(
+        workflow.name.as_str(),
+        &workflow.config,
+    ))
 }
 
 pub fn import_bundle(json: &str) -> Result<(), String> {

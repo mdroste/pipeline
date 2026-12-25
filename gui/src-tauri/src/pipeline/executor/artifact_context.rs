@@ -1,4 +1,6 @@
 //! Private selector-filtered artifact views and shared context preparation.
+use super::contracts::RunInputs;
+use super::prompts::{PromptPaths, SHARED_SURVEY_HINT};
 use super::schedule::base_id;
 use crate::models::StepOutput;
 use crate::pipeline::cli_paths::{cli_parent_dir, normalize_cli_root};
@@ -52,6 +54,25 @@ pub(super) struct ResolvedArtifactContext {
 }
 
 impl ResolvedArtifactContext {
+    /// What the step's prompt says about these files. `shared` says the survey
+    /// is already in the shared context rather than in a file of its own.
+    pub(super) fn prompt_paths<'a>(&'a self, run: &'a RunInputs, shared: bool) -> PromptPaths<'a> {
+        PromptPaths {
+            orientation_path: &self.orientation_path,
+            survey_hint: match (self.includes_survey, shared) {
+                (false, _) => "",
+                (true, true) => SHARED_SURVEY_HINT,
+                (true, false) => &run.survey_hint,
+            },
+            paper_text_path: &self.paper_text_path,
+            document_bundle_path: &self.document_bundle_path,
+            source_path: &self.source_path,
+            artifact_root: self.artifact_root.as_deref(),
+            vars: &run.variables,
+            inputs: &self.extra_inputs,
+        }
+    }
+
     /// Where the step's call runs: beside its source, or in its private view.
     pub(super) fn working_dir(&self) -> Option<String> {
         if self.source_path.is_empty() {

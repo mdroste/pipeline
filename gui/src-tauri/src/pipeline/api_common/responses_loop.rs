@@ -10,8 +10,8 @@ use super::loops::{before_request, run_function, FunctionScope, LoopContext, Usa
 use super::retry::api_error_detail;
 use super::{
     direct_tool_kind, format_api_error, log, response_bytes_limited, responses_tool_output,
-    send_with_status_retry, verbose_log, web, ResponsesRequest, ToolBudget, ToolResult, Usage,
-    DEFAULT_STEP_MAX_OUTPUT_TOKENS, MAX_API_ERROR_BYTES, MAX_API_RESPONSE_BYTES,
+    send_with_status_retry, verbose_log, web, RequestScope, ResponsesRequest, ToolBudget,
+    ToolResult, Usage, DEFAULT_STEP_MAX_OUTPUT_TOKENS, MAX_API_ERROR_BYTES, MAX_API_RESPONSE_BYTES,
 };
 use crate::agent_runtime::api::responses::{self, Stop};
 use crate::pipeline::provider_error::API_REFUSAL_MARKER;
@@ -102,20 +102,22 @@ pub async fn responses_tool_loop(
         let (resp, receipt) = send_with_status_retry(
             app,
             ApiProvider::OpenAi,
-            label,
             req,
-            pass_key.as_deref(),
-            &request.model,
-            // An uncapped request can produce as much as any other step:
-            // reserve the step ceiling, not a small guess, so a cost limit
-            // holds while parallel calls are in flight.
-            u64::from(
-                request
-                    .max_output_tokens
-                    .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
-            ),
-            requests_sent == 0,
-            clock.deadline(),
+            RequestScope {
+                label,
+                pass_key: pass_key.as_deref(),
+                model: &request.model,
+                // An uncapped request can produce as much as any other step:
+                // reserve the step ceiling, not a small guess, so a cost limit
+                // holds while parallel calls are in flight.
+                output_tokens: u64::from(
+                    request
+                        .max_output_tokens
+                        .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+                ),
+                logical_start: requests_sent == 0,
+                deadline: clock.deadline(),
+            },
         )
         .await?;
         requests_sent += 1;

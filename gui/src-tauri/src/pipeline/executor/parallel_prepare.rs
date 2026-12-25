@@ -7,7 +7,7 @@ use super::outputs::effective_output_schema;
 use super::paths::step_write_dir;
 use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note,
-    build_parallel_prompt_with_context, output_format_block, tools_with_write, SHARED_SURVEY_HINT,
+    build_parallel_prompt_with_context, output_format_block, tools_with_write,
 };
 use super::units::Unit;
 use crate::models::StepOutput;
@@ -111,21 +111,10 @@ pub(super) fn prepare_unit(
         } else {
             ""
         },
-        &resolved.orientation_path,
-        match (resolved.includes_survey, &shared_context) {
-            (false, _) => "",
-            (true, Some(_)) => SHARED_SURVEY_HINT,
-            (true, None) => &run.survey_hint,
-        },
-        &resolved.paper_text_path,
-        &resolved.document_bundle_path,
-        &resolved.source_path,
         &run.context_template,
         &output_format,
-        resolved.artifact_root.as_deref(),
-        &run.variables,
-        &resolved.extra_inputs,
         &item_path,
+        &resolved.prompt_paths(run, shared_context.is_some()),
     )?;
     crate::safety::push_str_limited(
         &mut prompt,

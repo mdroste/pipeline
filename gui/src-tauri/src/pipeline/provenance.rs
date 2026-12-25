@@ -27,17 +27,29 @@ pub(super) fn recorded_model(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Which model a call asked for and which one answered.
+pub(super) struct CallFacts<'a> {
+    pub(super) role: &'a str,
+    pub(super) provider: &'a str,
+    pub(super) agent: &'a str,
+    pub(super) resolution: &'a ResolvedModel,
+    pub(super) reported_model: Option<&'a str>,
+    pub(super) effort: &'a str,
+}
+
 pub(super) fn call_record(
-    role: &str,
-    provider: &str,
-    agent: &str,
-    resolution: &ResolvedModel,
-    reported_model: Option<&str>,
-    effort: &str,
+    facts: CallFacts<'_>,
     duration_secs: u64,
     usage: CallUsage,
 ) -> StepCallRecord {
+    let CallFacts {
+        role,
+        provider,
+        agent,
+        resolution,
+        reported_model,
+        effort,
+    } = facts;
     let (model, model_basis) = recorded_model(provider, resolution, reported_model);
     StepCallRecord {
         connection: resolution.connection,
@@ -67,12 +79,14 @@ pub(super) fn call_record(
 
 pub(super) fn fallback_record(role: &str, fallback: &UsageLimitFallback) -> StepCallRecord {
     call_record(
-        role,
-        &fallback.provider,
-        &fallback.provider,
-        &fallback.resolution,
-        fallback.reported_model.as_deref(),
-        &fallback.effort,
+        CallFacts {
+            role,
+            provider: &fallback.provider,
+            agent: &fallback.provider,
+            resolution: &fallback.resolution,
+            reported_model: fallback.reported_model.as_deref(),
+            effort: &fallback.effort,
+        },
         fallback.fallback_duration_secs,
         fallback.fallback_usage,
     )
@@ -92,24 +106,28 @@ pub(super) fn stage_call_records(
     match &result.usage_limit_fallback {
         Some(fallback) => vec![
             call_record(
-                "usage_limit_primary",
-                provider,
-                provider,
-                resolution,
-                reported,
-                effort,
+                CallFacts {
+                    role: "usage_limit_primary",
+                    provider,
+                    agent: provider,
+                    resolution,
+                    reported_model: reported,
+                    effort,
+                },
                 fallback.primary_duration_secs,
                 fallback.primary_usage,
             ),
             fallback_record("usage_limit_fallback", fallback),
         ],
         None => vec![call_record(
-            role,
-            provider,
-            provider,
-            resolution,
-            reported,
-            effort,
+            CallFacts {
+                role,
+                provider,
+                agent: provider,
+                resolution,
+                reported_model: reported,
+                effort,
+            },
             result.duration_secs,
             result.usage,
         )],

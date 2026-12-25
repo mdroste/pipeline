@@ -1,7 +1,7 @@
 //! Step products and schema-safe merge acceptance.
 use super::step_call::StepCallResult;
 use crate::models::StepOutput;
-use crate::pipeline::provenance::{call_record, fallback_record};
+use crate::pipeline::provenance::{call_record, fallback_record, CallFacts};
 use crate::pipeline_config::StepConfig;
 
 /// A local model can answer about documents it was only told where to find.
@@ -101,16 +101,18 @@ pub(super) fn step_output(
         ),
     };
     let mut call_records = vec![call_record(
-        if effective.is_some() {
-            "usage_limit_primary"
-        } else {
-            "step"
+        CallFacts {
+            role: if effective.is_some() {
+                "usage_limit_primary"
+            } else {
+                "step"
+            },
+            provider,
+            agent,
+            resolution,
+            reported_model: call.reported_model.as_deref(),
+            effort,
         },
-        provider,
-        agent,
-        resolution,
-        call.reported_model.as_deref(),
-        effort,
         call.duration_secs.saturating_sub(fallback_duration),
         primary_usage,
     )];

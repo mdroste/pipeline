@@ -32,19 +32,13 @@ pub(in crate::commands) fn stage_label(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn prepare_orientation(
     app: &crate::emit::EventBus,
-    recipe: &crate::commands::run_contract::OrientationRecipe,
-    _input_mode: &str,
     config: &crate::pipeline_config::PipelineConfig,
-    extraction: &crate::models::ExtractionResult,
-    bundle: Option<&crate::document_bundle::DocumentBundle>,
-    scoped_source_read_root: &Option<String>,
+    input: orient::OrientationInput<'_>,
     writer: &mut crate::runs::RunWriter,
-    author_note: Option<&str>,
-    supporting_inputs: &[orient::SupportingInput],
 ) -> Result<OrientedDocument, String> {
+    let extraction = input.extraction;
     if !config.makes_overview() {
         return Ok(OrientedDocument::not_made(&extraction.text));
     }
@@ -62,13 +56,11 @@ pub(super) async fn prepare_orientation(
     )
     .ok();
     let orient_start = std::time::Instant::now();
-    let survey_template = Some(recipe.template.clone());
-    let survey_schema = recipe.schema.clone();
     if let Some(preparation) = orient::document_preparation_snapshot(
         extraction,
-        bundle,
-        survey_schema.as_ref(),
-        supporting_inputs,
+        input.bundle,
+        input.schema,
+        input.supporting,
     )? {
         writer.add_text(
             orient::PREPARATION_PATH,
@@ -79,14 +71,10 @@ pub(super) async fn prepare_orientation(
     }
     let prepared = orient::build_paper_orientation(
         app,
-        extraction,
-        bundle,
-        survey_template.as_deref(),
-        survey_schema.as_ref(),
-        scoped_source_read_root.as_deref(),
-        author_note,
-        Some(writer.dir()),
-        supporting_inputs,
+        orient::OrientationInput {
+            artifact_root: Some(writer.dir()),
+            ..input
+        },
     )
     .await?;
     let usage =

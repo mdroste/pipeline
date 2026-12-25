@@ -1,5 +1,6 @@
 //! The tool loop for Anthropic, in its Messages format.
 
+use super::super::retry::RequestScope;
 use super::{
     anthropic_append_final_note, anthropic_extract_text, anthropic_final_body,
     anthropic_has_tool_use, anthropic_hosted_search_count, anthropic_stop_error,
@@ -55,13 +56,15 @@ pub async fn anthropic_tool_loop(
         let (resp, receipt) = send_with_status_retry(
             app,
             ApiProvider::Anthropic,
-            label,
             request_builder,
-            pass_key.as_deref(),
-            &request.model,
-            u64::from(request.max_tokens),
-            requests_sent == 0,
-            clock.deadline(),
+            RequestScope {
+                label,
+                pass_key: pass_key.as_deref(),
+                model: &request.model,
+                output_tokens: u64::from(request.max_tokens),
+                logical_start: requests_sent == 0,
+                deadline: clock.deadline(),
+            },
         )
         .await?;
         requests_sent += 1;

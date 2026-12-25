@@ -169,35 +169,53 @@ pub(super) fn build_parallel_prompt(
     build_parallel_prompt_with_context(
         step,
         paper_type,
+        template,
+        output_format,
+        "{item}",
+        &PromptPaths {
+            orientation_path,
+            survey_hint,
+            paper_text_path,
+            document_bundle_path,
+            source_path,
+            artifact_root,
+            vars: &Default::default(),
+            inputs: &Default::default(),
+        },
+    )
+}
+
+/// Where a step's prompt sends the model, and the values its placeholders take.
+/// An empty path means the step does not receive that file.
+pub(super) struct PromptPaths<'a> {
+    pub(super) orientation_path: &'a str,
+    pub(super) survey_hint: &'a str,
+    pub(super) paper_text_path: &'a str,
+    pub(super) document_bundle_path: &'a str,
+    pub(super) source_path: &'a str,
+    pub(super) artifact_root: Option<&'a str>,
+    pub(super) vars: &'a std::collections::HashMap<String, String>,
+    pub(super) inputs: &'a std::collections::HashMap<String, String>,
+}
+
+pub(super) fn build_parallel_prompt_with_context(
+    step: &StepConfig,
+    paper_type: &str,
+    template: &str,
+    output_format: &str,
+    item: &str,
+    paths: &PromptPaths<'_>,
+) -> Result<String, String> {
+    let PromptPaths {
         orientation_path,
         survey_hint,
         paper_text_path,
         document_bundle_path,
         source_path,
-        template,
-        output_format,
         artifact_root,
-        &Default::default(),
-        &Default::default(),
-        "{item}",
-    )
-}
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_parallel_prompt_with_context(
-    step: &StepConfig,
-    paper_type: &str,
-    orientation_path: &str,
-    survey_hint: &str,
-    paper_text_path: &str,
-    document_bundle_path: &str,
-    source_path: &str,
-    template: &str,
-    output_format: &str,
-    artifact_root: Option<&str>,
-    vars: &std::collections::HashMap<String, String>,
-    inputs: &std::collections::HashMap<String, String>,
-    item: &str,
-) -> Result<String, String> {
+        vars,
+        inputs,
+    } = *paths;
     let normalized_path = paper_text_path.replace('\\', "/");
     let normalized_source = source_path.replace('\\', "/");
 
@@ -286,29 +304,35 @@ pub(super) fn expand_template(
 ) -> Result<String, String> {
     expand_template_with_context(
         template,
-        orientation_path,
-        survey_hint,
         prior_outputs,
-        paper_text_path,
-        document_bundle_path,
-        source_path,
-        &Default::default(),
-        &Default::default(),
+        &PromptPaths {
+            orientation_path,
+            survey_hint,
+            paper_text_path,
+            document_bundle_path,
+            source_path,
+            artifact_root: None,
+            vars: &Default::default(),
+            inputs: &Default::default(),
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn expand_template_with_context(
     template: &str,
-    orientation_path: &str,
-    survey_hint: &str,
     prior_outputs: &[StepOutput],
-    paper_text_path: &str,
-    document_bundle_path: &str,
-    source_path: &str,
-    vars: &std::collections::HashMap<String, String>,
-    inputs: &std::collections::HashMap<String, String>,
+    paths: &PromptPaths<'_>,
 ) -> Result<String, String> {
+    let PromptPaths {
+        orientation_path,
+        survey_hint,
+        paper_text_path,
+        document_bundle_path,
+        source_path,
+        vars,
+        inputs,
+        ..
+    } = *paths;
     let orientation_ref = if orientation_path.is_empty() {
         String::new()
     } else {

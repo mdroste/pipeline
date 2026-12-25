@@ -1,6 +1,7 @@
 //! The tool loop for the Chat Completions format, which local and custom
 //! servers speak. OpenAI itself has `responses_loop`.
 
+use super::super::retry::RequestScope;
 use super::{
     append_openai_image_message, append_openai_tool_result, authorize, before_request,
     context_budget, context_overflow, direct_tool_kind, format_api_error, kept_calling_tools, log,
@@ -81,20 +82,22 @@ pub async fn openai_tool_loop(
         let (resp, receipt) = send_with_status_retry(
             app,
             identity,
-            label,
             req,
-            pass_key.as_deref(),
-            &request.model,
-            // An uncapped request can produce as much as any other step:
-            // reserve the step ceiling, not a small guess, so a cost limit
-            // holds while parallel calls are in flight.
-            u64::from(
-                request
-                    .max_completion_tokens
-                    .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
-            ),
-            requests_sent == 0,
-            clock.deadline(),
+            RequestScope {
+                label,
+                pass_key: pass_key.as_deref(),
+                model: &request.model,
+                // An uncapped request can produce as much as any other step:
+                // reserve the step ceiling, not a small guess, so a cost limit
+                // holds while parallel calls are in flight.
+                output_tokens: u64::from(
+                    request
+                        .max_completion_tokens
+                        .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+                ),
+                logical_start: requests_sent == 0,
+                deadline: clock.deadline(),
+            },
         )
         .await?;
         requests_sent += 1;

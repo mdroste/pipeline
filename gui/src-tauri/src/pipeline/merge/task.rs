@@ -5,7 +5,7 @@
 use super::{CallTotals, OpenMergeResponse};
 use crate::models::{StepCallRecord, StepOutput};
 use crate::output::normalize_math_delimiters;
-use crate::pipeline::provenance::{call_record, fallback_record};
+use crate::pipeline::provenance::{call_record, fallback_record, CallFacts};
 use crate::pipeline::response_journal::{AttemptStatus, CapturedAttempt};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -270,16 +270,18 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
         };
         spent.add(call.usage, call.duration_secs);
         let merge_call = call_record(
-            if fallback.is_some() {
-                "usage_limit_primary_merge"
-            } else {
-                "merge"
+            CallFacts {
+                role: if fallback.is_some() {
+                    "usage_limit_primary_merge"
+                } else {
+                    "merge"
+                },
+                provider: &provider,
+                agent: &provider,
+                resolution: &resolution,
+                reported_model: call.reported_model.as_deref(),
+                effort: &effort,
             },
-            &provider,
-            &provider,
-            &resolution,
-            call.reported_model.as_deref(),
-            &effort,
             primary_duration,
             primary_usage,
         );

@@ -355,15 +355,18 @@ async fn run_new_review(
         usage: orientation_usage,
     } = match orientation::prepare_orientation(
         app,
-        &recipe,
-        input_mode,
         &config,
-        &extraction,
-        document_bundle.as_ref(),
-        &scoped_source_read_root,
+        crate::pipeline::orient::OrientationInput {
+            extraction: &extraction,
+            bundle: document_bundle.as_ref(),
+            template: Some(&recipe.template),
+            schema: recipe.schema.as_ref(),
+            source_read_root: scoped_source_read_root.as_deref(),
+            author_note: author_note.as_deref(),
+            artifact_root: None,
+            supporting: &planning_inputs,
+        },
         &mut writer,
-        author_note.as_deref(),
-        &planning_inputs,
     )
     .await
     {

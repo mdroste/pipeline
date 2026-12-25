@@ -1,6 +1,6 @@
 use super::task::failed_merge_records;
 use super::*;
-use crate::pipeline::provenance::call_record;
+use crate::pipeline::provenance::{call_record, CallFacts};
 
 fn output(id: &str, merge_group: &str) -> StepOutput {
     StepOutput {
@@ -174,12 +174,14 @@ fn a_failed_merge_keeps_the_usage_limit_fallback_calls_usage() {
         supported_efforts: vec![],
     };
     let primary = call_record(
-        "usage_limit_primary_merge",
-        "claude",
-        "claude",
-        &resolution,
-        None,
-        "",
+        CallFacts {
+            role: "usage_limit_primary_merge",
+            provider: "claude",
+            agent: "claude",
+            resolution: &resolution,
+            reported_model: None,
+            effort: "",
+        },
         3,
         usage(100, 10),
     );

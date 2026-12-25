@@ -13,7 +13,7 @@ use super::outputs::effective_output_schema;
 use super::paths::step_write_dir;
 use super::prompts::{
     append_evidence_retrieval_guidance, append_shared_context_note, expand_template_with_context,
-    output_format_block, specialist_context_outputs, tools_with_write, SHARED_SURVEY_HINT,
+    output_format_block, specialist_context_outputs, tools_with_write,
 };
 use super::step_call::is_cancellation_error;
 use super::{ranking, review_groups, validation};
@@ -277,7 +277,6 @@ async fn run_sequential_call(
 ) -> Result<StepOutput, CallFailure> {
     let RunInputs {
         app,
-        variables,
         specialist_steps,
         ..
     } = run;
@@ -326,18 +325,8 @@ async fn run_sequential_call(
     }
     let base_prompt = expand_template_with_context(
         &step.prompt,
-        &artifacts.orientation_path,
-        match (artifacts.includes_survey, &shared_context) {
-            (false, _) => "",
-            (true, Some(_)) => SHARED_SURVEY_HINT,
-            (true, None) => &run.survey_hint,
-        },
         &prior_outputs,
-        &artifacts.paper_text_path,
-        &artifacts.document_bundle_path,
-        &artifacts.source_path,
-        variables,
-        &artifacts.extra_inputs,
+        &artifacts.prompt_paths(run, shared_context.is_some()),
     )?;
     let task_write_dir = step_write_dir(run.write_dir.as_deref(), unit)?;
     let tools = tools_with_write(

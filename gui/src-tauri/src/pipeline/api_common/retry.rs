@@ -91,20 +91,27 @@ pub(super) fn durable_exhaustion(body: &str) -> bool {
         && crate::pipeline::provider_error::is_usage_limit_error(&api_error_detail(body))
 }
 
+/// One request of a step's conversation: what the log calls it, what it may
+/// cost, and how long it may take.
+pub(super) struct RequestScope<'a> {
+    pub(super) label: &'a str,
+    pub(super) pass_key: Option<&'a str>,
+    pub(super) model: &'a str,
+    /// The most the reply can hold, reserved before it is sent.
+    pub(super) output_tokens: u64,
+    /// The first request of a model call, which counts toward a call limit.
+    pub(super) logical_start: bool,
+    pub(super) deadline: std::time::Instant,
+}
+
 /// Send a request, retrying HTTP 429/503/529 up to two extra attempts with
 /// Retry-After-aware, cancellation-aware backoff. The final failing response
 /// is returned unchanged so callers keep their existing error formatting.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn send_with_status_retry(
     app: &crate::emit::EventBus,
     identity: ApiProvider,
-    label: &str,
     request: reqwest::RequestBuilder,
-    pass_key: Option<&str>,
-    model: &str,
-    output_tokens: u64,
-    mut logical_start: bool,
-    deadline: std::time::Instant,
+    scope: RequestScope<'_>,
 ) -> Result<
     (
         reqwest::Response,
@@ -112,6 +119,14 @@ pub(super) async fn send_with_status_retry(
     ),
     String,
 > {
+    let RequestScope {
+        label,
+        pass_key,
+        model,
+        output_tokens,
+        mut logical_start,
+        deadline,
+    } = scope;
     // JSON bodies are buffered by reqwest. Text is estimated from its length;
     // images and PDFs at what providers bill for them.
     let input = request
@@ -383,13 +398,15 @@ mod admission_tests {
             let error = send_with_status_retry(
                 &app,
                 crate::connections::ApiProvider::OpenAi,
-                "fan-out",
                 request,
-                None,
-                "fixture",
-                8,
-                true,
-                far_deadline(),
+                RequestScope {
+                    label: "fan-out",
+                    pass_key: None,
+                    model: "fixture",
+                    output_tokens: 8,
+                    logical_start: true,
+                    deadline: far_deadline(),
+                },
             )
             .await
             .err()
@@ -526,13 +543,15 @@ mod quota_tests {
         let error = send_with_status_retry(
             &app,
             crate::connections::ApiProvider::OpenAi,
-            "call",
             request,
-            None,
-            "fixture",
-            8,
-            true,
-            far_deadline(),
+            RequestScope {
+                label: "call",
+                pass_key: None,
+                model: "fixture",
+                output_tokens: 8,
+                logical_start: true,
+                deadline: far_deadline(),
+            },
         )
         .await
         .err()
@@ -584,13 +603,15 @@ mod quota_tests {
             send_with_status_retry(
                 &app,
                 crate::connections::ApiProvider::OpenAi,
-                "call",
                 request,
-                None,
-                "claude-sonnet",
-                8,
-                true,
-                deadline,
+                RequestScope {
+                    label: "call",
+                    pass_key: None,
+                    model: "claude-sonnet",
+                    output_tokens: 8,
+                    logical_start: true,
+                    deadline,
+                },
             )
             .await
             .err()
@@ -626,13 +647,15 @@ mod quota_tests {
         let error = send_with_status_retry(
             &app,
             crate::connections::ApiProvider::OpenAi,
-            "call",
             request,
-            None,
-            "fixture",
-            8,
-            true,
-            deadline,
+            RequestScope {
+                label: "call",
+                pass_key: None,
+                model: "fixture",
+                output_tokens: 8,
+                logical_start: true,
+                deadline,
+            },
         )
         .await
         .err()

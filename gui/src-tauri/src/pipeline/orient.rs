@@ -114,6 +114,21 @@ pub(crate) fn uses_manuscript_index(schema: Option<&serde_json::Value>) -> bool 
     schema.and_then(document_type::expected_document).is_some()
 }
 
+/// What the overview of one document is made from.
+#[derive(Clone, Copy)]
+pub struct OrientationInput<'a> {
+    pub extraction: &'a ExtractionResult,
+    pub bundle: Option<&'a crate::document_bundle::DocumentBundle>,
+    /// The workflow's own overview prompt; see [`build_paper_orientation`].
+    pub template: Option<&'a str>,
+    pub schema: Option<&'a serde_json::Value>,
+    pub source_read_root: Option<&'a str>,
+    pub author_note: Option<&'a str>,
+    /// The run's folder, where the planner's images may be read from.
+    pub artifact_root: Option<&'a std::path::Path>,
+    pub supporting: &'a [SupportingInput],
+}
+
 /// Build the document overview by calling a model. An automatic review also
 /// chooses its reviewers here (`planning`), and returns the saved index and
 /// inventories with the map; any other workflow gets the survey its prompt and
@@ -123,42 +138,18 @@ pub(crate) fn uses_manuscript_index(schema: Option<&serde_json::Value>) -> bool 
 /// `{paper_text}`) is substituted with the (possibly truncated) extracted text.
 /// `None` uses prompts/orientation.md, or the user's copy of it under
 /// ~/.pipeline/prompts/.
-#[allow(clippy::too_many_arguments)]
 pub async fn build_paper_orientation(
     app: &crate::emit::EventBus,
-    extraction: &ExtractionResult,
-    bundle: Option<&crate::document_bundle::DocumentBundle>,
-    prompt_template: Option<&str>,
-    output_schema: Option<&serde_json::Value>,
-    source_read_root: Option<&str>,
-    author_note: Option<&str>,
-    artifact_root: Option<&std::path::Path>,
-    supporting_inputs: &[SupportingInput],
+    input: OrientationInput<'_>,
 ) -> Result<PreparedReview, String> {
-    if let Some(schema) = output_schema.filter(|schema| uses_manuscript_index(Some(schema))) {
-        return planning::build(
-            app,
-            extraction,
-            bundle,
-            prompt_template,
-            schema,
-            source_read_root,
-            author_note,
-            artifact_root,
-            supporting_inputs,
-        )
-        .await;
+    if let Some(schema) = input
+        .schema
+        .filter(|schema| uses_manuscript_index(Some(schema)))
+    {
+        return planning::build(app, input, schema).await;
     }
-    let mut map = build_survey(
-        app,
-        extraction,
-        prompt_template,
-        output_schema,
-        source_read_root,
-        author_note,
-    )
-    .await?;
-    crate::pipeline::editorial::attach_scan(output_schema, &extraction.text, &mut map)?;
+    let mut map = build_survey(app, input).await?;
+    crate::pipeline::editorial::attach_scan(input.schema, &input.extraction.text, &mut map)?;
     Ok(PreparedReview {
         orientation: map,
         index: None,
@@ -173,12 +164,16 @@ pub async fn build_paper_orientation(
 /// here, and paper surveys are interpreted via `models::paper_view`.
 async fn build_survey(
     app: &crate::emit::EventBus,
-    extraction: &ExtractionResult,
-    prompt_template: Option<&str>,
-    output_schema: Option<&serde_json::Value>,
-    source_read_root: Option<&str>,
-    author_note: Option<&str>,
+    input: OrientationInput<'_>,
 ) -> Result<serde_json::Value, String> {
+    let OrientationInput {
+        extraction,
+        template: prompt_template,
+        schema: output_schema,
+        source_read_root,
+        author_note,
+        ..
+    } = input;
     let terminal_schema = output_schema
         .map(|schema| {
             crate::auto_review::validate_schema_settings(schema)

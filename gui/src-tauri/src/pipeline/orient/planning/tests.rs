@@ -1,4 +1,22 @@
+use super::super::SupportingInput;
 use super::*;
+
+fn input<'a>(
+    extraction: &'a crate::models::ExtractionResult,
+    bundle: Option<&'a crate::document_bundle::DocumentBundle>,
+    supporting: &'a [SupportingInput],
+) -> super::super::OrientationInput<'a> {
+    super::super::OrientationInput {
+        extraction,
+        bundle,
+        template: None,
+        schema: None,
+        source_read_root: None,
+        author_note: None,
+        artifact_root: None,
+        supporting,
+    }
+}
 
 fn extraction() -> crate::models::ExtractionResult {
     crate::models::ExtractionResult {text:"<!-- PAGE 1 -->\nLabor economics: wages and labor supply.\n<!-- PAGE 2 -->\nTheorem 1. A formal equilibrium proof with nontrivial derivations.".into(),method:"fixture".into(),source_path:"paper.pdf".into(),paper_hash:"fixture".into(),quality_notes:vec!["A captured diagnostic.".into()]}
@@ -19,7 +37,7 @@ fn answer() -> Value {
 fn planner_omits_stock_inventories_and_full_catalog_but_preserves_saved_shape() {
     let extraction = extraction();
     let schema = auto_review::orientation_schema();
-    let mut session = PlanningSession::new(&extraction, None, None, &schema, None, &[]).unwrap();
+    let mut session = PlanningSession::new(input(&extraction, None, &[]), &schema).unwrap();
     let provider = session.schema().unwrap();
     assert!(provider["properties"]["orientation"]["properties"]
         .get("notation")
@@ -58,8 +76,7 @@ fn catalog_and_supporting_document_reads_share_one_expansion() {
         key: "appendix".into(),
         text: "<!-- PAGE 9 -->\nA crystallography experiment with diffraction.".into(),
     }];
-    let mut session =
-        PlanningSession::new(&extraction, None, None, &schema, None, &inputs).unwrap();
+    let mut session = PlanningSession::new(input(&extraction, None, &inputs), &schema).unwrap();
     let request = json!({"tool_calls":[{"tool":"GetReviewers","queries":[],"ids":["crystallography_structure"],"kind":"","group":""}],"evidence_requests":[{"locator":"input:appendix:page:9","question":"Which experiment supports the result?"}]});
     let Outcome::Expanded(counts) = session.accept(request).unwrap() else {
         panic!("expected one expansion batch")
@@ -84,7 +101,7 @@ fn catalog_and_supporting_document_reads_share_one_expansion() {
 fn invalid_locators_conflicting_outcomes_and_repeated_expansion_cannot_launch() {
     let extraction = extraction();
     let schema = auto_review::orientation_schema();
-    let mut session = PlanningSession::new(&extraction, None, None, &schema, None, &[]).unwrap();
+    let mut session = PlanningSession::new(input(&extraction, None, &[]), &schema).unwrap();
     let mut invalid = answer();
     invalid["orientation"]["review_plan"]["selection_notes"][1]["references"] = json!(["page:900"]);
     assert!(session.accept(invalid).is_err());
@@ -115,7 +132,7 @@ fn custom_inventory_schema_and_slide_genre_remain_authoritative() {
     let extraction = extraction();
     let mut schema = auto_review::slide_orientation_schema();
     schema["properties"]["notation"]["maxItems"] = json!(3);
-    let session = PlanningSession::new(&extraction, None, None, &schema, None, &[]).unwrap();
+    let session = PlanningSession::new(input(&extraction, None, &[]), &schema).unwrap();
     assert_eq!(
         session.schema().unwrap()["properties"]["orientation"]["properties"]["notation"]
             ["maxItems"],
@@ -147,8 +164,7 @@ fn pagination_is_validated_per_input() {
             }
             .into(),
         }];
-        let mut session =
-            PlanningSession::new(&extraction, None, None, &schema, None, &inputs).unwrap();
+        let mut session = PlanningSession::new(input(&extraction, None, &inputs), &schema).unwrap();
         let mut answer = answer();
         answer["orientation"]["review_plan"]["selection_notes"][0]["references"] =
             json!([if primary_paginated {
@@ -193,7 +209,7 @@ fn preparation_is_durable_before_planning_and_remains_independent() {
         .unwrap();
     assert!(!writer.dir().join(super::super::REVIEW_PLAN_PATH).exists());
     let mut session =
-        PlanningSession::new(&extraction, Some(&bundle), None, &schema, None, &[]).unwrap();
+        PlanningSession::new(input(&extraction, Some(&bundle), &[]), &schema).unwrap();
     let Outcome::Complete(result) = session.accept(answer()).unwrap() else {
         panic!("expected plan")
     };
@@ -246,18 +262,7 @@ async fn a_failed_call_repeats_the_same_prompt_and_costs_no_repair() {
             ..Default::default()
         });
         let schema = auto_review::orientation_schema();
-        build(
-            &app,
-            &extraction(),
-            None,
-            None,
-            &schema,
-            None,
-            None,
-            None,
-            &[],
-        )
-        .await
+        build(&app, input(&extraction(), None, &[]), &schema).await
     })
     .await
     .unwrap();

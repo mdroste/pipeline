@@ -1,5 +1,6 @@
 //! The tool loop for Google, in its generateContent format.
 
+use super::super::retry::RequestScope;
 use super::{
     authorize, before_request, direct_tool_kind, execute_tool, format_api_error, google_finalize,
     google_hosted_search_count, google_stop_fails, google_tool_result_parts, kept_calling_tools,
@@ -49,17 +50,19 @@ pub async fn google_tool_loop(
         let (resp, receipt) = send_with_status_retry(
             app,
             ApiProvider::Google,
-            label,
             request_builder,
-            pass_key.as_deref(),
-            model,
-            request
-                .generation_config
-                .as_ref()
-                .and_then(|v| v["maxOutputTokens"].as_u64())
-                .unwrap_or(u64::from(DEFAULT_STEP_MAX_OUTPUT_TOKENS)),
-            requests_sent == 0,
-            clock.deadline(),
+            RequestScope {
+                label,
+                pass_key: pass_key.as_deref(),
+                model,
+                output_tokens: request
+                    .generation_config
+                    .as_ref()
+                    .and_then(|v| v["maxOutputTokens"].as_u64())
+                    .unwrap_or(u64::from(DEFAULT_STEP_MAX_OUTPUT_TOKENS)),
+                logical_start: requests_sent == 0,
+                deadline: clock.deadline(),
+            },
         )
         .await?;
         requests_sent += 1;

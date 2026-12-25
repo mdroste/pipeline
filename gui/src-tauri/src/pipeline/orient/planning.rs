@@ -8,7 +8,6 @@
 
 use super::{
     document_type, index::ManuscriptIndex, preparation::DocumentPreparation, PreparedReview,
-    SupportingInput,
 };
 use crate::{
     auto_review::{
@@ -51,15 +50,15 @@ pub(super) enum Outcome {
 }
 
 impl<'a> PlanningSession<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        extraction: &'a crate::models::ExtractionResult,
-        bundle: Option<&'a crate::document_bundle::DocumentBundle>,
-        template: Option<&str>,
-        schema: &'a Value,
-        artifact_root: Option<&'a std::path::Path>,
-        supporting: &'a [SupportingInput],
-    ) -> Result<Self, String> {
+    pub fn new(input: super::OrientationInput<'a>, schema: &'a Value) -> Result<Self, String> {
+        let super::OrientationInput {
+            extraction,
+            bundle,
+            template,
+            artifact_root,
+            supporting,
+            ..
+        } = input;
         auto_review::validate_schema_settings(schema)?;
         let expected = document_type::expected_document(schema)
             .ok_or("Review planning requires an automatic review contract.")?;
@@ -277,26 +276,17 @@ impl<'a> PlanningSession<'a> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn build(
     app: &crate::emit::EventBus,
-    extraction: &crate::models::ExtractionResult,
-    bundle: Option<&crate::document_bundle::DocumentBundle>,
-    template: Option<&str>,
+    input: super::OrientationInput<'_>,
     schema: &Value,
-    source_read_root: Option<&str>,
-    author_note: Option<&str>,
-    artifact_root: Option<&std::path::Path>,
-    supporting: &[SupportingInput],
 ) -> Result<PreparedReview, String> {
-    let mut session = PlanningSession::new(
-        extraction,
-        bundle,
-        template,
-        schema,
-        artifact_root,
-        supporting,
-    )?;
+    let super::OrientationInput {
+        source_read_root,
+        author_note,
+        ..
+    } = input;
+    let mut session = PlanningSession::new(input, schema)?;
     let settings = crate::review_run::settings::load();
     let provider = settings.orientation_agent().to_string();
     let selection = settings.orientation_model_selection(&provider);

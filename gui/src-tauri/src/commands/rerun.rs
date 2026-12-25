@@ -498,14 +498,16 @@ async fn rerun_review(
         let planning_start = std::time::Instant::now();
         let prepared = match orient::build_paper_orientation(
             app,
-            &extraction,
-            Some(&orientation_bundle),
-            Some(&recipe.template),
-            recipe.schema.as_ref(),
-            scoped_source_read_root.as_deref(),
-            author_note.as_deref(),
-            Some(writer.dir()),
-            &planning_inputs,
+            orient::OrientationInput {
+                extraction: &extraction,
+                bundle: Some(&orientation_bundle),
+                template: Some(&recipe.template),
+                schema: recipe.schema.as_ref(),
+                source_read_root: scoped_source_read_root.as_deref(),
+                author_note: author_note.as_deref(),
+                artifact_root: Some(writer.dir()),
+                supporting: &planning_inputs,
+            },
         )
         .await
         {
