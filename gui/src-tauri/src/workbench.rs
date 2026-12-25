@@ -12,6 +12,7 @@ pub mod codex;
 pub mod commands;
 pub(crate) mod conversation_tools;
 pub(crate) mod discovery;
+pub mod error;
 pub(crate) mod history;
 pub(crate) mod host_requests;
 mod live_events;

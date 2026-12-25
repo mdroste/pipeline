@@ -9,7 +9,7 @@
 use crate::agent_runtime::claude::AuthMode;
 use crate::connections::ConnectionId;
 use crate::workbench::capabilities::ApprovalMode;
-use crate::workbench::store::{WorkbenchError, WorkbenchResult};
+use crate::workbench::error::{WorkbenchError, WorkbenchResult};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 //! Conversation access shared by both providers. The shell, hosted search, and
 //! host-owned web tools have separate authority; none inherits another's access.
 //! When a conversation asks before acting is a setting of its own.
-use super::store::{WorkbenchError, WorkbenchResult};
+use super::error::{WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 

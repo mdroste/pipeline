@@ -4,7 +4,7 @@
 //! Who searches follows the connection that runs the turn. OpenAI's own search
 //! runs on the turn's key and counts toward an automation's allowance. Anthropic,
 //! Gemini and local models search papers through OpenAlex.
-use super::store::{WorkbenchError, WorkbenchResult};
+use super::error::{WorkbenchError, WorkbenchResult};
 use crate::agent_runtime::api::{hosted_search, wire};
 use crate::connections::{ApiConnection, ApiProvider};
 use crate::usage_allowance::{Class, Hold};
