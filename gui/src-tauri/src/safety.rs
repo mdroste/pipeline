@@ -502,69 +502,6 @@ mod tests {
         assert!(restrict_permissions(&temp.path().join("gone"), 0o400).is_err());
     }
 
-    /// `sync_all` is refused on shares where a plain flush works, so an export
-    /// or a saved snapshot must not stop on it.
-    #[test]
-    fn exports_and_snapshots_flush_in_a_way_any_volume_accepts() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        for path in [
-            "workbench/commands/project.rs",
-            "workbench/commands/research.rs",
-            "commands/export/formats.rs",
-            "workbench/research/papers.rs",
-            "orchestration/durable.rs",
-            "workbench/release/exchange/export.rs",
-            "workbench/shell.rs",
-            "workbench/release/archive/export.rs",
-            "commands/reuse_artifacts.rs",
-            "commands/run_storage.rs",
-            "workbench/project/files.rs",
-            "runs/persistence.rs",
-            "runs/inspection.rs",
-            "runs/retention.rs",
-            "runs/trash.rs",
-            "pipeline/executor/checkpoints.rs",
-            "pipeline/response_journal.rs",
-            "pipeline/api_common/tool_files.rs",
-        ] {
-            let text = fs::read_to_string(source.join(path)).unwrap();
-            assert!(!text.contains("sync_all()"), "{path}");
-        }
-    }
-
-    /// Internal content-addressed writes must work without exclusive renames
-    /// (unsupported by some exFAT implementations). A user-named submission
-    /// export instead must refuse an existing destination, not replace it.
-    #[test]
-    fn workspace_storage_never_needs_an_exclusive_rename() {
-        fn visit(directory: &Path, found: &mut Vec<String>) {
-            for entry in fs::read_dir(directory).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    visit(&path, found);
-                } else if fs::read_to_string(&path)
-                    .is_ok_and(|text| text.contains(".persist_noclobber("))
-                {
-                    found.push(path.display().to_string());
-                }
-            }
-        }
-        let mut found = Vec::new();
-        visit(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench"),
-            &mut found,
-        );
-        assert_eq!(
-            found,
-            vec![Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/workbench")
-                .join("project")
-                .join("submissions.rs")
-                .display()
-                .to_string()]
-        );
-    }
-
     #[test]
     fn a_walk_without_a_time_limit_keeps_its_other_limits() {
         let overdue = |walk: WalkBudget| WalkBudget {

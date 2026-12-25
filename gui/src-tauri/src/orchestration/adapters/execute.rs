@@ -581,7 +581,12 @@ mod tests {
     #[test]
     fn a_stopped_request_offers_only_controls_that_exist() {
         let message = unanswered_request("Run pdftotext?");
-        let controls = include_str!("../../../../src/components/tasks/Recovery.tsx");
+        // Read when the test runs, so renaming that component breaks only this test.
+        let controls = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../src/components/tasks/Recovery.tsx"
+        ))
+        .unwrap();
         for label in [
             "Retry unfinished actions",
             "Use current conversation context",
