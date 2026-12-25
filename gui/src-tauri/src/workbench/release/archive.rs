@@ -13,6 +13,7 @@ mod conversation_files;
 mod export;
 mod format;
 mod inspection;
+mod local_state;
 mod omissions;
 mod portable;
 mod project_copies;
@@ -58,6 +59,16 @@ pub(super) fn safe_archive_name(name: &str) -> bool {
         && Path::new(name)
             .components()
             .all(|component| matches!(component, Component::Normal(_)))
+}
+
+/// An entry no archive or package of Pipeline's holds: a path outside its folder,
+/// a folder, or a symbolic link.
+pub(super) fn unsafe_entry(name: &str, entry: &zip::read::ZipFile<'_, File>) -> bool {
+    !safe_archive_name(name)
+        || entry.is_dir()
+        || entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170000 == 0o120000)
 }
 
 /// Extract one entry. Deflate streams are bounded only by their compressed

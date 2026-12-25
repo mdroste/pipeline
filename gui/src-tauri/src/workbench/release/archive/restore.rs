@@ -4,16 +4,16 @@
 //! Trash, and says so in the researcher's words (`NOT_EMPTY`).
 
 use super::format::{
-    ArchiveManifest, ArchiveReport, ImportArchiveRequest, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES,
-    MAX_ENTRY_BYTES, MAX_MANIFEST_BYTES,
+    strings, ArchiveManifest, ArchiveReport, ImportArchiveRequest, MAX_ARCHIVE_BYTES,
+    MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES, MAX_MANIFEST_BYTES,
 };
 use super::inspection::{
     open_archived_database, validate_database, validate_manifest, verify_retired, verify_schema,
 };
 use super::omissions::clear_omitted_references;
 use super::{
-    about_you, conversation_files, copy_entry, hash_reader, now, project_copies, safe_archive_name,
-    validate_absolute_file,
+    about_you, conversation_files, copy_entry, hash_reader, local_state, now, project_copies,
+    safe_archive_name, unsafe_entry, validate_absolute_file,
 };
 use crate::workbench::store::{
     is_left_out_reference, record_location, resolve_reference, Store, WorkbenchError,
@@ -259,10 +259,73 @@ pub fn import_archive(
         return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
     }
     require_empty(store)?;
+    let unpacked = unpack(&source_path)?;
+    let staging = unpacked.folder.path();
+    let (manifest, imported) = open_verified(staging)?;
+    let omitted_files = check_against_manifest(&imported, &manifest, &unpacked, &request)?;
+    remap_roots(store, &imported, &request)?;
+    let mut destination = store.connection()?;
+    let backup = reserve_destination(store, &imported, &mut destination)?;
+    let blob_root = store.root_path().join("blobs");
+    // Every blob this restore writes goes again if a later step fails.
+    let (mut installed_blobs, reference_map) = install_blobs(&blob_root, &manifest, staging)?;
+    rebase_blob_references(&imported, &manifest, &blob_root, &reference_map)?;
+    let retired = retire_local_authority(&imported)?;
+    verify_retired(&imported)?;
+    adopt_retained_references(&imported, store.root_path())?;
+    record_location(&imported, store.root_path())?;
+    let mut installed_copies =
+        project_copies::install(store, &manifest.project_copies, staging, &imported)?;
+    let mut installed = conversation_files::install(store, &manifest.conversation_files, staging)?;
+    let mut installed_about_you = about_you::install(store, &manifest.about_you, staging)?;
+    copy_database(&backup)
+        .map_err(|error| WorkbenchError::storage("Failed to restore archive database", error))?;
+    drop(backup);
+    installed_blobs.0.clear();
+    installed.commit();
+    installed_copies.commit();
+    installed_about_you.commit();
+    let mut portability_note = manifest.portability_note;
+    if let Some(about_you) = installed_about_you.note.take() {
+        portability_note.push_str("\n\n");
+        portability_note.push_str(&about_you);
+    }
+    let workspace_count = destination
+        .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(|error| WorkbenchError::storage("Failed to count restored Workspaces", error))?
+        as usize;
+    let session_count = destination
+        .query_row("SELECT COUNT(*) FROM sessions", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(|error| WorkbenchError::storage("Failed to count restored conversations", error))?
+        as usize;
+    Ok(ArchiveReport {
+        path: source_path.to_string_lossy().into_owned(),
+        workspace_count,
+        session_count,
+        blob_count: manifest.blobs.len(),
+        bytes: archive_size,
+        native_bindings_retired: retired,
+        portability_note,
+        omitted_files,
+        left_out: Vec::new(),
+    })
+}
+
+/// An archive's files in a temporary folder, removed when this is dropped.
+struct Unpacked {
+    folder: tempfile::TempDir,
+    names: HashSet<String>,
+}
+
+fn unpack(source_path: &Path) -> WorkbenchResult<Unpacked> {
     let temporary = tempfile::tempdir().map_err(|error| {
         WorkbenchError::storage("Failed to create import staging directory", error)
     })?;
-    let file = File::open(&source_path)
+    let file = File::open(source_path)
         .map_err(|error| WorkbenchError::storage("Failed to open research archive", error))?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| WorkbenchError::invalid(format!("Invalid research archive: {error}")))?;
@@ -284,12 +347,7 @@ pub fn import_archive(
                 WorkbenchError::invalid(format!("Invalid archive entry name: {error}"))
             })?
             .into_owned();
-        if !safe_archive_name(&name)
-            || entry.is_dir()
-            || entry
-                .unix_mode()
-                .is_some_and(|mode| mode & 0o170000 == 0o120000)
-        {
+        if unsafe_entry(&name, &entry) {
             return Err(WorkbenchError::invalid(
                 "Archive contains a traversal, directory, or symbolic-link entry",
             ));
@@ -321,13 +379,22 @@ pub fn import_archive(
             .map_err(|error| WorkbenchError::storage("Failed to create import file", error))?;
         copy_entry(&mut entry, &mut output)?;
     }
+    Ok(Unpacked {
+        folder: temporary,
+        names: extracted_names,
+    })
+}
+
+/// The manifest and the extracted database, brought up to this version. Its
+/// schema is checked before anything writes to it.
+fn open_verified(staging: &Path) -> WorkbenchResult<(ArchiveManifest, Connection)> {
     let manifest: ArchiveManifest = serde_json::from_slice(
-        &fs::read(temporary.path().join("manifest.json"))
+        &fs::read(staging.join("manifest.json"))
             .map_err(|error| WorkbenchError::storage("Archive manifest is missing", error))?,
     )
     .map_err(|error| WorkbenchError::invalid(format!("Invalid archive manifest: {error}")))?;
     validate_manifest(&manifest)?;
-    let database_path = temporary.path().join("database/research.sqlite3");
+    let database_path = staging.join("database/research.sqlite3");
     let mut imported = open_archived_database(&database_path)?;
     let schema: u32 = imported
         .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -347,38 +414,30 @@ pub fn import_archive(
         verify_schema(&imported, CURRENT_SCHEMA_VERSION)?;
         validate_database(&imported)?;
     }
-    let session_ids = {
-        let mut statement = imported
-            .prepare("SELECT id FROM sessions ORDER BY id")
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to inspect archive transcripts", error)
-            })?;
-        let session_ids = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| WorkbenchError::storage("Failed to read archive transcripts", error))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to decode archive transcripts", error)
-            })?;
-        session_ids
-    };
-    let archived_roots = {
-        let mut statement = imported
-            .prepare("SELECT DISTINCT root FROM workspaces WHERE root IS NOT NULL ORDER BY root")
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to inspect archived Workspace roots", error)
-            })?;
-        let roots = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to read archived Workspace roots", error)
-            })?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to decode archived Workspace roots", error)
-            })?;
-        roots
-    };
+    Ok((manifest, imported))
+}
+
+/// Refuses an archive whose manifest, database and files disagree. Returns the
+/// names of files the backup was made without.
+fn check_against_manifest(
+    imported: &Connection,
+    manifest: &ArchiveManifest,
+    unpacked: &Unpacked,
+    request: &ImportArchiveRequest,
+) -> WorkbenchResult<Vec<String>> {
+    let staging = unpacked.folder.path();
+    let session_ids = strings(
+        imported,
+        "SELECT id FROM sessions ORDER BY id",
+        "Failed to inspect archive transcripts",
+        "archive transcripts",
+    )?;
+    let archived_roots = strings(
+        imported,
+        "SELECT DISTINCT root FROM workspaces WHERE root IS NOT NULL ORDER BY root",
+        "Failed to inspect archived Workspace roots",
+        "archived Workspace roots",
+    )?;
     let mut manifest_roots = manifest.workspace_roots.clone();
     manifest_roots.sort();
     if manifest_roots.windows(2).any(|roots| roots[0] == roots[1])
@@ -404,16 +463,16 @@ pub fn import_archive(
     conversation_files::validate(
         &manifest.conversation_files,
         &session_ids,
-        temporary.path(),
+        staging,
         &mut expected_names,
     )?;
     project_copies::validate(
         &manifest.project_copies,
-        &imported,
-        temporary.path(),
+        imported,
+        staging,
         &mut expected_names,
     )?;
-    about_you::validate(&manifest.about_you, temporary.path(), &mut expected_names)?;
+    about_you::validate(&manifest.about_you, staging, &mut expected_names)?;
     for session_id in session_ids {
         expected_names.insert(format!("transcripts/{session_id}.md"));
         expected_names.insert(format!("transcripts/{session_id}.json"));
@@ -428,34 +487,24 @@ pub fn import_archive(
             ));
         }
     }
-    if extracted_names != expected_names {
+    if unpacked.names != expected_names {
         return Err(WorkbenchError::invalid(
             "Archive entries do not exactly match its database and manifest",
         ));
     }
-    let omitted_files = clear_omitted_references(&imported, &manifest.omitted_references)?;
+    let omitted_files = clear_omitted_references(imported, &manifest.omitted_references)?;
     let archived_references = manifest
         .blobs
         .iter()
         .map(|blob| blob.original_reference.as_str())
         .collect::<Vec<_>>();
     for (table, column) in super::omissions::FILE_COLUMNS {
-        let mut statement = imported
-            .prepare(&format!(
-                "SELECT {column} FROM {table} WHERE {column} IS NOT NULL"
-            ))
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to inspect archived blob references", error)
-            })?;
-        let references = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to read archived blob references", error)
-            })?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to decode archived blob references", error)
-            })?;
+        let references = strings(
+            imported,
+            &format!("SELECT {column} FROM {table} WHERE {column} IS NOT NULL"),
+            "Failed to inspect archived blob references",
+            "archived blob references",
+        )?;
         for reference in references {
             if is_left_out_reference(&reference) {
                 continue;
@@ -477,7 +526,7 @@ pub fn import_archive(
         if !safe_archive_name(&blob.archive_path) || !blob.archive_path.starts_with("blobs/") {
             return Err(WorkbenchError::invalid("Archive blob path is invalid"));
         }
-        let path = temporary.path().join(&blob.archive_path);
+        let path = staging.join(&blob.archive_path);
         let metadata = fs::metadata(&path).map_err(|_| {
             WorkbenchError::invalid("Archive is missing a referenced immutable blob")
         })?;
@@ -492,6 +541,15 @@ pub fn import_archive(
             ));
         }
     }
+    Ok(omitted_files)
+}
+
+/// Points each project at the folder chosen for it, or at none.
+fn remap_roots(
+    store: &Store,
+    imported: &Connection,
+    request: &ImportArchiveRequest,
+) -> WorkbenchResult<()> {
     let mut mappings = Vec::with_capacity(request.root_mappings.len());
     let mut destinations = HashSet::new();
     for (old, new) in &request.root_mappings {
@@ -557,10 +615,17 @@ pub fn import_archive(
     transaction.commit().map_err(|error| {
         WorkbenchError::storage("Failed to commit imported root mapping", error)
     })?;
-    let mut destination = store.connection()?;
-    let backup = reserve_destination(store, &imported, &mut destination)?;
-    let blob_root = store.root_path().join("blobs");
-    fs::create_dir_all(&blob_root)
+    Ok(())
+}
+
+/// Puts the archive's files in private storage. Returns the ones it wrote and
+/// where each reference now leads.
+fn install_blobs(
+    blob_root: &Path,
+    manifest: &ArchiveManifest,
+    staging: &Path,
+) -> WorkbenchResult<(InstalledBlobs, HashMap<String, String>)> {
+    fs::create_dir_all(blob_root)
         .map_err(|error| WorkbenchError::storage("Failed to create imported blob store", error))?;
     let mut reference_map = HashMap::new();
     // Every blob this restore writes goes again if a later step fails.
@@ -575,7 +640,7 @@ pub fn import_archive(
                 WorkbenchError::storage("Failed to create imported blob directory", error)
             })?;
         }
-        let staged = temporary.path().join(&blob.archive_path);
+        let staged = staging.join(&blob.archive_path);
         if destination.exists() {
             let existing = hash_reader(File::open(&destination).map_err(|error| {
                 WorkbenchError::storage("Failed to inspect colliding blob", error)
@@ -601,7 +666,16 @@ pub fn import_archive(
             destination.to_string_lossy().into_owned(),
         );
     }
-    installed_blobs.sync(&blob_root);
+    installed_blobs.sync(blob_root);
+    Ok((installed_blobs, reference_map))
+}
+
+fn rebase_blob_references(
+    imported: &Connection,
+    manifest: &ArchiveManifest,
+    blob_root: &Path,
+    reference_map: &HashMap<String, String>,
+) -> WorkbenchResult<()> {
     // One transaction and one statement per column: per-blob updates scanned
     // every table once for each blob.
     let rebase = imported.unchecked_transaction().map_err(|error| {
@@ -616,7 +690,7 @@ pub fn import_archive(
         let mut insert = rebase
             .prepare("INSERT OR REPLACE INTO temp.blob_map(old,new) VALUES(?1,?2)")
             .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
-        for (old, new) in &reference_map {
+        for (old, new) in reference_map {
             insert
                 .execute(params![old, new])
                 .map_err(|error| WorkbenchError::storage("Failed to map imported blobs", error))?;
@@ -633,24 +707,17 @@ pub fn import_archive(
             })?;
     }
     for (table, column) in super::omissions::FILE_COLUMNS {
-        let mut statement = rebase
-            .prepare(&format!(
-                "SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL"
-            ))
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to prepare imported path rebasing", error)
-            })?;
-        let references = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| WorkbenchError::storage("Failed to read imported paths", error))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| WorkbenchError::storage("Failed to decode imported paths", error))?;
-        drop(statement);
+        let references = strings(
+            &rebase,
+            &format!("SELECT DISTINCT {column} FROM {table} WHERE {column} IS NOT NULL"),
+            "Failed to prepare imported path rebasing",
+            "imported paths",
+        )?;
         for reference in references {
             if is_left_out_reference(&reference) {
                 continue;
             }
-            if let Ok(rest) = Path::new(&reference).strip_prefix(&blob_root) {
+            if let Ok(rest) = Path::new(&reference).strip_prefix(blob_root) {
                 // Lexical prefix checks accept `<blobs>/../x`; only plain
                 // components may stay untouched.
                 if rest
@@ -668,7 +735,7 @@ pub fn import_archive(
                     "Imported database contains a blob reference outside its declared blob root",
                 ));
             };
-            let mut rebased = blob_root.clone();
+            let mut rebased = blob_root.to_path_buf();
             for component in suffix
                 .trim_start_matches(['/', '\\'])
                 .split(['/', '\\'])
@@ -697,15 +764,16 @@ pub fn import_archive(
     rebase.commit().map_err(|error| {
         WorkbenchError::storage("Failed to commit imported blob rebasing", error)
     })?;
+    Ok(())
+}
+
+/// Withdraws what only the computer that made the backup could vouch for:
+/// permissions, running work and paths. Returns how many native conversations
+/// were let go of.
+fn retire_local_authority(imported: &Connection) -> WorkbenchResult<usize> {
     // A restored archive must never resume another machine's sync connection,
     // even if an externally produced archive retained these tables.
-    imported
-        .execute_batch(
-            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports; DELETE FROM sync_devices;",
-        )
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to clear imported sync connection", error)
-        })?;
+    local_state::SYNC.clear_restored(imported)?;
     imported.execute_batch("UPDATE discovery_roles SET enabled=0; DELETE FROM execution_plan_state; UPDATE experiment_runs SET authorized_hash=NULL; UPDATE experiment_runs SET state='attention',reason='Restored material requires execution reconciliation and new authorization' WHERE state IN ('ready','running','paused'); UPDATE scheduled_checks SET enabled=0; UPDATE research_followups SET state='attention' WHERE state IN ('queued','dispatching','running'); DELETE FROM research_fts; UPDATE research_index_state SET generation=generation+1,cursor='',byte_offset=0,complete=0;").map_err(|e|WorkbenchError::storage("Reset imported desk authority and projection",e))?;
     imported
         .execute("DELETE FROM execution_authorizations", [])
@@ -717,20 +785,12 @@ pub fn import_archive(
         .map_err(|error| {
             WorkbenchError::storage("Failed to retire imported local operations", error)
         })?;
-    imported
-        .execute("DELETE FROM storage_trash", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to discard imported trash authority", error)
-        })?;
-    imported
-        .execute("DELETE FROM chat_approvals", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to discard imported chat approvals", error)
-        })?;
+    local_state::TRASH.clear_restored(imported)?;
+    local_state::CHAT_APPROVALS.clear_restored(imported)?;
     imported.execute("UPDATE turns SET state='interrupted',terminal_at=?1,updated_at=?1,error_json=COALESCE(error_json,?2) WHERE terminal_at IS NULL", params![now(), json!({"message":"Imported unfinished turn: outcome is unknown; no work was replayed."}).to_string()])
         .map_err(|error| WorkbenchError::storage("Failed to reconcile imported unfinished turns", error))?;
     imported.execute("UPDATE conversation_tool_receipts SET state='outcome_unknown',ended_at=?1 WHERE state='running'",[now()]).map_err(|error|WorkbenchError::storage("Failed to reconcile imported conversation tools",error))?;
-    let retired=imported.execute("UPDATE session_bindings SET retired_at=COALESCE(retired_at,?1), retirement_reason=COALESCE(retirement_reason,'imported_native_binding_unavailable') WHERE retired_at IS NULL",[now()]).map_err(|error| WorkbenchError::storage("Failed to retire nonportable native bindings", error))?;
+    let retired = imported.execute("UPDATE session_bindings SET retired_at=COALESCE(retired_at,?1), retirement_reason=COALESCE(retirement_reason,'imported_native_binding_unavailable') WHERE retired_at IS NULL",[now()]).map_err(|error| WorkbenchError::storage("Failed to retire nonportable native bindings", error))?;
     imported
         .execute(
             "UPDATE execution_profiles SET tested_at=NULL,test_status=NULL",
@@ -739,59 +799,9 @@ pub fn import_archive(
         .map_err(|error| {
             WorkbenchError::storage("Failed to require imported profile retesting", error)
         })?;
-    imported
-        .execute("UPDATE context_snapshots SET body_reference=NULL", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to clear nonportable context references", error)
-        })?;
-    imported
-        .execute("UPDATE review_handoffs SET staged_path=''", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to clear imported handoff staging paths", error)
-        })?;
-    verify_retired(&imported)?;
-    adopt_retained_references(&imported, store.root_path())?;
-    record_location(&imported, store.root_path())?;
-    let mut installed_copies =
-        project_copies::install(store, &manifest.project_copies, temporary.path(), &imported)?;
-    let mut installed =
-        conversation_files::install(store, &manifest.conversation_files, temporary.path())?;
-    let mut installed_about_you = about_you::install(store, &manifest.about_you, temporary.path())?;
-    copy_database(&backup)
-        .map_err(|error| WorkbenchError::storage("Failed to restore archive database", error))?;
-    drop(backup);
-    installed_blobs.0.clear();
-    installed.commit();
-    installed_copies.commit();
-    installed_about_you.commit();
-    let mut portability_note = manifest.portability_note;
-    if let Some(about_you) = installed_about_you.note.take() {
-        portability_note.push_str("\n\n");
-        portability_note.push_str(&about_you);
-    }
-    let workspace_count = destination
-        .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map_err(|error| WorkbenchError::storage("Failed to count restored Workspaces", error))?
-        as usize;
-    let session_count = destination
-        .query_row("SELECT COUNT(*) FROM sessions", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map_err(|error| WorkbenchError::storage("Failed to count restored conversations", error))?
-        as usize;
-    Ok(ArchiveReport {
-        path: source_path.to_string_lossy().into_owned(),
-        workspace_count,
-        session_count,
-        blob_count: manifest.blobs.len(),
-        bytes: archive_size,
-        native_bindings_retired: retired,
-        portability_note,
-        omitted_files,
-        left_out: Vec::new(),
-    })
+    local_state::CONTEXT_PATHS.clear_restored(imported)?;
+    local_state::HANDOFF_PATHS.clear_restored(imported)?;
+    Ok(retired)
 }
 
 #[cfg(test)]

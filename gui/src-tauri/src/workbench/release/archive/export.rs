@@ -1,7 +1,7 @@
 //! Consistent research snapshots and portable archive publication.
 
 use super::format::{
-    ArchiveManifest, ArchiveReport, BlobManifest, ExportArchiveRequest, LeftOut,
+    strings, ArchiveManifest, ArchiveReport, BlobManifest, ExportArchiveRequest, LeftOut,
     ARCHIVE_FORMAT_VERSION, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES,
     MAX_MANIFEST_BYTES,
 };
@@ -9,8 +9,10 @@ use super::omissions::{
     archived_references, make_references_portable, missing_files, missing_files_error, FILE_COLUMNS,
 };
 use super::saved_files::{LeftOutFiles, SavedFiles};
-use super::transcripts::stage_transcripts;
-use super::{about_you, conversation_files, now, project_copies, validate_absolute_file};
+use super::transcripts::{stage_transcripts, StagedTranscript};
+use super::{
+    about_you, conversation_files, local_state, now, project_copies, validate_absolute_file,
+};
 use crate::workbench::research::without_page_images;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
 use rusqlite::{backup::Backup, params, Connection};
@@ -210,7 +212,85 @@ pub fn export_archive_without(
     let temporary = tempfile::tempdir().map_err(|error| {
         WorkbenchError::storage("Failed to create archive staging directory", error)
     })?;
-    let snapshot_path = temporary.path().join("research.sqlite3");
+    let mut prepared = prepare_database(store, temporary.path(), approved)?;
+    let mut staged = stage_files(store, temporary.path(), &mut prepared)?;
+    check_names(&staged)?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| WorkbenchError::invalid("Archive destination has no parent directory"))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| WorkbenchError::storage("Failed to create archive destination", error))?;
+    let temporary_archive = tempfile::Builder::new()
+        .prefix(".workspace-research-")
+        .suffix(".pwrx.partial")
+        .tempfile_in(parent)
+        .map_err(|error| WorkbenchError::storage("Failed to create research archive", error))?;
+    let file = temporary_archive
+        .reopen()
+        .map_err(|error| WorkbenchError::storage("Failed to open research archive", error))?;
+    let file = write_zip(file, temporary.path(), &prepared, &mut staged)?;
+    if file
+        .metadata()
+        .map_err(|e| WorkbenchError::storage("Inspect staged archive", e))?
+        .len()
+        > MAX_ARCHIVE_BYTES
+    {
+        return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
+    }
+    crate::safety::sync_file(&file)
+        .map_err(|error| WorkbenchError::storage("Failed to sync research archive", error))?;
+    drop(file);
+    crate::safety::persist_file(temporary_archive, &target).map_err(|error| {
+        WorkbenchError::storage("Failed to publish research archive", error.error)
+    })?;
+    let bytes = fs::metadata(&target)
+        .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
+        .len();
+    Ok(ArchiveReport {
+        path: target.to_string_lossy().into_owned(),
+        workspace_count: prepared.workspace_count,
+        session_count: prepared.session_count,
+        blob_count: staged.manifest.blobs.len(),
+        bytes,
+        native_bindings_retired: 0,
+        portability_note: staged.portability_note,
+        omitted_files: prepared.omitted_files,
+        left_out: staged.left_out,
+    })
+}
+
+/// Where a backup says private storage was, on any computer.
+const LOGICAL_BLOB_ROOT: &str = "workspace://blobs";
+
+/// What a backup says about conversations and edit copies that cannot go on
+/// elsewhere.
+const PORTABILITY_NOTE: &str = "Conversations from this backup may not continue on another computer or account. If one can't, start a new conversation from your notes and evidence. Private Git edit worktrees restore as ordinary edit copies; external repository history is not included.";
+
+/// The store as the backup holds it: a sealed copy without what belongs to this
+/// computer, and what goes with it.
+struct Prepared {
+    path: PathBuf,
+    snapshot: Connection,
+    bytes: u64,
+    workspace_count: usize,
+    session_count: usize,
+    workspace_roots: Vec<String>,
+    saved: SavedFiles,
+    /// One for each of `saved`, in the same order.
+    blobs: Vec<BlobManifest>,
+    left_out_saved: LeftOutFiles,
+    omitted_references: Vec<String>,
+    omitted_files: Vec<String>,
+    project_copies: Vec<project_copies::CopyManifest>,
+    left_out_edits: Vec<String>,
+}
+
+fn prepare_database(
+    store: &Store,
+    staging: &Path,
+    approved: &[String],
+) -> WorkbenchResult<Prepared> {
+    let snapshot_path = staging.join("research.sqlite3");
     let source = store.connection()?;
     snapshot_database(&source, &snapshot_path)?;
     drop(source);
@@ -218,13 +298,7 @@ pub fn export_archive_without(
         .map_err(|error| WorkbenchError::storage("Failed to open archive snapshot", error))?;
     // Sync identity, folder paths, and outbox bookkeeping belong to this
     // installation. A restored archive must opt in as a new sync device.
-    snapshot
-        .execute_batch(
-            "DELETE FROM sync_config; DELETE FROM sync_versions; DELETE FROM sync_applied; DELETE FROM sync_pruned; DELETE FROM sync_blob_exports; DELETE FROM sync_devices;",
-        )
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to remove local sync settings from archive", error)
-        })?;
+    local_state::SYNC.leave_out(&snapshot)?;
     let workspace_count = snapshot
         .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
             row.get::<_, i64>(0)
@@ -237,26 +311,14 @@ pub fn export_archive_without(
         })
         .map_err(|error| WorkbenchError::storage("Failed to count archived conversations", error))?
         as usize;
-    let workspace_roots = {
-        let mut statement = snapshot
-            .prepare("SELECT DISTINCT root FROM workspaces WHERE root IS NOT NULL ORDER BY root")
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to prepare archive Workspace roots", error)
-            })?;
-        let roots = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to read archive Workspace roots", error)
-            })?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to decode archive Workspace roots", error)
-            })?;
-        roots
-    };
+    let workspace_roots = strings(
+        &snapshot,
+        "SELECT DISTINCT root FROM workspaces WHERE root IS NOT NULL ORDER BY root",
+        "Failed to prepare archive Workspace roots",
+        "archive Workspace roots",
+    )?;
     let blob_root = store.root_path().join("blobs");
     let blob_files = collect_files(&blob_root)?;
-    let logical_blob_root = "workspace://blobs";
     // Restore refuses a reference with no file in the archive, so a backup that
     // kept one quietly could never be used. Stop before any file is read.
     let missing = missing_files(
@@ -304,84 +366,11 @@ pub fn export_archive_without(
             sha256: "0".repeat(64),
         });
     }
-    let old_blob_root = blob_root.to_string_lossy().into_owned();
-    for (table, column) in FILE_COLUMNS
-        .into_iter()
-        .chain([("retained_blobs", "storage_reference")])
-    {
-        snapshot
-            .execute(
-                &format!("UPDATE {table} SET {column}=?2 || substr({column},length(?1)+1) WHERE {column} IS NOT NULL AND substr({column},1,length(?1))=?1"),
-                params![old_blob_root, logical_blob_root],
-            )
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to make archive blob references portable", error)
-            })?;
-        // Windows stores native separators; the manifest and importers use '/'.
-        snapshot
-            .execute(
-                &format!("UPDATE {table} SET {column}=replace({column},'\\','/') WHERE {column} IS NOT NULL AND substr({column},1,length(?1))=?1"),
-                params![logical_blob_root],
-            )
-            .map_err(|error| {
-                WorkbenchError::storage("Failed to make archive blob references portable", error)
-            })?;
-    }
-    make_references_portable(&snapshot)?;
-    compact_page_receipts(&snapshot)?;
-    clear_finished_job_journals(&snapshot)?;
-    reclaim_free_pages(&snapshot)?;
-    // A retention row left outside blobs/ keeps nothing in a restored store,
-    // and its path says where this folder used to be.
-    snapshot
-        .execute(
-            "DELETE FROM retained_blobs WHERE substr(storage_reference,1,length(?1))<>?1",
-            [format!("{logical_blob_root}/")],
-        )
-        .map_err(|error| {
-            WorkbenchError::storage(
-                "Failed to remove private retention paths from archive",
-                error,
-            )
-        })?;
-    snapshot
-        .execute("DELETE FROM store_location", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to remove the data folder from archive", error)
-        })?;
-    snapshot
-        .execute("UPDATE context_snapshots SET body_reference=NULL", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to remove private context paths from archive", error)
-        })?;
-    snapshot
-        .execute("UPDATE review_handoffs SET staged_path=''", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to remove private handoff paths from archive", error)
-        })?;
-    snapshot
-        .execute("DELETE FROM storage_trash", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to discard local trash authority", error)
-        })?;
-    snapshot
-        .execute("DELETE FROM chat_approvals", [])
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to discard saved chat approvals from archive", error)
-        })?;
+    make_portable(&snapshot, &blob_root)?;
     let project_copies::Staged {
         copies: project_copies,
         left_out: left_out_edits,
-    } = project_copies::stage(store, &snapshot, temporary.path())?;
-    let copy_entries = project_copies
-        .iter()
-        .map(|copy| copy.files.len())
-        .sum::<usize>();
-    let copy_bytes = project_copies
-        .iter()
-        .flat_map(|copy| &copy.files)
-        .map(|file| file.size_bytes)
-        .sum::<u64>();
+    } = project_copies::stage(store, &snapshot, staging)?;
     // SQLite checkpoints all WAL frames before switching to DELETE. Require the
     // actual mode returned, then close the only writer before opening the image.
     let mode: String = snapshot
@@ -396,9 +385,6 @@ pub fn export_archive_without(
     let snapshot =
         Connection::open_with_flags(&snapshot_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| WorkbenchError::storage("Failed to read sealed archive database", e))?;
-    let note="Conversations from this backup may not continue on another computer or account. If one can't, start a new conversation from your notes and evidence. Private Git edit worktrees restore as ordinary edit copies; external repository history is not included.".to_string();
-    let reserved = 2 + session_count * 2 + blobs.len() + copy_entries;
-    let blob_bytes = blobs.iter().map(|blob| blob.size_bytes).sum::<u64>();
     let database_bytes = fs::metadata(&snapshot_path)
         .map_err(|error| WorkbenchError::storage("Failed to inspect archive database", error))?
         .len();
@@ -407,20 +393,129 @@ pub fn export_archive_without(
             "Research database exceeds the 512 MiB archive-entry limit",
         ));
     }
-    let (transcripts, transcript_bytes) = stage_transcripts(&snapshot, temporary.path())?;
+    Ok(Prepared {
+        path: snapshot_path,
+        snapshot,
+        bytes: database_bytes,
+        workspace_count,
+        session_count,
+        workspace_roots,
+        saved,
+        blobs,
+        left_out_saved,
+        omitted_references,
+        omitted_files,
+        project_copies,
+        left_out_edits,
+    })
+}
+
+/// Rewrites references to private storage so that any computer can follow them,
+/// and leaves out what belongs to this one.
+fn make_portable(snapshot: &Connection, blob_root: &Path) -> WorkbenchResult<()> {
+    let old_blob_root = blob_root.to_string_lossy().into_owned();
+    for (table, column) in FILE_COLUMNS
+        .into_iter()
+        .chain([("retained_blobs", "storage_reference")])
+    {
+        snapshot
+            .execute(
+                &format!("UPDATE {table} SET {column}=?2 || substr({column},length(?1)+1) WHERE {column} IS NOT NULL AND substr({column},1,length(?1))=?1"),
+                params![old_blob_root, LOGICAL_BLOB_ROOT],
+            )
+            .map_err(|error| {
+                WorkbenchError::storage("Failed to make archive blob references portable", error)
+            })?;
+        // Windows stores native separators; the manifest and importers use '/'.
+        snapshot
+            .execute(
+                &format!("UPDATE {table} SET {column}=replace({column},'\\','/') WHERE {column} IS NOT NULL AND substr({column},1,length(?1))=?1"),
+                params![LOGICAL_BLOB_ROOT],
+            )
+            .map_err(|error| {
+                WorkbenchError::storage("Failed to make archive blob references portable", error)
+            })?;
+    }
+    make_references_portable(snapshot)?;
+    compact_page_receipts(snapshot)?;
+    clear_finished_job_journals(snapshot)?;
+    reclaim_free_pages(snapshot)?;
+    // A retention row left outside blobs/ keeps nothing in a restored store,
+    // and its path says where this folder used to be.
+    snapshot
+        .execute(
+            "DELETE FROM retained_blobs WHERE substr(storage_reference,1,length(?1))<>?1",
+            [format!("{LOGICAL_BLOB_ROOT}/")],
+        )
+        .map_err(|error| {
+            WorkbenchError::storage(
+                "Failed to remove private retention paths from archive",
+                error,
+            )
+        })?;
+    snapshot
+        .execute("DELETE FROM store_location", [])
+        .map_err(|error| {
+            WorkbenchError::storage("Failed to remove the data folder from archive", error)
+        })?;
+    local_state::CONTEXT_PATHS.leave_out(snapshot)?;
+    local_state::HANDOFF_PATHS.leave_out(snapshot)?;
+    local_state::TRASH.leave_out(snapshot)?;
+    local_state::CHAT_APPROVALS.leave_out(snapshot)?;
+    Ok(())
+}
+
+/// What goes into the archive beside the database, copied to a staging folder.
+struct StagedFiles {
+    manifest: ArchiveManifest,
+    transcripts: Vec<StagedTranscript>,
+    transcript_bytes: u64,
+    copy_bytes: u64,
+    /// The note shown after the backup; the manifest's own says more.
+    portability_note: String,
+    left_out: Vec<LeftOut>,
+}
+
+fn stage_files(
+    store: &Store,
+    staging: &Path,
+    prepared: &mut Prepared,
+) -> WorkbenchResult<StagedFiles> {
+    let copy_entries = prepared
+        .project_copies
+        .iter()
+        .map(|copy| copy.files.len())
+        .sum::<usize>();
+    let copy_bytes = prepared
+        .project_copies
+        .iter()
+        .flat_map(|copy| &copy.files)
+        .map(|file| file.size_bytes)
+        .sum::<u64>();
+    let reserved = 2 + prepared.session_count * 2 + prepared.blobs.len() + copy_entries;
+    let blob_bytes = prepared
+        .blobs
+        .iter()
+        .map(|blob| blob.size_bytes)
+        .sum::<u64>();
+    let (transcripts, transcript_bytes) = stage_transcripts(&prepared.snapshot, staging)?;
     let mut manifest = ArchiveManifest {
         format: "pipeline-workspace-research".into(),
         format_version: ARCHIVE_FORMAT_VERSION,
         store_schema_version: CURRENT_SCHEMA_VERSION,
         created_at: now(),
-        original_blob_root: logical_blob_root.into(),
-        workspace_roots,
-        blobs,
+        original_blob_root: LOGICAL_BLOB_ROOT.into(),
+        workspace_roots: std::mem::take(&mut prepared.workspace_roots),
+        blobs: std::mem::take(&mut prepared.blobs),
         conversation_files: Vec::new(),
-        project_copies,
+        project_copies: std::mem::take(&mut prepared.project_copies),
         about_you: Vec::new(),
-        omitted_references,
-        portability_note: archived_note(&note, &left_out_saved, &left_out_edits),
+        omitted_references: std::mem::take(&mut prepared.omitted_references),
+        portability_note: archived_note(
+            PORTABILITY_NOTE,
+            &prepared.left_out_saved,
+            &prepared.left_out_edits,
+        ),
     };
     let manifest_base = serde_json::to_string_pretty(&manifest)
         .map_err(|error| {
@@ -434,16 +529,16 @@ pub fn export_archive_without(
         entries: MAX_ARCHIVE_ENTRIES.saturating_sub(reserved),
         bytes: conversation_byte_budget(
             blob_bytes.saturating_add(copy_bytes),
-            database_bytes,
+            prepared.bytes,
             transcript_bytes,
         ),
         manifest_bytes: MAX_MANIFEST_BYTES.saturating_sub(manifest_base),
     };
-    let mut profile = about_you::stage(store, temporary.path(), &mut budget)?;
+    let mut profile = about_you::stage(store, staging, &mut budget)?;
     let staged = conversation_files::stage(
         store,
-        &snapshot,
-        temporary.path(),
+        &prepared.snapshot,
+        staging,
         conversation_files::Budget {
             entries: budget.entries,
             bytes: budget.bytes,
@@ -461,17 +556,17 @@ pub fn export_archive_without(
             .map(conversation_files::manifest_cost)
             .sum(),
     );
-    about_you::stage_originals(&mut profile, temporary.path(), &mut budget)?;
+    about_you::stage_originals(&mut profile, staging, &mut budget)?;
     let mut left_out = [
-        LeftOut::named("Some files inside saved document folders were left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the rest of each document still opens. Keep your own copies of these files.", left_out_saved.files),
-        LeftOut::named("Every file of these saved documents was left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the documents show as unavailable. Keep your own copies.", left_out_saved.documents),
-        LeftOut::named("The working copies of these finished edits were left out, because they hold files whose names other computers can't use. What you accepted, the history, and Undo are in the backup. Changes you didn't accept are there only in the history, and files written after the last check for changes are not there at all.", left_out_edits),
+        LeftOut::named("Some files inside saved document folders were left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the rest of each document still opens. Keep your own copies of these files.", std::mem::take(&mut prepared.left_out_saved.files)),
+        LeftOut::named("Every file of these saved documents was left out, because Windows can't use their names or another file's name differs only by letter case. After a restore, the documents show as unavailable. Keep your own copies.", std::mem::take(&mut prepared.left_out_saved.documents)),
+        LeftOut::named("The working copies of these finished edits were left out, because they hold files whose names other computers can't use. What you accepted, the history, and Undo are in the backup. Changes you didn't accept are there only in the history, and files written after the last check for changes are not there at all.", std::mem::take(&mut prepared.left_out_edits)),
     ]
     .into_iter()
     .flatten()
     .chain(staged.left_out())
     .collect::<Vec<_>>();
-    let mut portability_note = note;
+    let mut portability_note = PORTABILITY_NOTE.to_string();
     if let Some(about_you) = profile.note() {
         if profile.left_something_out() {
             left_out.push(LeftOut {
@@ -485,7 +580,7 @@ pub fn export_archive_without(
     }
     manifest.conversation_files = staged.files;
     manifest.about_you = profile.files;
-    if 2 + session_count * 2
+    if 2 + prepared.session_count * 2
         + manifest.blobs.len()
         + manifest.conversation_files.len()
         + manifest.about_you.len()
@@ -496,10 +591,23 @@ pub fn export_archive_without(
             "Research archive contains too many entries",
         ));
     }
+    Ok(StagedFiles {
+        manifest,
+        transcripts,
+        transcript_bytes,
+        copy_bytes,
+        portability_note,
+        left_out,
+    })
+}
+
+/// Refuses an archive two of whose files some computer would call the same.
+fn check_names(staged: &StagedFiles) -> WorkbenchResult<()> {
+    let manifest = &staged.manifest;
     let mut names = super::PortablePaths::default();
     names.insert("manifest.json")?;
     names.insert("database/research.sqlite3")?;
-    for transcript in &transcripts {
+    for transcript in &staged.transcripts {
         for extension in ["md", "json"] {
             names.insert(&format!("transcripts/{}.{extension}", transcript.id))?;
         }
@@ -517,25 +625,45 @@ pub fn export_archive_without(
             names.insert(&copy.archive_path(file))?;
         }
     }
-    let parent = target
-        .parent()
-        .ok_or_else(|| WorkbenchError::invalid("Archive destination has no parent directory"))?;
-    fs::create_dir_all(parent)
-        .map_err(|error| WorkbenchError::storage("Failed to create archive destination", error))?;
-    let temporary_archive = tempfile::Builder::new()
-        .prefix(".workspace-research-")
-        .suffix(".pwrx.partial")
-        .tempfile_in(parent)
-        .map_err(|error| WorkbenchError::storage("Failed to create research archive", error))?;
-    let file = temporary_archive
-        .reopen()
-        .map_err(|error| WorkbenchError::storage("Failed to open research archive", error))?;
-    let mut zip = zip::ZipWriter::new(file);
-    let options = SimpleFileOptions::default()
+    Ok(())
+}
+
+fn entry_options() -> SimpleFileOptions {
+    SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o600);
-    for (blob, file) in manifest.blobs.iter_mut().zip(&saved.files) {
-        zip.start_file(&blob.archive_path, options)
+        .unix_permissions(0o600)
+}
+
+/// Adds a staged file. `failed` says what went wrong when it cannot be added,
+/// opened or copied.
+fn add_staged(
+    zip: &mut zip::ZipWriter<File>,
+    name: &str,
+    from: &Path,
+    failed: [&str; 3],
+) -> WorkbenchResult<()> {
+    zip.start_file(name, entry_options())
+        .map_err(|error| WorkbenchError::storage(failed[0], error))?;
+    std::io::copy(
+        &mut File::open(from).map_err(|error| WorkbenchError::storage(failed[1], error))?,
+        zip,
+    )
+    .map_err(|error| WorkbenchError::storage(failed[2], error))?;
+    Ok(())
+}
+
+/// Writes every entry. The saved files go first, since their hashes are taken
+/// as they are read and the manifest needs them; it goes last.
+fn write_zip(
+    file: File,
+    staging: &Path,
+    prepared: &Prepared,
+    staged: &mut StagedFiles,
+) -> WorkbenchResult<File> {
+    let manifest = &mut staged.manifest;
+    let mut zip = zip::ZipWriter::new(file);
+    for (blob, file) in manifest.blobs.iter_mut().zip(&prepared.saved.files) {
+        zip.start_file(&blob.archive_path, entry_options())
             .map_err(|e| WorkbenchError::storage("Failed to add immutable blob", e))?;
         let source =
             crate::safety::open_regular_file(&file.source).map_err(WorkbenchError::invalid)?;
@@ -549,25 +677,26 @@ pub fn export_archive_without(
         }
         blob.sha256 = hash;
     }
-    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|error| {
+    let manifest_json = serde_json::to_string_pretty(manifest).map_err(|error| {
         WorkbenchError::invalid(format!("Failed to encode archive manifest: {error}"))
     })?;
     if manifest_json.len() > 4 * 1024 * 1024 {
         return Err(WorkbenchError::invalid("Archive manifest exceeds 4 MiB"));
     }
-    zip.start_file("database/research.sqlite3", options)
-        .map_err(|error| {
-            WorkbenchError::storage("Failed to write archive database entry", error)
-        })?;
-    std::io::copy(
-        &mut File::open(&snapshot_path)
-            .map_err(|error| WorkbenchError::storage("Failed to read archive database", error))?,
+    add_staged(
         &mut zip,
-    )
-    .map_err(|error| WorkbenchError::storage("Failed to write archive database", error))?;
-    let mut expanded_bytes = database_bytes
+        "database/research.sqlite3",
+        &prepared.path,
+        [
+            "Failed to write archive database entry",
+            "Failed to read archive database",
+            "Failed to write archive database",
+        ],
+    )?;
+    let mut expanded_bytes = prepared
+        .bytes
         .saturating_add(manifest_json.len() as u64)
-        .saturating_add(transcript_bytes)
+        .saturating_add(staged.transcript_bytes)
         .saturating_add(
             manifest
                 .blobs
@@ -589,92 +718,59 @@ pub fn export_archive_without(
             .map(|file| file.size_bytes)
             .sum::<u64>(),
     );
-    expanded_bytes = expanded_bytes.saturating_add(copy_bytes);
+    expanded_bytes = expanded_bytes.saturating_add(staged.copy_bytes);
     if expanded_bytes > MAX_ARCHIVE_BYTES {
         return Err(WorkbenchError::invalid("Expanded archive exceeds 2 GiB"));
     }
-    for transcript in &transcripts {
+    for transcript in &staged.transcripts {
         for (extension, path) in [("md", &transcript.markdown), ("json", &transcript.json)] {
-            zip.start_file(
-                format!("transcripts/{}.{extension}", transcript.id),
-                options,
-            )
-            .map_err(|error| WorkbenchError::storage("Failed to add transcript", error))?;
-            std::io::copy(
-                &mut File::open(path)
-                    .map_err(|error| WorkbenchError::storage("Failed to read transcript", error))?,
+            add_staged(
                 &mut zip,
-            )
-            .map_err(|error| WorkbenchError::storage("Failed to write transcript", error))?;
+                &format!("transcripts/{}.{extension}", transcript.id),
+                path,
+                [
+                    "Failed to add transcript",
+                    "Failed to read transcript",
+                    "Failed to write transcript",
+                ],
+            )?;
         }
     }
     for file in &manifest.conversation_files {
-        zip.start_file(&file.archive_path, options)
-            .map_err(|e| WorkbenchError::storage("Add conversation file", e))?;
-        std::io::copy(
-            &mut File::open(temporary.path().join(&file.archive_path))
-                .map_err(|e| WorkbenchError::storage("Open staged conversation file", e))?,
-            &mut zip,
-        )
-        .map_err(|e| WorkbenchError::storage("Write conversation file", e))?;
+        let name = &file.archive_path;
+        let failed = [
+            "Add conversation file",
+            "Open staged conversation file",
+            "Write conversation file",
+        ];
+        add_staged(&mut zip, name, &staging.join(name), failed)?;
     }
     for file in &manifest.about_you {
-        zip.start_file(&file.archive_path, options)
-            .map_err(|e| WorkbenchError::storage("Add About you file", e))?;
-        std::io::copy(
-            &mut File::open(temporary.path().join(&file.archive_path))
-                .map_err(|e| WorkbenchError::storage("Open staged About you file", e))?,
-            &mut zip,
-        )
-        .map_err(|e| WorkbenchError::storage("Write About you file", e))?;
+        let name = &file.archive_path;
+        let failed = [
+            "Add About you file",
+            "Open staged About you file",
+            "Write About you file",
+        ];
+        add_staged(&mut zip, name, &staging.join(name), failed)?;
     }
     for copy in &manifest.project_copies {
         for file in &copy.files {
             let name = copy.archive_path(file);
-            zip.start_file(&name, options)
-                .map_err(|e| WorkbenchError::storage("Add private project copy file", e))?;
-            std::io::copy(
-                &mut File::open(temporary.path().join(name))
-                    .map_err(|e| WorkbenchError::storage("Open staged private copy file", e))?,
-                &mut zip,
-            )
-            .map_err(|e| WorkbenchError::storage("Write private project copy file", e))?;
+            let failed = [
+                "Add private project copy file",
+                "Open staged private copy file",
+                "Write private project copy file",
+            ];
+            add_staged(&mut zip, &name, &staging.join(&name), failed)?;
         }
     }
-    zip.start_file("manifest.json", options).map_err(|error| {
-        WorkbenchError::storage("Failed to write archive manifest entry", error)
-    })?;
+    zip.start_file("manifest.json", entry_options())
+        .map_err(|error| {
+            WorkbenchError::storage("Failed to write archive manifest entry", error)
+        })?;
     zip.write_all(manifest_json.as_bytes())
         .map_err(|error| WorkbenchError::storage("Failed to write archive manifest", error))?;
-    let file = zip
-        .finish()
-        .map_err(|error| WorkbenchError::storage("Failed to finalize research archive", error))?;
-    if file
-        .metadata()
-        .map_err(|e| WorkbenchError::storage("Inspect staged archive", e))?
-        .len()
-        > MAX_ARCHIVE_BYTES
-    {
-        return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
-    }
-    crate::safety::sync_file(&file)
-        .map_err(|error| WorkbenchError::storage("Failed to sync research archive", error))?;
-    drop(file);
-    crate::safety::persist_file(temporary_archive, &target).map_err(|error| {
-        WorkbenchError::storage("Failed to publish research archive", error.error)
-    })?;
-    let bytes = fs::metadata(&target)
-        .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
-        .len();
-    Ok(ArchiveReport {
-        path: target.to_string_lossy().into_owned(),
-        workspace_count,
-        session_count,
-        blob_count: manifest.blobs.len(),
-        bytes,
-        native_bindings_retired: 0,
-        portability_note,
-        omitted_files,
-        left_out,
-    })
+    zip.finish()
+        .map_err(|error| WorkbenchError::storage("Failed to finalize research archive", error))
 }

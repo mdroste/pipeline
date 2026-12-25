@@ -5,7 +5,7 @@ use super::format::{
     MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_MANIFEST_BYTES,
 };
 use super::omissions::validate_omissions;
-use super::{safe_archive_name, validate_absolute_file};
+use super::{unsafe_entry, validate_absolute_file};
 use crate::workbench::store::{
     reference_schema, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION,
 };
@@ -69,13 +69,7 @@ pub fn inspect_archive(request: ExportArchiveRequest) -> WorkbenchResult<Archive
                 WorkbenchError::invalid(format!("Invalid archive entry name: {error}"))
             })?
             .into_owned();
-        if !safe_archive_name(&name)
-            || entry.is_dir()
-            || entry
-                .unix_mode()
-                .is_some_and(|mode| mode & 0o170000 == 0o120000)
-            || !names.insert(name.clone())
-        {
+        if unsafe_entry(&name, &entry) || !names.insert(name.clone()) {
             return Err(WorkbenchError::invalid(
                 "Archive contains an unsafe or duplicate entry",
             ));

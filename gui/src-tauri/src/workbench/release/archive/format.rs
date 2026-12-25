@@ -11,6 +11,8 @@
 //! project folders, Review and automation stores, Trash, the Codex home and
 //! credentials.
 
+use crate::workbench::store::{WorkbenchError, WorkbenchResult};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -119,4 +121,23 @@ pub struct ArchiveInspection {
     pub portability_note: String,
     #[serde(default)]
     pub omitted_file_count: usize,
+}
+
+/// The one text column `sql` reads. `opening` is what is said when the query
+/// cannot be prepared, and `what` names the values when they cannot be read.
+pub(super) fn strings(
+    connection: &Connection,
+    sql: &str,
+    opening: &str,
+    what: &str,
+) -> WorkbenchResult<Vec<String>> {
+    let mut statement = connection
+        .prepare(sql)
+        .map_err(|error| WorkbenchError::storage(opening, error))?;
+    let values = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| WorkbenchError::storage(&format!("Failed to read {what}"), error))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| WorkbenchError::storage(&format!("Failed to decode {what}"), error))?;
+    Ok(values)
 }

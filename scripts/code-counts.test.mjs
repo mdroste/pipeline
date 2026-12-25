@@ -24,8 +24,6 @@ const LONG_FUNCTIONS = [
   "pipeline_config/migrations/catalog.rs migrate_builtin_catalog",
   "workbench/codex/probe.rs run_qualification_probe",
   "workbench/project/map/checks.rs from_map",
-  "workbench/release/archive/export.rs export_archive_without",
-  "workbench/release/archive/restore.rs import_archive",
   "workbench/release/exchange/import_apply.rs apply",
   "workbench/research/tools.rs handle_dynamic_tool_call",
   "workbench/sync/engine.rs pass",

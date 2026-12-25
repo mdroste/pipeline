@@ -1,4 +1,5 @@
 //! Bounded selective-package reading and inspection.
+use super::super::archive::unsafe_entry;
 use super::types::{
     ExchangeInspection, ExchangeManifest, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, MAX_ENTRIES,
     MAX_ENTRY_BYTES, MAX_OBJECTS, MAX_PACKAGE_BYTES,
@@ -140,12 +141,7 @@ fn read_package(path: &str, blob_dir: Option<&Path>) -> WorkbenchResult<Extracte
                 WorkbenchError::invalid(format!("Invalid package entry name: {error}"))
             })?
             .into_owned();
-        if !safe_archive_name(&name)
-            || entry.is_dir()
-            || entry
-                .unix_mode()
-                .is_some_and(|mode| mode & 0o170000 == 0o120000)
-        {
+        if unsafe_entry(&name, &entry) {
             return Err(WorkbenchError::invalid(
                 "Package contains a traversal, directory, or symbolic-link entry",
             ));

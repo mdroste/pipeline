@@ -108,7 +108,12 @@ fn a_backup_has_a_decision_for_every_table() {
         tables, decided,
         "decide what a backup does with each new table, and say so here"
     );
-    let code = [include_str!("export.rs"), include_str!("restore.rs")].concat();
+    let code = [
+        include_str!("export.rs"),
+        include_str!("local_state.rs"),
+        include_str!("restore.rs"),
+    ]
+    .concat();
     for table in CHANGED {
         let changed = ["", "OR REPLACE "]
             .iter()
