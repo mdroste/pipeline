@@ -346,6 +346,24 @@ test("route components and the PDF reader stay outside the initial import graph"
     assert.ok(!eager.has(path.join(source, feature)), feature);
 });
 
+test("the conversation page loads no math, highlighting, editor or PDF library up front", () => {
+  const heavy = /^(katex|highlight\.js|codemirror|@codemirror\/|pdfjs-dist)/;
+  const eager = reachable(
+    [path.join(source, "components/WorkspacePage.tsx")],
+    (edge) => edge.kind === "static",
+  );
+  assert.deepEqual(
+    [...eager].flatMap((file) =>
+      modules(file)
+        .filter(
+          ({ specifier, kind }) => kind === "static" && heavy.test(specifier),
+        )
+        .map(({ specifier }) => `${path.relative(gui, file)} -> ${specifier}`),
+    ),
+    [],
+  );
+});
+
 test("components and hooks send Tauri commands through feature clients", () => {
   const direct = scripts(source).filter(
     (file) =>

@@ -7,7 +7,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { unified } from "unified";
 import { normalizeMathDelimiters } from "./mathMarkdown";
-import { latexToReadableText } from "./mathRepair";
+import { latexToReadableText } from "./mathReadableText";
 
 interface MarkdownNode {
   type: string;

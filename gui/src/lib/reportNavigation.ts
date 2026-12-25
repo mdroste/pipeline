@@ -3,7 +3,8 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import { unified } from "unified";
 import { removeHtmlTags, replaceMathSpans } from "./mathMarkdown";
-import { latexToReadableText, remarkRepairMath } from "./mathRepair";
+import { latexToReadableText } from "./mathReadableText";
+import { remarkRepairMath } from "./mathRepair";
 import {
   prepareReportMarkdown,
   takeLegacyMathParse,

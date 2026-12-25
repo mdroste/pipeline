@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   canRenderLatex,
-  latexToReadableText,
   repairLatexExpression,
   remarkRepairMath,
 } from "./mathRepair";
@@ -20,14 +19,6 @@ describe("math repair", () => {
   it("validates configured compatibility macros with KaTeX", () => {
     expect(canRenderLatex(String.raw`\bm{x}\in\mathbbm{R}`)).toBe(true);
     expect(canRenderLatex(String.raw`\notARealCommand{x}`)).toBe(false);
-  });
-
-  it("creates a readable fallback without inventing mathematical content", () => {
-    expect(
-      latexToReadableText(
-        String.raw`\frac{\alpha_t}{\sqrt{x}} \notARealCommand{z}`,
-      ),
-    ).toBe("(α_t)/(√(x)) notARealCommandz");
   });
 
   it("promotes high-confidence standalone and inline bare TeX", () => {
