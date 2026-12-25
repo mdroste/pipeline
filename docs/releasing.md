@@ -344,7 +344,7 @@ Try **Mute mic**, **Skip reply**, and **End voice chat**.
   cleanup after interruption, timeout, and normal completion. On unsupported Windows
   systems, confirm that project, research, and web tools remain usable.
 - On macOS, Linux, and supported Windows 11, run the native command probes:
-  `cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1`.
+  `cargo test --locked --lib workbench::shell:: -- --include-ignored --nocapture --test-threads=1`.
   Confirm restricted reads and writes, allowed and blocked sites, direct-network
   denial, and descendant cancellation. On Windows and Linux, first build the
   desktop executable with `cargo build --locked --bin pipeline-gui` and set

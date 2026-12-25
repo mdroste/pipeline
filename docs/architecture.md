@@ -964,7 +964,6 @@ checks. Shared web transport tests run with
 | `claude_subscription_model_probe` | Claude Code sign-in; uses quota |
 | `claude_review_read_confinement_probe` | Claude Code installed; no sign-in or network. Run after changing Review Claude Code permissions |
 | `live_oldstata_and_cooperative_cancellation` | The `oldstata` wrapper |
-| `qualified_scientific_figures_and_tex_table` | TeX, `PIPELINE_PROGRAM_PYTHON`, `PIPELINE_PROGRAM_QA_DIR` |
 
 Search for `#[ignore` to find the others. Most give a reason that names what
 they need.

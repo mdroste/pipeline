@@ -115,7 +115,6 @@ jobs:
         if: ${{ !cancelled() && steps.latex.outcome == 'success' }}
         env:
           PIPELINE_PROGRAM_PYTHON: ${{ steps.python.outputs.python-path }}
-          PIPELINE_PROGRAM_QA_DIR: ${{ runner.temp }}/figures
         run: >-
           cargo test --locked --lib -- --ignored
           real_beamer_compiles_overlays_and_renders_page_images
