@@ -1,3 +1,4 @@
+//! Reads and saves workflows, one change at a time.
 use super::{
     convert_legacy_steps, defaults, ensure_migrated, profile_path, profiles_dir,
     resolve_renamed_profile_id, restore_profile_bytes, validate_profile_data, validate_profile_id,

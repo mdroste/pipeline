@@ -1,3 +1,5 @@
+//! Installs the Full Parser step by step and puts it in place only when all of it
+//! works.
 use super::{
     download_verified, emit_phase, engine, ensure_uv, exe, fail_running_phases, find_file_named,
     full_parser_support, install_layout_model, install_native_recognition_model, llama_artifact,

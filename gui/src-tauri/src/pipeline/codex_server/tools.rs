@@ -1,3 +1,4 @@
+//! The tools Pipeline offers in a review's Codex thread, with their limits.
 use crate::pipeline::api_common::{self, ToolAccess, ToolBudget, ToolResult};
 use serde_json::{json, Value};
 use std::collections::HashSet;

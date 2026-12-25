@@ -1,3 +1,5 @@
+//! Runs the programs an install needs, and explains it when Windows blocks one.
+
 #[derive(Debug, Default)]
 pub(super) struct InstallDrainStats {
     pub(super) bytes_read: u64,

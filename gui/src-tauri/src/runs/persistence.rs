@@ -1,3 +1,4 @@
+//! Saves a run's records whole, and those of a run that is being recovered.
 use super::{
     agent_response_label, detect_kind, inspect_file, read_utf8_at_most, runs_dir, validate_run_id,
     ArtifactEntry, RunManifest, MAX_MANIFEST_ARTIFACTS, MAX_MANIFEST_BYTES,

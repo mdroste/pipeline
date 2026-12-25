@@ -1,3 +1,5 @@
+//! The run lock. Reviews share it, and a batch, an automation or history maintenance
+//! takes it alone. The guard also clears up what a run leaves behind.
 // --- Pipeline ---
 
 use crate::runs::run_lock::{hold, release, GuardMode};

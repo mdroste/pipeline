@@ -1,3 +1,4 @@
+//! Chooses how a file or folder is read, from its kind and the chosen method.
 use super::{
     ext_eq, extract_docx, extract_latex, extract_llm, extract_paddle_full, extract_pdf_native,
     extract_pptx, extraction_log, find_docx_in_dir, find_pdf_in_dir, select_main_tex, staged,

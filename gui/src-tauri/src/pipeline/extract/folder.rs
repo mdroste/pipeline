@@ -1,3 +1,5 @@
+//! Reads a folder as the input of a review: a list of its files and the text of
+//! those that fit.
 use super::{
     open_regular_file, ExtractionResult, MAX_INVENTORY_DIRS, MAX_INVENTORY_ENTRIES,
     MAX_INVENTORY_HASH_BYTES_PER_FILE,

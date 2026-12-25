@@ -1,3 +1,5 @@
+//! A run's folder: room for it on the drive, making it, saving how the run ended,
+//! and clearing old ones.
 use super::PipelineReport;
 use std::io::Write;
 

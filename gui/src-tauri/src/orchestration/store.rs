@@ -1,3 +1,4 @@
+//! The automations' own database, and the names and hashes its records use.
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 

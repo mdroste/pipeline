@@ -1,3 +1,4 @@
+//! Reads findings from a reviewer's structured answer, within limits.
 use super::{
     FINDING_SCHEMA_VERSION, MAX_BODY_BYTES, MAX_EVIDENCE, MAX_FINDINGS, MAX_LINE,
     MAX_REFERENCE_BYTES, MAX_SOURCES, MAX_TITLE_BYTES,

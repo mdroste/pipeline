@@ -1,3 +1,5 @@
+//! The PATH in the Windows registry, which can be newer than the one the app started
+//! with.
 use windows_sys::Win32::System::Registry::{
     RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
 };

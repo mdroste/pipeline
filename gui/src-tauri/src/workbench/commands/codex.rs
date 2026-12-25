@@ -1,3 +1,5 @@
+//! Commands for a conversation's turn with ChatGPT.
+
 mod account;
 pub(crate) mod requests;
 pub use account::*;

@@ -1,3 +1,4 @@
+//! Installing and removing an engine by its ID.
 use super::{
     acquire_install_guard, check_install_space, cleanup_managed_engine_storage_locked,
     dismiss_gpu_setup, emit_phase, engine, ensure_native_path, gpu_recognition_root_at,

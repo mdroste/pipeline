@@ -1,3 +1,5 @@
+//! What one install shows and holds: its progress and log, and the lock that keeps
+//! installs, repairs and use apart.
 use super::{pipeline_home, EngineDownloadProgress, EngineInstallProgress};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;

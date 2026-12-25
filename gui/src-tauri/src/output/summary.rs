@@ -1,3 +1,4 @@
+//! The time, tokens and cost of a review, in figures and words.
 use super::capitalize;
 use crate::models::PipelineReport;
 use crate::settings::Settings;

@@ -1,4 +1,6 @@
 #![recursion_limit = "256"]
+//! The app: its modules, how it starts and stops, and the commands the interface can
+//! call.
 
 mod agent_runtime;
 mod app_close;

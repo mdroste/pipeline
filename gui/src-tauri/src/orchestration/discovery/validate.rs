@@ -1,3 +1,4 @@
+//! Checks a role's answer before a research discovery uses it.
 use super::{
     super::store::{hash, Result},
     model::*,

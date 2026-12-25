@@ -1,3 +1,5 @@
+//! Stopping every review when the app closes, and two names that runs share.
+
 pub(super) fn basename(path: &str) -> String {
     std::path::Path::new(path)
         .file_name()

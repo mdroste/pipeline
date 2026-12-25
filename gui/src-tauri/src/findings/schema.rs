@@ -1,3 +1,5 @@
+//! The formats a reviewer's findings must have, and the checks a format alone can't
+//! make.
 use super::{MAX_EVIDENCE, MAX_SOURCES};
 use serde_json::Value;
 use std::collections::HashSet;

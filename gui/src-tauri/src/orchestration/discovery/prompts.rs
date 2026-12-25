@@ -1,3 +1,4 @@
+//! What each role of a research discovery is asked.
 use super::{super::store::Result, model::*};
 use serde_json::{json, Value};
 

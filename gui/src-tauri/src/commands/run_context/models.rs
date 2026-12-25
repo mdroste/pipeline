@@ -1,3 +1,5 @@
+//! The models, thinking levels and limits chosen for one review, over those in
+//! Settings and the workflow.
 use super::{stable_snapshot_fingerprint, RunSnapshot};
 use crate::pipeline_config::PipelineConfig;
 

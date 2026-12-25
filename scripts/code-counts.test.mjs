@@ -1,13 +1,9 @@
-// Things that make the Rust code hard to work in, counted so they only become
-// fewer. When a change removes one, lower the number or drop the name here.
+// Things that make the Rust code hard to work in. The long functions and files are
+// listed so they only become fewer: when a change shortens one, drop its name here.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blank, isTest, sourceFiles } from "./rust-modules.mjs";
 
-/** App files that open with `use super::*;`, which hides where names come from. */
-const GLOBS = 0;
-/** App files that don't start by saying, in a `//!` line, what they own. */
-const NO_HEADER = 80;
 /** Functions of 300 lines or more. */
 const LONG_FUNCTIONS = [
   "commands/rerun.rs rerun_review",
@@ -59,19 +55,18 @@ export function functions(text) {
   });
 }
 
-const count = (matches) => app.filter(([, text]) => matches(text)).length;
-
 test("function lengths are read past strings, arrays and declarations", () => {
   const text = 'trait T { fn none(&self) -> [u8; 4]; }\nfn two(a: [u8; 4]) {\n  let b = "}"; }\nfn one() {}\n';
   assert.deepEqual(functions(text), [{ name: "two", lines: 2 }, { name: "one", lines: 1 }]);
 });
 
-test("no more files import everything from their parent", () => {
-  assert.equal(count((text) => /^use super::\*;/m.test(text)), GLOBS);
+test("no app file imports everything from its parent, which hides where names come from", () => {
+  assert.deepEqual(app.filter(([, text]) => /^use super::\*;/m.test(text)).map(([file]) => file), []);
 });
 
-test("no more files lack a line that says what they own", () => {
-  assert.equal(count((text) => !/^(?:\s*#!\[[^\n]*\n|\s*\n)*\s*\/\/!/.test(text)), NO_HEADER);
+test("every app file starts with a `//!` line that says what it owns", () => {
+  const silent = app.filter(([, text]) => !/^(?:\s*#!\[[^\n]*\n|\s*\n)*\s*\/\/!/.test(text)).map(([file]) => file);
+  assert.deepEqual(silent, []);
 });
 
 test("no more functions reach 300 lines", () => {

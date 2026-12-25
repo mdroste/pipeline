@@ -1,3 +1,5 @@
+//! Turns the Full Parser's blocks into parts of a document bundle: headings, tables,
+//! figures and numbered equations.
 use super::{is_markdown_separator, node, DocumentBundle, DocumentRepresentation};
 use regex::Regex;
 use std::collections::{HashMap, HashSet};

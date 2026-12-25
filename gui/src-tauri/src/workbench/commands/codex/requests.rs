@@ -1,3 +1,4 @@
+//! Commands for the approvals and questions a ChatGPT turn waits for.
 use crate::workbench::runtime::{PendingRequest, ResolveServerRequest};
 #[tauri::command]
 pub async fn workbench_codex_resolve_server_request(

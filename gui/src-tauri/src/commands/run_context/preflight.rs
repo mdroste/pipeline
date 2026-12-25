@@ -1,3 +1,4 @@
+//! Checks before a review starts: the programs it needs and the files it was given.
 use super::RunSnapshot;
 use crate::pipeline_config::{self, PipelineConfig};
 

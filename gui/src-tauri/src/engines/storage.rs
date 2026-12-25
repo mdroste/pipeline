@@ -1,3 +1,5 @@
+//! What Settings shows about each engine, and clearing up what an unfinished install
+//! or removal left.
 use super::{
     acquire_engine_guard, cleanup_gpu_runtime_at, current_install_progress, dir_size, exe,
     full_parser_support, gpu_recognition_listed, gpu_recognition_root_at, gpu_recognition_status,

@@ -1,3 +1,4 @@
+//! Writes the finished report of a review as Markdown.
 use super::markdown::{RUN_DETAILS_END, RUN_DETAILS_START};
 use super::summary::{format_duration, render_run_summary};
 use super::{normalize_math_delimiters, report_body, status_label, status_notes, strip_to_report};

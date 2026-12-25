@@ -1,3 +1,5 @@
+//! The records of a research discovery: its phases, candidates, checks and
+//! manuscript.
 use super::super::store::Scope;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

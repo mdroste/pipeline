@@ -1,3 +1,5 @@
+//! A project's saved documents: reading one, notes on a passage, and finding the
+//! passage again in a newer version.
 use super::{
     blob, blob_read, bounded, decode, err, files, id, put, record, research, root, scope, valid_id,
     ProjectRecord, Store, WorkbenchError, WorkbenchResult,

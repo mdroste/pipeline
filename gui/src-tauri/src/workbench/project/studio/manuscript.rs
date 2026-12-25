@@ -1,3 +1,5 @@
+//! The manuscript editor's files and builds: what it may open and save, and how the
+//! paper is built.
 use super::super::{
     bounded, err, files, hash, id, ignored, now, put, read_document, record, records_with_values,
     research, root, session_task_root, tasks, ProjectRecord, Store, WorkbenchError,

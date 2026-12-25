@@ -1,3 +1,4 @@
+//! The built-in prompts, and the researcher's own versions of them.
 use std::path::PathBuf;
 
 pub const MAX_STEP_PROMPT_BYTES: usize = 1024 * 1024;

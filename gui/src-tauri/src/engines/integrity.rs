@@ -1,3 +1,5 @@
+//! The list of files an installed engine must have, with their hashes, and the check
+//! against it.
 use super::{path_has_symlink_component, sha256_regular_file};
 use serde::{Deserialize, Serialize};
 use std::path::Path;

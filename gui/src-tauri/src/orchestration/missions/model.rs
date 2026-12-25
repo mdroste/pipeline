@@ -1,3 +1,4 @@
+//! The records of a mission: its goals, questions, findings and budget.
 use crate::workbench::desk::ResearchObjectRef;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

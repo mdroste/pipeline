@@ -1,3 +1,5 @@
+//! Reads text from PDF, Word and PowerPoint files without a model or the Full
+//! Parser.
 use super::{compute_hash, ext_eq, extract_pdftotext_pages, find_command, ExtractionResult};
 use std::fs;
 use std::path::{Path, PathBuf};

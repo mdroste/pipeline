@@ -1,3 +1,4 @@
+//! Reads and saves research discoveries in the automations' store.
 use super::model::Summary;
 use super::{
     super::{

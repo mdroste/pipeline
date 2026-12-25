@@ -1,3 +1,5 @@
+//! How a model is asked for its report, and how the report is taken out of the
+//! answer. A refusal is not a report.
 use regex::Regex;
 use std::sync::LazyLock;
 

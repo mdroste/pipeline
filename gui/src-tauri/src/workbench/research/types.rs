@@ -1,3 +1,5 @@
+//! The records of an assistant's instructions: modules, presets, and what was
+//! prepared for one turn.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

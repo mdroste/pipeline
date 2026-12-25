@@ -1,3 +1,5 @@
+//! One pass of the Dropbox sync: takes in what other computers wrote, then writes
+//! what changed here.
 use super::history::{
     self, baseline_value, pending_push, set_baseline, Baseline, LAYOUT, MAX_PENDING,
 };

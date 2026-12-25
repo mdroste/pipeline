@@ -1,3 +1,6 @@
+//! Runs the workflow of a review. `executor` follows the steps, and every model call
+//! goes through `call`.
+
 pub mod analyzers;
 pub mod api_anthropic;
 pub mod api_common;

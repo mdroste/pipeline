@@ -1,3 +1,5 @@
+//! A review as a task of its own, so that closing the page that started it does not
+//! lose it.
 use super::{run_pipeline_inner_with_snapshot, PipelineGuard, RunSnapshot};
 
 /// Foreground GUI/CLI runs execute behind a scheduler boundary just like

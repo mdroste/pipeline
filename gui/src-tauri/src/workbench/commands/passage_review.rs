@@ -1,3 +1,5 @@
+//! Commands for comments on a passage of a paper, kept when the same paper is built
+//! again.
 use super::{run_store, WorkbenchError, WorkbenchResult};
 use crate::workbench::project;
 use rusqlite::{params, Connection};

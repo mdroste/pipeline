@@ -1,3 +1,5 @@
+//! The Full Parser's saved reading of a paper: where it is kept, and its pages,
+//! blocks and pictures.
 use super::exhibits::{exhibits, image_labels, Exhibit};
 use super::{
     ext_eq, read_utf8_capped, PADDLE_FULL_ACTIVE_FILE, PADDLE_FULL_STRUCTURE_FILE,

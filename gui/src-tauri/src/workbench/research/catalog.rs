@@ -1,3 +1,4 @@
+//! The assistant's built-in modules and presets.
 use super::{HarnessModule, HarnessPreset};
 
 /// The researcher's style notes and past writing from About you. The built-in

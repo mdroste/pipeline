@@ -1,3 +1,5 @@
+//! When an automation starts: now, at a time, again and again, or after something
+//! happens in the project.
 use chrono::{Datelike, Duration, LocalResult, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 

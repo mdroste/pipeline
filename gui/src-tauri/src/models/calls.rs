@@ -1,3 +1,4 @@
+//! What a run saves about each model call and each step.
 use serde::{Deserialize, Serialize};
 
 /// Stable, provider-neutral categories for model-issued tool calls. Providers

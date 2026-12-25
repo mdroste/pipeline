@@ -1,3 +1,4 @@
+//! The command that lists the conversations with a running turn.
 // Tauri wrappers; runtime services own mutable turn state.
 use super::ActiveTurn;
 /// Every running turn, one for each conversation that has one.

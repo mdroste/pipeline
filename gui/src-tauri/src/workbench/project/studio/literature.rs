@@ -1,3 +1,4 @@
+//! References: reading BibTeX, checking entries, and reading a Zotero library.
 use super::super::{bounded, err, hash, WorkbenchError, WorkbenchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

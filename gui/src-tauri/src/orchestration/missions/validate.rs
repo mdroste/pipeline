@@ -1,3 +1,4 @@
+//! Checks a role's answer before a mission uses it.
 use super::super::store::{hash, Result};
 use super::model::*;
 use serde::de::DeserializeOwned;

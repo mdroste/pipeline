@@ -1,3 +1,5 @@
+//! A batch of reviews: finding the documents in a folder, and one checked setup that
+//! every review of the batch uses.
 use super::{
     bind_author_note, bind_foreground_launch, bind_model_overrides, bind_runtime_snapshot,
     bind_style_examples, check_snapshot_dependencies, load_run_snapshot,

@@ -1,3 +1,4 @@
+//! A finding, its evidence, and the products of a review, as a run saves them.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

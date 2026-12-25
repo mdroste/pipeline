@@ -1,3 +1,4 @@
+//! The app commands of a research discovery.
 use super::{
     account, adapters, budget, check_artifacts, export, notify, now, release_action_role, research,
     run_store, save, storage, store, validate, workspace, Candidate, Coordinator, Definition,

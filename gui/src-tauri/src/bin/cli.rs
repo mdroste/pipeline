@@ -1,3 +1,4 @@
+//! The `pipeline-cli` program. Its commands are in `cli/`, in the library.
 // Source builds retain the standalone CLI; releases share the desktop engine.
 #[cfg(feature = "cli-launcher")]
 #[path = "../cli/launcher.rs"]

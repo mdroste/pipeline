@@ -1,3 +1,4 @@
+//! Findings read from reports written before reviewers answered in a fixed format.
 use super::{parse::parse_value, MAX_FINDINGS};
 use crate::models::{Finding, FindingSet, StepOutput};
 use regex::Regex;

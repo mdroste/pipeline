@@ -1,3 +1,4 @@
+//! The edits Deslopify proposes and what the author chose, as a run saves them.
 use serde::{Deserialize, Serialize};
 
 /// The accepted edits of a Deslopify review, as the reader shows them. Built by

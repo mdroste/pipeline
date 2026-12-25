@@ -1,3 +1,5 @@
+//! What a finished review publishes: its report, its findings and its named
+//! products.
 use super::{
     legacy::{parse_legacy_markdown_output, parse_legacy_structured_output},
     parse::{bounded_value, parse_structured_output},

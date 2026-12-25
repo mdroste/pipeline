@@ -1,3 +1,4 @@
+//! Where workflows are kept, and how their IDs are made.
 use std::fs;
 use std::path::{Path, PathBuf};
 

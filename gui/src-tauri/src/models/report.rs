@@ -1,3 +1,5 @@
+//! A finished review's report, its quality notes and its failures, as a run saves
+//! them.
 use super::{RunProducts, StageUsage, StepCallRecord, StepOutput};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};

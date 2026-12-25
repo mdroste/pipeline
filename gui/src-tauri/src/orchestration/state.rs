@@ -1,3 +1,5 @@
+//! Which step of a run comes next. It reads and changes the run's progress and
+//! starts nothing itself.
 use super::definition::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

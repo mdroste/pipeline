@@ -1,3 +1,5 @@
+//! Builds the document bundle of an extracted paper: its text, parts, pages and
+//! pictures.
 use super::{
     add_markdown_nodes, add_paddle_structured_nodes, add_tex_nodes, asset_from_file, beamer,
     capitalize, closest_assets, companion_pdf, copy_docx_media, copy_tex_assets, node,

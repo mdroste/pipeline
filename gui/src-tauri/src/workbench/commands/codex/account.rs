@@ -1,3 +1,5 @@
+//! Commands for the ChatGPT account, as conversations use it.
+
 #[tauri::command]
 pub async fn workbench_codex_connect(
     app: tauri::AppHandle,

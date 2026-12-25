@@ -1,3 +1,4 @@
+//! Cleans a report's Markdown: only the report, with math written one way.
 use regex::Regex;
 use std::sync::LazyLock;
 

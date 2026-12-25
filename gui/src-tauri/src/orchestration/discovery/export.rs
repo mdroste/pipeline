@@ -1,3 +1,4 @@
+//! A discovery as files to read: its report, and its manuscript with the sources.
 use super::{
     super::{
         adapters,

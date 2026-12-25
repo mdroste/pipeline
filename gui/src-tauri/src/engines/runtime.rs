@@ -1,3 +1,5 @@
+//! Whether the Full Parser is installed and whole, where its parts are, and the copy
+//! a review reads with.
 use super::{
     acquire_engine_guard, active_release, exe, find_file_named, full_parser_support,
     installed_llama, native_model_committed, native_path, new_install_recognition_backend,

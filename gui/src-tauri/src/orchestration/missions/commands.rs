@@ -1,3 +1,4 @@
+//! The app commands of a mission.
 use super::{
     account, adapters, brief, exhausted, notify, now, planning, prompts, run_store, save, storage,
     store, validate, workspace, Coordinator, Definition, Method, Mission, Phase, Result, Summary,

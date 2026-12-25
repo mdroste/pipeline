@@ -1,3 +1,4 @@
+//! The inventory of a paper and the plan of its review, as a run saves them.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

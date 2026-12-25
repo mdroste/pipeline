@@ -1,3 +1,5 @@
+//! Finds tables and figures in a project's folder that are not saved as documents
+//! yet, and adds those the researcher picks.
 use super::{
     decode, err, files, home_record, id, ignored, lock_waiting, research, root, save_home,
     ProjectHomeSettings, Store, WorkbenchError, WorkbenchResult,

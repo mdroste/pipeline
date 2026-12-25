@@ -1,3 +1,4 @@
+//! Which old runs move to the Trash. A run in use is held back.
 use super::{
     delete_run, list_runs, load_manifest, open_run_lock, read_utf8_at_most, runs_dir,
     validate_run_id, RunPurgePreview, RunSummary, RunsDiskUsage, MAX_ANNOTATION_BYTES,

@@ -1,3 +1,5 @@
+//! Settles a saved choice on one model. It asks each provider for its list once,
+//! however many callers wait for it.
 use super::cache::{
     cache_path, catalog_credential_fingerprint, now_epoch, read_cache, write_json_atomic,
     CacheEnvelope, CACHE_SCHEMA_VERSION, CACHE_TTL,

@@ -1,3 +1,4 @@
+//! Findings as text, and the order and labels they are shown in.
 use super::parse::normalize_priority;
 use crate::models::{Finding, FindingSet};
 

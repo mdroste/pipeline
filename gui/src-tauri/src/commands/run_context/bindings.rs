@@ -1,3 +1,5 @@
+//! Joins a workflow's variables and inputs to a run, and decides what the run may
+//! keep. A secret is never kept.
 use super::{stable_snapshot_fingerprint, RunSnapshot};
 use crate::pipeline_config::PipelineConfig;
 

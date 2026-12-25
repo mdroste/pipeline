@@ -1,3 +1,4 @@
+//! Reads and saves missions in the automations' store.
 use super::super::{definition::Chain, state::Progress, store::*};
 use super::model::Summary;
 use super::{brief, model::*};

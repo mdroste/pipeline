@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! The app's program. It first answers when it was started for one of its helper
+//! jobs.
 
 fn main() {
     if pipeline_gui_lib::print_chatgpt_token_if_requested() {

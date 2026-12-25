@@ -1,3 +1,4 @@
+//! A mission's brief: what it found, against the criteria it was given.
 use super::model::*;
 use std::fmt::Write;
 

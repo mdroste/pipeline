@@ -1,3 +1,4 @@
+//! Sets a damaged settings file aside under a name of its own.
 use super::persistence::{acquire_settings_write_lock, read_settings_file};
 use std::fs;
 use std::path::PathBuf;

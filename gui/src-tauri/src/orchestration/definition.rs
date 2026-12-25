@@ -1,3 +1,5 @@
+//! An automation as it is written: its steps, conditions, triggers and limits, and
+//! the rules it must meet.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;

@@ -1,3 +1,5 @@
+//! The commands for signing in to ChatGPT and out again, and for the account's state
+//! and models.
 use super::{connect, AccountLogin, ChatgptAccount, Choice, LoginStart, ModelCatalog, Status};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;

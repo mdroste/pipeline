@@ -1,3 +1,5 @@
+//! Everything a review runs with, fixed when it is started, and the fingerprint that
+//! shows whether it changed.
 use super::RunModelOverrides;
 use crate::pipeline_config::{self, PipelineConfig};
 

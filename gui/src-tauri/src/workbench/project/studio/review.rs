@@ -1,3 +1,5 @@
+//! Bringing review findings and referee reports into a project, and the response to
+//! each comment.
 use super::super::records::{put_body, read_body, RecordBody};
 use super::super::{
     blob, bounded, decode, err, hash, id, put, read_document, record, research, scope,
