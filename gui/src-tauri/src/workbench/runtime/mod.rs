@@ -53,6 +53,3 @@ pub(crate) use turns::{
 };
 
 pub(crate) use submission::{definitely_not_sent, submit_turn, task_turn_available};
-
-#[cfg(test)]
-pub(crate) use session_state::clear_sent_draft_with;

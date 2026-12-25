@@ -147,3 +147,6 @@ pub struct ResolveServerRequest {
     pub(crate) result: Option<Value>,
     pub(crate) decline_message: Option<String>,
 }
+
+#[cfg(test)]
+mod tests;

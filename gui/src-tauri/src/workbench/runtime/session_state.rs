@@ -76,3 +76,6 @@ fn update_retrying_with(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

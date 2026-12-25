@@ -213,3 +213,6 @@ pub(crate) fn is_safe_auth_url(url: &str) -> bool {
     let authority = remainder.split(['/', '?', '#']).next().unwrap_or_default();
     !authority.is_empty() && !authority.contains(['@', '\\'])
 }
+
+#[cfg(test)]
+mod tests;

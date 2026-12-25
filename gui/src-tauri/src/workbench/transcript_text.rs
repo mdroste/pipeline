@@ -24,3 +24,6 @@ pub(super) fn transcript_text(payload: &Value) -> Option<String> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

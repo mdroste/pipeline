@@ -165,3 +165,6 @@ pub async fn workbench_conversation_index(
     })
     .await
 }
+
+#[cfg(test)]
+mod tests;

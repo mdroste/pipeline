@@ -69,7 +69,9 @@ test("every route to the system opener is accounted for", () => {
     "researcher/commands.rs": 1,
     // `external_target`, `snapshot_conversation_file`, and
     // `editor_external_path`.
-    "workbench/commands/project.rs": 3,
+    "workbench/commands/conversation_files.rs": 1,
+    "workbench/commands/project_files.rs": 1,
+    "workbench/commands/studio.rs": 1,
   });
 });
 

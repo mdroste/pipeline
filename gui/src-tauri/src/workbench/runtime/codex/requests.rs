@@ -301,3 +301,6 @@ pub(super) async fn resolve_autonomous_request(
         .await;
     true
 }
+
+#[cfg(test)]
+mod tests;

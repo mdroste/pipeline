@@ -132,9 +132,9 @@ pub async fn workbench_version_control_cancel(workspace_id: String) -> Workbench
 
 #[cfg(test)]
 mod tests {
-    use super::super::turns;
-    use super::super::{admit_turn, bind_turn_project, conversation_available, Busy};
     use super::*;
+    use crate::workbench::runtime::turns;
+    use crate::workbench::runtime::{admit_turn, bind_turn_project, conversation_available, Busy};
     use serde_json::{json, Value};
 
     fn action(value: Value) -> Action {

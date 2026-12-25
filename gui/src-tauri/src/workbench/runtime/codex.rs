@@ -5,14 +5,18 @@
 pub(crate) mod account;
 pub(crate) mod bridge_events;
 #[cfg(test)]
+mod bridge_tests;
+#[cfg(test)]
 mod conversation_servers_tests;
 pub(crate) mod requests;
+#[cfg(test)]
+pub(crate) mod test_server;
 pub(crate) mod turn_events;
 
+#[cfg(test)]
+pub(crate) use requests::claim_pending_request;
 pub(crate) use requests::refuse_unsupported_request;
 pub(crate) use requests::validate_pending_request;
-#[cfg(test)]
-pub(crate) use requests::{claim_pending_request, validate_server_response};
 use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
 use super::{

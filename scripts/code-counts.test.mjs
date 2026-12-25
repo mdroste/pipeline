@@ -34,7 +34,6 @@ const LONG_FUNCTIONS = [
 const LONG_FILES = [
   "engines/installer_io.rs",
   "projects/ledger.rs",
-  "workbench/commands/project.rs",
   "workbench/project/conversation_copy.rs",
   "workbench/project/map/inspect.rs",
   "workbench/project/map/markdown.rs",

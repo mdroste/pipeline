@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::runtime::conversation_available;
 
 /// A message queued to follow another is the researcher's own, so it keeps
 /// the access they chose. Only an automation's turn gives it up.
@@ -643,4 +644,32 @@ fn a_pending_request_reaches_the_card_as_an_app_record() {
     assert_eq!(pending["details"]["type"], "fileChange");
     assert_eq!(pending["details"]["grantRoot"], "/output");
     assert_eq!(pending["details"]["declineDecision"], "decline");
+}
+
+#[tokio::test]
+async fn acknowledged_turn_keeps_its_conversation_on_bookkeeping_failure() {
+    let _turns = crate::test_support::exclusive_turn_state().await;
+    let session = "bookkeeping-session";
+    let admission = admit_turn(session).unwrap();
+    begin_turn_setup(session.into(), TurnOrigin::Composer, admission);
+    with_turn(session, |state| {
+        state.epoch = Some(8);
+        state.thread_id = Some("bookkeeping-thread".into());
+        state.turn_id = Some("bookkeeping-turn".into());
+    });
+    let resetup = |completed: &str| {
+        with_turn(session, |state| {
+            state.setup_in_progress = true;
+            state.completion_during_setup =
+                Some(("bookkeeping-thread".into(), completed.to_owned()));
+        });
+    };
+    finish_turn_setup(session, true);
+    assert!(!conversation_available(session));
+    resetup("stale-turn");
+    finish_turn_setup(session, true);
+    assert!(!conversation_available(session));
+    resetup("bookkeeping-turn");
+    finish_turn_setup(session, true);
+    assert!(conversation_available(session));
 }

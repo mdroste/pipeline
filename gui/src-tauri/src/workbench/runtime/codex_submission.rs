@@ -269,3 +269,6 @@ pub(crate) async fn open_thread(
         })
         .await?)
 }
+
+#[cfg(test)]
+mod tests;

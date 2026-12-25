@@ -191,3 +191,6 @@ pub(crate) async fn close_abandoned_turns(
     run_store(move |store| close_unowned_turns(&store, &session, &binding, &thread).map(|_| ()))
         .await
 }
+
+#[cfg(test)]
+mod tests;

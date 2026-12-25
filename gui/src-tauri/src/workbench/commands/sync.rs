@@ -111,3 +111,6 @@ pub(crate) async fn sync_before_exit() {
 pub async fn workbench_sync_read_version(version_id: String) -> WorkbenchResult<Value> {
     run_store(move |store| sync::read_version(&store, &version_id)).await
 }
+
+#[cfg(test)]
+mod tests;
