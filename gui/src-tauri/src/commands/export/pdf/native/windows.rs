@@ -1,6 +1,8 @@
 //! WebView2's PDF API writes to private staging without a printer or dialog.
-use super::*;
+use super::super::super::super::settings;
+use super::{complete, Completion, BOTTOM, HEIGHT, SIDE, TOP, WIDTH};
 use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, PrintToPdfCompletedHandler};
 use windows::core::{Interface, PCWSTR};
 

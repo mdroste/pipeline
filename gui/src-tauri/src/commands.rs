@@ -6,7 +6,6 @@ use crate::pipeline::{executor, extract, orient, reconcile};
 use crate::pipeline_config;
 #[cfg(test)]
 use crate::pipeline_config::PipelineConfig;
-use std::io::Write;
 use tauri::AppHandle;
 
 pub(crate) mod artifacts;

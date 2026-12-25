@@ -11,8 +11,13 @@
 //! chose, so a reloaded window shows the same progress. `waiting` keeps a list
 //! on disk of the reviews that have not started, for the next launch.
 
-use super::*;
+use super::{
+    acquire_run_slot, basename, is_pipeline_cancellation_error, prepare_batch_launch,
+    prepare_foreground_launch, rerun_run_inner, run_pipeline_inner_with_snapshot, PipelineTask,
+    RunModelOverrides, RunSnapshot,
+};
 use std::sync::{LazyLock, Mutex};
+use tauri::AppHandle;
 
 /// Finished entries and full results kept (oldest are dropped first). The
 /// latest batch keeps every entry, so its page can say how each one ended.

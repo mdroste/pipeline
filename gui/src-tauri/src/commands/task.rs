@@ -1,4 +1,4 @@
-use super::*;
+use super::{run_pipeline_inner_with_snapshot, PipelineGuard, RunSnapshot};
 
 /// Foreground GUI/CLI runs execute behind a scheduler boundary just like
 /// provider calls. Keeping the join handle owned prevents a dropped Tauri

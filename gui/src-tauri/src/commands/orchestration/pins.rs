@@ -1,6 +1,7 @@
 //! A failed Review has no result left for its Task to adopt. Successful and
 //! uncertain runs retain pins until normal reconciliation durably adopts them.
-use super::*;
+use super::owner;
+use serde_json::Value;
 use std::path::Path;
 
 fn reconcile(

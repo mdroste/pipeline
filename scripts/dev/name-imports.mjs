@@ -62,6 +62,7 @@ function scope(module) {
       found.set(names.name, inside || open ? { item: true } : { path: names.path, alias: names.alias });
     }
   }
+  found.delete("_");
   // `use wire::Reply` after `use crate::api::wire` names something imported here.
   for (const [name, { path: at }] of found)
     if (at?.length > 1 && found.get(at[0]) && !found.get(at[0]).path) found.set(name, { item: true });

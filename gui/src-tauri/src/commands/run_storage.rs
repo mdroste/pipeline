@@ -1,4 +1,5 @@
-use super::*;
+use super::PipelineReport;
+use std::io::Write;
 
 const MIN_RUN_HEADROOM_BYTES: u64 = 512 * 1024 * 1024;
 

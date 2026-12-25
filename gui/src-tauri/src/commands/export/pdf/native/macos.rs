@@ -1,5 +1,5 @@
 //! WebKit's paginated print operation, with a private print ticket and no UI.
-use super::*;
+use super::{complete, Completion, BOTTOM, HEIGHT, SIDE, TOP, WIDTH};
 use objc2::{
     define_class, msg_send, rc::Retained, runtime::ProtocolObject, sel, AllocAnyThread,
     MainThreadMarker, MainThreadOnly,
@@ -11,6 +11,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSObject, NSSize, NSString, NSURL};
 use objc2_web_kit::WKWebView;
 use std::ffi::c_void;
+use std::path::PathBuf;
 
 struct RunningPrint {
     _operation: Retained<NSPrintOperation>,

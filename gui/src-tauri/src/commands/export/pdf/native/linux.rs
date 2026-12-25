@@ -1,6 +1,8 @@
 //! WebKitGTK prints through GTK's file backend, never the default printer.
-use super::*;
+use super::super::super::super::settings;
+use super::{complete, Completion, BOTTOM, SIDE, TOP};
 use gtk::prelude::GtkSettingsExt;
+use std::path::PathBuf;
 use std::{cell::RefCell, rc::Rc};
 use webkit2gtk::{PrintOperationExt, SettingsExt as WebKitSettingsExt, WebViewExt};
 
