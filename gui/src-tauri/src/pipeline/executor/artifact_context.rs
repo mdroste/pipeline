@@ -159,6 +159,365 @@ pub(super) fn selected_primary_parts(
         .unwrap_or_default()
 }
 
+fn includes_survey(step: &StepConfig) -> bool {
+    step.context
+        .include
+        .iter()
+        .any(|selector| matches!(selector, ArtifactSelector::Survey))
+}
+
+/// The folder of files one step may read, as it is filled. Each part is staged
+/// in a fixed order, because its manifest line is part of the prompt.
+struct ViewBuilder<'a> {
+    step: &'a StepConfig,
+    runtime: &'a ArtifactRuntime<'a>,
+    view: tempfile::TempDir,
+    read_dirs: Vec<String>,
+    manifest_lines: Vec<String>,
+    warnings: Vec<String>,
+    primary_parts: std::collections::HashSet<PrimaryArtifactPart>,
+}
+
+impl<'a> ViewBuilder<'a> {
+    /// The document's text, with its path in the view.
+    fn stage_paper_text(&mut self) -> Result<String, String> {
+        let runtime = self.runtime;
+        if !self.primary_parts.contains(&PrimaryArtifactPart::Text)
+            || runtime.paper_text_path.is_empty()
+        {
+            return Ok(String::new());
+        }
+        let path = stage_artifact_file(
+            self.view.path(),
+            runtime.paper_text_path,
+            std::path::Path::new("input/main/document.md"),
+        )?;
+        self.manifest_lines
+            .push(format!("- Primary readable document: {path}"));
+        Ok(path)
+    }
+
+    /// The compact index of the document's structure.
+    fn stage_structure(&mut self) -> Result<String, String> {
+        let runtime = self.runtime;
+        if !self.primary_parts.contains(&PrimaryArtifactPart::Structure)
+            || runtime.document_bundle_path.is_empty()
+        {
+            return Ok(String::new());
+        }
+        let index = runtime.context_pool.document_index(|folder| {
+            let name = std::path::Path::new("document_index.json");
+            stage_document_index(folder, runtime.document_bundle_path, name)?;
+            Ok(folder.join(name).to_string_lossy().into_owned())
+        })?;
+        let path = stage_artifact_file(
+            self.view.path(),
+            index,
+            std::path::Path::new("input/main/document_index.json"),
+        )?;
+        let pages = std::path::Path::new(index)
+            .parent()
+            .expect("index parent")
+            .join("document_index_parts");
+        if pages.is_dir() {
+            for entry in std::fs::read_dir(&pages).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                stage_artifact_file(
+                    self.view.path(),
+                    &entry.path().to_string_lossy(),
+                    &std::path::Path::new("input/main/document_index_parts")
+                        .join(entry.file_name()),
+                )?;
+            }
+        }
+        self.manifest_lines.push(format!(
+            "- Compact primary document structure index: {path}. Follow any paged-detail references relative to this index directory."
+        ));
+        Ok(path)
+    }
+
+    /// The document overview.
+    fn stage_survey(&mut self) -> Result<String, String> {
+        let runtime = self.runtime;
+        if !includes_survey(self.step) || runtime.orientation_path.is_empty() {
+            return Ok(String::new());
+        }
+        let path = stage_artifact_file(
+            self.view.path(),
+            runtime.orientation_path,
+            std::path::Path::new("survey/orientation.json"),
+        )?;
+        self.manifest_lines.push(format!("- Survey: {path}"));
+        Ok(path)
+    }
+
+    /// The document itself, as a file or a folder.
+    fn stage_source(&mut self) -> Result<String, String> {
+        let runtime = self.runtime;
+        if !self.primary_parts.contains(&PrimaryArtifactPart::Source)
+            || runtime.source_path.is_empty()
+        {
+            return Ok(String::new());
+        }
+        let source = std::path::Path::new(runtime.source_path);
+        if source.is_dir() {
+            add_read_root(&mut self.read_dirs, source);
+            let path = normalized_path(source);
+            self.manifest_lines
+                .push(format!("- Primary source tree: {path}"));
+            Ok(path)
+        } else {
+            let name = source
+                .file_name()
+                .unwrap_or_else(|| std::ffi::OsStr::new("source"));
+            let path = stage_artifact_file(
+                self.view.path(),
+                runtime.source_path,
+                &std::path::Path::new("input/main/source").join(name),
+            )?;
+            self.manifest_lines
+                .push(format!("- Primary source file: {path}"));
+            Ok(path)
+        }
+    }
+
+    /// Opens the page images and figures. Returns the root their paths start from.
+    fn open_visuals(&mut self) -> Option<String> {
+        let runtime = self.runtime;
+        let has_visuals = self.primary_parts.contains(&PrimaryArtifactPart::Visuals);
+        let artifact_root = if has_visuals {
+            runtime
+                .run_artifact_dir
+                .and_then(|directory| std::path::Path::new(directory).parent())
+                .map(normalized_path)
+        } else {
+            None
+        };
+        if has_visuals {
+            if let Some(root) = runtime.run_artifact_dir {
+                let root = std::path::Path::new(root);
+                for subdir in ["pages", "figures", "document"] {
+                    add_read_root(&mut self.read_dirs, &root.join(subdir));
+                }
+            }
+            if let Some(root) = artifact_root.as_deref() {
+                self.manifest_lines.push(format!(
+                    "- Primary visual assets (bundle-relative root): {root}"
+                ));
+            }
+        }
+        artifact_root
+    }
+
+    /// The step's named inputs. Returns the staged text of each, by key.
+    fn stage_named_inputs(&mut self) -> Result<std::collections::HashMap<String, String>, String> {
+        let step = self.step;
+        let runtime = self.runtime;
+        let mut extra_inputs = std::collections::HashMap::new();
+        for selector in &step.context.include {
+            let ArtifactSelector::NamedInput { key, parts } = selector else {
+                continue;
+            };
+            if parts.contains(&NamedInputArtifactPart::Text) {
+                if let Some(source) = runtime.extra_inputs.get(key) {
+                    let path = stage_artifact_file(
+                        self.view.path(),
+                        source,
+                        &std::path::Path::new("input/named").join(format!("{key}.md")),
+                    )?;
+                    self.manifest_lines
+                        .push(format!("- Named input '{key}' text: {path}"));
+                    extra_inputs.insert(key.clone(), path);
+                }
+            }
+            if parts.contains(&NamedInputArtifactPart::Source) {
+                if let Some(source) = runtime.extra_input_sources.get(key) {
+                    let original = std::path::Path::new(source);
+                    if original.is_dir() {
+                        add_read_root(&mut self.read_dirs, original);
+                        self.manifest_lines.push(format!(
+                            "- Named input '{key}' source tree: {}",
+                            normalized_path(original)
+                        ));
+                    } else {
+                        let name = original
+                            .file_name()
+                            .unwrap_or_else(|| std::ffi::OsStr::new("source"));
+                        let staged = stage_artifact_file(
+                            self.view.path(),
+                            source,
+                            &std::path::Path::new("input/named")
+                                .join(key)
+                                .join("source")
+                                .join(name),
+                        )?;
+                        self.manifest_lines
+                            .push(format!("- Named input '{key}' source file: {staged}"));
+                    }
+                }
+            }
+        }
+        Ok(extra_inputs)
+    }
+
+    /// The reports of the steps this one reads.
+    fn stage_upstream_reports(&mut self) -> Result<SelectedOutputs, String> {
+        let step = self.step;
+        let runtime = self.runtime;
+        let report_steps: std::collections::HashSet<&str> = step
+            .context
+            .include
+            .iter()
+            .filter_map(|selector| match selector {
+                ArtifactSelector::Step { step, parts, .. }
+                    if parts.contains(&StepArtifactPart::Report) =>
+                {
+                    Some(step.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let prior_outputs = SelectedOutputs::select(runtime.outputs, |output| {
+            report_steps.contains(base_id(&output.step_id))
+        });
+        // The ranking editor gets the checked candidates inline, without reviewer
+        // credits, provisional ranks or comment decisions. A staged copy of the
+        // checked report would hand it that audit trail, so none is written.
+        let stage_reports =
+            crate::findings::review::stage(step) != Some(crate::findings::review::RANK);
+        for output in prior_outputs.iter().filter(|_| stage_reports) {
+            let relative = std::path::Path::new("steps")
+                .join(step_slug(base_id(&output.step_id)))
+                .join(step_slug(&output.step_id))
+                .join("report.md");
+            let destination = self.view.path().join(relative);
+            if let Some(parent) = destination.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|error| format!("Failed to stage upstream report: {error}"))?;
+            }
+            std::fs::write(&destination, &output.raw_text)
+                .map_err(|error| format!("Failed to stage upstream report: {error}"))?;
+            self.manifest_lines.push(format!(
+                "- Upstream report '{}' [{}]: {}",
+                output.step_label,
+                output.step_id,
+                normalized_path(&destination)
+            ));
+        }
+        Ok(prior_outputs)
+    }
+
+    /// The files that earlier steps wrote and this one reads.
+    fn stage_supporting_files(&mut self) -> Result<(), String> {
+        let step = self.step;
+        let runtime = self.runtime;
+        if let Some(run_root) = runtime.run_artifact_dir {
+            for selector in &step.context.include {
+                let ArtifactSelector::Step {
+                    step: producer,
+                    parts,
+                    glob,
+                } = selector
+                else {
+                    continue;
+                };
+                if !parts.contains(&StepArtifactPart::Files) {
+                    continue;
+                }
+                let producer_root = std::path::Path::new(run_root)
+                    .join("by-step")
+                    .join(step_slug(producer));
+                let Ok(instances) = std::fs::read_dir(&producer_root) else {
+                    continue;
+                };
+                let mut unit_files: Vec<(String, std::path::PathBuf)> = instances
+                    .flatten()
+                    .filter_map(|instance| {
+                        let files = instance.path().join("files");
+                        // A unit without an accepted response passes nothing on.
+                        (files.is_dir() && !unit_files::call_is_open(&instance.path()))
+                            .then(|| (instance.file_name().to_string_lossy().into_owned(), files))
+                    })
+                    .collect();
+                unit_files.sort();
+                // A multi-agent or fan-out producer has several units; staging
+                // their trees into one shared destination would let same-named
+                // files overwrite each other in read_dir order. Namespace each
+                // unit by its on-disk unit slug (the report-staging convention);
+                // a single unit keeps the flat layout.
+                let namespace_units = unit_files.len() > 1;
+                for (unit, files) in &unit_files {
+                    if glob.is_empty() {
+                        add_read_root(&mut self.read_dirs, files);
+                        self.manifest_lines.push(format!(
+                            "- Supporting files from '{producer}': {}",
+                            normalized_path(files)
+                        ));
+                    } else {
+                        let expanded =
+                            crate::pipeline::glob::expand(files, glob, MAX_SELECTED_FILES);
+                        if expanded
+                            .limited_by
+                            .is_some_and(|reason| reason != "match limit")
+                        {
+                            return Err(format!(
+                                "Supporting-file selection for '{}' was incomplete ({})",
+                                producer,
+                                expanded.limited_by.unwrap_or("unknown limit")
+                            ));
+                        }
+                        if expanded.limited_by.is_some() {
+                            let notice = format!(
+                                "Supporting files from '{producer}' are incomplete: '{glob}' matched more than {MAX_SELECTED_FILES} files, so only the first {MAX_SELECTED_FILES} are listed here."
+                            );
+                            self.manifest_lines.push(format!("- {notice}"));
+                            self.warnings
+                                .push(format!("Step '{}': {notice}", step.label));
+                        }
+                        for matched in expanded.matches {
+                            let source = std::path::Path::new(&matched);
+                            let relative = source.strip_prefix(files).map_err(|_| {
+                                "Selected supporting file escaped its producer root"
+                            })?;
+                            let mut destination =
+                                std::path::Path::new("steps").join(step_slug(producer));
+                            if namespace_units {
+                                destination = destination.join(unit);
+                            }
+                            let staged = stage_artifact_file(
+                                self.view.path(),
+                                &matched,
+                                &destination.join("files").join(relative),
+                            )?;
+                            self.manifest_lines
+                                .push(format!("- Supporting file from '{producer}': {staged}"));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells a reader what its answer must supply.
+    fn add_reader_instructions(&mut self) {
+        let step = self.step;
+        // The output contract, independent of scheduling or provider caching,
+        // determines what a reader must supply.
+        if let Some(mode @ ("compact" | "challenge" | "sources")) =
+            crate::findings::review::mode(step)
+        {
+            self.manifest_lines
+                .push(include_str!("../../../prompts/auto_review/self_check.md").into());
+            match mode {
+                "sources" => self.manifest_lines.push("The initial source selection may be partial. Read the complete selected manuscript as needed. Supply only reusable primary-source passages with URL or DOI and scope in sources.".into()),
+                "challenge" => self.manifest_lines.push("Independently try to falsify the central conclusion across sections and check for a consequential omission. Return at most three substantive findings.".into()),
+                _ => {}
+            }
+        }
+    }
+}
+
 pub(super) fn resolve_artifact_context(
     step: &StepConfig,
     runtime: ArtifactRuntime<'_>,
@@ -179,314 +538,34 @@ pub(super) fn resolve_artifact_context(
         .prefix("pipeline_step_context_")
         .tempdir()
         .map_err(|error| format!("Failed to create context view for '{}': {error}", step.id))?;
-    let mut read_dirs = Vec::new();
-    let mut manifest_lines = vec![format!("ARTIFACT CONTEXT FOR STEP '{}':", step.label)];
-    let mut warnings = Vec::new();
-    let primary_parts = selected_primary_parts(step);
-
-    let paper_text_path = if primary_parts.contains(&PrimaryArtifactPart::Text)
-        && !runtime.paper_text_path.is_empty()
-    {
-        let path = stage_artifact_file(
-            view.path(),
-            runtime.paper_text_path,
-            std::path::Path::new("input/main/document.md"),
-        )?;
-        manifest_lines.push(format!("- Primary readable document: {path}"));
-        path
-    } else {
-        String::new()
+    let mut builder = ViewBuilder {
+        step,
+        runtime: &runtime,
+        view,
+        read_dirs: Vec::new(),
+        manifest_lines: vec![format!("ARTIFACT CONTEXT FOR STEP '{}':", step.label)],
+        warnings: Vec::new(),
+        primary_parts: selected_primary_parts(step),
     };
-
-    let document_bundle_path = if primary_parts.contains(&PrimaryArtifactPart::Structure)
-        && !runtime.document_bundle_path.is_empty()
-    {
-        let index = runtime.context_pool.document_index(|folder| {
-            let name = std::path::Path::new("document_index.json");
-            stage_document_index(folder, runtime.document_bundle_path, name)?;
-            Ok(folder.join(name).to_string_lossy().into_owned())
-        })?;
-        let path = stage_artifact_file(
-            view.path(),
-            index,
-            std::path::Path::new("input/main/document_index.json"),
-        )?;
-        let pages = std::path::Path::new(index)
-            .parent()
-            .expect("index parent")
-            .join("document_index_parts");
-        if pages.is_dir() {
-            for entry in std::fs::read_dir(&pages).map_err(|e| e.to_string())? {
-                let entry = entry.map_err(|e| e.to_string())?;
-                stage_artifact_file(
-                    view.path(),
-                    &entry.path().to_string_lossy(),
-                    &std::path::Path::new("input/main/document_index_parts")
-                        .join(entry.file_name()),
-                )?;
-            }
-        }
-        manifest_lines.push(format!(
-            "- Compact primary document structure index: {path}. Follow any paged-detail references relative to this index directory."
-        ));
-        path
-    } else {
-        String::new()
-    };
-
-    let includes_survey = step
-        .context
-        .include
-        .iter()
-        .any(|selector| matches!(selector, ArtifactSelector::Survey));
-    let orientation_path = if includes_survey && !runtime.orientation_path.is_empty() {
-        let path = stage_artifact_file(
-            view.path(),
-            runtime.orientation_path,
-            std::path::Path::new("survey/orientation.json"),
-        )?;
-        manifest_lines.push(format!("- Survey: {path}"));
-        path
-    } else {
-        String::new()
-    };
-
-    let source_path = if primary_parts.contains(&PrimaryArtifactPart::Source)
-        && !runtime.source_path.is_empty()
-    {
-        let source = std::path::Path::new(runtime.source_path);
-        if source.is_dir() {
-            add_read_root(&mut read_dirs, source);
-            let path = normalized_path(source);
-            manifest_lines.push(format!("- Primary source tree: {path}"));
-            path
-        } else {
-            let name = source
-                .file_name()
-                .unwrap_or_else(|| std::ffi::OsStr::new("source"));
-            let path = stage_artifact_file(
-                view.path(),
-                runtime.source_path,
-                &std::path::Path::new("input/main/source").join(name),
-            )?;
-            manifest_lines.push(format!("- Primary source file: {path}"));
-            path
-        }
-    } else {
-        String::new()
-    };
-
-    let has_visuals = primary_parts.contains(&PrimaryArtifactPart::Visuals);
-    let artifact_root = if has_visuals {
-        runtime
-            .run_artifact_dir
-            .and_then(|directory| std::path::Path::new(directory).parent())
-            .map(normalized_path)
-    } else {
-        None
-    };
-    if has_visuals {
-        if let Some(root) = runtime.run_artifact_dir {
-            let root = std::path::Path::new(root);
-            for subdir in ["pages", "figures", "document"] {
-                add_read_root(&mut read_dirs, &root.join(subdir));
-            }
-        }
-        if let Some(root) = artifact_root.as_deref() {
-            manifest_lines.push(format!(
-                "- Primary visual assets (bundle-relative root): {root}"
-            ));
-        }
-    }
-
-    let mut extra_inputs = std::collections::HashMap::new();
-    for selector in &step.context.include {
-        let ArtifactSelector::NamedInput { key, parts } = selector else {
-            continue;
-        };
-        if parts.contains(&NamedInputArtifactPart::Text) {
-            if let Some(source) = runtime.extra_inputs.get(key) {
-                let path = stage_artifact_file(
-                    view.path(),
-                    source,
-                    &std::path::Path::new("input/named").join(format!("{key}.md")),
-                )?;
-                manifest_lines.push(format!("- Named input '{key}' text: {path}"));
-                extra_inputs.insert(key.clone(), path);
-            }
-        }
-        if parts.contains(&NamedInputArtifactPart::Source) {
-            if let Some(source) = runtime.extra_input_sources.get(key) {
-                let original = std::path::Path::new(source);
-                if original.is_dir() {
-                    add_read_root(&mut read_dirs, original);
-                    manifest_lines.push(format!(
-                        "- Named input '{key}' source tree: {}",
-                        normalized_path(original)
-                    ));
-                } else {
-                    let name = original
-                        .file_name()
-                        .unwrap_or_else(|| std::ffi::OsStr::new("source"));
-                    let staged = stage_artifact_file(
-                        view.path(),
-                        source,
-                        &std::path::Path::new("input/named")
-                            .join(key)
-                            .join("source")
-                            .join(name),
-                    )?;
-                    manifest_lines.push(format!("- Named input '{key}' source file: {staged}"));
-                }
-            }
-        }
-    }
-
-    let report_steps: std::collections::HashSet<&str> = step
-        .context
-        .include
-        .iter()
-        .filter_map(|selector| match selector {
-            ArtifactSelector::Step { step, parts, .. }
-                if parts.contains(&StepArtifactPart::Report) =>
-            {
-                Some(step.as_str())
-            }
-            _ => None,
-        })
-        .collect();
-    let prior_outputs = SelectedOutputs::select(runtime.outputs, |output| {
-        report_steps.contains(base_id(&output.step_id))
-    });
-    // The ranking editor gets the checked candidates inline, without reviewer
-    // credits, provisional ranks or comment decisions. A staged copy of the
-    // checked report would hand it that audit trail, so none is written.
-    let stage_reports = crate::findings::review::stage(step) != Some(crate::findings::review::RANK);
-    for output in prior_outputs.iter().filter(|_| stage_reports) {
-        let relative = std::path::Path::new("steps")
-            .join(step_slug(base_id(&output.step_id)))
-            .join(step_slug(&output.step_id))
-            .join("report.md");
-        let destination = view.path().join(relative);
-        if let Some(parent) = destination.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|error| format!("Failed to stage upstream report: {error}"))?;
-        }
-        std::fs::write(&destination, &output.raw_text)
-            .map_err(|error| format!("Failed to stage upstream report: {error}"))?;
-        manifest_lines.push(format!(
-            "- Upstream report '{}' [{}]: {}",
-            output.step_label,
-            output.step_id,
-            normalized_path(&destination)
-        ));
-    }
-
-    if let Some(run_root) = runtime.run_artifact_dir {
-        for selector in &step.context.include {
-            let ArtifactSelector::Step {
-                step: producer,
-                parts,
-                glob,
-            } = selector
-            else {
-                continue;
-            };
-            if !parts.contains(&StepArtifactPart::Files) {
-                continue;
-            }
-            let producer_root = std::path::Path::new(run_root)
-                .join("by-step")
-                .join(step_slug(producer));
-            let Ok(instances) = std::fs::read_dir(&producer_root) else {
-                continue;
-            };
-            let mut unit_files: Vec<(String, std::path::PathBuf)> = instances
-                .flatten()
-                .filter_map(|instance| {
-                    let files = instance.path().join("files");
-                    // A unit without an accepted response passes nothing on.
-                    (files.is_dir() && !unit_files::call_is_open(&instance.path()))
-                        .then(|| (instance.file_name().to_string_lossy().into_owned(), files))
-                })
-                .collect();
-            unit_files.sort();
-            // A multi-agent or fan-out producer has several units; staging
-            // their trees into one shared destination would let same-named
-            // files overwrite each other in read_dir order. Namespace each
-            // unit by its on-disk unit slug (the report-staging convention);
-            // a single unit keeps the flat layout.
-            let namespace_units = unit_files.len() > 1;
-            for (unit, files) in &unit_files {
-                if glob.is_empty() {
-                    add_read_root(&mut read_dirs, files);
-                    manifest_lines.push(format!(
-                        "- Supporting files from '{producer}': {}",
-                        normalized_path(files)
-                    ));
-                } else {
-                    let expanded = crate::pipeline::glob::expand(files, glob, MAX_SELECTED_FILES);
-                    if expanded
-                        .limited_by
-                        .is_some_and(|reason| reason != "match limit")
-                    {
-                        return Err(format!(
-                            "Supporting-file selection for '{}' was incomplete ({})",
-                            producer,
-                            expanded.limited_by.unwrap_or("unknown limit")
-                        ));
-                    }
-                    if expanded.limited_by.is_some() {
-                        let notice = format!(
-                            "Supporting files from '{producer}' are incomplete: '{glob}' matched more than {MAX_SELECTED_FILES} files, so only the first {MAX_SELECTED_FILES} are listed here."
-                        );
-                        manifest_lines.push(format!("- {notice}"));
-                        warnings.push(format!("Step '{}': {notice}", step.label));
-                    }
-                    for matched in expanded.matches {
-                        let source = std::path::Path::new(&matched);
-                        let relative = source
-                            .strip_prefix(files)
-                            .map_err(|_| "Selected supporting file escaped its producer root")?;
-                        let mut destination =
-                            std::path::Path::new("steps").join(step_slug(producer));
-                        if namespace_units {
-                            destination = destination.join(unit);
-                        }
-                        let staged = stage_artifact_file(
-                            view.path(),
-                            &matched,
-                            &destination.join("files").join(relative),
-                        )?;
-                        manifest_lines
-                            .push(format!("- Supporting file from '{producer}': {staged}"));
-                    }
-                }
-            }
-        }
-    }
-
+    let paper_text_path = builder.stage_paper_text()?;
+    let document_bundle_path = builder.stage_structure()?;
+    let orientation_path = builder.stage_survey()?;
+    let source_path = builder.stage_source()?;
+    let artifact_root = builder.open_visuals();
+    let extra_inputs = builder.stage_named_inputs()?;
+    let prior_outputs = builder.stage_upstream_reports()?;
+    builder.stage_supporting_files()?;
     // Every staged file is beneath this one root. Original source trees and
     // unfiltered producer file roots were added separately above.
-    add_read_root(&mut read_dirs, view.path());
-    read_dirs.sort();
-    read_dirs.dedup();
-
-    // The output contract, independent of scheduling or provider caching,
-    // determines what a reader must supply.
-    if let Some(mode @ ("compact" | "challenge" | "sources")) = crate::findings::review::mode(step)
-    {
-        manifest_lines.push(include_str!("../../../prompts/auto_review/self_check.md").into());
-        match mode {
-            "sources" => manifest_lines.push("The initial source selection may be partial. Read the complete selected manuscript as needed. Supply only reusable primary-source passages with URL or DOI and scope in sources.".into()),
-            "challenge" => manifest_lines.push("Independently try to falsify the central conclusion across sections and check for a consequential omission. Return at most three substantive findings.".into()),
-            _ => {}
-        }
-    }
+    add_read_root(&mut builder.read_dirs, builder.view.path());
+    builder.read_dirs.sort();
+    builder.read_dirs.dedup();
+    builder.add_reader_instructions();
 
     Ok(ResolvedArtifactContext {
-        _view: view,
-        primary_text_source: primary_parts
+        _view: builder.view,
+        primary_text_source: builder
+            .primary_parts
             .contains(&PrimaryArtifactPart::Text)
             .then(|| runtime.paper_text_path.to_string()),
         orientation_path,
@@ -495,13 +574,15 @@ pub(super) fn resolve_artifact_context(
         source_path,
         extra_inputs,
         prior_outputs,
-        read_dirs,
+        read_dirs: builder.read_dirs,
         artifact_root,
-        manifest: manifest_lines.join("\n"),
-        has_visuals,
-        includes_primary_text: primary_parts.contains(&PrimaryArtifactPart::Text),
-        includes_survey,
-        warnings,
+        manifest: builder.manifest_lines.join("\n"),
+        has_visuals: builder
+            .primary_parts
+            .contains(&PrimaryArtifactPart::Visuals),
+        includes_primary_text: builder.primary_parts.contains(&PrimaryArtifactPart::Text),
+        includes_survey: includes_survey(step),
+        warnings: builder.warnings,
     })
 }
 
