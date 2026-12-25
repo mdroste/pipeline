@@ -34,7 +34,6 @@ const LONG_FILES = [
   "workbench/project/map/paper.rs",
   "workbench/project/map/word.rs",
   "workbench/research/jobs.rs",
-  "workbench/research/papers.rs",
 ];
 
 const app = [...sourceFiles()].filter(([file]) => !isTest(file));

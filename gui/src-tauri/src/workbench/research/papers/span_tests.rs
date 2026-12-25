@@ -1,5 +1,6 @@
 //! Bounded span reads match a whole-text read of the same window.
 
+use super::read_stored_text;
 use super::*;
 
 /// The window a whole-text read returned before span reads.
