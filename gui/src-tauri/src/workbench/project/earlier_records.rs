@@ -600,10 +600,7 @@ fn abandoned_note_body(note: &super::TheoryNote) -> String {
     // Notes hold at most 64 KiB.
     const LIMIT: usize = 60 * 1024;
     if body.len() > LIMIT {
-        let mut end = LIMIT;
-        while !body.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = body.floor_char_boundary(LIMIT);
         body.truncate(end);
         body.push('…');
     }

@@ -90,7 +90,7 @@ pub(crate) fn read_paddle_structure(paper_hash: &str) -> Result<Option<PaddleStr
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
-            crate::file_viewer::display_path(&path)
+            crate::external_path::display_path(&path)
         )
     })?;
     if !(1..=PADDLE_STRUCTURE_SCHEMA).contains(&structure.schema_version) {
@@ -138,7 +138,7 @@ pub(super) fn paddle_full_active_dir(paper_hash: &str) -> Result<Option<PathBuf>
     let value: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
-            crate::file_viewer::display_path(&active_path)
+            crate::external_path::display_path(&active_path)
         )
     })?;
     if value.get("schema").and_then(serde_json::Value::as_u64)
@@ -170,7 +170,7 @@ pub(crate) fn read_paddle_full_structure(
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
-            crate::file_viewer::display_path(&path)
+            crate::external_path::display_path(&path)
         )
     })?;
     if structure.schema_version != PADDLE_STRUCTURE_SCHEMA
@@ -210,7 +210,7 @@ pub(crate) fn read_paddle_structure_json_for_method(
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
-            crate::file_viewer::display_path(&path)
+            crate::external_path::display_path(&path)
         )
     })?;
     if structure.schema_version != PADDLE_STRUCTURE_SCHEMA
@@ -340,7 +340,7 @@ pub(super) fn atomic_write_cache(path: &Path, content: &[u8]) -> Result<(), Stri
     let parent = path.parent().ok_or_else(|| {
         format!(
             "Cache path has no parent: {}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     fs::create_dir_all(parent)

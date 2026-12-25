@@ -9,7 +9,8 @@ use crate::orchestration::{
     state::Receipt,
     store::{err, Result, Scope, Store},
 };
-use crate::workbench::{runtime::run_store, tasks};
+use crate::workbench::store::run_store;
+use crate::workbench::tasks;
 use serde_json::{json, Value};
 use std::{io::Read, path::Path};
 

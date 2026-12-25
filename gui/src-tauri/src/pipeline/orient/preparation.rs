@@ -141,7 +141,7 @@ impl DocumentPreparation {
                 } else {
                     &node.text
                 };
-                let text = &text[..super::sampling::char_boundary_before(text, 700)];
+                let text = &text[..text.floor_char_boundary(700)];
                 let (field, entry) = match node.kind.as_str() {
                     "section" => (
                         "sections",

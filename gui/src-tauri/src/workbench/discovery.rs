@@ -367,8 +367,8 @@ pub fn role(
 /// Returns the same bounded lookup output whether adopted live or after restart.
 fn lookup_result(record: desk::DeskRecord) -> Value {
     let candidates=record.body["candidates"].as_array().into_iter().flatten().take(10).map(|c|json!({
-        "title":super::search::prefix(c["title"].as_str().unwrap_or(""),500),"doi":c["doi"],"year":c["year"],
-        "abstractText":super::search::prefix(c["abstractText"].as_str().unwrap_or(""),1500)
+        "title":crate::text::prefix(c["title"].as_str().unwrap_or(""),500),"doi":c["doi"],"year":c["year"],
+        "abstractText":crate::text::prefix(c["abstractText"].as_str().unwrap_or(""),1500)
     })).collect::<Vec<_>>();
     json!({"receiptId":record.id,"query":record.body["query"],"access":"Up to 10 metadata records and abstract excerpts per query; full-text claims remain unverified","state":record.body["state"],"error":record.body["error"],"candidates":candidates})
 }
@@ -395,7 +395,7 @@ pub(crate) fn lookup_outcome(
 
 pub async fn acquire(workspace: String, query: String, operation: String) -> Result<Value, String> {
     let (ws, op, terms) = (workspace.clone(), operation.clone(), query.clone());
-    let (previous, enabled, contact) = super::runtime::run_store(move |s| {
+    let (previous, enabled, contact) = crate::workbench::store::run_store(move |s| {
         Ok((
             lookup_outcome(&s, &ws, &op, &terms)?,
             super::acquisition::network_enabled(&s, &ws)?,
@@ -411,7 +411,7 @@ pub async fn acquire(workspace: String, query: String, operation: String) -> Res
         return Err("Project literature acquisition is disabled".into());
     }
     let result = super::acquisition::crossref_with_contact(&query, contact.as_deref()).await;
-    super::runtime::run_store(move |s| {
+    crate::workbench::store::run_store(move |s| {
         if !super::acquisition::network_enabled(&s, &workspace)? {
             return Err(WorkbenchError::invalid("Acquisition access was revoked"));
         }
@@ -441,7 +441,7 @@ pub async fn resolve_autonomous_request(
         return false;
     };
     let namespace = supervisor.runtime_namespace();
-    let autonomous = super::runtime::run_store(move |s| {
+    let autonomous = crate::workbench::store::run_store(move |s| {
         let Some(session) = s.session_for_thread(&namespace, &thread)? else {
             return Ok(false);
         };

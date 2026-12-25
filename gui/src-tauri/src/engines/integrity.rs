@@ -125,7 +125,7 @@ pub(super) fn collect_integrity_entries(
         let metadata = std::fs::symlink_metadata(&path).map_err(|error| {
             format!(
                 "Failed to inspect managed-runtime integrity path {}: {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
         if ignorable_integrity_metadata(&path, &metadata) {
@@ -158,7 +158,7 @@ pub(super) fn collect_integrity_entries(
             if metadata.len() > MAX_INTEGRITY_FILE_BYTES {
                 return Err(format!(
                     "Managed runtime file exceeds its integrity size limit: {}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 ));
             }
             total_bytes = total_bytes
@@ -177,7 +177,7 @@ pub(super) fn collect_integrity_entries(
         } else {
             return Err(format!(
                 "Managed runtime contains an unsupported filesystem object: {}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             ));
         }
     }

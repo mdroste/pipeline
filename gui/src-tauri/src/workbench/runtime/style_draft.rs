@@ -78,10 +78,7 @@ pub(crate) fn sanitize(raw: &str) -> Option<String> {
     if notes.len() <= MAX_NOTE_BYTES {
         return (!notes.is_empty()).then(|| notes.to_string());
     }
-    let mut end = MAX_NOTE_BYTES;
-    while !notes.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = notes.floor_char_boundary(MAX_NOTE_BYTES);
     let cut = &notes[..end];
     let end = cut
         .rfind('\n')

@@ -100,19 +100,19 @@ pub fn load_prompt(filename: &str) -> Result<String, String> {
                 .map_err(|e| {
                     format!(
                         "Failed to read {}: {e}",
-                        crate::file_viewer::display_path(&user_path)
+                        crate::external_path::display_path(&user_path)
                     )
                 })?;
             if bytes.len() > MAX_STEP_PROMPT_BYTES {
                 return Err(format!(
                     "Prompt override {} is too large",
-                    crate::file_viewer::display_path(&user_path)
+                    crate::external_path::display_path(&user_path)
                 ));
             }
             return String::from_utf8(bytes).map_err(|e| {
                 format!(
                     "Prompt override {} is not UTF-8: {e}",
-                    crate::file_viewer::display_path(&user_path)
+                    crate::external_path::display_path(&user_path)
                 )
             });
         }

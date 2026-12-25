@@ -270,10 +270,7 @@ fn render_project_context(
         }
     }
     if text.len() > 24 * 1024 {
-        let mut end = 24 * 1024;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(24 * 1024);
         text.truncate(end);
         text.push_str("\n[Project context truncated; inspect project records for omitted items]");
     }

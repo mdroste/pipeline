@@ -111,33 +111,34 @@ pub(crate) async fn call(
         .to_owned();
     let session = session.to_owned();
     let allow_writes = access.shell_write;
-    let (cwd, writable, readable, _write_lease) = super::runtime::run_store(move |store| {
-        let (cwd, owner) = store.runtime_file_scope(&session)?;
-        // Commands write only in a copy, never in the project folder itself,
-        // even if the copy ended after this call was admitted.
-        let allow_writes = allow_writes
-            && !matches!(
-                owner,
-                super::store::RuntimeFileOwner::Project {
-                    checkpoint_id: None,
-                    ..
-                }
-            );
-        let snapshot = store.session_snapshot(&session)?;
-        let folder = snapshot.working_folder();
-        let (writable, lease) = match folder.filter(|_| allow_writes) {
-            Some(folder) => super::project::agent_locks::shell_access(&store, &folder.id)?,
-            None => (allow_writes, None),
-        };
-        // The project's other folders are read, never written.
-        let readable = store
-            .readable_folders(&snapshot)?
-            .into_iter()
-            .map(|(_, root)| root)
-            .collect::<Vec<_>>();
-        Ok((cwd, writable, readable, lease))
-    })
-    .await?;
+    let (cwd, writable, readable, _write_lease) =
+        crate::workbench::store::run_store(move |store| {
+            let (cwd, owner) = store.runtime_file_scope(&session)?;
+            // Commands write only in a copy, never in the project folder itself,
+            // even if the copy ended after this call was admitted.
+            let allow_writes = allow_writes
+                && !matches!(
+                    owner,
+                    super::store::RuntimeFileOwner::Project {
+                        checkpoint_id: None,
+                        ..
+                    }
+                );
+            let snapshot = store.session_snapshot(&session)?;
+            let folder = snapshot.working_folder();
+            let (writable, lease) = match folder.filter(|_| allow_writes) {
+                Some(folder) => super::project::agent_locks::shell_access(&store, &folder.id)?,
+                None => (allow_writes, None),
+            };
+            // The project's other folders are read, never written.
+            let readable = store
+                .readable_folders(&snapshot)?
+                .into_iter()
+                .map(|(_, root)| root)
+                .collect::<Vec<_>>();
+            Ok((cwd, writable, readable, lease))
+        })
+        .await?;
     run_reading(
         &cwd,
         writable,

@@ -323,7 +323,7 @@ fn read_located_artifact(
     stored: super::stored::StoredFile,
     inline: bool,
 ) -> Result<ArtifactContent, String> {
-    let abs_path = crate::file_viewer::normalize_external_path(&stored.path().to_string_lossy());
+    let abs_path = crate::external_path::normalize_external_path(&stored.path().to_string_lossy());
     let super::stored::StoredFile::Plain(path) = stored else {
         return read_stored_artifact(rel_path, &stored, abs_path);
     };

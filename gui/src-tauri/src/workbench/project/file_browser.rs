@@ -273,11 +273,11 @@ pub fn external_target(store: &Store, request: &FileReadRequest) -> WorkbenchRes
             ));
         }
         let snapshot = super::file_workspace::snapshot_for_opening(store, &folder, &request.path)?;
-        return Ok(crate::file_viewer::system_path(&snapshot));
+        return Ok(crate::external_path::system_path(&snapshot));
     }
     let program = SafeRoot::open(&folder)?.marked_as_program(&request.path)?;
     crate::file_viewer::check_openable(&request.path, program).map_err(WorkbenchError::invalid)?;
-    Ok(crate::file_viewer::system_path(&path))
+    Ok(crate::external_path::system_path(&path))
 }
 
 pub(super) fn create_folder(store: &Store, ws: &str, path: &str) -> WorkbenchResult<Value> {
@@ -409,7 +409,7 @@ pub(super) fn trash_entry(store: &Store, ws: &str, path: &str) -> WorkbenchResul
 #[cfg(any(windows, test))]
 fn require_recycle_bin(path: &str, drive_type: impl FnOnce(&str) -> u32) -> WorkbenchResult<()> {
     const DRIVE_FIXED: u32 = 3;
-    let path = crate::file_viewer::windows_system_path(path);
+    let path = crate::external_path::windows_system_path(path);
     if path.starts_with(r"\\") || drive_type(&path) != DRIVE_FIXED {
         return Err(WorkbenchError::invalid(
             "This drive has no Recycle Bin, so Pipeline left the item where it is. Nothing was \

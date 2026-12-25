@@ -33,7 +33,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         fs::write(&marker, b"paper-and-code-profile-catalog\n").map_err(|error| {
             format!(
                 "Failed to record the built-in profile catalog migration '{}': {error}",
-                crate::file_viewer::display_path(&marker)
+                crate::external_path::display_path(&marker)
             )
         })?;
     }
@@ -50,7 +50,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         fs::write(&retired_v9_marker, b"paper-and-grant-profile-catalog\n").map_err(|error| {
             format!(
                 "Failed to record the retired-profile catalog migration '{}': {error}",
-                crate::file_viewer::display_path(&retired_v9_marker)
+                crate::external_path::display_path(&retired_v9_marker)
             )
         })?;
     }
@@ -71,7 +71,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
             |error| {
                 format!(
                     "Failed to record the retired-profile catalog migration '{}': {error}",
-                    crate::file_viewer::display_path(&retired_v15_marker)
+                    crate::external_path::display_path(&retired_v15_marker)
                 )
             },
         )?;
@@ -94,7 +94,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the structured Auto Review migration '{}': {error}",
-                crate::file_viewer::display_path(&structured_auto_review_marker)
+                crate::external_path::display_path(&structured_auto_review_marker)
             )
         })?;
     }
@@ -117,7 +117,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the Auto Review contract migration '{}': {error}",
-                crate::file_viewer::display_path(&modular_auto_review_marker)
+                crate::external_path::display_path(&modular_auto_review_marker)
             )
         })?;
     }
@@ -136,7 +136,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the compact Auto Review prompt migration '{}': {error}",
-                crate::file_viewer::display_path(&compact_auto_review_prompt_marker)
+                crate::external_path::display_path(&compact_auto_review_prompt_marker)
             )
         })?;
     }
@@ -154,7 +154,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the prompt-parsimony migration '{}': {error}",
-                crate::file_viewer::display_path(&prompt_parsimony_marker)
+                crate::external_path::display_path(&prompt_parsimony_marker)
             )
         })?;
     }
@@ -175,7 +175,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the structured Grant Review migration '{}': {error}",
-                crate::file_viewer::display_path(&structured_grant_review_marker)
+                crate::external_path::display_path(&structured_grant_review_marker)
             )
         })?;
     }
@@ -206,20 +206,20 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
             let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                 format!(
                     "Failed to serialize '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
             restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                 format!(
                     "Failed to update '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
         }
         fs::write(&artifact_marker, b"explicit-step-artifact-context\n").map_err(|error| {
             format!(
                 "Failed to record the artifact-context migration '{}': {error}",
-                crate::file_viewer::display_path(&artifact_marker)
+                crate::external_path::display_path(&artifact_marker)
             )
         })?;
     }
@@ -250,13 +250,13 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
                 let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                     format!(
                         "Failed to serialize '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
                 restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                     format!(
                         "Failed to update '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
             }
@@ -264,7 +264,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         fs::write(&prompt_marker, b"clean-terminal-report-prompts\n").map_err(|error| {
             format!(
                 "Failed to record the prompt catalog migration '{}': {error}",
-                crate::file_viewer::display_path(&prompt_marker)
+                crate::external_path::display_path(&prompt_marker)
             )
         })?;
     }
@@ -290,13 +290,13 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
                 let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                     format!(
                         "Failed to serialize '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
                 restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                     format!(
                         "Failed to update '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
             }
@@ -308,7 +308,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the retrieval-prompt migration '{}': {error}",
-                crate::file_viewer::display_path(&retrieval_prompt_marker)
+                crate::external_path::display_path(&retrieval_prompt_marker)
             )
         })?;
     }
@@ -334,13 +334,13 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
                 let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                     format!(
                         "Failed to serialize '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
                 restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                     format!(
                         "Failed to update '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
             }
@@ -352,7 +352,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the review-quality prompt migration '{}': {error}",
-                crate::file_viewer::display_path(&review_quality_prompt_marker)
+                crate::external_path::display_path(&review_quality_prompt_marker)
             )
         })?;
     }
@@ -378,13 +378,13 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
                 let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                     format!(
                         "Failed to serialize '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
                 restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                     format!(
                         "Failed to update '{}': {error}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
             }
@@ -396,7 +396,7 @@ pub(in crate::pipeline_config) fn migrate_builtin_catalog(
         .map_err(|error| {
             format!(
                 "Failed to record the shared-context migration '{}': {error}",
-                crate::file_viewer::display_path(&context_cache_marker)
+                crate::external_path::display_path(&context_cache_marker)
             )
         })?;
     }
@@ -444,7 +444,7 @@ pub(in crate::pipeline_config) fn record_fresh_install_markers(
             fs::write(&path, b"fresh-install\n").map_err(|error| {
                 format!(
                     "Failed to record migration marker '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
         }

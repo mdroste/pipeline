@@ -164,43 +164,6 @@ pub fn runnable_by_system(path: &str) -> bool {
             && matches!(extension, "py" | "pyc" | "pyo" | "pyw" | "pyz" | "pyzw"))
 }
 
-/// Forward-slash a canonical path and strip Windows verbatim prefixes
-/// (`\\?\C:\…` → `C:/…`, `\\?\UNC\server\share` → `//server/share`), mirroring
-/// `pipeline::claude::normalize_canonical_cli_path`. ShellExecute rejects
-/// verbatim paths.
-pub fn normalize_external_path(path: &str) -> String {
-    let normalized = path.replace('\\', "/");
-    if let Some(rest) = normalized.strip_prefix("//?/UNC/") {
-        format!("//{rest}")
-    } else if let Some(rest) = normalized.strip_prefix("//?/") {
-        rest.to_string()
-    } else {
-        normalized
-    }
-}
-
-/// A Windows path in the form ShellExecute and Explorer accept. A project root
-/// is verbatim, and joining a relative path to one leaves its forward slashes.
-pub fn windows_system_path(path: &str) -> String {
-    normalize_external_path(path).replace('/', "\\")
-}
-
-/// `path` as the system's opener and file manager need it.
-pub fn system_path(path: &Path) -> std::path::PathBuf {
-    #[cfg(windows)]
-    if let Some(text) = path.to_str() {
-        return windows_system_path(text).into();
-    }
-    path.to_path_buf()
-}
-
-/// `path` as a message to the user shows it. Canonical paths on Windows keep
-/// their verbatim prefix (`\\?\`) for comparisons, but nobody types or reads
-/// paths that way. Only text changes; store and compare the path itself.
-pub fn display_path(path: &Path) -> String {
-    system_path(path).to_string_lossy().into_owned()
-}
-
 fn trusted_open_command(path: &Path, platform: &str) -> std::process::Command {
     match platform {
         "macos" => {
@@ -210,7 +173,9 @@ fn trusted_open_command(path: &Path, platform: &str) -> std::process::Command {
         }
         "windows" => {
             let mut command = std::process::Command::new("explorer");
-            command.arg(windows_system_path(&path.to_string_lossy()));
+            command.arg(crate::external_path::windows_system_path(
+                &path.to_string_lossy(),
+            ));
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt as _;
@@ -272,7 +237,9 @@ pub fn reveal(path: &Path) -> Result<(), String> {
     let mut command = {
         let mut c = std::process::Command::new("explorer.exe");
         use std::os::windows::process::CommandExt as _;
-        c.raw_arg(select_argument(&system_path(path).to_string_lossy()));
+        c.raw_arg(select_argument(
+            &crate::external_path::system_path(path).to_string_lossy(),
+        ));
         c
     };
     #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
@@ -357,7 +324,7 @@ fn launch_with(application: &Path, file: &Path) -> Result<(), String> {
         return Err("Choose an application executable.".into());
     }
     let mut child = std::process::Command::new(application)
-        .arg(system_path(file))
+        .arg(crate::external_path::system_path(file))
         .current_dir(file.parent().ok_or("The copy has no parent folder.")?)
         .spawn()
         .map_err(|error| error.to_string())?;
@@ -404,7 +371,6 @@ mod tests {
 
     use super::{
         check_openable, has_extension, runnable_by_system, select_argument, starts_like_program,
-        windows_system_path,
     };
     use std::collections::BTreeMap;
     use std::path::Path;
@@ -585,71 +551,6 @@ mod tests {
                 "{path}"
             );
         }
-    }
-
-    #[test]
-    fn system_paths_lose_their_verbatim_prefixes_and_keep_their_separators() {
-        for (path, expected) in [
-            (
-                r"\\?\C:\Users\Mike\paper\main.tex",
-                r"C:\Users\Mike\paper\main.tex",
-            ),
-            (
-                r"\\?\C:\Users\Mike\paper\sub/main.tex",
-                r"C:\Users\Mike\paper\sub\main.tex",
-            ),
-            (
-                r"\\?\UNC\server\share\sub/main.tex",
-                r"\\server\share\sub\main.tex",
-            ),
-            (r"C:\Users\Mike\main.tex", r"C:\Users\Mike\main.tex"),
-        ] {
-            assert_eq!(windows_system_path(path), expected);
-        }
-        #[cfg(unix)]
-        assert_eq!(
-            super::system_path(Path::new("/a/b.txt")),
-            Path::new("/a/b.txt")
-        );
-    }
-
-    #[test]
-    fn displayed_paths_drop_the_verbatim_prefix_on_drive_and_unc_paths() {
-        #[cfg(windows)]
-        for (path, expected) in [
-            (r"\\?\G:\GitHub\jmp\paper.tex", r"G:\GitHub\jmp\paper.tex"),
-            (
-                r"\\?\G:\GitHub\jmp\sub/paper.tex",
-                r"G:\GitHub\jmp\sub\paper.tex",
-            ),
-            (
-                r"\\?\UNC\server\share\jmp\paper.tex",
-                r"\\server\share\jmp\paper.tex",
-            ),
-            (r"G:\GitHub\jmp\paper.tex", r"G:\GitHub\jmp\paper.tex"),
-            (r"\\server\share\paper.tex", r"\\server\share\paper.tex"),
-        ] {
-            assert_eq!(super::display_path(Path::new(path)), expected);
-        }
-        #[cfg(unix)]
-        assert_eq!(super::display_path(Path::new("/a/b.txt")), "/a/b.txt");
-    }
-
-    /// A real failure under a canonical root: on Windows `canonicalize` adds
-    /// the verbatim prefix, and the message must not show it.
-    #[test]
-    fn a_read_error_under_a_canonical_root_shows_a_plain_path() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        #[cfg(windows)]
-        assert!(root.to_string_lossy().starts_with(r"\\?\"));
-        let missing = root.join("paper.tex");
-        let message = crate::safety::open_regular_file(&missing).unwrap_err();
-        assert!(!message.contains(r"\\?\"), "{message}");
-        assert!(
-            message.contains(&super::display_path(&missing)),
-            "{message}"
-        );
     }
 
     #[test]

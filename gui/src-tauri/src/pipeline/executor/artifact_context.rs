@@ -104,7 +104,7 @@ pub(super) fn stage_artifact_file(
         std::fs::copy(source_path, &destination).map_err(|error| {
             format!(
                 "Failed to stage selected artifact '{}': {error}",
-                crate::file_viewer::display_path(source_path)
+                crate::external_path::display_path(source_path)
             )
         })?;
     }

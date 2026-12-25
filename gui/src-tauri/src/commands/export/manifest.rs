@@ -43,7 +43,7 @@ pub(in crate::commands) fn enumerate_export_files(
             if kind.is_symlink() {
                 return Err(format!(
                     "Export contains a symbolic link: {}",
-                    crate::file_viewer::display_path(&entry.path())
+                    crate::external_path::display_path(&entry.path())
                 ));
             }
             if kind.is_dir() {
@@ -64,7 +64,7 @@ fn file_record(root: &std::path::Path, path: &std::path::Path) -> Result<ExportF
     let unreadable = |error: String| {
         format!(
             "Could not checksum '{}': {error}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     };
     let file = crate::safety::open_regular_file(path).map_err(unreadable)?;

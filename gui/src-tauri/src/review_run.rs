@@ -261,10 +261,11 @@ mod tests {
             ("pipeline/executor/estimate.rs", 1),
             // The shared ChatGPT connection outlives every run that uses it:
             // its launch, its startup thread cleanup and that cleanup's journal
-            // write, the Settings status read, a recovery action's journal
-            // write, and showing a saved receipt in its folder all run outside
-            // any Review and read no run state.
-            ("pipeline/codex_server/connection.rs", 6),
+            // write, the watch that stops it when unused, the Settings status
+            // read, a recovery action's journal write, and showing a saved
+            // receipt in its folder all run outside any Review and read no run
+            // state.
+            ("pipeline/codex_server/connection.rs", 7),
             // Interrupting a dropped turn, or deleting the thread of a settled
             // call that was cut short or left open for a correction that never
             // came, outlives its run; none of them reads a scope.

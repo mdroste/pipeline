@@ -65,9 +65,11 @@ pub(super) async fn cause(
             }
             let session = run.scope.session_id.clone()?;
             let turn = value["turnId"].as_str()?.to_owned();
-            let idle = runtime::run_store(move |s| tasks::turn_only_spoke(&s, &session, &turn))
-                .await
-                .unwrap_or(false);
+            let idle = crate::workbench::store::run_store(move |s| {
+                tasks::turn_only_spoke(&s, &session, &turn)
+            })
+            .await
+            .unwrap_or(false);
             if !idle {
                 return None;
             }
@@ -163,7 +165,7 @@ pub(super) fn reason(cause: Cause, error: &str, at: i64) -> String {
     match cause {
         Cause::UsageLimit { .. } => format!("Usage limit reached. Trying again {when}."),
         Cause::Unavailable => {
-            let error = crate::workbench::search::prefix(error.trim(), 300);
+            let error = crate::text::prefix(error.trim(), 300);
             let stop = if error.ends_with(['.', '!', '?']) {
                 ""
             } else {

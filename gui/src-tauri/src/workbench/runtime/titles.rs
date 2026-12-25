@@ -1,7 +1,8 @@
 //! Conversation title commands and provider dispatch.
 
 use super::kind::{chosen_connection, claude_sign_in, API_NAMESPACE, CLAUDE_NAMESPACE};
-use super::{ensure_event_bridge, run_store, RuntimeCommandError};
+use super::{ensure_event_bridge, RuntimeCommandError};
+use crate::workbench::store::run_store;
 use crate::workbench::{
     api, claude, codex, live_events,
     store::{self, UpdateSessionRequest, WorkbenchResult},

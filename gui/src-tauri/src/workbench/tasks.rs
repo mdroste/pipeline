@@ -1,4 +1,4 @@
-//! Workspace-owned task binding and turn inspection. Database calls use runtime::run_store.
+//! Workspace-owned task binding and turn inspection. Database calls use crate::workbench::store::run_store.
 use super::project::conversation_copy;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};
@@ -328,7 +328,7 @@ fn turn_error(stored: &str) -> Option<String> {
         .or_else(|| value.as_str())
         .or_else(|| value["message"].as_str())?
         .trim();
-    (!message.is_empty()).then(|| super::search::prefix(message, TURN_ERROR_LIMIT).to_string())
+    (!message.is_empty()).then(|| crate::text::prefix(message, TURN_ERROR_LIMIT).to_string())
 }
 /// The name Codex gives a failure: a word, or an object with details under it.
 fn turn_error_code(stored: &str) -> Option<String> {
@@ -336,7 +336,7 @@ fn turn_error_code(stored: &str) -> Option<String> {
     let code = &value["codexErrorInfo"];
     code.as_str()
         .or_else(|| code.as_object()?.keys().next().map(String::as_str))
-        .map(|code| super::search::prefix(code, 100).to_owned())
+        .map(|code| crate::text::prefix(code, 100).to_owned())
 }
 /// Whether a turn ended with nothing but text: no tool, command, file change
 /// or anything this doesn't recognize. Sending its message again can then
@@ -496,7 +496,7 @@ fn turn_text(items: Vec<String>) -> WorkbenchResult<TurnReply> {
     };
     if too_long && text.is_empty() {
         let newest = messages.last().map_or("", |m| m.0.as_str());
-        text = super::search::prefix(newest, PROGRESS_LIMIT).to_string();
+        text = crate::text::prefix(newest, PROGRESS_LIMIT).to_string();
     }
     Ok(TurnReply {
         text,
@@ -556,7 +556,7 @@ pub fn returned_context(
         if remaining == 0 {
             break;
         }
-        let excerpt = super::search::prefix(&text, remaining);
+        let excerpt = crate::text::prefix(&text, remaining);
         result.push_str(&heading);
         result.push_str(excerpt);
         if length > 12000 || excerpt.len() < text.len() {

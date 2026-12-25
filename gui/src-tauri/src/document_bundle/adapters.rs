@@ -273,7 +273,7 @@ pub(super) fn copy_tex_assets(
         fs::copy(&source, run_dir.join(&rel_path)).map_err(|error| {
             format!(
                 "Failed to copy {}: {error}",
-                crate::file_viewer::display_path(&source)
+                crate::external_path::display_path(&source)
             )
         })?;
         added.push((rel_path, raw.clone(), "figures".to_string()));
@@ -667,7 +667,7 @@ pub(super) fn copy_docx_media_with_limits(
         if destination.exists() {
             return Err(format!(
                 "DOCX media destination already exists: {}",
-                crate::file_viewer::display_path(&destination)
+                crate::external_path::display_path(&destination)
             ));
         }
         fs::rename(&staged_destination, &destination)

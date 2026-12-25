@@ -18,12 +18,13 @@ use requests::{clear_pending, has_pending, record_pending, remove_pending};
 use super::kind::{chosen_connection, codex_reopens, RuntimeKind};
 use super::{
     announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
-    record_ending, record_stop, run_store, spawn_title_generation, stop_connection_tools,
-    submit_turn, turn_has_live_owner, turn_in_setup, turn_origin, turns, turns_on_connection,
-    with_session, RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
+    record_ending, record_stop, spawn_title_generation, stop_connection_tools, submit_turn,
+    turn_has_live_owner, turn_in_setup, turn_origin, turns, turns_on_connection, with_session,
+    RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::live_events;
+use crate::workbench::store::run_store;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -392,7 +393,7 @@ async fn reconcile_codex_thread(
         }
     };
     ensure_event_bridge(app.clone(), supervisor.clone());
-    let root = crate::file_viewer::system_path(&root)
+    let root = crate::external_path::system_path(&root)
         .to_string_lossy()
         .into_owned();
     let Some(connection) = supervisor

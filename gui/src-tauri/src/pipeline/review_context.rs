@@ -228,10 +228,7 @@ impl Index {
         let mut start = 0;
         while start < self.text.len() {
             // Overlap prevents even a quotation crossing the cut from being lost.
-            let mut end = (start + 4096).min(self.text.len());
-            while !self.text.is_char_boundary(end) {
-                end -= 1;
-            }
+            let end = self.text.floor_char_boundary(start + 4096);
             let body = &self.text[start..end];
             let exact = quotes.iter().filter(|q| body.contains(**q)).count();
             let hits = words(body)

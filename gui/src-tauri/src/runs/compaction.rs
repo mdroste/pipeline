@@ -465,7 +465,7 @@ fn publish(
     let mut temp = tempfile::NamedTempFile::new_in(scratch).map_err(|error| {
         format!(
             "Cannot stage {}: {error}",
-            crate::file_viewer::display_path(destination)
+            crate::external_path::display_path(destination)
         )
     })?;
     temp.write_all(bytes)
@@ -473,7 +473,7 @@ fn publish(
         .map_err(|error| {
             format!(
                 "Cannot stage {}: {error}",
-                crate::file_viewer::display_path(destination)
+                crate::external_path::display_path(destination)
             )
         })?;
     if let Some(modified) = modified {
@@ -482,13 +482,13 @@ fn publish(
     crate::safety::sync_file(temp.as_file()).map_err(|error| {
         format!(
             "Cannot sync {}: {error}",
-            crate::file_viewer::display_path(destination)
+            crate::external_path::display_path(destination)
         )
     })?;
     crate::safety::persist_file(temp, destination).map_err(|error| {
         format!(
             "Cannot publish {}: {}",
-            crate::file_viewer::display_path(destination),
+            crate::external_path::display_path(destination),
             error.error
         )
     })?;

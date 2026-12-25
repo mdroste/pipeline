@@ -241,7 +241,7 @@ fn start(ws: &str, root: &Path, language: &str, python: Option<&str>) -> Workben
             // The wrapper reads this again after each command, because a
             // do-file may clear every macro.
             profile.environment["PIPELINE_CONSOLE_DIR"] =
-                json!(crate::file_viewer::system_path(Path::new(&profile.cwd)));
+                json!(crate::external_path::system_path(Path::new(&profile.cwd)));
             folder
         }
         None => {

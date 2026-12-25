@@ -156,14 +156,8 @@ impl Lowered {
 
 /// The text around `at`, on character boundaries, with dots where it is cut.
 fn clip(text: &str, at: usize, before: usize, after: usize) -> String {
-    let mut from = at.saturating_sub(before);
-    while !text.is_char_boundary(from) {
-        from -= 1;
-    }
-    let mut to = (at + after).min(text.len());
-    while !text.is_char_boundary(to) {
-        to += 1;
-    }
+    let from = text.floor_char_boundary(at.saturating_sub(before));
+    let to = text.ceil_char_boundary(at + after);
     format!(
         "{}{}{}",
         if from > 0 { "… " } else { "" },

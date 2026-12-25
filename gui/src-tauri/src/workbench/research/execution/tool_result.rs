@@ -35,10 +35,7 @@ pub(crate) fn tool_summary(execution: &ResearchExecution) -> WorkbenchResult<Val
     for (section, field) in value.as_object_mut().expect("receipt object") {
         if matches!(section.as_str(), "stdout" | "stderr") {
             if let Some(text) = field.as_str().filter(|text| text.len() > PAGE_BYTES) {
-                let mut start = text.len() - PAGE_BYTES;
-                while !text.is_char_boundary(start) {
-                    start += 1;
-                }
+                let start = text.ceil_char_boundary(text.len() - PAGE_BYTES);
                 details.insert(section.clone(), json!({"executionId":execution.id,"section":section,"offset":0,"totalBytes":text.len(),"preview":"tail"}));
                 *field = json!(&text[start..]);
             }
@@ -74,14 +71,8 @@ pub(crate) fn tool_detail(
             &detail
         }
     };
-    let mut start = offset.min(text.len());
-    while !text.is_char_boundary(start) {
-        start += 1;
-    }
-    let mut end = (start + PAGE_BYTES).min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let start = text.ceil_char_boundary(offset);
+    let end = text.floor_char_boundary(start + PAGE_BYTES);
     Ok(
         json!({"executionId":execution.id,"outcome":execution.outcome,"section":section,"offset":start,"nextOffset":end,"totalBytes":text.len(),"hasMore":end < text.len(),"text":&text[start..end]}),
     )

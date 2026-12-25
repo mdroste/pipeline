@@ -29,7 +29,7 @@ pub(crate) fn inventory_cell(name: &str) -> String {
 pub fn ingest_folder(root: &str) -> Result<ExtractionResult, String> {
     let root_path = PathBuf::from(root);
     // The folder can be a project root the backend handed out in canonical form.
-    let shown = crate::file_viewer::display_path(&root_path);
+    let shown = crate::external_path::display_path(&root_path);
     if !root_path.is_dir() {
         return Err(format!("Not a directory: {shown}"));
     }

@@ -2,7 +2,7 @@
 //! file's text, within what the card holds. What a person could not see in the
 //! text, such as line endings, is said in words beside it.
 
-use crate::workbench::search::prefix;
+use crate::text::prefix;
 
 /// The card shows 20,000 characters. This leaves room for the file's name.
 const SHOWN: usize = 19_000;

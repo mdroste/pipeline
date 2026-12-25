@@ -77,13 +77,13 @@ fn read_capped(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
         .map_err(|e| {
             format!(
                 "Failed to read {}: {e}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
     if bytes.len() > limit {
         return Err(format!(
             "{} exceeds the {} MB safety limit",
-            crate::file_viewer::display_path(path),
+            crate::external_path::display_path(path),
             limit / 1_000_000
         ));
     }
@@ -94,7 +94,7 @@ pub(super) fn read_utf8_capped(path: &Path, limit: usize) -> Result<String, Stri
     String::from_utf8(read_capped(path, limit)?).map_err(|e| {
         format!(
             "{} is not valid UTF-8: {e}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })
 }
@@ -139,7 +139,7 @@ fn decode_legacy_latex(bytes: &[u8], path: &Path) -> (String, String) {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| crate::file_viewer::display_path(path));
+        .unwrap_or_else(|| crate::external_path::display_path(path));
     let windows_1252 = decode_windows_1252(bytes);
     match declared_input_encoding(&windows_1252).as_deref() {
         Some("utf8" | "utf8x" | "utf-8") => (
@@ -179,14 +179,14 @@ pub(super) fn read_latex_capped(
     if bytes.contains(&0) {
         return Err(format!(
             "{} is not a text file",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         ));
     }
     let (text, note) = decode_legacy_latex(&bytes, path);
     if text.len() > limit {
         return Err(format!(
             "{} exceeds the {} MB safety limit",
-            crate::file_viewer::display_path(path),
+            crate::external_path::display_path(path),
             limit / 1_000_000
         ));
     }
@@ -534,7 +534,7 @@ pub(super) fn directory_bytes_bounded(
         let entries = fs::read_dir(&dir).map_err(|error| {
             format!(
                 "Failed to inspect {}: {error}",
-                crate::file_viewer::display_path(&dir)
+                crate::external_path::display_path(&dir)
             )
         })?;
         for entry in entries {
@@ -580,7 +580,7 @@ pub(crate) fn compute_hash(path: &Path) -> Result<String, String> {
         let count = std::io::Read::read(&mut reader, &mut chunk).map_err(|e| {
             format!(
                 "Failed to read {}: {e}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
         if count == 0 {
@@ -649,7 +649,7 @@ fn copy_pdf(
     let before = file.metadata().map_err(|error| {
         format!(
             "Failed to inspect {}: {error}",
-            crate::file_viewer::display_path(source)
+            crate::external_path::display_path(source)
         )
     })?;
     let len = before.len();
@@ -670,7 +670,7 @@ fn copy_pdf(
     let error = |error: std::io::Error| {
         format!(
             "Failed to stage {}: {error}",
-            crate::file_viewer::display_path(source)
+            crate::external_path::display_path(source)
         )
     };
     let mut out = tempfile::NamedTempFile::new_in(root).map_err(error)?;

@@ -3,9 +3,9 @@ use crate::orchestration::{
     definition::{Action, Binding, Chain, Step},
     store::{err, Result, Scope},
 };
+use crate::workbench::store::run_store;
 use crate::workbench::{
-    project::conversation_copy, research::resolve_automation_harness, runtime::run_store,
-    store::WorkbenchError, tasks,
+    project::conversation_copy, research::resolve_automation_harness, store::WorkbenchError, tasks,
 };
 use serde_json::Value;
 

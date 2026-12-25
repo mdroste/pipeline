@@ -471,22 +471,13 @@ fn find_folded<'h>(
             .filter_map(move |(first, _)| {
                 let mut cursor = first + segments[0].len();
                 for segment in &segments[1..] {
-                    let limit =
-                        char_floor(haystack, cursor + MAX_ELLIPSIS_GAP_BYTES + segment.len());
+                    let limit = haystack
+                        .floor_char_boundary(cursor + MAX_ELLIPSIS_GAP_BYTES + segment.len());
                     cursor += haystack[cursor..limit].find(segment.as_str())? + segment.len();
                 }
                 Some((first, cursor, true))
             }),
     )
-}
-
-/// The largest char boundary of `text` at or before `at`.
-fn char_floor(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
 }
 
 /// Original byte offset of the character behind folded byte `at` (start) or

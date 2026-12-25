@@ -75,7 +75,7 @@ impl<'a> PlanningSession<'a> {
         let mut supporting_prompt = String::new();
         let allowance = 40_000 / supporting.len().max(1);
         for input in supporting {
-            let text = &input.text[..super::sampling::char_boundary_before(&input.text, allowance)];
+            let text = &input.text[..input.text.floor_char_boundary(allowance)];
             retrieval_text.push_str(text);
             supporting_prompt.push_str(&format!(
                 "\nSUPPORTING INPUT {} (locators input:{}:...)\n{text}\n",

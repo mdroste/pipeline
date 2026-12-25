@@ -150,7 +150,7 @@ async fn remember(
                 &memory.text
             },
             // One message can be longer than all the room.
-            super::super::search::prefix(&text, room)
+            crate::text::prefix(&text, room)
         );
         let mut reply = String::new();
         if writes {
@@ -161,9 +161,9 @@ async fn remember(
             writes = !reply.trim().is_empty();
         }
         let text = if writes {
-            super::super::search::prefix(reply.trim(), most).to_owned()
+            crate::text::prefix(reply.trim(), most).to_owned()
         } else {
-            let before = super::super::search::prefix(&memory.text, most / 2);
+            let before = crate::text::prefix(&memory.text, most / 2);
             format!("{before}\n{}", openings(next, most / 2))
         };
         memory = Memory {
@@ -190,7 +190,7 @@ fn openings(messages: &[Value], most: usize) -> String {
         let line = format!(
             "\n- {}: {}",
             message["role"].as_str().unwrap_or("user"),
-            super::super::search::prefix(&said, each)
+            crate::text::prefix(&said, each)
         );
         if text.len() + line.len() > most {
             break;

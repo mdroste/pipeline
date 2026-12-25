@@ -152,7 +152,7 @@ pub async fn run(
         binding.workspace_id.clone(),
         app,
     )?;
-    let (provider, model, effort) = runtime::run_store(move |s| {
+    let (provider, model, effort) = crate::workbench::store::run_store(move |s| {
         tasks::validate_binding(&s, &binding)?;
         if !matches!(
             super::role_policy(&s, &binding.session_id)?,

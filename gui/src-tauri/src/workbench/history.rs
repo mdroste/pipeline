@@ -90,7 +90,7 @@ pub(super) fn recent_results(store: &Store, session: &str, most: usize) -> Workb
         if payload["status"] != "completed" || output.is_empty() {
             continue;
         }
-        let output = super::search::prefix(output, RESULT_BYTES.min(left));
+        let output = crate::text::prefix(output, RESULT_BYTES.min(left));
         let one = json!({"tool":payload["tool"],"input":payload["input"],"result":output});
         let size = one.to_string().len();
         if size > left {

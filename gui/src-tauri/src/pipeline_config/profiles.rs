@@ -160,8 +160,8 @@ pub(super) fn delete_profile_file_transactionally(
             Ok(()) => Err(error),
             Err(rollback) => Err(format!(
                 "{error}. The profile reference update failed and restoring {} also failed: {rollback}. Recover the profile from {}.",
-                crate::file_viewer::display_path(path),
-                crate::file_viewer::display_path(&tombstone)
+                crate::external_path::display_path(path),
+                crate::external_path::display_path(&tombstone)
             )),
         };
     }
@@ -501,7 +501,7 @@ pub fn import_bundle(json: &str) -> Result<(), String> {
                         Err(error) => {
                             return Err(format!(
                                 "Cannot snapshot existing profile '{}': {error}",
-                                crate::file_viewer::display_path(&path)
+                                crate::external_path::display_path(&path)
                             ));
                         }
                     };
@@ -668,7 +668,7 @@ fn restore_profile_snapshots(snapshots: &[(PathBuf, Option<Vec<u8>>)]) -> Result
         if let Err(error) = result {
             errors.push(format!(
                 "{}: {error}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             ));
         }
     }

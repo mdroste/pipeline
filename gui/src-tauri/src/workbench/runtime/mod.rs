@@ -1,9 +1,10 @@
 //! Conversation runtime services below the Tauri facade.
 //! Turns owns one slot for each conversation; admission reports the running
-//! turns; storage owns bounded workers; codex owns submission and event
+//! turns; storage holds them all for maintenance; codex owns submission and event
 //! reconciliation; local_turns owns an API or Claude turn from its saved
-//! submission (local_submission) to its ending; steering adds a message to a running turn; queued sends the messages that
-//! wait for one; kind says which runtime a conversation or a saved name is.
+//! submission (local_submission) to its ending; steering adds a message to a
+//! running turn; queued sends the messages that wait for one; kind says which
+//! runtime a conversation or a saved name is.
 //! Providers never import IPC wrappers.
 pub(crate) mod admission;
 pub(crate) mod chat_approval;
@@ -19,7 +20,6 @@ pub(crate) mod steering;
 pub(crate) mod storage;
 pub(crate) mod style_draft;
 pub(crate) mod submission;
-pub(crate) mod timing;
 pub(crate) mod titles;
 pub(crate) mod turns;
 pub(crate) use admission::{
@@ -41,10 +41,7 @@ pub(crate) use kind::RuntimeKind;
 pub(crate) use limits::usage_resets_at;
 pub(crate) use session_state::clear_sent_draft;
 pub(crate) use steering::steer_turn;
-pub(crate) use storage::{
-    run_gated_files_then_store, run_storage_maintenance, run_store, run_store_exclusive,
-    run_store_owned, run_store_phased, storage_turn_hold,
-};
+pub(crate) use storage::{run_storage_maintenance, storage_turn_hold};
 pub(crate) use titles::{spawn_title_generation, TitleRuntime};
 pub(crate) use turns::{
     admit_turn, bind_turn_folder, bind_turn_project, conversation_available,
@@ -56,5 +53,3 @@ pub(crate) use submission::{definitely_not_sent, submit_turn, task_turn_availabl
 
 #[cfg(test)]
 pub(crate) use session_state::clear_sent_draft_with;
-#[cfg(test)]
-pub(crate) use storage::{DATABASE_GATE, DATABASE_WORKER_LIMIT};

@@ -7,7 +7,8 @@
 //! researcher's message always stay whole.
 use crate::agent_runtime::api::{context_budget::Overflow, wire};
 use crate::connections::ApiProvider;
-use crate::workbench::{history, search::prefix};
+use crate::text::prefix;
+use crate::workbench::history;
 use serde_json::{json, Value};
 
 /// How often one request may be shortened. Each time removes a counted part.

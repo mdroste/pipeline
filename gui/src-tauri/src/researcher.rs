@@ -22,6 +22,7 @@
 //! sample. Nothing is cached. Conversations read the note when a turn starts,
 //! and neither the conversation store nor Reviews owns these files.
 
+use crate::text::prefix;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -228,7 +229,7 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
     let source = fs::canonicalize(source).map_err(|error| {
         format!(
             "Could not find {}: {error}",
-            crate::file_viewer::display_path(source)
+            crate::external_path::display_path(source)
         )
     })?;
     let extension = sample_extension(&source)?;
@@ -238,7 +239,7 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
         .map_err(|error| {
             format!(
                 "Could not inspect {}: {error}",
-                crate::file_viewer::display_path(&source)
+                crate::external_path::display_path(&source)
             )
         })?
         .len();
@@ -258,7 +259,7 @@ pub fn add_sample(folder: &Path, source: &Path) -> Result<Sample, String> {
         let count = file.read(&mut buffer).map_err(|error| {
             format!(
                 "Could not read {}: {error}",
-                crate::file_viewer::display_path(&source)
+                crate::external_path::display_path(&source)
             )
         })?;
         if count == 0 {
@@ -697,13 +698,4 @@ fn introduction(text: &str) -> Option<usize> {
         }
     }
     None
-}
-
-/// As much of the start of `text` as fits in `limit` bytes.
-fn prefix(text: &str, limit: usize) -> &str {
-    let mut end = limit.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }

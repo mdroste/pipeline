@@ -287,10 +287,7 @@ fn pages(log: &str) -> Option<u32> {
         Regex::new(r"Output written on .{0,600}?\((\d+) pages?").expect("a valid pattern")
     });
     // The line is at the end, and TeX may wrap it anywhere.
-    let mut from = log.len().saturating_sub(8_000);
-    while !log.is_char_boundary(from) {
-        from += 1;
-    }
+    let from = log.ceil_char_boundary(log.len().saturating_sub(8_000));
     let tail: String = log[from..]
         .chars()
         .filter(|c| !matches!(c, '\n' | '\r'))

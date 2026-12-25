@@ -4,12 +4,13 @@ use super::kind::{chosen_connection, claude_sign_in};
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
     clear_sent_draft, close_active_connection, conversation_available, finish_turn_setup,
-    run_store, with_turn, Busy, RuntimeCommandError, SendTurnRequest, SendTurnResult,
-    TurnAdmission, TurnOrigin,
+    with_turn, Busy, RuntimeCommandError, SendTurnRequest, SendTurnResult, TurnAdmission,
+    TurnOrigin,
 };
 use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
 use crate::workbench::chat_approval::Mode;
 use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
+use crate::workbench::store::run_store;
 use crate::workbench::store::{Store, UpdateSessionRequest, WorkbenchError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -367,7 +368,7 @@ pub(crate) async fn submit_turn(
         .await?;
         // Codex runs the model's commands in this folder; a verbatim `\\?\` path
         // would put cmd.exe in C:\Windows. Path checks canonicalize both sides.
-        let root = crate::file_viewer::system_path(&runtime_root)
+        let root = crate::external_path::system_path(&runtime_root)
             .to_string_lossy()
             .into_owned();
         // Each conversation has its own App Server, so another conversation's

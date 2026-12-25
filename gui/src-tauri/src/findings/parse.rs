@@ -303,11 +303,7 @@ fn bounded_text(value: &str, maximum: usize) -> String {
     if value.len() <= maximum {
         return value.to_string();
     }
-    let mut end = maximum;
-    while end > 0 && !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    value[..end].to_string()
+    value[..value.floor_char_boundary(maximum)].to_string()
 }
 
 fn bounded_u32(value: Option<&Value>, maximum: u32) -> Option<u32> {

@@ -141,7 +141,7 @@ impl Coordinator {
             let expected = adapters::task_binding(&run.scope)?;
             let operation = run.id.clone();
             let title = run.name.clone();
-            match crate::workbench::runtime::run_store(move |s| {
+            match crate::workbench::store::run_store(move |s| {
                 if crate::workbench::tasks::owns_occurrence(&s, &operation, &expected.session_id)? {
                     return Ok(expected);
                 }
@@ -247,7 +247,7 @@ impl Coordinator {
                 self.save(&mut run, "finished", "Task finished").await?;
                 if let Some(session) = run.progress.occurrence_session.clone() {
                     // A run that changed no file leaves no copy behind.
-                    let _ = crate::workbench::runtime::run_store(move |s| {
+                    let _ = crate::workbench::store::run_store(move |s| {
                         crate::workbench::project::conversation_copy::give_back_unchanged(
                             &s, &session,
                         );

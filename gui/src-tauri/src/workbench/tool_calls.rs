@@ -12,8 +12,8 @@
 
 use super::conversation_tools;
 use super::research::{self, jobs};
-use super::runtime::{run_store, wait_for_thread_setup};
-use super::store::{WorkbenchError, WorkbenchResult};
+use super::runtime::wait_for_thread_setup;
+use super::store::{run_store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::connections::ApiConnection;
 use serde_json::{json, Value};

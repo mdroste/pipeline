@@ -346,7 +346,7 @@ async fn dropping_a_tool_caller_after_registration_still_releases_its_stopped_jo
     let binding = f.store.bind_session(&session, "test", &thread).unwrap();
     let (registered, ready) = tokio::sync::oneshot::channel();
     let (release, wait) = std::sync::mpsc::channel();
-    let caller = tokio::spawn(crate::workbench::runtime::run_store_owned(
+    let caller = tokio::spawn(crate::workbench::store::run_store_owned(
         f.store.clone(),
         move |store| {
             research::jobs::BEFORE_LOCK_RELEASE.with(|probe| {

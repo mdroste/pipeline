@@ -128,7 +128,7 @@ pub async fn extract(
                 let root_dir = path.canonicalize().map_err(|e| {
                     format!(
                         "Failed to canonicalize project dir {}: {e}",
-                        crate::file_viewer::display_path(&path)
+                        crate::external_path::display_path(&path)
                     )
                 })?;
                 // The report names the file it reviewed.
@@ -158,7 +158,7 @@ pub async fn extract(
 
             return Err(format!(
                 "No .tex, .pdf, or .docx files found in {}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             ));
         }
 
@@ -170,7 +170,7 @@ pub async fn extract(
             let root_dir = parent.canonicalize().map_err(|e| {
                 format!(
                     "Failed to canonicalize parent dir {}: {e}",
-                    crate::file_viewer::display_path(parent)
+                    crate::external_path::display_path(parent)
                 )
             })?;
             let mut warnings = Vec::new();

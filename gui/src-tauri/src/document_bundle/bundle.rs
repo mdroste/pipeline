@@ -6,7 +6,7 @@ pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
     let (hash, _) = crate::sha256::reader(file).map_err(|error| {
         format!(
             "Failed to read {}: {error}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     Ok(hash[..16].to_string())

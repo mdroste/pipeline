@@ -39,10 +39,7 @@ fn paginate(value: Value, parts: &mut Vec<(String, String)>) -> Value {
             let mut start = 0;
             while start < text.len() {
                 // JSON escaping can cost six bytes per input byte.
-                let mut end = (start + PAGE_BYTES / 6 - 1).min(text.len());
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
+                let end = text.floor_char_boundary(start + PAGE_BYTES / 6 - 1);
                 names.push(page(json!(&text[start..end]), parts));
                 start = end;
             }

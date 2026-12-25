@@ -86,7 +86,7 @@ fn copy_tree_except(
         if meta.is_symlink() {
             return Err(format!(
                 "Cannot copy symlink {}",
-                crate::file_viewer::display_path(&source)
+                crate::external_path::display_path(&source)
             ));
         }
         if meta.is_dir() {

@@ -157,14 +157,10 @@ impl Context {
         let Some(span) = change.span.clone() else {
             return String::new();
         };
-        let mut start = span.start.saturating_sub(AROUND);
-        while !self.source.is_char_boundary(start) {
-            start -= 1;
-        }
-        let mut end = (span.end + AROUND).min(self.source.len());
-        while !self.source.is_char_boundary(end) {
-            end += 1;
-        }
+        let start = self
+            .source
+            .floor_char_boundary(span.start.saturating_sub(AROUND));
+        let end = self.source.ceil_char_boundary(span.end + AROUND);
         let before = &self.source[start..span.start];
         let after = &self.source[span.end..end];
         let page = page_at(&self.source, span.start)

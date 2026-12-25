@@ -117,7 +117,7 @@ impl Change {
 
     /// The card's record of the change: one file, and as much of it as fits.
     fn shown(&self, preview: Preview) -> Value {
-        use crate::workbench::search::prefix;
+        use crate::text::prefix;
         let (source, bytes) = match self {
             Self::Text { .. } => (None, None),
             Self::Download { file, .. } => (
@@ -127,7 +127,7 @@ impl Change {
         };
         let shown = change_text::describe(preview.before.as_deref(), preview.after.as_deref());
         json!({
-            "cwd": crate::file_viewer::system_path(&preview.folder).to_string_lossy(),
+            "cwd": crate::external_path::system_path(&preview.folder).to_string_lossy(),
             "changes": [{
                 "path": preview.path,
                 "created": preview.before.is_none(),

@@ -369,7 +369,7 @@ pub fn roles(
     Ok((
         scopes,
         fingerprints,
-        super::search::prefix(&context, 48000).into(),
+        crate::text::prefix(&context, 48000).into(),
     ))
 }
 
@@ -384,7 +384,7 @@ fn last_exchange(store: &Store, session: &str) -> WorkbenchResult<String> {
     Ok(values
         .into_iter()
         .rev()
-        .map(|s| super::search::prefix(&s, 8000).to_string())
+        .map(|s| crate::text::prefix(&s, 8000).to_string())
         .collect::<Vec<_>>()
         .join("\n"))
 }

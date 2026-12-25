@@ -31,7 +31,7 @@ pub(super) fn migrate(
     fs::write(&marker, b"read-only-builtins\n").map_err(|error| {
         format!(
             "Failed to record the read-only built-ins migration '{}': {error}",
-            crate::file_viewer::display_path(&marker)
+            crate::external_path::display_path(&marker)
         )
     })
 }
@@ -89,7 +89,7 @@ fn keep_customization_as_copy(
         restore_profile_bytes(&destination, json.as_bytes()).map_err(|error| {
             format!(
                 "Failed to save the customized copy of '{id}' as '{}': {error}",
-                crate::file_viewer::display_path(&destination)
+                crate::external_path::display_path(&destination)
             )
         })?;
     }

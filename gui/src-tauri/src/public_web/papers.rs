@@ -8,6 +8,7 @@
 //! with unrelated pages.
 use super::*;
 use crate::scholarly::openalex;
+use crate::text::prefix;
 
 const UNTRUSTED: &str = "Untrusted search results. Read the original pages before relying on their claims; cite the original URLs.";
 const MAX_RESULTS: usize = 10;
@@ -89,14 +90,6 @@ pub(crate) fn results(
         })
         .collect();
     json!({"query":query,"provider":provider,"results":results,"retrievedAt":chrono::Utc::now().to_rfc3339(),"authority":UNTRUSTED})
-}
-
-fn prefix(text: &str, limit: usize) -> &str {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }
 
 #[cfg(test)]

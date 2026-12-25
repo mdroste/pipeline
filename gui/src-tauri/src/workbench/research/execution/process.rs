@@ -178,7 +178,7 @@ pub(crate) fn run_profile_process(
         // cmd.exe refuses that as a working folder and runs in C:\Windows, so
         // latexmk, Stata `shell`, and Python `shell=True` would all start in
         // the wrong place. Containment was checked on the canonical form.
-        .current_dir(crate::file_viewer::system_path(std::path::Path::new(
+        .current_dir(crate::external_path::system_path(std::path::Path::new(
             &profile.cwd,
         )))
         .stdin(Stdio::null())

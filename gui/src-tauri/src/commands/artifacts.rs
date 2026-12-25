@@ -568,7 +568,7 @@ pub async fn open_run_artifact(
         }
         let path = crate::runs::openable_artifact_path(&run_id, &rel_path)?;
         check_artifact(&rel_path, &path)?;
-        Ok(crate::file_viewer::normalize_external_path(
+        Ok(crate::external_path::normalize_external_path(
             &path.to_string_lossy(),
         ))
     })
@@ -588,7 +588,7 @@ pub async fn reveal_run_artifact(run_id: String, rel_path: String) -> Result<(),
         }
         let path = crate::runs::stored_artifact_path(&run_id, &rel_path)?;
         crate::file_viewer::reveal(std::path::Path::new(
-            &crate::file_viewer::normalize_external_path(&path.to_string_lossy()),
+            &crate::external_path::normalize_external_path(&path.to_string_lossy()),
         ))
     })
     .await

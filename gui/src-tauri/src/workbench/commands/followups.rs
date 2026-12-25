@@ -4,7 +4,7 @@
 use crate::workbench::{
     desk::{self, err},
     followups, runtime as host,
-    store::WorkbenchResult,
+    store::{run_store, WorkbenchResult},
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -72,24 +72,21 @@ pub async fn workbench_followups(
         host::queued::dispatch(Some(app), &session_id, &id, &fingerprint).await?;
         // What a stopped response held follows the message chosen now.
         host::queued::resume(&session_id);
-        return host::run_store(move |s| followups::list(&s, &session_id)).await;
+        return run_store(move |s| followups::list(&s, &session_id)).await;
     }
     if let QueueAction::Steer { id, fingerprint } = action {
         let (session, key) = (session_id.clone(), id.clone());
         let (text, message) =
-            host::run_store(move |s| followups::prepare_steer(&s, &session, &key, &fingerprint))
-                .await?;
+            run_store(move |s| followups::prepare_steer(&s, &session, &key, &fingerprint)).await?;
         return match host::steer_turn(&app, &session_id, &text, &message).await {
             Ok(turn) => {
                 host::queued::forget(&session_id, &id);
-                host::run_store(move |s| followups::finish_steer(&s, &session_id, &id, &turn)).await
+                run_store(move |s| followups::finish_steer(&s, &session_id, &id, &turn)).await
             }
             Err(error) => {
                 let transport = host::queued::unsent(&session_id, &id, error).await?;
-                host::run_store(move |s| {
-                    followups::reconcile(&s, &session_id, &id, Some(transport))
-                })
-                .await
+                run_store(move |s| followups::reconcile(&s, &session_id, &id, Some(transport)))
+                    .await
             }
         };
     }
@@ -102,7 +99,7 @@ pub async fn workbench_followups(
     } = action
     {
         let (session, handle) = (session_id.clone(), app.clone());
-        let rows = host::run_store(move |s| {
+        let rows = run_store(move |s| {
             let rows = followups::enqueue(&s, &session, &text, model, effort, &operation_id)?;
             if !when_done {
                 return Ok(rows);
@@ -128,7 +125,7 @@ pub async fn workbench_followups(
         QueueAction::List { .. } | QueueAction::ReviewContext { .. }
     );
     let session = session_id.clone();
-    let result = host::run_store(move |s| match action {
+    let result = run_store(move |s| match action {
         QueueAction::List { history_offset } => {
             followups::list_history(&s, &session_id, history_offset)
         }

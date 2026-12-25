@@ -39,12 +39,11 @@ use super::runtime::kind::{CLAUDE_NAMESPACE, CLAUDE_THREAD};
 use super::runtime::local_turns::{
     acknowledge, Added, LocalRuntime, LocalTurn as Turn, LocalTurns,
 };
-use super::runtime::{
-    run_store, RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult,
-};
+use super::runtime::{RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::events::NormalizedEvent;
+use crate::workbench::store::run_store;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 

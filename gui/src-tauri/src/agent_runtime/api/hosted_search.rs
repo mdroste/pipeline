@@ -262,10 +262,7 @@ fn clean(text: &str) -> String {
 
 fn shorten(mut text: String, limit: usize) -> String {
     if text.len() > limit {
-        let mut end = limit;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(limit);
         text.truncate(end);
         text.push('…');
     }

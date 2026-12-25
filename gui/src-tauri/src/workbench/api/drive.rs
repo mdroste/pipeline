@@ -352,7 +352,7 @@ fn scaled(mut result: Value, connection: &Connection) -> Value {
             continue;
         };
         if text.len() > left {
-            let kept = super::super::search::prefix(text, left);
+            let kept = crate::text::prefix(text, left);
             item["text"] = json!(format!("{kept}{PART}"));
         }
         left = left
@@ -395,7 +395,7 @@ fn refusal(call: &wire::Call, specs: &[Value]) -> Result<Option<String>, String>
         let detail = error.to_string();
         format!(
             "The tool arguments do not match its schema: {}",
-            super::super::search::prefix(&detail, 1024)
+            crate::text::prefix(&detail, 1024)
         )
     }))
 }
@@ -411,8 +411,8 @@ async fn execute(
     let meant = meant(call, specs);
     let call = meant.as_ref().unwrap_or(call);
     let refused = refusal(call, specs)?;
-    let name = super::super::search::prefix(&call.name, 256);
-    let item = json!({"id":id,"type":"toolCall","runtime":turn.runtime,"tool":name,"input":super::super::search::prefix(&call.arguments.to_string(),32*1024),"status":"inProgress"});
+    let name = crate::text::prefix(&call.name, 256);
+    let item = json!({"id":id,"type":"toolCall","runtime":turn.runtime,"tool":name,"input":crate::text::prefix(&call.arguments.to_string(),32*1024),"status":"inProgress"});
     turn.emit(
         app,
         NormalizedEvent::ItemStarted {
@@ -443,7 +443,7 @@ async fn execute(
     } else {
         "failed"
     });
-    completed["output"] = json!(super::super::search::prefix(&encoded, 32 * 1024));
+    completed["output"] = json!(crate::text::prefix(&encoded, 32 * 1024));
     turn.emit(
         app,
         NormalizedEvent::ItemCompleted {

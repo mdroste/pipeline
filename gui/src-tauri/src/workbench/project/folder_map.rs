@@ -85,7 +85,7 @@ fn attached(store: &Path, identity: &str) -> Option<String> {
     // `immutable` reads the file as it lies: no lock is taken, and no journal
     // or shared-memory file is made beside it. A change the app has not yet
     // folded into the file is missed, which costs one comparison at most.
-    let mut path = crate::file_viewer::display_path(&database).replace('\\', "/");
+    let mut path = crate::external_path::display_path(&database).replace('\\', "/");
     if !path.starts_with('/') {
         path.insert(0, '/');
     }

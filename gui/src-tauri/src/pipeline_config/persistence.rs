@@ -42,7 +42,7 @@ pub(super) fn read_profile_file(path: &Path) -> Result<String, String> {
     let file = crate::safety::open_regular_file(path).map_err(|e| {
         format!(
             "Failed to read profile '{}': {e}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     let mut bytes = Vec::with_capacity(64 * 1024);
@@ -51,20 +51,20 @@ pub(super) fn read_profile_file(path: &Path) -> Result<String, String> {
         .map_err(|e| {
             format!(
                 "Failed to read profile '{}': {e}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
     if bytes.len() > MAX_PROFILE_BYTES {
         return Err(format!(
             "Profile '{}' exceeds the {} MB safety limit",
-            crate::file_viewer::display_path(path),
+            crate::external_path::display_path(path),
             MAX_PROFILE_BYTES / 1024 / 1024
         ));
     }
     String::from_utf8(bytes).map_err(|e| {
         format!(
             "Profile '{}' is not valid UTF-8: {e}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })
 }
@@ -147,7 +147,7 @@ pub(super) fn save_profile_unlocked_at(path: &Path, profile: &ProfileData) -> Re
     restore_profile_bytes(path, json.as_bytes()).map_err(|e| {
         format!(
             "Failed to save profile '{}': {e}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })
 }

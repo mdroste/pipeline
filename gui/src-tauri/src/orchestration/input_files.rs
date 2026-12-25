@@ -1,5 +1,6 @@
 //! Read-only selection of an automation input within its conversation folder.
-use crate::workbench::{project, runtime::run_store, tasks};
+use crate::workbench::store::run_store;
+use crate::workbench::{project, tasks};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +77,7 @@ fn validate(root: &Path, path: &str) -> Result<InputFile, String> {
         return Err("Choose a file smaller than 32 MB.".into());
     }
     Ok(InputFile {
-        root: crate::file_viewer::system_path(&root)
+        root: crate::external_path::system_path(&root)
             .to_string_lossy()
             .into_owned(),
         path: relative,
@@ -98,7 +99,7 @@ pub async fn task_validate_input_file(
     let (_, root) = folders(session_id, path.clone()).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut file = validate(&root, &path)?;
-        file.root = crate::file_viewer::system_path(&home)
+        file.root = crate::external_path::system_path(&home)
             .to_string_lossy()
             .into_owned();
         Ok(file)

@@ -126,10 +126,7 @@ pub fn docx_text(folder: &Path, path: &str) -> WorkbenchResult<DocumentText> {
         crate::document_bundle::extract_docx_text(copy.path()).map_err(WorkbenchError::invalid)?;
     let truncated = text.len() > MAX_DOCX_TEXT;
     if truncated {
-        let mut end = MAX_DOCX_TEXT;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = text.floor_char_boundary(MAX_DOCX_TEXT);
         text.truncate(end);
     }
     Ok(DocumentText { text, truncated })

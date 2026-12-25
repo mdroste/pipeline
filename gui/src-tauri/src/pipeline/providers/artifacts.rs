@@ -23,10 +23,7 @@ pub(in crate::pipeline) fn event_text_preview(value: &str) -> EventTextPreview {
             truncated: false,
         };
     }
-    let mut boundary = MAX_EVENT_TEXT_PREVIEW_BYTES;
-    while boundary > 0 && !value.is_char_boundary(boundary) {
-        boundary -= 1;
-    }
+    let boundary = value.floor_char_boundary(MAX_EVENT_TEXT_PREVIEW_BYTES);
     EventTextPreview {
         text: value[..boundary].to_string(),
         truncated: true,

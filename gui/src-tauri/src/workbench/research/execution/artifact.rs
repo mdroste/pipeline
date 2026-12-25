@@ -390,8 +390,8 @@ pub(super) fn launch_profile(
         }
         let scratch = builder.tempdir().map_err(fail)?;
         let cwd = scratch.path().canonicalize().map_err(fail)?;
-        let input = crate::file_viewer::system_path(&cwd.join("input.do"));
-        let root = crate::file_viewer::system_path(root);
+        let input = crate::external_path::system_path(&cwd.join("input.do"));
+        let root = crate::external_path::system_path(root);
         if [&root, &input]
             .iter()
             .any(|p| p.to_string_lossy().contains(['"', '`', '$', '\n', '\r']))

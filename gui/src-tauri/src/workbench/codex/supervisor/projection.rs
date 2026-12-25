@@ -149,7 +149,7 @@ pub(super) async fn project_thread(
                 };
                 let ended = matches!(event, NormalizedEvent::TurnCompleted { .. });
                 let event_binding_id = binding_id.clone();
-                let result = crate::workbench::runtime::run_store(move |store| {
+                let result = crate::workbench::store::run_store(move |store| {
                     store.project_codex_event(&event_binding_id, &event)
                 })
                 .await;

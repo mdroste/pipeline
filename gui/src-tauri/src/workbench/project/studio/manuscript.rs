@@ -641,7 +641,7 @@ pub fn synchronize(store: &Store, request: SyncRequest) -> WorkbenchResult<Value
             "-i",
             &format!(
                 "{line}:0:{}",
-                crate::file_viewer::system_path(&Path::new(&e.cwd).join(source)).display()
+                crate::external_path::system_path(&Path::new(&e.cwd).join(source)).display()
             ),
             "-o",
         ])
@@ -730,7 +730,7 @@ pub fn editor_external_path(
         // system its live file (see `snapshot_for_opening`).
         let snapshot =
             crate::workbench::project::file_workspace::snapshot_for_opening(store, &root, path)?;
-        return Ok(crate::file_viewer::system_path(&snapshot)
+        return Ok(crate::external_path::system_path(&snapshot)
             .to_string_lossy()
             .into_owned());
     }

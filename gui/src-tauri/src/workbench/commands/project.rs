@@ -1,7 +1,7 @@
 //! Project Tauri commands.
 
 use super::*;
-use crate::workbench::runtime::run_store_phased;
+use crate::workbench::store::run_store_phased;
 use crate::workbench::store::WorkbenchSession;
 
 mod studio_export;
@@ -453,7 +453,7 @@ pub async fn workbench_conversation_file_open(
     #[allow(deprecated)]
     app.shell()
         .open(
-            crate::file_viewer::system_path(&path)
+            crate::external_path::system_path(&path)
                 .to_string_lossy()
                 .into_owned(),
             None,
@@ -926,7 +926,7 @@ pub async fn workbench_editor_external(
     #[allow(deprecated)]
     app.shell()
         .open(
-            crate::file_viewer::system_path(std::path::Path::new(&path))
+            crate::external_path::system_path(std::path::Path::new(&path))
                 .to_string_lossy()
                 .into_owned(),
             None,

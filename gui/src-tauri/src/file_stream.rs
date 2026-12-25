@@ -360,7 +360,7 @@ pub fn handle(
     is_main: bool,
     dev_origin: Option<&str>,
 ) -> Response<Vec<u8>> {
-    let timing = crate::workbench::runtime::timing::Timing::start();
+    let timing = crate::workbench::timing::Timing::start();
     let mut response = serve(request, is_main);
     if request.method() == Method::GET && response.status().is_success() {
         let name = if response.status() == StatusCode::PARTIAL_CONTENT {

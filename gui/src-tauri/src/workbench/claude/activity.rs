@@ -80,5 +80,5 @@ fn bounded(value: &Value) -> String {
         .as_str()
         .map(str::to_owned)
         .unwrap_or_else(|| value.to_string());
-    crate::workbench::search::prefix(&text, 32 * 1024).to_string()
+    crate::text::prefix(&text, 32 * 1024).to_string()
 }

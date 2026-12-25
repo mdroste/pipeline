@@ -534,10 +534,7 @@ pub(super) fn bounded_read_text(content: String, limit: usize) -> BoundedRead {
             returned_bytes,
         };
     }
-    let mut end = limit;
-    while !content.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = content.floor_char_boundary(limit);
     let total = content.len();
     let mut text = content;
     text.truncate(end);

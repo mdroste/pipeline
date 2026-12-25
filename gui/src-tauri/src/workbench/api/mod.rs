@@ -31,14 +31,13 @@ use super::runtime::kind::{API_NAMESPACE, API_THREAD};
 use super::runtime::local_turns::{
     acknowledge, identity, Added, LocalRuntime, LocalTurn, LocalTurns,
 };
-use super::runtime::{
-    run_store, RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult,
-};
+use super::runtime::{RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::api::wire;
 use crate::agent_runtime::events::NormalizedEvent;
 pub(crate) use crate::connections::{ApiConnection as Connection, ApiProvider as Provider};
+use crate::workbench::store::run_store;
 pub(crate) use drive::{side_call, title};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};

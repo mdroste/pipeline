@@ -23,7 +23,7 @@ fn parts(path: &str) -> Option<Vec<&str>> {
 }
 
 pub(super) fn source_path(input: &str, cwd: &str, manifest: &Value) -> Option<String> {
-    let root = crate::file_viewer::normalize_external_path(cwd);
+    let root = crate::external_path::normalize_external_path(cwd);
     if !absolute(&root) {
         return None;
     }
@@ -35,7 +35,7 @@ pub(super) fn source_path(input: &str, cwd: &str, manifest: &Value) -> Option<St
             left == right
         }
     };
-    let input = crate::file_viewer::normalize_external_path(input.trim());
+    let input = crate::external_path::normalize_external_path(input.trim());
     let full = if absolute(&input) {
         input
     } else {

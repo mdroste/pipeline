@@ -24,10 +24,7 @@ pub(crate) fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
         && findings.is_some();
     let mut markdown = value["markdown"].as_str().unwrap_or_default().to_string();
     if markdown.len() > 128 * 1024 {
-        let mut n = 128 * 1024;
-        while !markdown.is_char_boundary(n) {
-            n -= 1;
-        }
+        let n = markdown.floor_char_boundary(128 * 1024);
         markdown.truncate(n);
         markdown.push_str(
             "\n[Report excerpt truncated; open the retained Review run for the full report.]",

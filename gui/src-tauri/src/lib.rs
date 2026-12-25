@@ -15,6 +15,7 @@ mod document_bundle;
 mod emit;
 mod engines;
 mod env;
+mod external_path;
 mod file_stream;
 mod file_viewer;
 mod findings;
@@ -49,6 +50,7 @@ mod stata;
 mod storage;
 #[cfg(test)]
 mod test_home;
+mod text;
 mod updates;
 mod usage_allowance;
 mod workbench;

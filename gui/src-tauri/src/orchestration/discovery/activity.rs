@@ -1,8 +1,9 @@
 //! Read-only progress assembled from coordinator milestones and owning-runtime
 //! observations. Polling this view never advances a run or changes its revision.
 use super::{storage, store, Coordinator};
+use crate::workbench::store::run_store;
 use crate::workbench::store::WorkbenchResult;
-use crate::workbench::{runtime::run_store, tasks};
+use crate::workbench::tasks;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;

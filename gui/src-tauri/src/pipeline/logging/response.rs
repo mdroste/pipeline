@@ -24,10 +24,7 @@ struct Part {
 }
 
 fn preview(text: &str) -> (&str, bool) {
-    let mut end = text.len().min(MAX_RESPONSE_PREVIEW);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(MAX_RESPONSE_PREVIEW);
     (&text[..end], end < text.len())
 }
 
@@ -160,10 +157,7 @@ impl ResponsePreview {
             return;
         }
         let room = MAX_RESPONSE_PREVIEW.saturating_sub(self.text.len());
-        let mut end = delta.len().min(room);
-        while !delta.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = delta.floor_char_boundary(room);
         self.text.push_str(&delta[..end]);
         self.truncated = end < delta.len();
         let due = self

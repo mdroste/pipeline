@@ -73,7 +73,7 @@ pub(super) fn create_run_workspace(
                 .map(|path| {
                     format!(
                         " The preprocessing log stays at {}.",
-                        crate::file_viewer::display_path(path)
+                        crate::external_path::display_path(path)
                     )
                 })
                 .unwrap_or_default();

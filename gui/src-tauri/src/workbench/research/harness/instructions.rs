@@ -6,9 +6,9 @@ use super::super::{
     MAX_INSTRUCTIONS_BYTES, WORKSPACE_PREAMBLE, WRITING_EXAMPLES_KEY,
 };
 use super::setup::Setup;
+use crate::text::prefix;
 use crate::workbench::project::conversation_copy;
 use crate::workbench::runtime::RuntimeKind;
-use crate::workbench::search::prefix;
 use crate::workbench::store::{SessionSnapshot, Store, WorkbenchError, WorkbenchResult};
 use serde_json::Value;
 
@@ -246,7 +246,7 @@ fn project_folders(store: &Store, snapshot: &SessionSnapshot) -> WorkbenchResult
             format!(
                 "@{} at {}",
                 folder.name,
-                crate::file_viewer::system_path(root).display()
+                crate::external_path::system_path(root).display()
             )
         })
         .collect::<Vec<_>>()

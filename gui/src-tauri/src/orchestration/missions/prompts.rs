@@ -11,10 +11,7 @@ pub(super) fn short(s: &str, n: usize) -> String {
     if s.len() <= n {
         return s.into();
     }
-    let mut end = n;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = s.floor_char_boundary(n);
     format!(
         "{} [excerpt; retrieve exact source or task output for full content]",
         &s[..end]

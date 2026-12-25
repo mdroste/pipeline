@@ -215,7 +215,7 @@ fn windows_children_start_in_the_profile_folder_not_a_verbatim_path() {
     let output = run_profile_process("windows-verbatim-cwd", &p, &launch).unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut lines = stdout.lines().map(str::trim);
-    let expected = crate::file_viewer::system_path(&canonical);
+    let expected = crate::external_path::system_path(&canonical);
     assert_eq!(
         lines.next().map(str::to_ascii_lowercase),
         Some(expected.to_string_lossy().to_ascii_lowercase()),

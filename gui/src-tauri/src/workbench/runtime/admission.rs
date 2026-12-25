@@ -4,7 +4,8 @@
 //! and never polls. These records are app-owned; no App Server shape reaches the
 //! renderer through them. The registry itself is in `turns`.
 
-use super::{run_store, RuntimeCommandError};
+use super::RuntimeCommandError;
+use crate::workbench::store::run_store;
 
 /// An Automation's idea team occupying its own conversation. It is reported as
 /// that conversation's running turn, so a refused send there names the
@@ -60,10 +61,10 @@ pub(crate) use super::turns::{
     Turns,
 };
 #[cfg(test)]
-use super::{submit_turn, SendTurnRequest, DATABASE_GATE};
+use super::{submit_turn, SendTurnRequest};
 use crate::agent_runtime::events::NormalizedEvent;
 #[cfg(test)]
-use crate::workbench::store::UpdateSessionRequest;
+use crate::workbench::store::{UpdateSessionRequest, DATABASE_GATE};
 use crate::workbench::{conversation_tools, live_events, research};
 use serde::Serialize;
 use serde_json::{json, Value};

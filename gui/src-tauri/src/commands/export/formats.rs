@@ -554,7 +554,7 @@ pub(super) async fn save_report_format(
 
 // A saved file's path as the UI shows it: canonical paths on Windows carry a
 // verbatim prefix. Reveal canonicalizes it again.
-pub(super) use crate::file_viewer::display_path;
+pub(super) use crate::external_path::display_path;
 
 #[cfg(test)]
 mod tests;
