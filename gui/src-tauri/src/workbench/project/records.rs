@@ -107,6 +107,18 @@ pub fn records_with_values(
         .map_err(err)?;
     Ok(result)
 }
+/// A record of a kind that only earlier versions wrote.
+#[cfg(test)]
+pub(crate) fn put_older_record(
+    store: &Store,
+    workspace_id: &str,
+    object_id: &str,
+    kind: &str,
+    body: &Value,
+) -> ProjectRecord {
+    put(store, workspace_id, object_id, kind, 0, body).unwrap()
+}
+
 pub(super) fn put(
     store: &Store,
     workspace_id: &str,

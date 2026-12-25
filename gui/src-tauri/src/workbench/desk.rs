@@ -71,6 +71,7 @@ pub struct DeskRecord {
     pub supersedes: Option<String>,
     pub created_at: String,
 }
+#[cfg(test)]
 impl DeskRecord {
     pub fn reference(&self) -> ResearchObjectRef {
         ResearchObjectRef {
@@ -287,34 +288,6 @@ pub fn context_preview(store: &Store, session: &str) -> WorkbenchResult<String> 
         out.push('\n');
     }
     Ok(out)
-}
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveCollection {
-    pub workspace_id: String,
-    pub title: String,
-    pub objects: Vec<ResearchObjectRef>,
-    pub supersedes: Option<String>,
-    pub operation_id: String,
-}
-pub fn save_collection(store: &Store, r: SaveCollection) -> WorkbenchResult<DeskRecord> {
-    if r.objects.len() > 200 {
-        return Err(WorkbenchError::invalid(
-            "A reading collection holds at most 200 exact references",
-        ));
-    }
-    for o in &r.objects {
-        super::search::read_object(store, &r.workspace_id, o, 1)?;
-    }
-    insert(
-        store,
-        &r.workspace_id,
-        "collection",
-        &r.title,
-        json!({"objects":r.objects}),
-        r.supersedes.as_deref(),
-        &r.operation_id,
-    )
 }
 #[cfg(test)]
 mod tests;

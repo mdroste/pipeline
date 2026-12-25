@@ -1,19 +1,10 @@
-import { displayPath } from "../../lib/displayPath";
 import { useEffect, useRef, useState } from "react";
-import {
-  projectClient,
-  type HostExecutionPreview,
-} from "../../lib/projectClient";
 import { studioClient, type JobStatus } from "../../lib/studioClient";
 import { executionClient } from "../../lib/workbench/executionClient";
 import {
   STATA_CLEANUP_NOTICE,
   stataUsesLauncher,
 } from "../../lib/workbench/toolchains";
-import type {
-  ExecutionProfile,
-  ResearchExecution,
-} from "../../lib/workbench/executionTypes";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { copyText } from "../../lib/clipboard";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
@@ -21,7 +12,7 @@ import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { plainLabel } from "../research-panel/format";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice } from "../../ui";
-import { panel, Inspect, useAction, useRevealOnError } from "./shared";
+import { Inspect, useAction, useRevealOnError } from "./shared";
 import JobLog, { ACTIVE_JOB_STATES, failureReasons } from "./JobLog";
 
 const ACTIVE_POLL_MS = 1500;
@@ -32,87 +23,6 @@ const OWNER_LABELS: Record<JobStatus["owner"], string> = {
   detached: "Background job",
   unknown: "Unknown source",
 };
-export function JobLauncher({
-  profile,
-  onQueued,
-}: {
-  profile: ExecutionProfile;
-  onQueued?: (job: ResearchExecution) => void;
-}) {
-  const [preview, setPreview] = useState<HostExecutionPreview | null>(null);
-  const { error, busy, run } = useAction();
-  const errorRef = useRevealOnError(error);
-  useEffect(() => setPreview(null), [profile.id, profile.revision]);
-  return (
-    <div className="space-y-2">
-      <Button
-        disabled={busy}
-        onClick={() =>
-          void run(async () =>
-            setPreview(await projectClient.previewExecution(profile.id)),
-          )
-        }
-      >
-        Review {profile.testStatus === "passed" ? "run" : "test run"}
-      </Button>
-      {error && (
-        <Notice ref={errorRef} tone="error" role="alert">
-          {error}
-          <ReportIssueLink />
-        </Notice>
-      )}
-      {preview && (
-        <div className={panel}>
-          <p className="text-sm font-medium">
-            Run locally while Pipeline stays open
-          </p>
-          <pre className="whitespace-pre-wrap break-words text-xs">
-            {preview.command.join(" ")}
-          </pre>
-          <p className="break-all text-xs">
-            Working directory: {displayPath(preview.cwd)}
-          </p>
-          <p className="text-xs">{preview.boundary}</p>
-          <Inspect
-            value={{
-              inputs: preview.inputs,
-              launch: preview.launch,
-              outputs: preview.outputs,
-            }}
-            label="Declared inputs, launcher and expected outputs"
-          />
-          <p className="text-xs">
-            This job keeps running if you stop the assistant. Use Stop job to
-            cancel it. Quitting Pipeline stops all local jobs.
-          </p>
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await projectClient.authorizeExecution(
-                  profile.id,
-                  preview.fingerprint,
-                );
-                const e = await executionClient.runExecution({
-                  profileId: profile.id,
-                  sessionId: null,
-                  testOnly: profile.testStatus !== "passed",
-                  operationId: `job-${crypto.randomUUID()}`,
-                });
-                setPreview(null);
-                onQueued?.(e);
-              })
-            }
-          >
-            Authorize and start{" "}
-            {profile.testStatus === "passed" ? "job" : "test"}
-          </Button>
-        </div>
-      )}
-    </div>
-  );
-}
 /** Outputs a run left alone although they can't be shown to be current. */
 function staleOutputs(job: JobStatus): string[] {
   const outputs = job.execution.validation.unchangedPreexistingOutputs;

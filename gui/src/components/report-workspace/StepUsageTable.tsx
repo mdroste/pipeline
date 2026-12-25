@@ -2,10 +2,10 @@
  * totals come from lib/stepUsageTable; this component only lays them out. */
 import Tooltip from "../../ui/Tooltip";
 import { formatRunDuration, type RunProvenance } from "../../lib/runProvenance";
+import { formatClock } from "../../lib/format";
 import type { PipelineReport } from "../../lib/reviewTypes";
 import {
   buildUsageTable,
-  clock,
   compactCount,
   type UsageCounts,
   type UsageRow,
@@ -53,7 +53,7 @@ function Counts({
   ];
   return (
     <>
-      <td className={NUM}>{row.seconds ? clock(row.seconds) : "—"}</td>
+      <td className={NUM}>{row.seconds ? formatClock(row.seconds) : "—"}</td>
       {cells.map(([name, value]) => (
         <td key={name} className={NUM}>
           {usage && <Count value={value} />}

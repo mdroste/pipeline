@@ -62,7 +62,7 @@ export type IconName =
 /** The icon sizes: 14px for dense metadata, 16px in buttons and rows, 18px
  * (the default without a className) for navigation. Nothing smaller: the
  * strokes are drawn for 18px and blur below 14px. */
-export const ICON_SIZE = {
+const ICON_SIZE = {
   sm: "h-3.5 w-3.5",
   md: "h-4 w-4",
   lg: "h-[18px] w-[18px]",

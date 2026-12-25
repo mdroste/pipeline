@@ -5,7 +5,7 @@ import Tag from "../../ui/Tag";
 /** "Economics — Labor Macroeconomics" reads "Labor Macroeconomics" under an
  *  Economics review, and "Method — Formal Proofs" reads "Formal Proofs" in
  *  the Methods row. A subject from another discipline keeps its prefix. */
-export function shortSpecialistLabel(label: string, domain: string): string {
+function shortSpecialistLabel(label: string, domain: string): string {
   const separator = label.indexOf(" — ");
   if (separator === -1) return label;
   const prefix = label.slice(0, separator).trim().toLowerCase();

@@ -114,7 +114,7 @@ pub struct ExecutionPlanResponse {
     pub backup_unavailable: Option<String>,
     /// Rough preflight range of calls, tokens, and API list-price cost, with
     /// the Review limits that will apply.
-    pub usage_estimate: executor::budget::UsageEstimate,
+    pub usage_estimate: executor::estimate::UsageEstimate,
     /// Every model the run will call, and whether each follows the review
     /// model, the default model, a Settings exception, or a workflow pin.
     pub model_roster: Vec<super::model_roster::RosterEntry>,
@@ -247,7 +247,7 @@ pub async fn get_execution_plan(
     if readiness_only == Some(true) {
         return Ok(PlanResponse::Readiness { readiness });
     }
-    let usage_estimate = executor::budget::preview_estimate(
+    let usage_estimate = executor::estimate::preview_estimate(
         &planning_config,
         &snapshot.settings,
         paper_path.as_deref(),

@@ -17,7 +17,7 @@ export interface Rect {
 }
 
 /** The solid parts of a pipe pair as drawn: both columns and both lips. */
-export function pipeRects(pipe: Pipe): Rect[] {
+function pipeRects(pipe: Pipe): Rect[] {
   const gapTop = pipe.gapY - PIPE_GAP / 2;
   const gapBottom = pipe.gapY + PIPE_GAP / 2;
   const left = pipe.x;

@@ -254,7 +254,7 @@ it("shows what one of Pipeline's own tools would write, without a transcript ite
     screen.getByRole("group", { name: "Create 1 file?" }),
   ).toBeInTheDocument();
   expect(screen.getByText("figure.png").closest("li")).toHaveTextContent(
-    "Create: figure.pngDownloaded from https://example.org/figure.png (2.0 KB)",
+    "Create: figure.pngDownloaded from https://example.org/figure.png (2 KB)",
   );
   expect(screen.queryByText("Show changes")).toBeNull();
 });

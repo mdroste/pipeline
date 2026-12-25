@@ -509,7 +509,6 @@ pub fn prepare_codex_schema_file(
         .map_err(|error| format!("Failed to write output-schema file: {error}"))?;
     Ok(Some(PreparedSchemaFile {
         path: path.to_string_lossy().replace('\\', "/"),
-        read_root: temp_dir.path().to_string_lossy().replace('\\', "/"),
         _temp_dir: temp_dir,
     }))
 }
@@ -517,7 +516,6 @@ pub fn prepare_codex_schema_file(
 /// A private schema file retained for the lifetime of a CLI invocation.
 pub struct PreparedSchemaFile {
     pub path: String,
-    pub read_root: String,
     _temp_dir: tempfile::TempDir,
 }
 

@@ -10,6 +10,7 @@ import type {
   ExtractionConfig,
   OutputConfig,
 } from "../../lib/workflowTypes";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 export const DEFAULT_EXTRACTION: ExtractionConfig = { method: "" };
 const PRESERVE_FINDINGS_KEY = "x-pipeline-preserve-findings-from";
 /** The save validator's limit. Labels may be longer, so ids are cut to fit. */
@@ -56,9 +57,9 @@ export async function reservedStepIds(
     catalog = await workflowSchemaClient.catalog();
   } catch (error) {
     throw new Error(
-      `The Auto Review specialist list did not load. Pipeline needs it to give the step an ID that no specialist uses. ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `The Auto Review specialist list did not load. Pipeline needs it to give the step an ID that no specialist uses. ${workbenchErrorMessage(
+        error,
+      )}`,
     );
   }
   return [...catalog.disciplines, ...catalog.methodFamilies].flatMap((group) =>

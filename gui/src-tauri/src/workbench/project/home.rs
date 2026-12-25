@@ -39,14 +39,18 @@ pub struct ProjectHomeSettings {
     // resends the body it read, so they are still read; they are never written
     // again. A `"grant"` kind moves to the project's Assistants setting.
     #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub target_date: Option<String>,
     #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub target_label: String,
     #[serde(default, skip_serializing)]
     pub kind: Option<String>,
     #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub stage: Option<String>,
     #[serde(default, skip_serializing)]
+    #[allow(dead_code)]
     pub venue: String,
 }
 /// A paper's place in the publication process. Unlike the retired stage and
@@ -102,7 +106,6 @@ impl RecordBody for ProjectHomeSettings {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectHome {
-    pub overview_layout: super::overview::OverviewLayout,
     pub settings: ProjectRecord,
     pub notes: Vec<research::ResearchNote>,
     pub note_history: Vec<Value>,
@@ -162,6 +165,7 @@ pub(super) fn home_record_on(
         Err(e) => Err(e),
     }
 }
+#[cfg(test)]
 pub fn selected_manuscript(store: &Store, workspace_id: &str) -> WorkbenchResult<Option<String>> {
     let settings = typed_body::<ProjectHomeSettings>(&home_record(store, workspace_id)?)?;
     let connection = store.pooled_connection()?;
@@ -380,37 +384,6 @@ fn working_copy_status(input: WorkingCopyInput) -> WorkbenchResult<(String, usiz
     Ok((status, changed))
 }
 
-/// Only a project without a folder or current paper shows its brief above chat.
-pub fn chat_brief(store: &Store, workspace_id: &str) -> WorkbenchResult<Option<String>> {
-    if store.workspace(workspace_id)?.root.is_some() {
-        return Ok(None);
-    }
-    let captured: bool = store.connection()?.query_row(
-        "SELECT EXISTS(SELECT 1 FROM (
-         SELECT id,current_revision_id FROM papers WHERE workspace_id=?1 ORDER BY updated_at DESC LIMIT 500
-         ) p JOIN paper_revisions r ON r.id=p.current_revision_id AND r.paper_id=p.id)",
-        [workspace_id], |row| row.get(0)).map_err(err)?;
-    if captured {
-        return Ok(None);
-    }
-    let settings: ProjectHomeSettings = typed_body(&home_record(store, workspace_id)?)?;
-    let notes =
-        research::list_notes_with_selection(store, workspace_id, true, &settings.brief_note_ids)?;
-    let accepted = notes.iter().filter(|note| note.state == "accepted");
-    let curated = accepted
-        .clone()
-        .find(|note| settings.brief_note_ids.contains(&note.id));
-    let first = curated.or_else(|| {
-        // max_by_key takes the last equal entry. Reverse the stable note
-        // order first to match the Overview when timestamps tie.
-        accepted
-            .rev()
-            .filter(|note| note.pinned || note.kind == "question")
-            .max_by_key(|note| (note.kind == "question", &note.updated_at))
-    });
-    Ok(first.map(|note| note.body.clone()))
-}
-
 fn scoped_workspace(
     connection: &rusqlite::Connection,
     workspace_id: &str,
@@ -482,7 +455,6 @@ pub(crate) fn prepare_home(store: &Store, workspace_id: &str) -> WorkbenchResult
     let context_preview =
         render_project_context(&selected, &notes, open_tasks, primary.as_deref())?;
     let home = ProjectHome {
-        overview_layout: super::overview::read(&tx, workspace_id)?,
         settings: settings_record,
         notes,
         note_history: note_history(&tx, workspace_id)?,
@@ -567,6 +539,7 @@ fn selected(
     rows
 }
 
+#[cfg(test)]
 pub fn home(store: &Store, workspace_id: &str) -> WorkbenchResult<ProjectHome> {
     prepare_home(store, workspace_id)?.finish()
 }

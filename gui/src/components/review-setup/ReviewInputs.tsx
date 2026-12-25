@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { inputSlotExtensions } from "../../lib/pipelineHelpers";
 import type { InputSlot } from "../../lib/workflowTypes";
 import Button from "../../ui/Button";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 export default function ReviewInputs({
   inputSlots,
   inputs,
@@ -35,7 +36,7 @@ export default function ReviewInputs({
       });
       if (typeof path === "string") setInput(slot.key, path);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = workbenchErrorMessage(error);
       setPickerError(
         `Couldn't open the ${slot.mode === "folder" ? "folder" : "file"} picker for “${
           slot.label || slot.key

@@ -4,7 +4,6 @@ import {
   aggregateProviderModelUsage,
   aggregateStepModelUsage,
   buildRunProvenance,
-  namedModelSummary,
   provenanceMarkdown,
 } from "./runProvenance";
 
@@ -121,32 +120,6 @@ describe("run provenance", () => {
       "claude-opus-4-8",
     ]);
     expect(rows[1].efforts).toEqual(["Anthropic API default"]);
-  });
-
-  it("separates the provider default placeholder from named models", () => {
-    const withDefault = report();
-    withDefault.step_outputs[0].calls![1].model = "Provider default";
-    expect(
-      namedModelSummary(buildRunProvenance({ report: withDefault })),
-    ).toEqual({ models: "gpt-5.6-sol", usesProviderDefault: true });
-
-    const allDefault = report();
-    allDefault.step_outputs[0].calls![0].model = "Provider default";
-    allDefault.step_outputs[0].calls![1].model = "Provider default";
-    expect(
-      namedModelSummary(buildRunProvenance({ report: allDefault })),
-    ).toEqual({
-      models:
-        "ChatGPT's choice (not recorded), Anthropic API's choice (not recorded)",
-      usesProviderDefault: false,
-    });
-
-    expect(namedModelSummary(buildRunProvenance({ report: report() }))).toEqual(
-      {
-        models: "gpt-5.6-sol, claude-opus-4-8",
-        usesProviderDefault: false,
-      },
-    );
   });
 
   it("says no model ran when Pipeline checks did all the work", () => {

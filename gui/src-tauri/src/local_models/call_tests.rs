@@ -69,7 +69,7 @@ async fn a_review_step_loads_the_model_and_then_asks_it() {
     let apps = HashMap::from([(LocalApp::LmStudio, format!("{root}/v1"))]);
     let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
     let settings = settings(32_768);
-    let overrides = crate::pipeline::providers::LlmOverrides::default();
+    let overrides = crate::pipeline::request::LlmOverrides::default();
     let step = crate::pipeline::api_local::call_local_api(
         &app,
         "How many students?",

@@ -18,7 +18,7 @@ export const STRUCTURAL_KINDS = new Set([
 ]);
 export const INITIAL_BUNDLE_NODES = 100;
 
-export function equationNumberText(text: string): string | null {
+function equationNumberText(text: string): string | null {
   let value = text.trim();
   while (value.length >= 2 && value.startsWith("$") && value.endsWith("$")) {
     value = value.slice(1, -1).trim();
@@ -40,10 +40,7 @@ export function equationNumberText(text: string): string | null {
   return /^[a-z0-9]+(?:[.:-][a-z0-9]+)*$/i.test(value) ? value : null;
 }
 
-export function sameEquationContext(
-  left: DocumentNode,
-  right: DocumentNode,
-): boolean {
+function sameEquationContext(left: DocumentNode, right: DocumentNode): boolean {
   return (
     left.page === right.page &&
     left.parent_id === right.parent_id &&
@@ -51,7 +48,7 @@ export function sameEquationContext(
   );
 }
 
-export function mergeEquationNumber(
+function mergeEquationNumber(
   equation: DocumentNode,
   numberNode: DocumentNode,
   number: string,

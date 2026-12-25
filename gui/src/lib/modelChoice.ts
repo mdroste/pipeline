@@ -48,7 +48,7 @@ function connectionFor(settings: Settings, provider: string) {
  * Who picks the model when a stage or step sets none. Subscriptions leave it
  * to the CLI; API connections use the model Pipeline recommends.
  */
-export function modelChooser(settings: Settings, provider: string): string {
+function modelChooser(settings: Settings, provider: string): string {
   if (provider === "local") return "Local server";
   const connection = connectionFor(settings, provider);
   return connection.access === "api" ? "Pipeline" : connection.label;
@@ -137,7 +137,7 @@ export function unsetModelSummary(
 }
 
 /** Resolve the model whose capabilities/defaults apply to this selection. */
-export function selectedModelId(
+function selectedModelId(
   settings: Settings,
   provider: string,
   catalog?: ModelCatalog,

@@ -2,22 +2,6 @@ import { expect, it } from "vitest";
 import { makeProjectHome } from "../../test/projectSurfaceFixtures";
 import { projectSignalsStamp, projectMapStamp } from "./stamp";
 
-it("keeps the folder and status snapshots valid across layout choices", () => {
-  const home = makeProjectHome();
-  const map = projectMapStamp(home);
-  const status = projectSignalsStamp(home);
-  for (const overviewLayout of [
-    "compactDesk",
-    "workingSet",
-    "actionInbox",
-    "quickJump",
-  ] as const) {
-    const next = { ...home, overviewLayout };
-    expect(projectMapStamp(next)).toEqual(map);
-    expect(projectSignalsStamp(next)).toEqual(status);
-  }
-});
-
 it("ignores a folder check that found no change", () => {
   const before = makeProjectHome();
   const after = makeProjectHome();

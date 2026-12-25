@@ -653,44 +653,22 @@ impl Labels {
 
 /// Result of one bounded pass over a `.dta` file.
 #[derive(Debug)]
-pub(super) struct Scan<H = String> {
-    pub profile: Profile,
-    pub window: Option<Window>,
-    /// SHA-256 of exactly the bytes that were read and profiled.
-    pub hash: H,
-}
-
-pub(super) fn scan<R: Read>(reader: R, len: u64, start: Option<usize>) -> WorkbenchResult<Scan> {
-    struct HashReader<R> {
-        inner: R,
-        digest: crate::sha256::Hasher,
-    }
-    impl<R: Read> Read for HashReader<R> {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = self.inner.read(buf)?;
-            self.digest.update(&buf[..n]);
-            Ok(n)
-        }
-    }
-    let mut reader = HashReader {
-        inner: reader,
-        digest: crate::sha256::Hasher::new(),
-    };
-    let Scan {
-        profile, window, ..
-    } = scan_contents(&mut reader, len, start)?;
-    Ok(Scan {
-        profile,
-        window,
-        hash: reader.digest.hex(),
-    })
+pub(super) struct Scan {
+    /// Only the reader tests look at this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) profile: Profile,
+    pub(super) window: Option<Window>,
 }
 
 pub(super) fn verified_window(bytes: &[u8], start: usize) -> WorkbenchResult<Option<Window>> {
     Ok(scan_contents(bytes, bytes.len() as u64, Some(start))?.window)
 }
 
-fn scan_contents<R: Read>(reader: R, len: u64, start: Option<usize>) -> WorkbenchResult<Scan<()>> {
+pub(super) fn scan_contents<R: Read>(
+    reader: R,
+    len: u64,
+    start: Option<usize>,
+) -> WorkbenchResult<Scan> {
     let mut window = start.map(Window::new);
     let mut input = Input {
         inner: reader,
@@ -755,7 +733,6 @@ fn scan_contents<R: Read>(reader: R, len: u64, start: Option<usize>) -> Workbenc
     Ok(Scan {
         profile: profile(&meta, &counts, labels, &wanted),
         window,
-        hash: (),
     })
 }
 

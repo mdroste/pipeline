@@ -789,6 +789,7 @@ fn verify_source(
 
 /// Verifies one evidence item. `read_source` returns a captured source file's
 /// text by the evidence's run-relative artifact path.
+#[cfg(test)]
 pub fn verify_evidence(
     index: &DocumentIndex<'_>,
     evidence: &FindingEvidence,

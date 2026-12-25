@@ -3,9 +3,10 @@ import { commitUrl, remoteLabel } from "../repositoryClient";
 import type { OverviewBlock, OverviewRow, ProjectSignals } from "./types";
 import type { ProjectHome } from "../projectClient";
 import type { Visit } from "./visits";
-import { after, block, clip, overviewDay, plural, time } from "./presentation";
+import { after, block, clip, overviewDay, time } from "./presentation";
 import { diffFiles, snapshotFiles } from "./visits";
 import { runFinished, runStatusLabel } from "../reportPresentation";
+import { plural } from "../format";
 
 /** Since you were last here: what changed without the researcher. */
 export function sinceBlock(

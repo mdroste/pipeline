@@ -72,25 +72,3 @@ pub fn validate_run_id(id: &str) -> Result<(), String> {
     }
     Ok(())
 }
-
-/// The one OS-level lock shared by the pipeline guard, incomplete-run
-/// recovery, and pin release. It lives next to the active `runs/` directory so
-/// a custom data folder never splits the lock between two files.
-pub fn run_lock_path() -> Result<PathBuf, String> {
-    Ok(crate::storage::data_root()?.join("run.lock"))
-}
-
-/// Open (creating if needed) the shared run lock without locking it.
-pub fn open_run_lock(path: &Path) -> Result<fs::File, String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create Pipeline data directory: {e}"))?;
-    }
-    fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)
-        .map_err(|e| format!("Failed to open the Pipeline run lock: {e}"))
-}

@@ -128,25 +128,27 @@ fn a_copy_with_a_job_in_it_takes_no_staged_edit() {
     let copy = session_task_root(&f.store, &f.ws, &cp).unwrap();
     let held = research::jobs::hold_folder_for_test(&f.ws, &copy);
     // The job declared none of this file, but capture would refuse the copy.
-    let error = stage_text(
+    let error = save_text(
         &f.store,
         &f.ws,
-        &cp,
+        Some(&cp),
         "notes.md",
-        Some(&hash(b"notes")),
+        &hash(b"notes"),
         "edited",
+        tasks::Author::Researcher,
     )
     .unwrap_err();
     assert!(error.message.contains("this working copy"), "{error:?}");
     assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "notes");
     drop(held);
-    stage_text(
+    save_text(
         &f.store,
         &f.ws,
-        &cp,
+        Some(&cp),
         "notes.md",
-        Some(&hash(b"notes")),
+        &hash(b"notes"),
         "edited",
+        tasks::Author::Researcher,
     )
     .unwrap();
     assert_eq!(fs::read_to_string(copy.join("notes.md")).unwrap(), "edited");
@@ -197,10 +199,7 @@ fn direct_and_inherited_assistant_locks_allow_researcher_saves() {
         );
         assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), "new");
         assert!(agent_locks::admit(&f.store, &f.ws, &f.root, path).is_err());
-        assert!(task_pages::page(&f.store, &f.ws, None, true)
-            .unwrap()
-            .records
-            .is_empty());
+        assert!(open_tasks(&f).is_empty());
         tasks::undo(
             &f.store,
             &f.ws,
@@ -233,10 +232,7 @@ fn a_save_racing_an_external_edit_retires_its_copy_and_can_be_retried() {
     inventory::AFTER_LISTING.with(|hook| *hook.borrow_mut() = None);
     assert!(saved.unwrap_err().message.contains("External change"));
     assert_eq!(fs::read_to_string(&path).unwrap(), "external");
-    assert!(task_pages::page(&f.store, &f.ws, None, true)
-        .unwrap()
-        .records
-        .is_empty());
+    assert!(open_tasks(&f).is_empty());
     let checkpoints = records(&f.store, &f.ws, "checkpoint").unwrap();
     assert_eq!(checkpoints.len(), 1);
     let checkpoint: Checkpoint = decode(&checkpoints[0]).unwrap();

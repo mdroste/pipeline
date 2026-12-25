@@ -33,6 +33,7 @@ import ResearchReaderBoundary from "../ResearchReaderBoundary";
 import ReportIssueLink from "../ReportIssueLink";
 import Activity from "./Activity";
 import { scrollBehavior } from "../../lib/motion";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 const ReportViewer = lazy(() => import("../ReportViewer"));
 
 export default function Detail({
@@ -80,7 +81,7 @@ export default function Detail({
           if (live) setCandidates(pages.flat());
         })
         .catch((e) => {
-          if (live) setError(String(e));
+          if (live) setError(workbenchErrorMessage(e));
         });
     return () => {
       live = false;
@@ -103,7 +104,8 @@ export default function Detail({
         if (live && request === paperRequest.current) setPaper(next);
       })
       .catch((e) => {
-        if (live && request === paperRequest.current) setError(String(e));
+        if (live && request === paperRequest.current)
+          setError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;
@@ -132,7 +134,7 @@ export default function Detail({
       if (result && typeof result === "object" && "revision" in result)
         onUpdated(result as DiscoveryRun);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -241,7 +243,13 @@ export default function Detail({
           </Button>
         )}
         {onConversation && (
-          <Button onClick={() => void onConversation(run.sourceSessionId)}>
+          <Button
+            onClick={() =>
+              void Promise.resolve(onConversation(run.sourceSessionId)).catch(
+                (e) => setError(workbenchErrorMessage(e)),
+              )
+            }
+          >
             Open conversation
           </Button>
         )}

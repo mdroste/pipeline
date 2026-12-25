@@ -21,6 +21,7 @@ import { NumberField } from "./NumberField";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import { EventTiming, eventNote, startingEvent } from "./EventTiming";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The one choice under When. Repeat covers both saved forms of a repeating
  * trigger, a fixed interval and a calendar. */
@@ -99,7 +100,7 @@ export function Timing({
       })
       .catch((e) => {
         if (current) {
-          setError(String(e));
+          setError(workbenchErrorMessage(e));
           setLoading(false);
         }
       });

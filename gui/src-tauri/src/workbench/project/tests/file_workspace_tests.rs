@@ -430,10 +430,10 @@ fn common_text_files_without_a_source_extension_can_be_edited() {
 #[test]
 fn generated_program_inputs_stay_out_of_the_file_tools() {
     let f = fixture();
-    let directory = program_directory(&f.store, &f.ws, &"a".repeat(64)).unwrap();
-    write_program_input(&directory, "plot.py", b"print('plot')\n").unwrap();
+    // Earlier versions wrote the inputs of their figures and grids here.
     let generated = format!(".pipeline-workbench/generated/{}/plot.py", "a".repeat(64));
-    assert!(f.root.join(&generated).is_file());
+    fs::create_dir_all(f.root.join(&generated).parent().unwrap()).unwrap();
+    fs::write(f.root.join(&generated), "print('plot')\n").unwrap();
 
     for alias in [
         generated.clone(),
@@ -463,48 +463,6 @@ fn generated_program_inputs_stay_out_of_the_file_tools() {
         .files
         .iter()
         .all(|file| !file.path.starts_with(".pipeline-workbench")));
-    // The program's own writes start below the reserved name.
-    write_program_input(&directory, "figure.json", b"{}").unwrap();
-}
-
-#[test]
-fn generated_program_inputs_stay_out_of_a_commit_made_outside_pipeline() {
-    let f = fixture();
-    let git = |args: &[&str]| {
-        let output = std::process::Command::new("git")
-            .args(args)
-            .current_dir(&f.root)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}");
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-    git(&["init", "-q"]);
-    fs::write(f.root.join(".git/info/exclude"), "# local\n*.bak").unwrap();
-    let directory = program_directory(&f.store, &f.ws, &"b".repeat(64)).unwrap();
-    write_program_input(&directory, "plot.py", b"print('plot')\n").unwrap();
-    fs::write(f.root.join("paper.tex"), "draft\n").unwrap();
-
-    // `git add -A` from a terminal takes the paper and leaves the inputs.
-    assert_eq!(git(&["status", "--porcelain", "-uall"]), "?? paper.tex\n");
-    let exclude = fs::read_to_string(f.root.join(".git/info/exclude")).unwrap();
-    assert_eq!(
-        exclude,
-        "# local\n*.bak\n.pipeline-tasks/\n.pipeline-apply-*\n.pipeline-workbench/\n"
-    );
-    // Listed once, however many programs run.
-    program_directory(&f.store, &f.ws, &"c".repeat(64)).unwrap();
-    assert_eq!(
-        fs::read_to_string(f.root.join(".git/info/exclude")).unwrap(),
-        exclude
-    );
-}
-
-#[test]
-fn generated_program_inputs_need_no_repository() {
-    let f = fixture();
-    program_directory(&f.store, &f.ws, &"d".repeat(64)).unwrap();
-    assert!(!f.root.join(".git").exists());
 }
 
 #[test]

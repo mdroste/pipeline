@@ -530,6 +530,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review_run::ReviewRun as _;
     use crate::run_scope::fixtures::{hanging_provider, until_called};
 
     #[tokio::test]

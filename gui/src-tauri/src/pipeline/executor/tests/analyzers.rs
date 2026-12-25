@@ -399,12 +399,12 @@ fn a_workflow_of_checks_plans_no_overview_and_estimates_no_calls() {
 
     let settings = crate::settings::Settings::default();
     let estimate = |config: &PipelineConfig| {
-        budget::estimate_usage(
+        estimate::estimate_usage(
             config,
             20_000,
             &settings,
             &|_, _| unreachable!("a workflow of checks prices no model"),
-            budget::RunBudget::from_settings(&settings),
+            crate::pipeline::budget::RunBudget::from_settings(&settings),
             Some("Focus on the README."),
         )
     };

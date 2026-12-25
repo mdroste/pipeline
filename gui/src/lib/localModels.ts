@@ -4,6 +4,7 @@
  * plain name belongs to the server typed into Settings.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { formatBytes } from "./format";
 
 export interface LocalModel {
   /** What to save when it is chosen. Empty while nothing can run it. */
@@ -143,11 +144,6 @@ export function sameLocalModel(listed: string, saved: string): boolean {
   return !!listed && (listed === saved || listed === `${saved}:latest`);
 }
 
-export const gigabytes = (bytes: number): string =>
-  bytes < 1e8
-    ? `${Math.round(bytes / 1e6)} MB`
-    : `${(bytes / 1e9).toFixed(1)} GB`;
-
 /** What the check found, in the words of what it means for a review. */
 export function checkSummary(check: LocalModelCheck): string {
   const trouble = [
@@ -183,5 +179,5 @@ export function modelAbilities(model: LocalModel): string {
 export function modelSize(model: LocalModel): string {
   if (model.elsewhere)
     return `Runs on ${model.elsewhere.replace(/^https?:\/\//, "").replace(/(:\d+)?\/?$/, "")}`;
-  return model.bytes ? `${(model.bytes / 1e9).toFixed(1)} GB` : "";
+  return model.bytes ? formatBytes(model.bytes) : "";
 }

@@ -16,7 +16,7 @@ pub(super) use update::{bring_up_to_date, resume_update};
 pub(crate) use application::reopen_partly_accepted;
 #[cfg(test)]
 pub(super) use application::FAIL_SAVE_TIDY_UP;
-pub(super) use application::{accept_changes, apply, recover, save_editor_file, stage_file, undo};
+pub(super) use application::{accept_changes, apply, recover, save_editor_file, undo};
 #[cfg(all(test, unix))]
 pub(super) use copies::git;
 pub(super) use copies::{

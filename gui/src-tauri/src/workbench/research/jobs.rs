@@ -455,6 +455,7 @@ pub(crate) fn queue(
                 }
             });
             pending().lock().unwrap_or_else(|e| e.into_inner()).push(*p);
+            QUEUED.notify_one();
             drop(guard);
             // A turn can stop waiting for its blocking worker at any point.
             // Hand off here, even on Stop, so the queue finalizes the receipt
@@ -586,6 +587,16 @@ async fn wait_for_slot<'a>(id: &str, limit: &'a Semaphore) -> Option<SemaphorePe
     }
 }
 
+/// Starts queued jobs for as long as Pipeline is open. Whoever queues one starts
+/// it too; this covers a caller that was cancelled in between.
+pub(crate) async fn launch_when_queued() {
+    loop {
+        launch_pending();
+        QUEUED.notified().await;
+    }
+}
+static QUEUED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 pub(crate) fn launch_pending() {
     let work = std::mem::take(&mut *pending().lock().unwrap_or_else(|e| e.into_inner()));
     for mut p in work {
@@ -630,7 +641,6 @@ pub(crate) fn launch_pending() {
                 .await
             }
             .await;
-            crate::workbench::programs::commands::wake_scheduler();
             if let Ok(execution) = &result {
                 crate::workbench::project::events::execution_finished(execution, &name, build);
             }

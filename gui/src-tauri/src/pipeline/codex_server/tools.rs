@@ -58,7 +58,7 @@ impl HostTools {
         self
     }
 
-    pub fn configure_reader(&mut self, overrides: &crate::pipeline::providers::LlmOverrides<'_>) {
+    pub fn configure_reader(&mut self, overrides: &crate::pipeline::request::LlmOverrides<'_>) {
         if let Some(settings) = overrides.settings {
             self.access = self
                 .access
@@ -222,7 +222,7 @@ mod tests {
         ] {
             let mut tools =
                 HostTools::new(&["Read"], &[root.path().to_str().unwrap()], None).unwrap();
-            tools.configure_reader(&crate::pipeline::providers::LlmOverrides {
+            tools.configure_reader(&crate::pipeline::request::LlmOverrides {
                 settings: Some(settings),
                 output_schema,
                 ..Default::default()

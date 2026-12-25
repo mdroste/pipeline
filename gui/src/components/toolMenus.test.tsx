@@ -345,7 +345,6 @@ describe("automations and activity", () => {
             ],
             jobs: [],
             pendingRequests: [],
-            researchAttention: 0,
           },
     );
     const onSession = vi.fn();

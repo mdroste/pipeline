@@ -22,7 +22,7 @@ mod tools;
 mod web;
 
 pub(crate) use attempt::KeptThread;
-pub use connection::{shutdown, workflow_codex_connection_status, workflow_codex_status};
+pub use connection::{shutdown, workflow_codex_connection_status};
 pub use invocation::call_codex;
 pub(crate) use shared::SharedThreads;
 

@@ -19,12 +19,7 @@ import { MenuItem } from "../ui/Menu";
 import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import "../ui/page.css";
 import "./history-page/history.css";
-import {
-  isRunning,
-  fmtBytes,
-  hasUsage,
-  runName,
-} from "./history-page/presentation";
+import { isRunning, hasUsage, runName } from "./history-page/presentation";
 import { reviewHistoryClient } from "../lib/reviewHistoryClient";
 import { Button, EmptyState, IconButton, Notice, Skeleton } from "../ui";
 import PageHeader from "../ui/PageHeader";
@@ -45,6 +40,7 @@ import CompareBar from "./history-page/CompareBar";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import { formatBytes } from "../lib/format";
 
 const ComparePage = lazy(() => import("./ComparePage"));
 const USAGE_PREFERENCE = "pipeline.history.usage";
@@ -147,7 +143,7 @@ export default function HistoryPage({
     setOpenSourceSelection(initialSourceSelection ?? null);
     // initialSourceSelection has its own effect below; a navigation only
     // resets it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [initialRunId, revision]);
   useEffect(() => {
     setOpenSourceSelection(initialSourceSelection ?? null);
@@ -381,7 +377,7 @@ export default function HistoryPage({
         title="Review history"
         description={
           usage
-            ? `${usage.count} ${usage.count === 1 ? "review" : "reviews"} · ${fmtBytes(usage.bytes)} on disk`
+            ? `${usage.count} ${usage.count === 1 ? "review" : "reviews"} · ${formatBytes(usage.bytes)} on disk`
             : undefined
         }
         action={

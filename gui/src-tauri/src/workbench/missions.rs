@@ -389,6 +389,17 @@ fn last_exchange(store: &Store, session: &str) -> WorkbenchResult<String> {
         .join("\n"))
 }
 
+/// An experiment grid saved before version 1.4.6: the captured plans it holds.
+#[derive(serde::Deserialize)]
+struct SavedGrid {
+    specifications: Vec<SavedVariant>,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedVariant {
+    plan_id: Option<String>,
+}
+
 pub fn capabilities(store: &Store, ws: &str, policy: &Policy) -> WorkbenchResult<Vec<Capability>> {
     let mut result = Vec::new();
     for id in &policy.check_profile_ids {
@@ -426,13 +437,8 @@ pub fn capabilities(store: &Store, ws: &str, policy: &Policy) -> WorkbenchResult
         if record.kind == "execution_plan" {
             ids.insert(id.clone());
         } else if record.kind == "experiment_plan" {
-            let plan: super::programs::experiments::ExperimentPlan =
-                serde_json::from_value(record.body).map_err(error)?;
-            for spec in plan.specifications {
-                if let Some(id) = spec.plan_id {
-                    ids.insert(id);
-                }
-            }
+            let grid: SavedGrid = serde_json::from_value(record.body).map_err(error)?;
+            ids.extend(grid.specifications.into_iter().filter_map(|v| v.plan_id));
         } else {
             return Err(WorkbenchError::invalid(
                 "Choose a captured plan or prepared experiment grid",
@@ -460,12 +466,6 @@ pub fn capabilities(store: &Store, ws: &str, policy: &Policy) -> WorkbenchResult
             unavailable: false,
         });
     }
-    for id in &policy.monitor_ids {
-        let r = desk::record(store, ws, id)?;
-        if r.kind != "monitor" {
-            return Err(WorkbenchError::invalid("Choose a project monitor"));
-        }
-    }
     Ok(result)
 }
 
@@ -491,81 +491,6 @@ pub fn sources(
     }).collect()
 }
 
-/// Where a new automation starts reading `changes`: anything recorded before it
-/// was prepared is not news to it.
-pub fn watch_baseline(store: &Store, ws: &str) -> WorkbenchResult<i64> {
-    store
-        .connection()?
-        .query_row(
-            "SELECT COALESCE(MAX(rowid),0) FROM research_attention WHERE workspace_id=?1",
-            [ws],
-            |r| r.get(0),
-        )
-        .map_err(error)
-}
-
-pub fn changes(
-    store: &Store,
-    ws: &str,
-    monitors: &[String],
-    after: i64,
-) -> WorkbenchResult<(i64, Vec<Value>)> {
-    store.workspace(ws)?;
-    let c = store.connection()?;
-    let mut q=c.prepare("SELECT rowid,check_id,body_json FROM research_attention WHERE workspace_id=?1 AND rowid>?2 ORDER BY rowid LIMIT 64").map_err(error)?;
-    let rows = q
-        .query_map(params![ws, after], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(error)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(error)?;
-    let mut cursor = after;
-    let mut selected = Vec::new();
-    for (sequence, id, body) in rows {
-        cursor = sequence;
-        if monitors.contains(&id) {
-            selected.push(json!({"sequence":sequence,"monitorId":id,"change":serde_json::from_str::<Value>(&body).map_err(error)?}));
-        }
-    }
-    Ok((cursor, selected))
-}
-
-/// Latest observed state supplements attention history, whose UI intentionally
-/// deduplicates previously seen fingerprints. Reversions must still wake missions.
-pub fn watch_snapshots(
-    store: &Store,
-    ws: &str,
-    monitors: &[String],
-) -> WorkbenchResult<BTreeMap<String, Value>> {
-    let c = store.connection()?;
-    let mut snapshots = BTreeMap::new();
-    for id in monitors {
-        let body:Option<String>=c.query_row("SELECT s.last_outcome_json FROM scheduled_checks s JOIN desk_records d ON d.id=s.id WHERE d.workspace_id=?1 AND s.id=?2",params![ws,id],|r|r.get(0)).optional().map_err(error)?.flatten();
-        if let Some(body) = body {
-            snapshots.insert(id.clone(), serde_json::from_str(&body).map_err(error)?);
-        }
-    }
-    Ok(snapshots)
-}
-pub fn append_snapshot_changes(
-    old: &BTreeMap<String, Value>,
-    new: &BTreeMap<String, Value>,
-    changes: &mut Vec<Value>,
-) {
-    for (id, value) in new {
-        if old.get(id).is_some_and(|previous| previous != value)
-            && !changes.iter().any(|c| c["monitorId"] == *id)
-        {
-            changes.push(json!({"monitorId":id,"change":value,"coverage":"Latest observed monitor state; intervening changes may coalesce."}));
-        }
-    }
-}
-
 pub fn choices(store: &Store, session: &str) -> WorkbenchResult<Value> {
     let snapshot = store.session_snapshot(session)?;
     let ws = snapshot
@@ -583,8 +508,7 @@ pub fn choices(store: &Store, session: &str) -> WorkbenchResult<Value> {
         json!({"workspaceId":ws,"root":conversation_copy::home_root(store, session)?,
         "canEdit":can_edit,
         "commandNetwork":h.command_network,"canHostCompute":!own_copy,"checks":research::list_execution_profiles(store,&ws)?,
-        "experiments":experiments.into_iter().map(|r|json!({"id":r.id,"title":r.title,"kind":r.kind})).collect::<Vec<_>>(),
-        "monitors":desk::records(store,&ws,"monitor")?.into_iter().map(|r|json!({"id":r.id,"title":r.title})).collect::<Vec<_>>()}),
+        "experiments":experiments.into_iter().map(|r|json!({"id":r.id,"title":r.title,"kind":r.kind})).collect::<Vec<_>>()}),
     )
 }
 
@@ -978,69 +902,6 @@ mod tests {
         };
         assert!(sources(&s, &ws, &[reference]).is_err());
     }
-    #[test]
-    fn change_signals_are_scoped_and_consumed_from_a_durable_cursor() {
-        let (_temp, s, ws, _session) = fixture();
-        let monitor = super::super::programs::monitors::save(
-            &s,
-            &ws,
-            "Result changes",
-            super::super::programs::monitors::Monitor {
-                kind: "results".into(),
-                target: String::new(),
-                interval_seconds: 60,
-                notify: false,
-                network_consent: false,
-            },
-            "monitor",
-        )
-        .unwrap();
-        for (at, value) in [(10, 1), (20, 2)] {
-            super::super::programs::monitors::record_outcome(
-                &s,
-                &ws,
-                &monitor.id,
-                at / 10,
-                Ok(json!({"value":value})),
-                at,
-            )
-            .unwrap();
-        }
-        let (cursor, events) = changes(&s, &ws, std::slice::from_ref(&monitor.id), 0).unwrap();
-        assert_eq!(events.len(), 1);
-        assert!(changes(&s, &ws, std::slice::from_ref(&monitor.id), cursor)
-            .unwrap()
-            .1
-            .is_empty());
-        assert!(changes(&s, &ws, &[], 0).unwrap().1.is_empty());
-        let ids = std::slice::from_ref(&monitor.id);
-        let mut snapshots = watch_snapshots(&s, &ws, ids).unwrap();
-        let mut cursor = cursor;
-        for (at, value) in [(30, 1), (40, 2), (50, 1)] {
-            super::super::programs::monitors::record_outcome(
-                &s,
-                &ws,
-                &monitor.id,
-                at / 10,
-                Ok(json!({"value":value})),
-                at,
-            )
-            .unwrap();
-            let (next, mut events) = changes(&s, &ws, ids, cursor).unwrap();
-            let observed = watch_snapshots(&s, &ws, ids).unwrap();
-            append_snapshot_changes(&snapshots, &observed, &mut events);
-            assert_eq!(
-                events.len(),
-                1,
-                "A return to a previously seen state must wake a mission"
-            );
-            let mut duplicates = Vec::new();
-            append_snapshot_changes(&observed, &observed, &mut duplicates);
-            assert!(duplicates.is_empty());
-            snapshots = observed;
-            cursor = next;
-        }
-    }
     #[cfg(unix)] // Unix tools or journalled project writes
     #[test]
     fn authorized_parameter_variants_run_from_the_capture_after_live_script_changes() {
@@ -1066,35 +927,28 @@ mod tests {
             },
         )
         .unwrap();
-        let base = research::execution_plan::capture(
+        let base =
+            research::execution_plan::capture(&s, &profile.id, json!({"x":1}), "capture").unwrap();
+        // An experiment grid as earlier versions saved one: a captured plan for
+        // each value, and the record that lists them.
+        let variants: Vec<_> = [2, 3]
+            .into_iter()
+            .map(|x| {
+                let mut plan = base.body.clone();
+                plan["parameters"]["x"] = json!(x);
+                let operation = format!("variant-{x}");
+                let saved = desk::insert(&s, &ws, "execution_plan", "Variant", plan, None, &operation);
+                json!({"ordinal":x-2,"factors":{"x":x},"planId":saved.unwrap().id,"excludedReason":null})
+            })
+            .collect();
+        let grid = desk::insert(
             &s,
-            research::execution_plan::CapturePlanRequest {
-                research_inputs: Vec::new(),
-                profile_id: profile.id.clone(),
-                parameters: json!({"x":1}),
-                random_seed: None,
-                toolchain_version: "Fixture Python; executable identity captured".into(),
-                operation_id: "capture".into(),
-            },
-        )
-        .unwrap();
-        let grid = super::super::programs::experiments::prepare(
-            &s,
-            super::super::programs::experiments::Prepare {
-                workspace_id: ws.clone(),
-                title: "Two variants".into(),
-                question: "Compare two values".into(),
-                base_plan_id: base.id,
-                factors: vec![super::super::programs::experiments::Factor {
-                    name: "x".into(),
-                    values: vec![json!(2), json!(3)],
-                }],
-                exclusions: Vec::new(),
-                interpretation: "Test exact parameter substitution".into(),
-                max_runs: 2,
-                max_seconds: 60,
-                operation_id: "grid".into(),
-            },
+            &ws,
+            "experiment_plan",
+            "Two variants",
+            json!({"schemaVersion":1,"basePlanId":base.id,"specifications":variants}),
+            None,
+            "grid",
         )
         .unwrap();
         let policy = Policy {

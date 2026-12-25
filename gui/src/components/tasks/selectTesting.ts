@@ -8,10 +8,6 @@ export async function choose(trigger: HTMLElement, option: string | RegExp) {
   fireEvent.click(await screen.findByRole("option", { name: option }));
 }
 
-/** The value a ui/Select shows, for assertions. */
-export const selectedValue = (trigger: HTMLElement) =>
-  trigger.getAttribute("data-value");
-
 /** The names of a ui/Select's options, read by opening and closing it. */
 export function optionNames(trigger: HTMLElement) {
   fireEvent.click(trigger);

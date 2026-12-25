@@ -2,7 +2,7 @@
 //! Chat Completions instead; see `api_local`.
 
 use super::api_common::*;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use crate::agent_runtime::api::responses;
 use crate::connections::{openai, ApiProvider};
 use crate::settings::Settings;
@@ -188,9 +188,9 @@ fn build_input(
     Ok(input)
 }
 
-/// Warm the shared-context prefix once per compatible request shape. The slot
-/// ends `ready`, or `implicit` when the endpoint would not take the warm-up,
-/// which also drops the routing hint. Returns what the warm-up spent.
+/// Warm the shared-context prefix once per compatible request shape. An
+/// endpoint that would not take the warm-up also loses the routing hint.
+/// Returns what the warm-up spent.
 #[allow(clippy::too_many_arguments)]
 async fn warm_shared_context(
     app: &crate::emit::EventBus,
@@ -205,66 +205,57 @@ async fn warm_shared_context(
     label: &str,
     access: &ToolAccess,
 ) -> Result<Usage, String> {
-    let mut warm_usage = Usage::default();
     let cache_key = request
         .prompt_cache_key
         .clone()
         .unwrap_or_else(|| context.key().to_string());
-    let slot = context.slot(cache_key).await;
-    let Some(mut state) = clock.lock_slot(&slot).await else {
-        log_slot_wait_skipped(app, label);
-        return Ok(warm_usage);
-    };
-    if state.is_none() {
-        let mut warm_request = request.clone();
-        warm_request.input = build_input(
-            &request.model,
-            "Acknowledge this shared context by replying only: Context prepared. Do not call tools.",
-            system_prompt,
-            pdf_attachment,
-            Some(context),
-        )?;
-        // The thinking level and output format stay as they are, though the
-        // reply doesn't matter and may stop at this cap: OpenAI places their
-        // instructions ahead of the input, so a change would warm a prefix
-        // that no real request uses.
-        warm_request.max_output_tokens = Some(32);
-        let warm_label = format!("{label} · cache warm-up");
-        match responses_tool_loop(
-            app,
-            client,
-            url,
-            api_key,
-            warm_request,
-            clock.capped(WARM_UP_MAX),
-            &warm_label,
-            true,
-            access,
-            "",
-        )
-        .await
-        {
-            Ok((_text, usage)) => {
-                warm_usage = usage;
-                *state = Some("ready".to_string());
-                log(app, format!("{label}: OpenAI shared context warmed"));
-            }
-            Err(error) => {
-                *state = Some("implicit".to_string());
-                log(
-                    app,
-                    format!(
-                        "WARNING: {label}: OpenAI cache warm-up was unavailable ({error}); continuing with automatic prefix caching"
-                    ),
-                );
-            }
-        }
+    let warmed = WarmUp {
+        app,
+        label,
+        clock,
+        provider: "OpenAI",
+        fallback: "automatic prefix caching",
     }
+    .run(
+        context,
+        cache_key,
+        || {
+            // The thinking level and output format stay as they are: OpenAI
+            // places their instructions ahead of the input, so a change would
+            // warm a prefix that no real request uses.
+            let mut warm_request = request.clone();
+            warm_request.input = build_input(
+                &request.model,
+                WARM_UP_PROMPT,
+                system_prompt,
+                pdf_attachment,
+                Some(context),
+            )?;
+            warm_request.max_output_tokens = Some(WARM_UP_OUTPUT_TOKENS);
+            Ok(warm_request)
+        },
+        |warm_request, clock, label| async move {
+            responses_tool_loop(
+                app,
+                client,
+                url,
+                api_key,
+                warm_request,
+                clock,
+                &label,
+                true,
+                access,
+                "",
+            )
+            .await
+        },
+    )
+    .await?;
     // Without a warm prefix there is nothing for the routing hint to find.
-    if state.as_deref() == Some("implicit") {
+    if warmed.refused {
         request.prompt_cache_key = None;
     }
-    Ok(warm_usage)
+    Ok(warmed.usage)
 }
 
 /// Call the OpenAI API directly, with tool-use loop for Read.

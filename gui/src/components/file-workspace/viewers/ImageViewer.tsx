@@ -5,7 +5,7 @@ import type {
   FilePreview,
   ImagePreview,
 } from "../../../lib/fileWorkspaceClient";
-import { formatFileSize } from "../../../lib/fileKinds";
+import { formatBytes } from "../../../lib/format";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { copyImage } from "../../../lib/clipboard";
 import ReportIssueLink from "../../ReportIssueLink";
@@ -93,7 +93,7 @@ function ImageFrame({ src, alt, bytes, note, onFailed }: ImageProps) {
         <button onClick={rotate}>Rotate</button>
         <span className="file-image-facts">
           {natural ? `${natural.w} × ${natural.h} · ` : ""}
-          {formatFileSize(bytes)}
+          {formatBytes(bytes)}
           {note ? ` · ${note}` : ""}
         </span>
       </div>

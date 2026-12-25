@@ -188,3 +188,23 @@ it("describes each event in a sentence", () => {
     "When new commits arrive in Port Harlan",
   );
 });
+
+it("says why the run profiles couldn't be read", async () => {
+  mocks.invoke.mockRejectedValue({
+    code: "not_found",
+    message: "This project's folder is missing.",
+  });
+  render(
+    <Harness
+      start={{
+        kind: "event",
+        on: { event: "run", outcome: "any" },
+        settleSeconds: 60,
+      }}
+      changes={vi.fn()}
+    />,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This project's folder is missing.",
+  );
+});

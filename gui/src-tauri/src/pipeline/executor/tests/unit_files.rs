@@ -98,8 +98,6 @@ async fn run_unit(
         read_dirs: &[],
         run_artifact_dir: Some(artifacts),
         write_dir: Some(&unit_root),
-        report_rel: "report.md",
-        report_nonce: "nonce",
         output_schema: None,
         review_comments: None,
         preserved_finding_ids: None,

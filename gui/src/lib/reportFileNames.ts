@@ -6,7 +6,7 @@
 // file is unknown.
 
 /** The reviewed file's name without its folder or extension, safe to save. */
-export function documentStem(path?: string | null): string {
+function documentStem(path?: string | null): string {
   const name = (path ?? "").trim().split(/[\\/]/).filter(Boolean).pop() ?? "";
   // As Rust's file_stem: "draft.docx" is "draft", ".notes" stays ".notes".
   const stem = name.replace(/(?<=.)\.[^.]*$/, "");

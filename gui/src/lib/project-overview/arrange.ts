@@ -106,23 +106,3 @@ export function attentionRows(
       rank[a.category ?? "suggestion"] - rank[b.category ?? "suggestion"],
   );
 }
-
-export const NEXT_LIMIT = 3;
-/** Compatibility adapter for callers which inspect the remaining blocks. */
-export function arrangeOverview(data: ProjectHome, blocks: OverviewBlock[]) {
-  const rows = attentionRows(data, blocks);
-  const moved = new Set(rows.map((row) => row.id));
-  return {
-    next: null,
-    needs: rows.length
-      ? { id: "needs" as const, title: "Attention", rows }
-      : null,
-    blocks: blocks
-      .map((item) => ({
-        ...item,
-        rows: item.rows.filter((row) => !moved.has(row.id)),
-      }))
-      .filter((item) => item.rows.length),
-    moreTasks: 0,
-  };
-}

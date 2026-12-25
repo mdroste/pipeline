@@ -34,7 +34,7 @@ function useChoices<T>(source: string | null, read: () => Promise<T[]>) {
       live = false;
     };
     // `source` names everything `read` depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [source]);
   return { items, error };
 }

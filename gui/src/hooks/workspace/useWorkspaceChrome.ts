@@ -17,6 +17,7 @@ import {
   isWorkspaceDestination,
   type WorkspaceDestination,
 } from "../../lib/workspaceNavigation";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function useWorkspaceChrome(
   workspaceId: string | null,
@@ -67,9 +68,7 @@ export function useWorkspaceChrome(
     try {
       flushDrafts();
     } catch (error) {
-      setNavigationError(
-        error instanceof Error ? error.message : String(error),
-      );
+      setNavigationError(workbenchErrorMessage(error));
       return;
     }
     setNavigationError(null);

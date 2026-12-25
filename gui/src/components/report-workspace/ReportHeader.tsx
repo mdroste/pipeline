@@ -79,7 +79,7 @@ const TRAIL_LINK =
  * Where the report sits: "<Project> › Reviews ›" when it was opened from a
  * project, "Review history ›" when opened from history, then its title.
  */
-export function ReportLocation({
+function ReportLocation({
   projectId,
   onBack,
 }: {

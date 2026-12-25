@@ -21,7 +21,7 @@ pub(super) const KEPT: usize = 32;
 impl Mission {
     /// Whether a change in the project can end this mission's wait for one.
     pub fn tracks_changes(&self) -> bool {
-        self.definition.mode == Mode::Maintenance || !self.definition.policy.monitor_ids.is_empty()
+        self.definition.mode == Mode::Maintenance
     }
 }
 

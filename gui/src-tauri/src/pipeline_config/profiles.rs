@@ -2,13 +2,6 @@ use super::persistence::{load_profile_at, read_profile_at};
 use super::settings_restore::restored_settings;
 use super::*;
 
-/// Save to the active profile.
-pub fn save(config: &PipelineConfig) -> Result<(), String> {
-    let _ = ensure_migrated();
-    let settings = crate::settings::load_persisted_required()?;
-    save_for(&settings.active_profile, config)
-}
-
 pub fn save_for(profile_id: &str, config: &PipelineConfig) -> Result<(), String> {
     let _lock = lock_profile_mutations()?;
     validate_profile_id(profile_id)?;

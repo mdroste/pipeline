@@ -24,6 +24,7 @@ import {
   type OverviewStage,
   type WaveSelection,
 } from "../lib/workflowOverview";
+import { plural } from "../lib/format";
 
 export type { WaveSelection } from "../lib/workflowOverview";
 
@@ -153,10 +154,6 @@ export default function WaveDiagram({
 }
 
 // ── Header ──────────────────────────────────────────────────────────
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
 
 function SummaryChips({ model }: { model: OverviewModel }) {
   const chips: { key: string; value: string; label: string; hint?: string }[] =

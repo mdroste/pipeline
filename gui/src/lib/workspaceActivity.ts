@@ -13,6 +13,7 @@ import type {
   ConversationTurn,
   TranscriptItem,
 } from "./workbench/sessionTypes";
+import { formatDuration, plural } from "./format";
 
 export type WorkCategory =
   "read" | "command" | "edit" | "search" | "page" | "tool";
@@ -451,24 +452,6 @@ export function liveLabel(
   return first.live;
 }
 
-/** "8s", "1m 12s", "2m", "1h 4m". */
-export function workDuration(ms: number): string {
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    const rest = seconds % 60;
-    return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
-  }
-  const rest = minutes % 60;
-  return rest
-    ? `${Math.floor(minutes / 60)}h ${rest}m`
-    : `${Math.floor(minutes / 60)}h`;
-}
-
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count} ${count === 1 ? one : many}`;
-
 /** "Worked for 1m 12s · read 3 files · ran 1 command · edited 2 files". */
 export function workSummary(work: TurnWork): string {
   const { counts } = work;
@@ -484,7 +467,7 @@ export function workSummary(work: TurnWork): string {
     counts.tool && `used ${plural(counts.tool, "tool")}`,
   ].filter((part): part is string => Boolean(part));
   if (work.durationMs !== null)
-    parts.unshift(`Worked for ${workDuration(work.durationMs)}`);
+    parts.unshift(`Worked for ${formatDuration(work.durationMs / 1000)}`);
   const line = parts.join(" · ");
   return line.charAt(0).toUpperCase() + line.slice(1);
 }

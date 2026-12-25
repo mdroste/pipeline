@@ -3,6 +3,7 @@
 //! the calls of the stage the limit stopped, so it shows where the limit went.
 use super::super::{complete_run, RunCompletion};
 use crate::models::{ExtractionResult, PipelineReport, ReportQuality, StageUsage, StepFailure};
+use crate::review_run::ReviewRun as _;
 
 /// The stages measured before a limit stopped preparation, plus the model
 /// calls still held for the stage that stopped. Calls for a stage already
@@ -77,7 +78,7 @@ fn stopped_report(
 #[allow(clippy::too_many_arguments)]
 pub(in crate::commands) fn finish(
     app: &crate::emit::EventBus,
-    writer: Option<crate::runs::RunWriter>,
+    writer: crate::runs::RunWriter,
     config: &crate::pipeline_config::PipelineConfig,
     extraction: &ExtractionResult,
     settings: &crate::settings::Settings,
@@ -178,7 +179,7 @@ mod tests {
             );
             finish(
                 &bus,
-                Some(writer),
+                writer,
                 &workflow.config,
                 &extraction,
                 &settings,

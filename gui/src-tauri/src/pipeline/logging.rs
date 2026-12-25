@@ -13,6 +13,7 @@
 //! (extraction, orchestration) emit with `session: null` and land in the
 //! frontend's shared "General" bucket / master view.
 
+use crate::review_run::ReviewRun as _;
 use std::future::Future;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,11 +63,6 @@ pub struct CallUsage {
 }
 
 impl CallUsage {
-    pub fn add(&mut self, input: u64, output: u64) {
-        self.input_tokens += input;
-        self.output_tokens += output;
-    }
-
     pub fn add_usage(&mut self, other: CallUsage) {
         self.peak_input_tokens = self.peak_input_tokens.max(other.peak_input_tokens);
         self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
@@ -98,29 +94,11 @@ tokio::task_local! {
     // (or be the only record of it when the CLI chose the model itself).
     static REPORTED_MODEL: Arc<Mutex<Option<String>>>;
     static RESOLVED_MODEL: Arc<Mutex<Option<String>>>;
-    // The pipeline pass (step key, e.g. "technical/claude") currently running on
-    // this task. `register_child_pid` reads it so a specific pass's subprocess
-    // can be cancelled by name. Set by the executor around each `call_llm`.
-    static PASS_KEY: String;
 }
 
-/// Run `fut` tagged with a pass key so child processes it spawns can be
-/// attributed to (and cancelled by) that pass.
-pub async fn with_pass<F: Future>(key: String, fut: F) -> F::Output {
-    PASS_KEY.scope(key, fut).await
-}
-
-/// The pass key active on the current task, if any.
-pub fn current_pass() -> Option<String> {
-    PASS_KEY.try_with(|k| k.clone()).ok()
-}
+pub use crate::run_scope::{current_pass, with_pass};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
-
-/// Reset the run-wide token total. Call once at the start of a run.
-pub fn reset_run_usage() {
-    crate::run_scope::current().reset_usage();
-}
 
 /// The run-wide token total accumulated since the last `reset_run_usage`.
 /// Every `emit_usage` call adds to it, so the manifest records the whole run's

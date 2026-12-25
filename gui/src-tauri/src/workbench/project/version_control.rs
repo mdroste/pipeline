@@ -55,19 +55,6 @@ pub use actions::{perform, Action, ActionResult};
 pub(super) use errors::explain as explain_failure;
 pub(super) use guard::ReadGuard;
 
-/// Keeps Pipeline's scratch folders out of Git in the repository holding
-/// `root`, for coauthors and tools that commit outside Pipeline. Best effort:
-/// a folder outside Git, or a computer without Git, has nothing to update.
-pub(super) fn exclude_scratch(root: &Path) {
-    if let Some(git) = Git::open(root) {
-        if git
-            .read_text(&["rev-parse", "--is-inside-work-tree"])
-            .is_ok_and(|inside| inside.trim() == "true")
-        {
-            let _ = actions::exclude_scratch_with(&git);
-        }
-    }
-}
 pub use inspect::{commit_detail, diff, history, CommitDetail, DiffRequest, FileDiff, HistoryPage};
 use status::{BranchInfo, ChangedFile, LargeFile};
 

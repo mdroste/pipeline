@@ -1,19 +1,14 @@
 //! Concurrent wave dispatch with per-unit selector isolation.
-use super::artifact_context::normalized_path;
-use super::checkpoints::{checkpoint_output, OutputBudget};
-use super::outputs::step_output;
-use super::parallel_prepare::WaveInputs;
-use super::step_call::{
-    cancellation_error, execute_metered_step_call, is_cancellation_error, StepCallFailure,
-    StepCallRequest,
-};
+use super::checkpoints::checkpoint_output;
+use super::contracts::RunInputs;
+use super::model_call::{run_model_call, CallFailure, ModelCall};
+use super::parallel_prepare::{count_readers, prepare_unit, PreparedUnit};
+use super::step_call::{cancellation_error, is_cancellation_error};
 use super::units::build_units;
 use crate::models::{StepCallRecord, StepFailure, StepOutput};
 use crate::output::capitalize;
-use crate::pipeline::claude::cli_parent_dir;
 use crate::pipeline_config::StepConfig;
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 /// A unit that ended without an output, with the provider calls it still
@@ -37,11 +32,6 @@ pub(super) type ParallelTaskResult = Result<((usize, String), StepOutput), UnitF
 /// Announced units by task: their pass key and display label.
 pub(super) type Announced = std::collections::HashMap<tokio::task::Id, (String, String)>;
 
-/// How long units get to stop after the run is cancelled. A provider call
-/// keeps five seconds to reap its children and the unit then journals what it
-/// received, so a unit still running after this is ignoring cancellation.
-pub(crate) const UNIT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// What one parallel wave produced. `failed_calls` are the provider calls of
 /// failed units, which no output records, for the cost ledger; each failure
 /// also keeps its own calls for the report. `coverage_notes` pairs a step id
@@ -54,49 +44,13 @@ pub(super) struct WaveResult {
 }
 
 /// Run all parallel steps in a wave concurrently.
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn run_parallel_wave(
-    app: &crate::emit::EventBus,
+    run: &Arc<RunInputs>,
     steps: &[&StepConfig],
-    settings: &crate::settings::Settings,
-    semaphore: &Arc<Semaphore>,
-    orientation_path: &str,
-    orientation_value: &serde_json::Value,
-    paper_text_path: &str,
-    document_bundle_path: &str,
-    source_path: &str,
-    paper_type: &str,
-    survey_hint: &str,
-    context_template: &str,
-    variables: &std::collections::HashMap<String, String>,
-    extra_inputs: &std::collections::HashMap<String, String>,
-    extra_input_sources: &std::collections::HashMap<String, String>,
     prior_outputs: Arc<Vec<StepOutput>>,
-    write_dir: Option<&str>,
-    output_budget: &Arc<OutputBudget>,
-    context_cache_enabled: bool,
-    shared_context_pool: &crate::pipeline::context_cache::PreparedContextPool,
-    author_note: Option<&str>,
 ) -> Result<WaveResult, String> {
-    // Copy immutable inputs once per wave, rather than once per queued unit.
-    let inputs = Arc::new(WaveInputs {
-        orientation_path: orientation_path.into(),
-        orientation_value: orientation_value.clone(),
-        paper_text_path: paper_text_path.into(),
-        document_bundle_path: document_bundle_path.into(),
-        source_path: source_path.into(),
-        paper_type: paper_type.into(),
-        survey_hint: survey_hint.into(),
-        context_template: context_template.into(),
-        variables: variables.clone(),
-        extra_inputs: extra_inputs.clone(),
-        extra_input_sources: extra_input_sources.clone(),
-        prior_outputs: Arc::clone(&prior_outputs),
-        write_dir: write_dir.map(str::to_string),
-        context_cache_enabled,
-        shared_context_pool: shared_context_pool.clone(),
-        readers: super::parallel_prepare::count_readers(steps),
-    });
+    let app = &run.app;
+    let readers = count_readers(steps);
     let mut tasks: JoinSet<ParallelTaskResult> = JoinSet::new();
     let mut immediate_results: Vec<((usize, String), StepOutput)> = Vec::new();
     let mut failures: Vec<StepFailure> = Vec::new();
@@ -107,8 +61,8 @@ pub(super) async fn run_parallel_wave(
 
     for (idx, step) in steps.iter().enumerate() {
         let step_owned = (*step).clone();
-        let settings_owned = settings.clone();
-        let source_owned = source_path.to_string();
+        let settings_owned = run.settings.clone();
+        let source_owned = run.source_path.clone();
         let app_owned = app.clone();
         // Artifact fan-out reads its completed upstream product here, before
         // unit discovery moves onto a blocking thread.
@@ -190,12 +144,11 @@ pub(super) async fn run_parallel_wave(
         }
 
         let step_config = Arc::new((*step).clone());
+        let readers = readers.get(&step.id).copied().unwrap_or(1);
         for unit in units {
             let id = step.id.clone();
             let label = step.label.clone();
             let agent_name = unit.agent.clone();
-            let model_selection = step.model_selection_for(settings, &agent_name);
-            let effort_override = step.effort_for(settings, &agent_name);
             // Artifact fan-out records the element's display id, not the
             // element text, so manifests stay compact.
             let fan_out_item = unit
@@ -225,10 +178,6 @@ pub(super) async fn run_parallel_wave(
             } else {
                 format!("{} [{}]", label, unit.display)
             };
-            let run_artifact_dir = write_dir.map(str::to_string);
-            let report_rel = "report.md".to_string();
-
-            let app_handle = app.clone();
             let step_key_emit = step_key.clone();
             let log_label = if unit.suffix.is_empty() {
                 format!("Step: {}", label)
@@ -243,15 +192,10 @@ pub(super) async fn run_parallel_wave(
                 format!("Step: {} [{}]", label, unit.display)
             };
             let sort_key = (idx, unit.suffix.clone());
-            let sem = semaphore.clone();
             // display_label is moved into the success StepOutput; keep a copy
             // for failure reporting.
             let fail_label = display_label.clone();
             let settled_as = (step_key.clone(), fail_label.clone());
-            let settings = settings.clone();
-            let output_budget = output_budget.clone();
-            let system_prompt = step.system_prompt.clone();
-            let author_note = author_note.map(str::to_string);
 
             // Publish every concrete provider/fan-out unit before it waits for
             // a worker permit. The progress view can then distinguish queued
@@ -268,13 +212,14 @@ pub(super) async fn run_parallel_wave(
             let _ = app.emit_event("pipeline:pass", waiting);
 
             let item_is_inline = unit.inline_item.is_some();
-            let inputs = inputs.clone();
+            let run = run.clone();
+            let prior_outputs = prior_outputs.clone();
             let step_config = step_config.clone();
             let task = crate::run_scope::spawn_in(&mut tasks, async move {
                 // Every early return settles the announced unit, so the
                 // progress view never shows it running after it stopped.
                 let failed = |error: String| {
-                    let _ = app_handle.emit_event(
+                    let _ = run.app.emit_event(
                         "pipeline:pass",
                         serde_json::json!({ "name": step_key_emit, "status": "error" }),
                     );
@@ -289,18 +234,21 @@ pub(super) async fn run_parallel_wave(
                 if let Some(error) = cancellation_error(&step_key_emit) {
                     return Err(failed(error).into());
                 }
-                let permit =
-                    crate::cancellation::await_or_cancel(sem.acquire_owned(), Some(&step_key_emit))
-                        .await
-                        .map_err(failed)?
-                        .map_err(|_| failed("Semaphore closed".to_string()))?;
+                let permit = crate::cancellation::await_or_cancel(
+                    run.workers.clone().acquire_owned(),
+                    Some(&step_key_emit),
+                )
+                .await
+                .map_err(failed)?
+                .map_err(|_| failed("Semaphore closed".to_string()))?;
                 // Cancellation can happen while this unit is queued for the
                 // worker permit. Re-check after acquisition before starting a
                 // provider call (and therefore before incurring cost).
                 if let Some(error) = cancellation_error(&step_key_emit) {
                     return Err(failed(error).into());
                 }
-                let prepare_app = app_handle.clone();
+                let prepare_run = run.clone();
+                let prepare_step = step_config.clone();
                 let prepare_key = step_key.clone();
                 // The blocking worker owns its permit: cancelling the async
                 // waiter must not admit another preparation while it is still
@@ -310,8 +258,14 @@ pub(super) async fn run_parallel_wave(
                         if let Some(error) = cancellation_error(&prepare_key) {
                             return Err(error);
                         }
-                        let prepared =
-                            inputs.prepare(&step_config, &unit, &prepare_key, &prepare_app)?;
+                        let prepared = prepare_unit(
+                            &prepare_run,
+                            &prior_outputs,
+                            &prepare_step,
+                            readers,
+                            &unit,
+                            &prepare_key,
+                        )?;
                         Ok((permit, prepared))
                     }),
                     Some(&step_key_emit),
@@ -322,114 +276,55 @@ pub(super) async fn run_parallel_wave(
                 .map_err(failed)?;
                 let (
                     _permit,
-                    super::parallel_prepare::PreparedUnit {
+                    PreparedUnit {
                         output_schema,
                         mut resolved,
                         shared_context,
                         task_write_dir,
                         tools,
-                        report_nonce,
                         prompt,
                     },
                 ) = prepared;
                 if let Some(error) = cancellation_error(&step_key_emit) {
                     return Err(failed(error).into());
                 }
-                let editorial_inputs = output_schema
-                    .as_ref()
-                    .and_then(crate::pipeline::editorial::stage)
-                    .map(|_| crate::pipeline::editorial::Inputs {
-                        paper_path: resolved.paper_text_path.clone(),
-                        orientation_path: resolved.orientation_path.clone(),
-                        // Nothing reads them from `resolved` after this.
-                        prior_outputs: std::mem::take(&mut resolved.prior_outputs),
-                        view_dir: resolved._view.path().to_path_buf(),
-                    });
-                let task_cwd = if resolved.source_path.is_empty() {
-                    Some(normalized_path(resolved._view.path()))
-                } else {
-                    let source = std::path::Path::new(&resolved.source_path);
-                    if source.is_dir() {
-                        Some(resolved.source_path.clone())
-                    } else {
-                        cli_parent_dir(&resolved.source_path)
-                    }
-                };
-                let task_read_dirs = resolved.read_dirs.clone();
-                let _context_view = resolved._view;
-                let _ = app_handle.emit_event(
+                let _ = run.app.emit_event(
                     "pipeline:pass",
                     serde_json::json!({
                         "name": step_key_emit,
                         "status": "running"
                     }),
                 );
-                let given_paths_only = !item_is_inline
-                    && editorial_inputs.is_none()
-                    && shared_context.is_none()
-                    && tools.iter().any(|tool| tool == "Read");
-                let provider = agent_name.clone();
-                let resolution = crate::cancellation::await_or_cancel(
-                    crate::model_catalog::resolve(&provider, &settings, model_selection.as_ref()),
-                    Some(&step_key_emit),
+                let call = run_model_call(
+                    &run,
+                    ModelCall {
+                        step: &step_config,
+                        key: &step_key,
+                        journal_key: &step_key,
+                        label: &display_label,
+                        log_label: &log_label,
+                        phase: "parallel",
+                        agent: Some(&agent_name),
+                        prompt: &prompt,
+                        tools: &tools,
+                        artifacts: &mut resolved,
+                        shared_context,
+                        write_dir: task_write_dir.as_deref(),
+                        output_schema: output_schema.as_ref(),
+                        preserved_finding_ids: unit_lineage_ids,
+                        review_comments: None,
+                        item_in_prompt: item_is_inline,
+                        defer_at_tool_limit: false,
+                    },
                 )
-                .await
-                .map_err(failed)?
-                .map_err(failed)?;
-                let model_policy = resolution.selection.label();
-                let effort_override = crate::pipeline::call::thinking_for(
-                    &app_handle,
-                    &log_label,
-                    &resolution,
-                    effort_override,
-                );
-                let call = execute_metered_step_call(StepCallRequest {
-                    editorial_inputs,
-                    author_note: author_note.as_deref(),
-                    app: &app_handle,
-                    journal_key: &step_key_emit,
-                    pass_key: &step_key_emit,
-                    log_label: &log_label,
-                    prompt: &prompt,
-                    system_prompt: (!system_prompt.is_empty()).then_some(system_prompt.as_str()),
-                    tools: &tools,
-                    agent: Some(&agent_name),
-                    cwd: task_cwd.as_deref(),
-                    read_dirs: &task_read_dirs,
-                    run_artifact_dir: run_artifact_dir.as_deref(),
-                    write_dir: task_write_dir.as_deref(),
-                    report_rel: &report_rel,
-                    report_nonce: &report_nonce,
-                    output_schema: output_schema.as_ref(),
-                    review_comments: None,
-                    preserved_finding_ids: unit_lineage_ids.clone(),
-                    command_model: resolution.command_model.as_deref(),
-                    display_model: &resolution.resolved_model,
-                    model_policy: &model_policy,
-                    effort: &effort_override,
-                    settings: &settings,
-                    shared_context,
-                })
                 .await;
 
                 match call {
-                    Ok(call) => {
-                        let mut output = step_output(
-                            &step_key,
-                            &display_label,
-                            "parallel",
-                            &provider,
-                            &agent_name,
-                            call,
-                            &resolution,
-                            &effort_override,
-                            output_schema.is_some(),
-                        );
-                        super::outputs::note_unopened_documents(&mut output, given_paths_only);
+                    Ok(mut output) => {
                         output.merge_group = merge_group;
                         output.fan_out_item = fan_out_item;
-                        if let Err(error) = output_budget.reserve(&output) {
-                            let _ = app_handle.emit_event(
+                        if let Err(error) = run.output_budget.reserve(&output) {
+                            let _ = run.app.emit_event(
                                 "pipeline:pass",
                                 serde_json::json!({ "name": step_key_emit, "status": "error" }),
                             );
@@ -439,7 +334,7 @@ pub(super) async fn run_parallel_wave(
                                     crate::pipeline::unit_files::reject_call(root).await
                                 {
                                     crate::pipeline::logging::emit(
-                                        &app_handle,
+                                        &run.app,
                                         format!("WARNING: {reason}"),
                                     );
                                 }
@@ -455,31 +350,17 @@ pub(super) async fn run_parallel_wave(
                                 spent: output.calls,
                             });
                         }
-                        let _ = app_handle.emit_event(
+                        let _ = run.app.emit_event(
                             "pipeline:pass",
                             serde_json::json!({ "name": step_key_emit, "status": "done" }),
                         );
                         Ok((sort_key, output))
                     }
-                    Err(StepCallFailure { error, spent }) => {
-                        let _ = app_handle.emit_event(
+                    Err(CallFailure { error, calls }) => {
+                        let _ = run.app.emit_event(
                             "pipeline:pass",
                             serde_json::json!({ "name": step_key_emit, "status": "error" }),
                         );
-                        // The call records a kept output would carry, so
-                        // failed attempts are priced like successful ones.
-                        let spent = step_output(
-                            &step_key,
-                            &display_label,
-                            "parallel",
-                            &provider,
-                            &agent_name,
-                            spent,
-                            &resolution,
-                            &effort_override,
-                            false,
-                        )
-                        .calls;
                         Err(UnitFailure {
                             failure: StepFailure {
                                 step_id: step_key,
@@ -488,7 +369,7 @@ pub(super) async fn run_parallel_wave(
                                 error,
                                 ..Default::default()
                             },
-                            spent,
+                            spent: calls,
                         })
                     }
                 }
@@ -504,7 +385,7 @@ pub(super) async fn run_parallel_wave(
         let res = match crate::run_scope::join_next_until_stopped(
             &mut tasks,
             &mut stop_by,
-            UNIT_STOP_GRACE,
+            crate::cancellation::UNIT_STOP_GRACE,
         )
         .await
         {
@@ -523,8 +404,12 @@ pub(super) async fn run_parallel_wave(
                 // caller clears this wave's ordinal range and rewrites it in
                 // final order once the wave (and any merge) settles.
                 let (unit, output) = report;
-                match checkpoint_output(write_dir, prior_outputs.len() + results.len(), output)
-                    .await
+                match checkpoint_output(
+                    run.write_dir.as_deref(),
+                    prior_outputs.len() + results.len(),
+                    output,
+                )
+                .await
                 {
                     Ok(output) => results.push((unit, output)),
                     Err(error) => {

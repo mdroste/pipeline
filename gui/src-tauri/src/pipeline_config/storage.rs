@@ -88,6 +88,7 @@ pub(super) fn profile_id_for(name: &str, fallback: &str, dir: &Path) -> Result<S
 /// Sanitize a step ID by replacing characters reserved for internal use.
 /// `/` is the step_id/agent delimiter in multi-agent composite keys;
 /// allowing it in step IDs would corrupt merge grouping and multi-agent detection.
+#[cfg(test)]
 pub fn sanitize_step_id(id: &str) -> String {
     let sanitized: String = id
         .chars()

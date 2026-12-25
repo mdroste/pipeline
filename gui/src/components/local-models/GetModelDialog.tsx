@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { open as openUrl } from "@tauri-apps/plugin-shell";
 import {
-  gigabytes,
   localModelsClient,
   tokens,
   type EngineInfo,
@@ -16,6 +15,7 @@ import Dialog from "../../ui/Dialog";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
 import TextField from "../../ui/TextField";
+import { formatBytes } from "../../lib/format";
 
 const QUALITY: Record<HubVersion["quality"], string> = {
   low: "Smaller, less accurate",
@@ -95,7 +95,6 @@ export default function GetModelDialog({
       latest.current += 1;
     };
     // The first list needs no words; later ones follow a submit.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const submit = () => {
@@ -214,7 +213,7 @@ export default function GetModelDialog({
                         {suggested && " (suggested)"}
                       </td>
                       <td>{QUALITY[version.quality]}</td>
-                      <td>{gigabytes(version.bytes)}</td>
+                      <td>{formatBytes(version.bytes)}</td>
                       <td>
                         {tooLarge
                           ? "Too large for this computer"

@@ -19,7 +19,7 @@ import { useArtifactLabels } from "../report-viewer/artifactLabels";
 import { evidenceLabel } from "../report-viewer/evidenceLabel";
 
 /** The report width from which evidence opens beside the findings. */
-export const SOURCE_PANE_MIN_WIDTH = 1100;
+const SOURCE_PANE_MIN_WIDTH = 1100;
 
 export type OpenEvidence = (evidence: IssueEvidence, issue?: Issue) => void;
 

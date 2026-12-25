@@ -9,5 +9,7 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     css: false,
+    // jsdom's network layer prints one of these for every test file.
+    execArgv: ["--disable-warning=ExperimentalWarning"],
   },
 });

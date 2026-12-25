@@ -16,8 +16,6 @@ import {
   savedAccessMode,
   savedApprovalMode,
 } from "./conversationAccess";
-
-export { defaultApprovalMode } from "./conversationAccess";
 import WorkspaceComposerControls, {
   loadAccount,
   loadClaudeUsage,

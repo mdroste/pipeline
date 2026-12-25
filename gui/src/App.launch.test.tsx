@@ -495,7 +495,6 @@ describe("App launch", () => {
           command === "complete_app_close"
         )
           return Promise.resolve();
-        if (command === "get_batch_status") return Promise.resolve([]);
         if (command === "get_pipeline_config")
           return Promise.resolve(previewConfig);
         if (command === "get_run_setup") {
@@ -840,7 +839,6 @@ describe("App launch", () => {
       if (command === "app_close_hides") return Promise.resolve(false);
       if (command === "set_app_close_guard" || command === "complete_app_close")
         return Promise.resolve();
-      if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_pipeline_config")
         return Promise.resolve(previewConfig);
       if (command === "get_run_setup") {
@@ -910,7 +908,6 @@ describe("App launch", () => {
       if (command === "app_close_hides") return Promise.resolve(false);
       if (command === "set_app_close_guard" || command === "complete_app_close")
         return Promise.resolve();
-      if (command === "get_batch_status") return Promise.resolve([]);
       if (command === "get_pipeline_config")
         return Promise.resolve(previewConfig);
       if (command === "get_run_setup") {

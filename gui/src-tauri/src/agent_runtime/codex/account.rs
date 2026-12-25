@@ -31,7 +31,7 @@ pub struct LoginStart {
     pub auth_url: String,
 }
 
-pub use crate::connections::models::{ModelCatalog, ReasoningEffortOption, WorkspaceModel};
+pub use crate::connections::models::{ModelCatalog, WorkspaceModel};
 
 impl ModelCatalog {
     pub fn validate_exact(

@@ -36,6 +36,7 @@ pub struct IndexEntry {
 // capped in SQL before crossing the command boundary; no note body is loaded in full.
 const LIMIT: usize = 500;
 
+#[cfg(test)]
 pub fn project_index(store: &Store) -> WorkbenchResult<Vec<ProjectIndexItem>> {
     project_index_page(store, None)
 }

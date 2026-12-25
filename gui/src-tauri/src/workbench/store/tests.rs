@@ -442,14 +442,6 @@ fn legacy_rootless_projects_can_attach_folders_and_unfiled_chats_still_work() {
         })
         .unwrap();
     assert!(rooted.record.root.is_some());
-    let removal = store
-        .clear_workspace_root(ClearWorkspaceRootRequest {
-            workspace_id: workspace.record.id.clone(),
-            operation_id: "clear-root".to_string(),
-            expected_revision: 2,
-        })
-        .unwrap_err();
-    assert_eq!(removal.code, "invalid_input");
     assert!(store
         .workspace(&workspace.record.id)
         .unwrap()
@@ -474,39 +466,6 @@ fn legacy_rootless_projects_can_attach_folders_and_unfiled_chats_still_work() {
         .unwrap()
         .sessions
         .is_empty());
-}
-
-#[test]
-fn root_reconciliation_tracks_the_folder_not_review_metadata() {
-    let (_temporary, store, workspace_root) = fixture();
-    let workspace = store
-        .create_workspace(CreateWorkspaceRequest {
-            name: "Empirical project".to_string(),
-            root: Some(workspace_root.to_string_lossy().into_owned()),
-            operation_id: "workspace-for-root-check".to_string(),
-        })
-        .unwrap();
-    std::fs::remove_dir(&workspace_root).unwrap();
-    let missing = store
-        .reconcile_workspace_roots("reconcile-missing-root")
-        .unwrap();
-    assert_eq!(missing.missing, 1);
-    assert!(store
-        .workspace(&workspace.record.id)
-        .unwrap()
-        .missing_root_at
-        .is_some());
-
-    std::fs::create_dir(&workspace_root).unwrap();
-    let restored = store
-        .reconcile_workspace_roots("reconcile-restored-root")
-        .unwrap();
-    assert_eq!(restored.restored, 1);
-    assert!(store
-        .workspace(&workspace.record.id)
-        .unwrap()
-        .missing_root_at
-        .is_none());
 }
 
 #[test]

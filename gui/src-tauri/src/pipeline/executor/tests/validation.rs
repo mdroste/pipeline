@@ -1,6 +1,6 @@
 //! Validation with real step dispatch and a local, non-billable model fixture.
 use super::*;
-use crate::pipeline::executor::sequential::{run_sequential_step, SequentialArtifacts};
+use crate::pipeline::executor::{sequential::run_sequential_step, tests::run_inputs};
 use crate::pipeline_config::StepArtifactPart;
 use std::sync::Arc;
 
@@ -105,7 +105,7 @@ fn only_a_terminal_tool_limit_defers_the_batch() {
     for error in [
         "Pipeline cancelled",
         "[codex-outcome-unknown]",
-        super::super::budget::BUDGET_STOP_PREFIX,
+        crate::pipeline::budget::BUDGET_STOP_PREFIX,
         "invalid schema",
     ] {
         assert!(fail(error).is_err());
@@ -166,31 +166,8 @@ async fn two_validation_calls_reset_the_reader_and_reassemble_ranked_decisions()
     let scope = crate::run_scope::ActiveScope::begin("two-validation-batches");
     let result = crate::run_scope::scoped(scope.scope().clone(), async {
         let _guard = crate::settings::freeze_for_run(settings.clone());
-        let artifacts = SequentialArtifacts {
-            outputs: Arc::new(vec![synthesis(10)]),
-            write_dir: Some(root.into()),
-            orientation_path: String::new(),
-            orientation_value: Value::Null,
-            paper_text_path: String::new(),
-            document_bundle_path: String::new(),
-            source_path: String::new(),
-            extra_inputs: Default::default(),
-            extra_input_sources: Default::default(),
-            context_cache_enabled: false,
-            context_pool: Default::default(),
-        };
-        run_sequential_step(
-            &app,
-            &step(),
-            artifacts,
-            "",
-            &Default::default(),
-            Some(root),
-            &settings,
-            &Default::default(),
-            None,
-        )
-        .await
+        let run = run_inputs(&app, &settings, "", Some(root));
+        run_sequential_step(&run, &step(), Arc::new(vec![synthesis(10)])).await
     })
     .await
     .unwrap();

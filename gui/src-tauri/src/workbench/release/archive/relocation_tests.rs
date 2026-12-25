@@ -5,7 +5,7 @@ use super::{
     export_archive, export_archive_without, import_archive, inspect_archive, missing_backup_files,
     refresh_retained_blobs, ArchiveReport, ExportArchiveRequest, ImportArchiveRequest,
 };
-use crate::workbench::data::{self, DataAcquisition, ImportDataset};
+use crate::workbench::data::{self, DataAcquisition};
 use crate::workbench::project::{preview_snapshot, preview_working_file};
 use crate::workbench::release::{
     empty_trash, list_trash, prepare_review_handoff, prune_storage, restore_trash, storage_report,
@@ -96,34 +96,30 @@ fn fixture() -> Fixture {
         },
     )
     .unwrap()
-    .source
     .version_id;
     fs::write(project.join("notes.md"), "working notes").unwrap();
     let snapshot = preview_working_file(&store, &workspace, "notes.md")
         .unwrap()
         .hash;
-    fs::write(project.join("survey.csv"), "id,income\n1,10\n2,20\n").unwrap();
-    let dataset = data::import(
+    let dataset = data::import_bytes(
         &store,
-        ImportDataset {
-            workspace_id: workspace.clone(),
-            title: "Survey".into(),
-            path: project.join("survey.csv").to_string_lossy().into_owned(),
-            acquisition: DataAcquisition {
-                provider: "local import".into(),
-                source: "fixture".into(),
-                retrieved_at: "t".into(),
-                requested_vintage: None,
-                returned_vintage: None,
-                series_ids: vec![],
-                units: None,
-                frequency: None,
-                transformation: None,
-            },
-            supersedes: None,
-            operation_id: "dataset".into(),
-            sheet: None,
+        &workspace,
+        "Survey",
+        b"id,income\n1,10\n2,20\n",
+        "csv",
+        DataAcquisition {
+            provider: "local import".into(),
+            source: "fixture".into(),
+            retrieved_at: "t".into(),
+            requested_vintage: None,
+            returned_vintage: None,
+            series_ids: vec![],
+            units: None,
+            frequency: None,
+            transformation: None,
         },
+        None,
+        "dataset",
     )
     .unwrap()
     .id;

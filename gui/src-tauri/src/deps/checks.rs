@@ -305,7 +305,7 @@ pub(super) fn pdf_extraction_may_run(
 ) -> bool {
     let primary_may_need_pdf = input_path
         .map(|path| {
-            crate::pipeline::extract::effective_input_mode(&config.extraction.input_mode, path)
+            crate::pipeline_config::effective_input_mode(&config.extraction.input_mode, path)
                 == "document"
                 && document_path_may_need_pdf(path)
         })

@@ -1,7 +1,102 @@
 //! Cached-output compatibility and rerun selection.
 
-use crate::models::PipelineReport;
+use crate::commands::reuse_artifacts;
+use crate::commands::run_contract::ExecutionContract;
+use crate::models::{PipelineReport, StepOutput};
 use crate::pipeline::executor;
+use crate::pipeline_config::PipelineConfig;
+use std::collections::{HashMap, HashSet};
+
+/// The review a re-run continues, once its captured material is restored.
+pub(in crate::commands) struct ParentReview {
+    pub run_id: String,
+    pub dir: std::path::PathBuf,
+    pub report: PipelineReport,
+    /// What each step was made from; missing in runs from before 1.8.0.
+    pub contract: Option<ExecutionContract>,
+    /// A rebuilt plan leaves no step's result usable.
+    pub plan_rebuilt: bool,
+    pub from_step: Option<String>,
+    pub only_failed: bool,
+}
+
+impl ParentReview {
+    /// Refuses a plan that needs material the parent never captured. A new
+    /// review reads the researcher's own files, so it has nothing to check.
+    pub(in crate::commands) fn require_captured<'a>(
+        &self,
+        config: &PipelineConfig,
+        source_path: &str,
+        mut named: impl Iterator<Item = &'a String>,
+        named_sources: &HashMap<String, String>,
+        bundle: Option<&crate::document_bundle::DocumentBundle>,
+    ) -> Result<(), String> {
+        if source_path.is_empty() && reuse_artifacts::requires_primary_source(config) {
+            return Err("The expanded workflow requires source files that this run did not capture. Start a new run.".into());
+        }
+        if let Some(key) = named.find(|key| {
+            !named_sources.contains_key(*key) && reuse_artifacts::requires_named_source(config, key)
+        }) {
+            return Err(format!("The expanded workflow requires source files for '{key}' that this run did not capture. Start a new run."));
+        }
+        super::document::require_visual_input(config, bundle)
+    }
+
+    /// The parent's results this run takes over, by step. `changed` holds the
+    /// steps whose inputs or instructions are no longer the parent's. The
+    /// files each one kept are copied to the child's `artifacts` first.
+    pub(in crate::commands) async fn reusable_steps(
+        self,
+        app: &crate::emit::EventBus,
+        config: &PipelineConfig,
+        mut changed: HashSet<String>,
+        child_dir: &std::path::Path,
+    ) -> Result<HashMap<String, Vec<StepOutput>>, String> {
+        if self.plan_rebuilt || !(self.only_failed || self.from_step.is_some()) {
+            return Ok(HashMap::new());
+        }
+        let config = config.clone();
+        let bus = app.clone();
+        let child_root = child_dir.join("artifacts");
+        crate::run_scope::spawn_blocking(move || {
+            let parent_root = self.dir.join("artifacts");
+            for step in config.steps.iter().filter(|step| step.enabled) {
+                if !changed.contains(&step.id)
+                    && !crate::runs::receipts::matches(
+                        &parent_root,
+                        &parent_root,
+                        &step.id,
+                        &self.report.step_outputs,
+                    )
+                {
+                    changed.insert(step.id.clone());
+                }
+            }
+            let cached = select_reusable_outputs(
+                &bus,
+                &self.run_id,
+                &self.dir,
+                &config,
+                &self.report,
+                false,
+                &changed,
+                self.from_step,
+                self.only_failed,
+            );
+            reuse_artifacts::restore_producers(&self.dir, &child_root, cached.keys().cloned())?;
+            // Verify the copy as well as the parent. A replaced file between
+            // verification and copying cannot feed a consumer of cached work.
+            for (step, outputs) in &cached {
+                if !crate::runs::receipts::matches(&parent_root, &child_root, step, outputs) {
+                    return Err(format!("The retained files for step '{step}' changed during restoration. Regenerate the review."));
+                }
+            }
+            Ok(cached)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+}
 
 pub(in crate::commands) fn base_step_id(step_id: &str) -> String {
     step_id.split('/').next().unwrap_or(step_id).to_string()

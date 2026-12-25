@@ -7,12 +7,13 @@ import type {
   PageArtifactIndex,
 } from "../../lib/artifactTypes";
 import ReportViewer from "../ReportViewer";
-import { IMAGE_MIME, ext, formatBytes } from "./format";
+import { IMAGE_MIME, ext } from "./format";
 import { BinaryCard, CodeView, CsvView } from "./ArtifactPreviews";
 import { PdfView } from "./PdfArtifactPreview";
 import { DocumentBundleView } from "./DocumentBundleView";
 import type { QuoteRequest } from "../report-viewer/quoteHighlight";
 import Spinner from "../../ui/Spinner";
+import { formatBytes } from "../../lib/format";
 const PdfReader = lazy(() => import("../file-workspace/PdfReader"));
 export const Viewer = memo(function Viewer({
   runId,

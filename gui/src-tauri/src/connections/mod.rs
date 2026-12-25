@@ -133,6 +133,7 @@ impl ConnectionId {
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
 #[derive(Deserialize)]
 pub struct Description {
     pub id: ConnectionId,
@@ -140,11 +141,13 @@ pub struct Description {
     pub family: String,
     pub access: String,
 }
+#[cfg(test)]
 #[derive(Deserialize)]
 struct Registry {
     connections: Vec<Description>,
 }
 
+#[cfg(test)]
 pub fn descriptions() -> &'static [Description] {
     static REGISTRY: std::sync::LazyLock<Registry> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("../../../connections.json"))

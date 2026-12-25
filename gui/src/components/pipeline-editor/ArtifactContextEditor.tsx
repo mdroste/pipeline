@@ -21,7 +21,7 @@ function replaceArtifactSelector(
   return next;
 }
 
-export function artifactContextSummary(context: StepContext): string {
+function artifactContextSummary(context: StepContext): string {
   const parts: string[] = [];
   for (const selector of context.include) {
     if (selector.kind === "primary")

@@ -81,7 +81,7 @@ async fn a_busy_attempt_keeps_its_directory_owned_until_retention() {
     receipt.state = "running".into();
     receipt.operation = store::id();
     let operation = receipt.operation.clone();
-    adapters::contract::mark(&m.store, &operation, adapters::contract::Kind::Deliver).unwrap();
+    adapters::contract::mark(&m.store, &operation, definition::Kind::Deliver).unwrap();
     run.state = "running".into();
     m.store.save(&mut run, "stepStarted", "Started").unwrap();
     m.complete(&run.id, "step", Err("task_busy: active turn".into()))

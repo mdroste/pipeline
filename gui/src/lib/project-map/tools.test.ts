@@ -13,13 +13,7 @@ import {
 } from "./agentsMap";
 import { askEntries, typedMention, withoutTypedMention } from "./ask";
 import { cellChanges, changedLines, earlierSource } from "./earlier";
-import {
-  buildFlow,
-  projectFlow,
-  flowOf,
-  reachedExhibits,
-  related,
-} from "./flow";
+import { buildFlow, projectFlow, reachedExhibits, related } from "./flow";
 import type { JournalDay } from "./journal";
 import { rerunPlan } from "./rerun";
 import { responseCoverage } from "./responses";
@@ -94,7 +88,7 @@ describe("flow", () => {
     ]);
   });
   it("lays the map out in four lanes and follows a selection both ways", () => {
-    const flow = flowOf(map);
+    const flow = projectFlow(buildFlow(map), map, null);
     const lane = (id: string) =>
       flow.nodes.filter((node) => node.lane === id).map((node) => node.label);
     expect(lane("code")).toHaveLength(6);
@@ -116,7 +110,7 @@ describe("flow", () => {
   });
 
   it("keeps what leads to a stale exhibit when a lane is cut short", () => {
-    const flow = flowOf(map, 3);
+    const flow = projectFlow(buildFlow(map), map, null, 3);
     const exhibits = flow.nodes.filter((node) => node.lane === "exhibits");
     expect(exhibits.map((node) => node.targetId)).toEqual(["e5", "e6", "e8"]);
     expect(flow.hidden.exhibits).toBe(8);

@@ -12,6 +12,7 @@ import WaveDiagram from "./WaveDiagram";
 import StepDetails from "./review-setup/StepDetails";
 import Spinner from "../ui/Spinner";
 import Notice from "../ui/Notice";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 /** Live preview of the active workflow on the New review screen: what
  * will actually run. Selecting a stage shows its details below the diagram;
@@ -44,7 +45,7 @@ export default function RunPlanPreview({
         setError(null);
       })
       .catch((caught) => {
-        if (!stale) setError(String(caught));
+        if (!stale) setError(workbenchErrorMessage(caught));
       });
     return () => {
       stale = true;

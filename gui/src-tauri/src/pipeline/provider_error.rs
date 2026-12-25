@@ -84,7 +84,7 @@ pub fn is_non_retryable_error(error: &str) -> bool {
         API_REFUSAL_MARKER,
         TOOL_LIMIT_MARKER,
         ARTIFACT_LIMIT_PREFIX,
-        super::executor::budget::BUDGET_STOP_PREFIX,
+        super::budget::BUDGET_STOP_PREFIX,
     ]
     .iter()
     .any(|marker| error.contains(marker))
@@ -171,7 +171,7 @@ impl<'a> Failure<'a> {
             FailureKind::Authentication
         } else if message.contains(ARTIFACT_LIMIT_PREFIX) {
             FailureKind::ArtifactLimit
-        } else if message.contains(super::executor::budget::BUDGET_STOP_PREFIX) {
+        } else if message.contains(super::budget::BUDGET_STOP_PREFIX) {
             FailureKind::BudgetLimit
         } else if usage_exhausted {
             FailureKind::UsageExhausted

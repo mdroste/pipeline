@@ -722,7 +722,7 @@ pub(crate) use discovery::rpc_exchange;
 pub use local::choices;
 pub(crate) use pricing::{list_price, ListPrice};
 pub(crate) use resolution::{bundled_model, fastest_openai, openai_side_model};
-pub use resolution::{discover, discover_connection, resolve};
+pub use resolution::{discover_connection, resolve};
 
 #[cfg(test)]
 use discovery::{populate_claude_models, provider_discovery_error, read_discovery_output};

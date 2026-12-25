@@ -22,7 +22,7 @@ pub fn list_runs() -> Result<Vec<RunSummary>, String> {
 /// process holds the lock, History lists without recovering.
 pub(super) fn list_with_recovery() -> Result<Vec<RunSummary>, String> {
     let root = runs_dir()?;
-    let maintenance = crate::commands::try_enter_maintenance();
+    let maintenance = super::run_lock::try_enter_maintenance();
     list_runs_impl(&root, listing_walk(), maintenance.is_some())
 }
 
@@ -187,20 +187,6 @@ fn read_manifest_content_for_listing(path: &Path) -> Option<String> {
 
 fn same_lineage(prior: &super::InputIdentity, current: &super::InputIdentity) -> bool {
     !current.lineage_id.is_empty() && current.lineage_id == prior.lineage_id
-}
-
-/// Compatibility entry point for document comparisons. Folder workflows must
-/// supply an interpretation through the lineage-aware lookup.
-pub fn load_latest_report_for_input(
-    input_path: &str,
-    paper_hash: &str,
-) -> Result<Option<crate::models::PipelineReport>, String> {
-    if input_path.trim().is_empty() || Path::new(input_path).is_dir() {
-        return Ok(None);
-    }
-    let identity = super::input_identity(input_path, "document", paper_hash, None);
-    let mut found = prior_reports(&runs_dir()?, &identity, &[])?;
-    Ok(found.find_map(|prior| prior.report()))
 }
 
 /// The earlier report a new one is compared with.

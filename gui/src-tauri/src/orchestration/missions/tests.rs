@@ -64,8 +64,6 @@ fn fixture() -> (tempfile::TempDir, Store, Mission) {
         updated_at: now(),
         deadline_at: Some(now() + 86400),
         due_at: Some(now()),
-        watch_cursor: 0,
-        watch_snapshots: BTreeMap::new(),
         watch_epoch: 0,
         changes: Vec::new(),
         brief: String::new(),
@@ -263,7 +261,7 @@ fn admission_and_budget_reservation_are_atomic_under_stale_revisions() {
     let scope = m.planner_scope.clone();
     let child = storage::admit(&s, &mut m, chain.clone(), scope.clone()).unwrap();
     assert_eq!(m.actions_reserved, 1);
-    assert_eq!(storage::owner(&s, &child.id).unwrap(), Some(m.id.clone()));
+    assert_eq!(s.mission_of(&child.id).unwrap(), Some(m.id.clone()));
     assert!(storage::admit(&s, &mut stale, chain, scope).is_err());
     let n: i64 = s
         .connection()
@@ -748,7 +746,7 @@ async fn a_mission_that_cannot_be_read_stops_nothing_else() {
 }
 
 #[tokio::test]
-async fn a_waiting_mission_polls_without_writing_a_revision_or_event() {
+async fn a_wait_that_an_earlier_version_kept_checking_goes_quiet() {
     let w = crate::orchestration::tests::disposable_workspace();
     let (_temp, s, mut m) = fixture();
     let workspace = w
@@ -761,33 +759,23 @@ async fn a_waiting_mission_polls_without_writing_a_revision_or_event() {
         .record
         .id;
     m.workspace_id = workspace;
-    m.definition.policy.monitor_ids = vec!["monitor".into()];
     m.state = "waiting".into();
     m.due_at = Some(now());
     storage::save(&s, &mut m, "wait", "Waiting for a change").unwrap();
     let revision = m.revision;
     let events = storage::events(&s, &m.id, 0).unwrap().len();
     let c = Arc::new(coordinator(s.clone()));
-    for _ in 0..3 {
-        s.connection()
-            .unwrap()
-            .execute(
-                "UPDATE missions SET due_at=?2 WHERE id=?1",
-                rusqlite::params![m.id, now()],
-            )
-            .unwrap();
-        tick(&c).await.unwrap();
-    }
+    tick(&c).await.unwrap();
     assert_eq!(storage::get(&s, &m.id).unwrap().revision, revision);
     assert_eq!(storage::events(&s, &m.id, 0).unwrap().len(), events);
-    assert!(
-        s.connection()
-            .unwrap()
-            .query_row("SELECT due_at FROM missions WHERE id=?1", [&m.id], |r| r
-                .get::<_, i64>(0))
-            .unwrap()
-            > now()
-    );
+    assert!(s
+        .connection()
+        .unwrap()
+        .query_row("SELECT due_at FROM missions WHERE id=?1", [&m.id], |r| {
+            r.get::<_, Option<i64>>(0)
+        })
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]

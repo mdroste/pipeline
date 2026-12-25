@@ -8,7 +8,7 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 import { appEvents } from "../lib/appEvents";
 
 /** Where a remembered decision came from, in words a researcher can use. */
-export function decisionSource(conversationTitle?: string) {
+function decisionSource(conversationTitle?: string) {
   const title = conversationTitle?.trim();
   return title
     ? `From the conversation “${title}”.`

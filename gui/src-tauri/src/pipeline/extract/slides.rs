@@ -29,7 +29,7 @@ pub(crate) fn is_slide_source(extraction: &ExtractionResult) -> bool {
         || (extraction.method == "latex"
             && Regex::new(r"\\documentclass\s*(?:\[[^\]]*\]\s*)?\{beamer\}")
                 .unwrap()
-                .is_match(&latex_without_comments(&extraction.text)))
+                .is_match(&crate::latex_text::latex_without_comments(&extraction.text)))
 }
 
 pub(crate) fn render_slide_pdf(

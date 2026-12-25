@@ -24,14 +24,7 @@ test("every GitHub Actions workflow parses as YAML", () => {
 });
 
 test("all third-party GitHub Actions are pinned to immutable commit SHAs", () => {
-  for (const workflow of [
-    "build.yml",
-    "release.yml",
-    "release-cache.yml",
-    "intel-poppler.yml",
-    "paddle-parser-qualification.yml",
-    "advisories.yml",
-  ]) {
+  for (const workflow of fs.readdirSync(path.join(ROOT, ".github", "workflows"))) {
     const contents = readText(".github", "workflows", workflow);
     const actions = [...contents.matchAll(/\buses:\s+([^@\s]+)@([^\s#]+)/g)];
     assert.ok(actions.length > 0, `${workflow} must use at least one Action`);
@@ -45,22 +38,20 @@ test("all third-party GitHub Actions are pinned to immutable commit SHAs", () =>
   }
 });
 
-test("Intel Poppler recovery verifies the published bundle before saving only the PDF tools", () => {
-  const { on, permissions, jobs } = yaml.load(readText(".github", "workflows", "intel-poppler.yml"));
-  assert.deepEqual(Object.keys(on), ["workflow_dispatch"]);
-  assert.deepEqual(permissions, { contents: "read" });
-  assert.equal(jobs.restore.if, "github.ref == 'refs/heads/main'");
-  const steps = jobs.restore.steps;
-  const save = steps.at(-1);
-  assert.match(save.uses, /^actions\/cache\/save@/);
-  assert.equal(save.with.path, "gui/src-tauri/resources/poppler");
-  const commands = steps.slice(0, -1).map(step => step.run).join("\n");
-  assert.match(commands, /test "\$INPUT_HASH" = [a-f0-9]{64}/);
-  assert.match(commands, /shasum -a 256 -c -[\s\S]*verifyUpdateSignature\([\s\S]*tar -xzf/);
-  assert.match(commands, /poppler-inventory\.mjs --verify/);
-  assert.match(commands, /--expected-arch x86_64 .*--require-developer-id/);
-  assert.match(commands, /smoke-poppler\.mjs/);
-  assert.match(commands, /--verify[\s\S]*cmp - "\$root\/\.gitkeep"[\s\S]*poppler-inventory\.mjs macos-x64[\s\S]*--verify/);
+test("each Mac's Poppler comes from a published release pinned by checksum", () => {
+  const { archives } = JSON.parse(readText("scripts", "release", "poppler-lock.json")).macos;
+  const builds = { "macos-arm64": "AppleSilicon", "macos-x64": "Intel" };
+  assert.ok(Object.keys(archives).every((platform) => platform in builds));
+  for (const [platform, { version, url, sha256, source }] of Object.entries(archives)) {
+    const release = /^https:\/\/github\.com\/mdroste\/pipeline\/releases\/download\/v([\d.]+)\/Pipeline-([\d.]+)-macOS-(\w+)\.app\.tar\.gz$/.exec(url);
+    assert.ok(release, url);
+    assert.equal(release[1], release[2]);
+    assert.equal(release[3], builds[platform]);
+    assert.equal(source.url, `https://poppler.freedesktop.org/poppler-${version}.tar.xz`);
+    for (const checksum of [sha256, source.sha256]) assert.match(checksum, /^[0-9a-f]{64}$/);
+  }
+  // A cached copy would hide a change to the lock, the script, or apt.
+  assert.doesNotMatch(readText(".github", "workflows", "release.yml"), /actions\/cache/);
 });
 
 test("CI and release use the repository's exact toolchains", () => {
@@ -102,6 +93,63 @@ test("automatic CI gates production builds and all native targets", () => {
     "cargo clippy --locked --all-targets --all-features -- -D warnings", "cargo test --locked --all-targets --no-run",
     "node ../../scripts/run-rust-tests.mjs", "cargo test --locked --lib engines::download -- --ignored", "macos-15", "windows-2022"])
     assert.ok(contents.includes(required), required);
+});
+
+test("every push, pull request, and release tests all systems", () => {
+  const { on, concurrency, jobs } = yaml.load(readText(".github", "workflows", "build.yml"));
+  assert.deepEqual(on.push, { branches: ["main", "development"] });
+  assert.equal(on.pull_request, null);
+  // Release's own `platform` choice must never reach these checks.
+  assert.equal(on.workflow_call, null);
+  assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["system"]);
+  assert.ok(!("system" in yaml.load(readText(".github", "workflows", "release.yml")).on.workflow_dispatch.inputs));
+  const { system } = on.workflow_dispatch.inputs;
+  assert.equal(system.default, "all");
+
+  const evaluate = (expression, scope) =>
+    runInNewContext(expression.trim().slice(3, -2), { fromJSON: JSON.parse, ...scope });
+  const everything = ["ubuntu-22.04", "macos-15", "windows-2022"];
+  const expected = { all: everything, macos: ["macos-15"], windows: ["windows-2022"], linux: ["ubuntu-22.04"] };
+  assert.deepEqual(system.options, Object.keys(expected));
+  for (const [choice, systems] of [[undefined, everything], ...Object.entries(expected)]) {
+    const scope = { inputs: { system: choice } };
+    assert.deepEqual([...evaluate(jobs.rust.strategy.matrix.os, scope)], systems, choice);
+    assert.equal(evaluate(jobs.checks.if, scope), systems.includes("ubuntu-22.04"), choice);
+  }
+  assert.ok(!("if" in jobs.rust));
+
+  // A newer run replaces an older one of the same branch, but not a release's.
+  assert.match(concurrency.group, /github\.workflow.*github\.ref.*inputs\.system \|\| 'all'/);
+  assert.equal(evaluate(concurrency["cancel-in-progress"], { github: { ref_type: "branch" } }), true);
+  assert.equal(evaluate(concurrency["cancel-in-progress"], { github: { ref_type: "tag" } }), false);
+});
+
+test("weekly tests are opt-in tests that need no secret, account, or model", () => {
+  const contents = readText(".github", "workflows", "weekly-tests.yml");
+  const { on, permissions, jobs } = yaml.load(contents);
+  assert.deepEqual(Object.keys(on), ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(permissions, { contents: "read" });
+  assert.doesNotMatch(contents, /secrets\.|github\.token|save-if: true/);
+
+  const crate = path.join(ROOT, "gui", "src-tauri", "src");
+  const reasons = new Map();
+  for (const file of fs.readdirSync(crate, { recursive: true }).filter((name) => name.endsWith(".rs"))) {
+    const source = fs.readFileSync(path.join(crate, file), "utf8");
+    for (const [, reason, name] of source.matchAll(/#\[ignore(?: = "([^"]*)")?\](?:\s*#\[[^\n]*\])*\s*(?:async )?fn (\w+)/g)) {
+      assert.ok(!reasons.has(name), `two opt-in tests are named ${name}`);
+      reasons.set(name, reason ?? "");
+    }
+  }
+  const commands = Object.values(jobs).flatMap((job) => job.steps)
+    .map((step) => step.run ?? "").filter((run) => run.includes("-- --ignored"));
+  const names = commands.flatMap((run) => run.split("-- --ignored")[1].trim().split(/\s+/));
+  assert.ok(names.length > 10);
+  for (const name of names) {
+    assert.ok(reasons.has(name), `${name} is not an opt-in test`);
+    // A test without a reason, such as one that loads a model, does not say what it needs.
+    assert.match(reasons.get(name), /\w/, `${name} gives no reason`);
+    assert.doesNotMatch(reasons.get(name), /quota|subscription|API_KEY|sign-in|signed|stata|claude|codex|model server/i, name);
+  }
 });
 
 test("native tests start the app compiled with them", () => {
@@ -217,6 +265,30 @@ test("new release tags reuse dependencies compiled on main under the same cache 
   assert.ok(warm.includes("if: github.ref == 'refs/heads/main'"));
   assert.ok(warm.includes("contents: read"));
   assert.doesNotMatch(warm, /secrets\.|^\s*environment:|contents: write|id-token|actions\/cache@|bundle-poppler|pull_request/m);
+});
+
+test("only one job may delete caches, and never for a pull request", () => {
+  for (const workflow of fs.readdirSync(path.join(ROOT, ".github", "workflows"))) {
+    if (workflow === "cache-cleanup.yml") continue;
+    assert.doesNotMatch(readText(".github", "workflows", workflow), /actions: write|write-all|workflow_run:|pull_request_target/, workflow);
+  }
+  const { on, permissions, jobs } = yaml.load(readText(".github", "workflows", "cache-cleanup.yml"));
+  // The names must match, or the cleanup never starts.
+  assert.deepEqual(on, { workflow_run: {
+    workflows: ["build.yml", "release-cache.yml"].map((file) => yaml.load(readText(".github", "workflows", file)).name),
+    types: ["completed"],
+    branches: ["main"],
+  } });
+  assert.deepEqual(permissions, {});
+  assert.deepEqual(Object.keys(jobs), ["prune"]);
+  assert.deepEqual(jobs.prune.permissions, { actions: "write", contents: "read" });
+  const allowed = JSON.parse(/fromJSON\('([^']+)'\), github\.event\.workflow_run\.event\)$/.exec(jobs.prune.if)[1]);
+  assert.deepEqual(allowed, ["push", "schedule", "workflow_dispatch"]);
+  // Nothing from the run that finished may be checked out or run here.
+  const [checkout, prune] = jobs.prune.steps;
+  assert.equal(jobs.prune.steps.length, 2);
+  assert.deepEqual(checkout.with, { "persist-credentials": false });
+  assert.equal(prune.run, "node scripts/prune-actions-caches.mjs --apply");
 });
 
 test("every release build signs the in-app update package", () => {
@@ -351,8 +423,14 @@ test("real parser qualification and Dependabot remain manual and infrequent", ()
   assert.ok(parser.includes("runs-on: ubuntu-22.04"));
   assert.doesNotMatch(parser, /^\s*schedule:\s*$/m);
 
-  const dependabot = readText(".github", "dependabot.yml");
-  assert.equal([...dependabot.matchAll(/interval:\s+monthly/g)].length, 3);
+  const { updates } = yaml.load(readText(".github", "dependabot.yml"));
+  assert.deepEqual(updates.map((update) => update["package-ecosystem"]), ["github-actions", "npm", "cargo"]);
+  for (const update of updates) {
+    assert.equal(update.schedule.interval, "monthly");
+    assert.equal(update["target-branch"], "development");
+    // A major update that needs work must not hold up the small ones.
+    for (const group of Object.values(update.groups)) assert.deepEqual(group["update-types"], ["minor", "patch"]);
+  }
 });
 
 test("current public version references match the application metadata", () => {

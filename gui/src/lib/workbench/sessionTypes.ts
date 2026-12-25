@@ -1,12 +1,5 @@
 /** App-owned Workspace records. */
 
-export interface WorkbenchError {
-  code: string;
-  message: string;
-  retryable: boolean;
-  recovery: string | null;
-}
-
 export interface Workspace {
   id: string;
   name: string;
@@ -127,13 +120,6 @@ export interface ConversationSnapshot extends SessionSnapshot {
   items: TranscriptItem[];
 }
 
-export interface ReconcileResult {
-  changed: number;
-  missing: number;
-  restored: number;
-  sequence: number;
-}
-
 export interface CreateWorkspaceRequest {
   name: string;
   root: string;
@@ -143,12 +129,6 @@ export interface CreateWorkspaceRequest {
 export interface RegisterWorkspaceRootRequest {
   workspaceId: string;
   root: string;
-  operationId: string;
-  expectedRevision: number;
-}
-
-export interface ClearWorkspaceRootRequest {
-  workspaceId: string;
   operationId: string;
   expectedRevision: number;
 }

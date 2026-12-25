@@ -24,7 +24,7 @@ const TONES = {
 } as const;
 
 /** The result's label and its explanation, for a finding's evidence. */
-export function verificationText(status: EvidenceVerificationStatus): {
+function verificationText(status: EvidenceVerificationStatus): {
   label: string;
   detail: string;
 } {

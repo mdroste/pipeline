@@ -3,7 +3,6 @@ import type { ProjectRecord } from "./projectTypes";
 import type {
   ExecutionProfile,
   ResearchExecution,
-  ResearchResultV1,
 } from "./workbench/executionTypes";
 import type { PaperWithRevision } from "./workbench/researchTypes";
 import type { Finding } from "./reviewTypes";
@@ -243,13 +242,6 @@ export interface ResultRef {
   executionId: string;
   resultId: string;
 }
-export interface UnitConversion {
-  fromUnits: string;
-  toUnits: string;
-  factor: number;
-  offset: number;
-  rationale: string;
-}
 export interface NumericBinding {
   result: ResultRef;
   anchorId: string;
@@ -290,21 +282,6 @@ export interface ResponseExport {
   draft: boolean;
   format: string;
   assessment: string;
-}
-export interface Comparison {
-  comparable: boolean;
-  blockers: string[];
-  specificationDifferences: string[];
-  left: ResearchResultV1;
-  rightConverted: ResearchResultV1;
-  leftSpecification: ProjectRecord<Specification> | null;
-  rightSpecification: ProjectRecord<Specification> | null;
-  signedChange: number | null;
-  absoluteChange: number | null;
-  relativeChange: number | null;
-  nChange: number | null;
-  conversion: UnitConversion | null;
-  rationale: string;
 }
 export interface SourceContextRequest {
   path: string;
@@ -377,64 +354,6 @@ export type StudioAction =
       id: string;
       expectedRevision: number;
       response: ResponseDecision;
-    }
-  | {
-      action: "saveExperiment";
-      id: string | null;
-      expectedRevision: number;
-      experiment: Experiment;
-    }
-  | {
-      action: "saveSpecification";
-      id: string | null;
-      expectedRevision: number;
-      specification: Specification;
-    }
-  | { action: "importResults"; executionId: string; artifactId: string }
-  | {
-      action: "bindNumber";
-      id: string | null;
-      expectedRevision: number;
-      binding: NumericBinding;
-    }
-  | {
-      action: "generateValues";
-      checkpointId: string;
-      path: string;
-      values: { name: string; result: ResultRef; precision: number }[];
-    }
-  | { action: "importBibliography"; revisionId: string; selected: string[] }
-  | {
-      action: "saveLiterature";
-      id: string | null;
-      expectedRevision: number;
-      note: LiteratureNote;
-    }
-  | {
-      action: "saveTheory";
-      id: string | null;
-      expectedRevision: number;
-      note: TheoryNote;
-    }
-  | {
-      action: "saveCheck";
-      id: string | null;
-      expectedRevision: number;
-      check: TheoryCheck;
-    }
-  | {
-      action: "saveDirection";
-      id: string | null;
-      expectedRevision: number;
-      direction: ResearchDirection;
-    }
-  | { action: "convertDirection"; id: string; expectedRevision: number }
-  | {
-      action: "promoteTheory";
-      checkpointId: string;
-      path: string;
-      theoryId: string;
-      afterLine: number | null;
     };
 
 export interface CheckPolicy {

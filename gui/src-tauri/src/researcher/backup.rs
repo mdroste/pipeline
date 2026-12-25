@@ -33,13 +33,11 @@ pub enum Part {
 pub struct BackupFile {
     pub relative: String,
     pub path: PathBuf,
-    pub part: Part,
 }
 
 /// A sample and the files that travel with it.
 #[derive(Debug, Clone)]
 pub struct BackupSample {
-    pub title: String,
     pub record: BackupFile,
     pub text: Option<BackupFile>,
     pub original: Option<BackupFile>,
@@ -61,28 +59,20 @@ pub fn files(folder: &Path) -> Result<BackupFiles, String> {
             found.notes.push(BackupFile {
                 relative: note.file_name().into(),
                 path,
-                part: Part::Note,
             });
         }
     }
     let directory = folder.join(WRITING);
     for sample in samples(folder)? {
-        let file = |name: String, part: Part| BackupFile {
+        let file = |name: String| BackupFile {
             path: directory.join(&name),
             relative: format!("{WRITING}/{name}"),
-            part,
         };
         let existing = |file: BackupFile| file.path.is_file().then_some(file);
         found.samples.push(BackupSample {
-            record: file(format!("{}.json", sample.id), Part::Record),
-            text: sample
-                .words
-                .map(|_| file(format!("{}.txt", sample.id), Part::Text)),
-            original: existing(file(
-                format!("{}.original.{}", sample.id, sample.extension),
-                Part::Original,
-            )),
-            title: sample.title,
+            record: file(format!("{}.json", sample.id)),
+            text: sample.words.map(|_| file(format!("{}.txt", sample.id))),
+            original: existing(file(format!("{}.original.{}", sample.id, sample.extension))),
         });
     }
     Ok(found)

@@ -16,7 +16,7 @@ const NUMBER =
 const PLACEHOLDERS = new Set(["", "-", "\u2013", "\u2014", "\u2212", "."]);
 
 /** Whether a cell's text reads as one number. */
-export function isNumericCell(value: string): boolean {
+function isNumericCell(value: string): boolean {
   const text = value.replace(/\s+/g, "");
   return /\d/.test(text) && NUMBER.test(text);
 }

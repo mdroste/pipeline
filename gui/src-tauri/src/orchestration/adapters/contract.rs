@@ -5,54 +5,13 @@
 //! immutable step and make no assumptions about submission.
 use super::{atomic_json, task_binding, terminal_failure};
 use crate::orchestration::{
-    definition::Action,
+    definition::{Action, Kind},
     state::Receipt,
     store::{err, Result, Scope, Store},
 };
 use crate::workbench::{runtime::run_store, tasks};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::Read, path::Path};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Kind {
-    Workspace,
-    Review,
-    Snapshot,
-    Check,
-    CapturedCheck,
-    LiteratureLookup,
-    PaperSearch,
-    Digest,
-    Deliver,
-    Control,
-}
-
-impl Kind {
-    pub fn of(action: &Action) -> Self {
-        match action {
-            Action::Workspace { .. } => Self::Workspace,
-            Action::Review { .. } => Self::Review,
-            Action::Snapshot { .. } => Self::Snapshot,
-            Action::Check { .. } => Self::Check,
-            Action::CapturedCheck { .. } => Self::CapturedCheck,
-            Action::LiteratureLookup { .. } => Self::LiteratureLookup,
-            Action::PaperSearch { .. } => Self::PaperSearch,
-            Action::Digest { .. } => Self::Digest,
-            Action::Deliver { .. } => Self::Deliver,
-            Action::Delay { .. }
-            | Action::Input { .. }
-            | Action::Until { .. }
-            | Action::If { .. }
-            | Action::Repeat { .. }
-            | Action::While { .. }
-            | Action::ForEach { .. }
-            | Action::Parallel { .. }
-            | Action::Chain { .. } => Self::Control,
-        }
-    }
-}
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Outcome {

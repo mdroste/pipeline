@@ -37,6 +37,7 @@ import {
   STARTS_ON_START,
 } from "../tasks/BuilderShell";
 import "./setup.css";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export default function Builder({
   initialMode,
@@ -135,7 +136,7 @@ export default function Builder({
         }
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;
@@ -185,7 +186,7 @@ export default function Builder({
       onDirtyChange?.(false);
       if (mounted.current) onStarted(result);
     } catch (e) {
-      if (mounted.current) setError(String(e));
+      if (mounted.current) setError(workbenchErrorMessage(e));
     } finally {
       if (mounted.current) setBusy(false);
     }
@@ -323,7 +324,7 @@ export default function Builder({
                           setOperation(crypto.randomUUID());
                         }
                       })
-                      .catch((cause) => setError(String(cause)));
+                      .catch((cause) => setError(workbenchErrorMessage(cause)));
                   }}
                 >
                   Choose project folder…

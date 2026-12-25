@@ -11,8 +11,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import ProjectIndexPage from "./ProjectIndexPage";
 import ProjectLocation from "./ProjectLocation";
+import WorkspaceMenu from "./WorkspaceMenu";
 import DocumentControls from "./project-surface/DocumentControls";
-import OverviewWorkingSet from "./project-surface/OverviewWorkingSet";
+import DocumentMenuItems from "./project-surface/DocumentMenuItems";
+import { useDocumentCommands } from "./project-surface/useDocumentCommands";
 import OverviewAttention from "./project-surface/OverviewAttention";
 import NotesList from "./project-surface/NotesList";
 import ProjectActionItems from "./project-surface/ProjectActionItems";
@@ -30,6 +32,7 @@ import type {
   PaperWithRevision,
   ResearchNote,
 } from "../lib/workbench/researchTypes";
+import type { Workspace } from "../lib/workbench/sessionTypes";
 import type { OverviewRow } from "../lib/project-overview/types";
 
 const mocks = vi.hoisted(() => ({
@@ -341,29 +344,30 @@ it("shows the More menu's items when a document or the picker is right-clicked",
   expect(screen.getByRole("status")).toHaveTextContent("deck-2");
 });
 
-it("repeats an Overview document card's buttons and shows its source file", async () => {
+it("offers a document's actions on the Overview and shows its source file", async () => {
   mocks.invoke.mockResolvedValue(undefined);
   const onAction = vi.fn();
-  render(
-    <OverviewWorkingSet
-      data={{
-        ...makeProjectHome(),
-        papers: [
-          document("paper", "Main paper", {
-            entrypoint: "paper.tex",
-            inputKind: "file",
-          }),
-        ],
-      }}
-      workspace={
-        { id: "ws", root: "C:/research" } as Parameters<
-          typeof OverviewWorkingSet
-        >[0]["workspace"]
-      }
-      onAction={onAction}
-    />,
-  );
-  fireEvent.contextMenu(screen.getByRole("heading", { name: "Main paper" }));
+  const paper = document("paper", "Main paper", {
+    entrypoint: "paper.tex",
+    inputKind: "file",
+  });
+  function PaperMenu() {
+    const commands = useDocumentCommands({
+      data: { ...makeProjectHome(), papers: [paper] },
+      workspace: { id: "ws", root: "C:/research" } as Workspace,
+      onAction,
+    });
+    return (
+      <WorkspaceMenu label="Actions for Main paper">
+        <DocumentMenuItems actions={commands(paper)} />
+      </WorkspaceMenu>
+    );
+  }
+  render(<PaperMenu />);
+  const actions = screen.getByRole("button", {
+    name: "Actions for Main paper",
+  });
+  fireEvent.click(actions);
   expect(items()).toEqual([
     "Read",
     "Edit",
@@ -380,7 +384,7 @@ it("repeats an Overview document card's buttons and shows its source file", asyn
     revisionId: "paper-2",
     mode: "edit",
   });
-  fireEvent.contextMenu(screen.getByRole("heading", { name: "Main paper" }));
+  fireEvent.click(actions);
   choose(SHOW_IN_FOLDER);
   expect(mocks.invoke).toHaveBeenCalledWith("workbench_file_reveal", {
     request: expect.objectContaining({ workspaceId: "ws", path: "paper.tex" }),

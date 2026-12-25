@@ -1,6 +1,6 @@
 //! One supervised unit call: retries, validation and response journaling.
 use super::findings::{validate_preserved_output, PreservedFinding};
-use crate::output::{extract_report_envelope, normalize_math_delimiters};
+use crate::output::normalize_math_delimiters;
 use crate::pipeline::correction::{Correction, CorrectionSlot};
 use crate::pipeline::unit_files;
 use std::sync::Arc;
@@ -17,46 +17,6 @@ pub(super) fn cancellation_error(pass_key: &str) -> Option<String> {
     } else {
         None
     }
-}
-
-/// Read (and remove) a legacy model-written report file. New calls return the
-/// report through the terminal response; this remains only as a validated
-/// compatibility path for old sessions/templates.
-pub(super) fn ingest_report_file_blocking(
-    write_dir: Option<&str>,
-    report_rel: &str,
-) -> Option<String> {
-    use std::io::Read as _;
-    let dir = write_dir?;
-    let path = std::path::Path::new(dir).join(report_rel);
-    let file = crate::safety::open_regular_file(&path).ok()?;
-    let mut bytes = Vec::with_capacity(64 * 1024);
-    file.take(crate::pipeline::claude::MAX_STDOUT_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let _ = std::fs::remove_file(&path);
-    if bytes.len() > crate::pipeline::claude::MAX_STDOUT_BYTES {
-        return None;
-    }
-    let content = String::from_utf8(bytes).ok()?;
-    if content.trim().is_empty() {
-        return None;
-    }
-    Some(content.trim().to_string())
-}
-
-pub(super) async fn ingest_report_file(
-    write_dir: Option<&str>,
-    report_rel: &str,
-) -> Option<String> {
-    let directory = write_dir.map(str::to_string);
-    let relative = report_rel.to_string();
-    crate::run_scope::spawn_blocking(move || {
-        ingest_report_file_blocking(directory.as_deref(), &relative)
-    })
-    .await
-    .ok()
-    .flatten()
 }
 
 pub(super) struct StepCallRequest<'a> {
@@ -77,8 +37,6 @@ pub(super) struct StepCallRequest<'a> {
     /// deliberately broader than, and never granted as, the model write root.
     pub(super) run_artifact_dir: Option<&'a str>,
     pub(super) write_dir: Option<&'a str>,
-    pub(super) report_rel: &'a str,
-    pub(super) report_nonce: &'a str,
     pub(super) output_schema: Option<&'a serde_json::Value>,
     /// Ordered finding ids from the upstream artifact named by the schema's
     /// `x-pipeline-preserve-findings-from` marker. When present, the response
@@ -153,8 +111,8 @@ pub(super) async fn finish_response_capture(
     Ok(())
 }
 
-/// Execute one logical step call, including retries, report-file handoff, and
-/// structured-output validation. Scheduling and terminal pass events remain
+/// Execute one logical step call, including retries and structured-output
+/// validation. Scheduling and terminal pass events remain
 /// with the parallel/sequential callers.
 #[cfg(test)]
 pub(super) async fn execute_step_call(
@@ -291,11 +249,6 @@ async fn run_step_call_attempts(
             }
         }
 
-        // Consume any stale compatibility file before starting this attempt.
-        // New prompts never ask the model to write the report there, but old
-        // provider sessions/templates may still do so.
-        let _ = ingest_report_file(request.write_dir, request.report_rel).await;
-
         let mut retry_prompt = String::new();
         let prompt = if attempt > 0 {
             retry_prompt.push_str(request.prompt);
@@ -362,33 +315,17 @@ async fn run_step_call_attempts(
             spent.usage_limit_fallbacks.push(fallback);
         }
 
-        let compatibility_file = ingest_report_file(request.write_dir, request.report_rel).await;
         // Preserve provider-returned text before interpreting it. A malformed
         // envelope or schema can reject control-plane use without erasing the
         // report a reader may still want to inspect.
-        let mut terminal_capture = match call.output.as_ref() {
+        let mut capture = match call.output.as_ref() {
             Ok(stdout) => capture_response(&request, attempt_number, "terminal", stdout).await?,
             Err(_) => None,
         };
-        let mut file_capture = match compatibility_file.as_deref() {
-            Some(report_file) => {
-                capture_response(&request, attempt_number, "compatibility-file", report_file)
-                    .await?
-            }
-            None => None,
-        };
-
         if let Some(error) = cancellation_error(request.pass_key) {
             finish_response_capture(
                 &request,
-                terminal_capture.take(),
-                crate::pipeline::response_journal::AttemptStatus::Ignored,
-                &error,
-            )
-            .await?;
-            finish_response_capture(
-                &request,
-                file_capture.take(),
+                capture.take(),
                 crate::pipeline::response_journal::AttemptStatus::Ignored,
                 &error,
             )
@@ -396,146 +333,38 @@ async fn run_step_call_attempts(
             return Err(error);
         }
 
-        let (text, mut accepted_capture) = match call.output {
+        let text = match call.output {
             Ok(stdout) => {
                 match crate::pipeline::structured::canonicalize(terminal_schema, &stdout) {
-                    Ok(canonical) => {
+                    Ok(canonical) => canonical,
+                    Err(reason) => {
                         finish_response_capture(
                             &request,
-                            file_capture.take(),
-                            crate::pipeline::response_journal::AttemptStatus::Ignored,
-                            "The validated terminal structured response was selected instead.",
-                        )
-                        .await?;
-                        (canonical, terminal_capture.take())
-                    }
-                    Err(stdout_error) => {
-                        finish_response_capture(
-                            &request,
-                            terminal_capture.take(),
+                            capture.take(),
                             crate::pipeline::response_journal::AttemptStatus::RejectedSchema,
-                            &stdout_error,
+                            &reason,
                         )
                         .await?;
-                        if let Some(report_file) = compatibility_file {
-                            let file_artifact = crate::pipeline::structured::canonicalize(
-                                terminal_schema,
-                                &report_file,
-                            )
-                            .or_else(|structured_error| {
-                                if request.output_schema.is_some() {
-                                    return Err(structured_error);
-                                }
-                                extract_report_envelope(&report_file, request.report_nonce)
-                                    .map(|content| {
-                                        serde_json::json!({"content": content}).to_string()
-                                    })
-                                    .map_err(|legacy_error| {
-                                        format!(
-                                            "{structured_error}; legacy report envelope was also invalid ({legacy_error})"
-                                        )
-                                    })
-                            });
-                            match file_artifact {
-                                Ok(canonical) => {
-                                    crate::pipeline::logging::emit(
-                                        request.app,
-                                        format!(
-                                            "{}: terminal response did not satisfy the output schema; accepted a validated compatibility artifact file",
-                                            request.log_label
-                                        ),
-                                    );
-                                    (canonical, file_capture.take())
-                                }
-                                Err(file_error) => {
-                                    finish_response_capture(
-                                        &request,
-                                        file_capture.take(),
-                                        crate::pipeline::response_journal::AttemptStatus::RejectedSchema,
-                                        &file_error,
-                                    )
-                                    .await?;
-                                    last_error = format!(
-                                        "invalid terminal structured output ({stdout_error}); compatibility artifact file was also invalid ({file_error})"
-                                    );
-                                    continue;
-                                }
-                            }
-                        } else {
-                            last_error =
-                                format!("invalid terminal structured output: {stdout_error}");
-                            continue;
-                        }
+                        last_error = format!("invalid terminal structured output: {reason}");
+                        continue;
                     }
                 }
             }
             Err(error) => {
                 if crate::pipeline::provider_error::Failure::from_legacy(&error).stops_retries() {
-                    finish_response_capture(
-                        &request,
-                        file_capture.take(),
-                        crate::pipeline::response_journal::AttemptStatus::Ignored,
-                        &error,
-                    )
-                    .await?;
                     return Err(error);
                 }
-                if let Some(report_file) = compatibility_file {
-                    if request.output_schema.is_some() {
-                        (report_file.trim().to_string(), file_capture.take())
-                    } else {
-                        let file_artifact = crate::pipeline::structured::canonicalize(
-                            terminal_schema,
-                            &report_file,
-                        )
-                        .or_else(|structured_error| {
-                            extract_report_envelope(&report_file, request.report_nonce)
-                                .map(|content| serde_json::json!({"content": content}).to_string())
-                                .map_err(|legacy_error| {
-                                    format!(
-                                        "{structured_error}; legacy report envelope was also invalid ({legacy_error})"
-                                    )
-                                })
-                        });
-                        match file_artifact {
-                            Ok(artifact) => {
-                                crate::pipeline::logging::emit(
-                                    request.app,
-                                    format!(
-                                        "{}: call reported an error but wrote a complete validated compatibility report; using it. ({error})",
-                                        request.log_label
-                                    ),
-                                );
-                                (artifact, file_capture.take())
-                            }
-                            Err(file_error) => {
-                                finish_response_capture(
-                                    &request,
-                                    file_capture.take(),
-                                    crate::pipeline::response_journal::AttemptStatus::RejectedSchema,
-                                    &file_error,
-                                )
-                                .await?;
-                                last_error = format!(
-                                    "{error}; compatibility report file did not contain a complete validated report ({file_error})"
-                                );
-                                continue;
-                            }
-                        }
-                    }
-                } else {
-                    crate::pipeline::provider_error::wait_out_throttling(
-                        request.app,
-                        request.log_label,
-                        Some(request.pass_key),
-                        &error,
-                        attempt,
-                        max_retries,
-                    )
-                    .await?;
-                    last_error = error;
-                    continue;
-                }
+                crate::pipeline::provider_error::wait_out_throttling(
+                    request.app,
+                    request.log_label,
+                    Some(request.pass_key),
+                    &error,
+                    attempt,
+                    max_retries,
+                )
+                .await?;
+                last_error = error;
+                continue;
             }
         };
         let text = if let Some(schema) = request.output_schema {
@@ -559,7 +388,7 @@ async fn run_step_call_attempts(
                 Err(reason) => {
                     finish_response_capture(
                         &request,
-                        accepted_capture.take(),
+                        capture.take(),
                         crate::pipeline::response_journal::AttemptStatus::RejectedSchema,
                         &reason,
                     )
@@ -580,7 +409,7 @@ async fn run_step_call_attempts(
                 Err(reason) => {
                     finish_response_capture(
                         &request,
-                        accepted_capture.take(),
+                        capture.take(),
                         crate::pipeline::response_journal::AttemptStatus::RejectedContent,
                         &reason,
                     )
@@ -597,7 +426,7 @@ async fn run_step_call_attempts(
 
         finish_response_capture(
             &request,
-            accepted_capture.take(),
+            capture.take(),
             crate::pipeline::response_journal::AttemptStatus::Accepted,
             if request.output_schema.is_some() {
                 "Validated and canonicalized native structured output."

@@ -1,0 +1,165 @@
+//! LaTeX source as text: its comments, file names, figures and tables. Which
+//! files a document is made of belongs to `pipeline::extract`.
+
+use crate::models::ExhibitKind;
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// `\includegraphics` in every form TeX accepts. Staging and the bundle must
+/// agree, or a figure is copied but never attached to its node.
+pub(crate) const TEX_GRAPHICS_PATTERN: &str =
+    r"\\includegraphics\*?(?:\s*(?:<[^>]*>|\[[^\]]*\]))*\s*\{([^}]+)\}";
+
+/// An include or graphics target as TeX reads it. pdflatex and xelatex accept
+/// `\input{"chapters/Chapter 1"}`, and the quotes are not part of the name.
+/// Staging, expansion and the bundle all key the capture map with this.
+pub(crate) fn tex_file_name(raw: &str) -> String {
+    raw.trim().replace('"', "")
+}
+
+pub(crate) fn latex_without_comments(content: &str) -> String {
+    let mut visible = String::with_capacity(content.len());
+    for line in content.split_inclusive('\n') {
+        let mut slash_count = 0usize;
+        let mut comment_at = None;
+        for (index, character) in line.char_indices() {
+            if character == '%' && slash_count & 1 == 0 {
+                comment_at = Some(index);
+                break;
+            }
+            if character == '\\' {
+                slash_count += 1;
+            } else {
+                slash_count = 0;
+            }
+        }
+        if let Some(index) = comment_at {
+            visible.push_str(&line[..index]);
+            if line.ends_with('\n') {
+                visible.push('\n');
+            }
+        } else {
+            visible.push_str(line);
+        }
+    }
+    visible
+}
+
+/// Bibliographies in uncommented source. Both staging and the reference
+/// check need the same names, even when a declared file cannot be read.
+pub(crate) fn bibliography_targets(visible: &str) -> Vec<String> {
+    let declarations = crate::regex_cache::regex(
+        r"\\(?:bibliography\s*\{([^}]+)\}|addbibresource(?:\s*\[[^\]]*\])?\s*\{([^}]+)\})",
+    );
+    let mut names = Vec::new();
+    for declaration in declarations.captures_iter(visible) {
+        if let Some(list) = declaration.get(1) {
+            names.extend(list.as_str().split(',').map(tex_file_name));
+        } else {
+            names.push(tex_file_name(&declaration[2]));
+        }
+    }
+    names.retain(|name| !name.is_empty() && !name.contains('#'));
+    names
+}
+
+/// A figure or table. Sources and the document overview that reviews are
+/// planned from both read them here.
+pub(crate) struct LatexFloat<'a> {
+    pub kind: ExhibitKind,
+    /// TeX numbers floats in order, so the number is known until the source
+    /// starts an appendix or changes the numbering itself.
+    pub number: Option<usize>,
+    pub appendix: bool,
+    /// The caption as written. Empty without one.
+    pub caption: String,
+    /// What stands between its `\begin` and `\end`.
+    pub body: &'a str,
+}
+
+static FLOAT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\\begin\{(?:sideways|wrap)?(figure|table|longtable)\*?\}|\\(appendix)\b|\\begin\{(appendices)\}|(\\(?:counterwithin|numberwithin|setcounter)\*?\s*\{(?:figure|table)\}|\\thefigure|\\thetable)")
+        .unwrap()
+});
+static CAPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\caption(\*?)").unwrap());
+static PANEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?s)\\begin\{sub(?:figure|table)\}.*?\\end\{sub(?:figure|table)\}").unwrap()
+});
+
+/// The floats of `source`, which is without its comments, in order.
+pub(crate) fn latex_floats(source: &str) -> Vec<LatexFloat<'_>> {
+    let mut found = Vec::new();
+    let (mut figures, mut tables) = (0usize, 0usize);
+    let (mut numbered, mut appendix) = (true, false);
+    let mut from = 0;
+    while let Some(opening) = FLOAT.captures_at(source, from) {
+        let whole = opening.get(0).expect("a match has a whole");
+        from = whole.end();
+        let Some(environment) = opening.get(1) else {
+            numbered = false;
+            appendix |= opening.get(2).or(opening.get(3)).is_some();
+            continue;
+        };
+        let name = whole.as_str().trim_start_matches("\\begin");
+        let Some(length) = source[from..].find(&format!("\\end{name}")) else {
+            continue;
+        };
+        let body = &source[from..from + length];
+        from += length;
+        let (kind, count) = if environment.as_str() == "figure" {
+            (ExhibitKind::Figure, &mut figures)
+        } else {
+            (ExhibitKind::Table, &mut tables)
+        };
+        // A subfigure's caption letters a panel; it takes no number.
+        let outer = PANEL.replace_all(body, "");
+        let captions: Vec<(bool, &str)> = CAPTION
+            .captures_iter(&outer)
+            .filter_map(|caption| {
+                let text = braced(&outer[caption.get(0)?.end()..])?;
+                Some((caption[1].is_empty(), text))
+            })
+            .collect();
+        let first = *count + 1;
+        *count += captions.iter().filter(|(counted, _)| *counted).count();
+        let counted = captions.first().is_some_and(|(counted, _)| *counted);
+        found.push(LatexFloat {
+            kind,
+            number: (numbered && counted).then_some(first),
+            appendix,
+            caption: captions
+                .first()
+                .map_or_else(String::new, |(_, text)| text.trim().to_string()),
+            body,
+        });
+    }
+    found
+}
+
+/// The braced argument `text` starts with, after an optional bracketed one.
+pub(crate) fn braced(text: &str) -> Option<&str> {
+    let mut text = text.trim_start();
+    if text.starts_with('[') {
+        text = text[text.find(']')? + 1..].trim_start();
+    }
+    if !text.starts_with('{') {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut escaped = false;
+    for (index, character) in text.char_indices() {
+        match character {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[1..index]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}

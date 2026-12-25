@@ -154,7 +154,7 @@ async fn late_success_cannot_automatically_advance_and_a_busy_slot_costs_nothing
         Ok(json!({"answer":"Finished as it was stopped"}))
     })
     .await;
-    assert_eq!(result.unwrap_err(), scheduler::TIME_LIMIT_REACHED);
+    assert_eq!(result.unwrap_err(), state::TIME_LIMIT_REACHED);
     let (_parent, parent) = watch::channel(false);
     let busy = scheduler::time_limited(Duration::from_millis(5), parent, |mut stop| async move {
         stop.changed().await.unwrap();

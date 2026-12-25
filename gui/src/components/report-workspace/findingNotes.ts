@@ -58,7 +58,7 @@ export const pendingDecisions = new Map<
   string,
   { content: string; base: DecisionBase }
 >();
-export const decisionWrites = new Map<string, Promise<void>>();
+const decisionWrites = new Map<string, Promise<void>>();
 
 export function enqueueSave(
   runId: string,

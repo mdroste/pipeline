@@ -75,17 +75,6 @@ pub async fn workbench_update_note(
 }
 
 #[tauri::command]
-pub async fn workbench_list_notes(
-    workspace_id: String,
-    include_rejected: bool,
-) -> WorkbenchResult<Vec<crate::workbench::research::ResearchNote>> {
-    run_store(move |store| {
-        crate::workbench::research::list_notes(&store, &workspace_id, include_rejected)
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn workbench_list_structured_results(
     workspace_id: String,
 ) -> WorkbenchResult<Vec<crate::workbench::research::ResearchResultV1>> {
@@ -115,13 +104,6 @@ pub async fn workbench_list_papers(
     workspace_id: String,
 ) -> WorkbenchResult<Vec<crate::workbench::research::PaperWithRevision>> {
     run_store(move |store| crate::workbench::research::list_papers(&store, &workspace_id)).await
-}
-
-#[tauri::command]
-pub async fn workbench_paper_read(
-    request: crate::workbench::research::PaperReadRequest,
-) -> WorkbenchResult<crate::workbench::research::PaperReadResult> {
-    run_store(move |store| crate::workbench::research::paper_read(&store, request)).await
 }
 
 #[tauri::command]
@@ -304,41 +286,10 @@ pub async fn workbench_performance_budgets() -> Vec<crate::workbench::release::P
 }
 
 #[tauri::command]
-pub async fn workbench_record_performance(
-    request: crate::workbench::release::RecordPerformanceRequest,
-) -> WorkbenchResult<Value> {
-    run_store(move |store| crate::workbench::release::record_performance(&store, request)).await
-}
-
-#[tauri::command]
-pub async fn workbench_record_research_evaluation(
-    request: crate::workbench::release::RecordEvaluationRequest,
-) -> WorkbenchResult<crate::workbench::release::EvaluationRecord> {
-    run_store(move |store| crate::workbench::release::record_evaluation(&store, request)).await
-}
-
-#[tauri::command]
-pub async fn workbench_list_research_evaluations(
-    fixture_id: Option<String>,
-) -> WorkbenchResult<Vec<crate::workbench::release::EvaluationRecord>> {
-    run_store(move |store| {
-        crate::workbench::release::list_evaluations(&store, fixture_id.as_deref())
-    })
-    .await
-}
-
-#[tauri::command]
 pub async fn workbench_prepare_review_handoff(
     request: crate::workbench::release::PrepareReviewHandoffRequest,
 ) -> WorkbenchResult<crate::workbench::release::ReviewHandoff> {
     run_store(move |store| crate::workbench::release::prepare_review_handoff(&store, request)).await
-}
-
-#[tauri::command]
-pub async fn workbench_link_review_handoff(
-    request: crate::workbench::release::LinkReviewHandoffRequest,
-) -> WorkbenchResult<crate::workbench::release::ReviewHandoff> {
-    run_store(move |store| crate::workbench::release::link_review_handoff(&store, request)).await
 }
 
 #[tauri::command]

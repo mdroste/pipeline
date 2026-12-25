@@ -149,7 +149,7 @@ export function createProjectTutorialData() {
   return { workspace, session, home };
 }
 
-export const PROJECT_SIGNALS: ProjectSignals = {
+const PROJECT_SIGNALS: ProjectSignals = {
   runs: [
     {
       ...EXAMPLE_SUMMARY,
@@ -273,9 +273,6 @@ export function createProjectTutorialEnvironment(
     folderClient: { list: async () => [] },
     projectClient: {
       home: async () => sample.home,
-      setOverviewLayout: async (_workspaceId, layout) => {
-        sample.home.overviewLayout = layout;
-      },
       mutate,
       taskPage: async (_workspaceId, _cursor, query = "", status = "all") => ({
         records: sample.home.tasks.filter(

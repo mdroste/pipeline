@@ -6,13 +6,13 @@ import { Fragment, useState, type FormEvent, type MouseEvent } from "react";
 import { Button, Checkbox, Tag, TextField, Tooltip } from "../../ui";
 import WorkStatus from "../../ui/WorkStatus";
 import { listedRunStatus } from "../../lib/reportPresentation";
+import { formatRunDuration } from "../../lib/runProvenance";
 import { dateTimeLabel, relativeTime } from "../../lib/time";
 import type { RunSummary } from "../../lib/reviewTypes";
 import WorkspaceMenu from "../WorkspaceMenu";
 import RunMenuItems, { type RunMenuActions } from "../RunMenuItems";
 import UsageDetails from "./UsageDetails";
 import {
-  fmtDuration,
   isRunning,
   RUNNING_TITLE,
   runName,
@@ -235,7 +235,7 @@ export default function HistoryTable({
                   </time>
                 </td>
                 <td className="num review-history-duration review-history-muted">
-                  {fmtDuration(r.duration_secs)}
+                  {formatRunDuration(r.duration_secs)}
                 </td>
                 {showUsage && (
                   <td className="num review-history-muted">

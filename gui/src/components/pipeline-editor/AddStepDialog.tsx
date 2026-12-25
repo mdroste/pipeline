@@ -15,6 +15,7 @@ import Dialog from "../../ui/Dialog";
 import { MAX_STEP_LABEL_CHARS } from "./editorState";
 import AnalyzerChoice, { type AnalyzerSelection } from "./AnalyzerChoice";
 import ReportIssueLink from "../ReportIssueLink";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export type StepContextPreset =
   "standard" | "input" | "prior_reports" | "isolated";
@@ -176,9 +177,7 @@ function AddStepDialog({
       })
       .catch((caught) => {
         if (!stale) {
-          setCatalogError(
-            caught instanceof Error ? caught.message : String(caught),
-          );
+          setCatalogError(workbenchErrorMessage(caught));
         }
       })
       .finally(() => {
@@ -267,7 +266,7 @@ function AddStepDialog({
         analyzer: mode === "check" ? (analyzer ?? undefined) : undefined,
       });
     } catch (caught) {
-      setSubmitError(caught instanceof Error ? caught.message : String(caught));
+      setSubmitError(workbenchErrorMessage(caught));
     } finally {
       setSubmitting(false);
     }

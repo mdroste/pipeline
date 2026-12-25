@@ -396,27 +396,15 @@ mod tests {
             .unwrap()
             .record
             .id;
-        let note = |title: &str, operation: &str| {
-            let saved = project::studio_mutate(
-                &store,
-                project::StudioMutation {
-                    workspace_id: ws.clone(),
-                    operation_id: operation.into(),
-                    action: project::StudioAction::SaveTheory {
-                        id: None,
-                        expected_revision: 0,
-                        note: serde_json::from_value(json!({
-                            "kind":"derivation","title":title,"statement":"A statement.",
-                            "body":"An argument.","assumptions":[],"assumptionIds":[],
-                            "anchorIds":[],"relatedIds":[],"unresolvedSteps":[],"status":"open",
-                            "rejectionReason":"","origin":"manual","promotions":[]
-                        }))
-                        .unwrap(),
-                    },
-                },
-            )
-            .unwrap();
-            saved["id"].as_str().unwrap().to_string()
+        let note = |title: &str, id: &str| {
+            let note = json!({
+                "kind":"derivation","title":title,"statement":"A statement.",
+                "body":"An argument.","assumptions":[],"assumptionIds":[],
+                "anchorIds":[],"relatedIds":[],"unresolvedSteps":[],"status":"open",
+                "rejectionReason":"","origin":"manual","promotions":[]
+            });
+            project::put_older_record(&store, &ws, id, "theory", &note);
+            id.to_string()
         };
         let long_words = format!("{} {}", "a".repeat(40), "b".repeat(40));
         let draft = draft_workflow(

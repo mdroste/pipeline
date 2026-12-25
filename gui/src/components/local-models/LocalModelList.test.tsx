@@ -172,7 +172,7 @@ describe("LocalModelList", () => {
     invoke.mockResolvedValue(localOverview());
     show();
     const button = await screen.findByRole("button", {
-      name: "Set up (18 MB)",
+      name: "Set up (17.9 MB)",
     });
     expect(invoke).not.toHaveBeenCalledWith("local_engine_install");
     await userEvent.click(button);
@@ -225,7 +225,7 @@ describe("LocalModelList", () => {
     invoke.mockResolvedValue(localOverview({ engine, downloads: [paused] }));
     show();
     const list = await screen.findByRole("list", { name: "Downloads" });
-    expect(list).toHaveTextContent("0.1 GB of 0.4 GB · Paused");
+    expect(list).toHaveTextContent("100 MB of 400 MB · Paused");
     expect(within(list).getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
       "25",

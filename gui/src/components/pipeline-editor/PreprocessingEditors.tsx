@@ -190,7 +190,7 @@ function OrientationEditor({
     }
   };
 
-  const useDefault = async () => {
+  const restoreDefault = async () => {
     const request = ++resetRequest.current;
     const name = inputMode === "folder" ? "orientation_folder" : "orientation";
     try {
@@ -335,7 +335,7 @@ function OrientationEditor({
                 <Button
                   size="sm"
                   variant="quiet"
-                  onClick={() => void useDefault()}
+                  onClick={() => void restoreDefault()}
                   disabled={prompt.trim() === ""}
                 >
                   Use default

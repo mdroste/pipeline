@@ -65,6 +65,7 @@ pub fn hugging_face(elsewhere: &[Found]) -> Vec<Found> {
 
 /// Where Hugging Face tools keep what they download, whether or not any has
 /// made the folder yet.
+#[cfg(not(test))]
 pub fn shared_folder() -> Option<PathBuf> {
     hugging_face::place()
 }

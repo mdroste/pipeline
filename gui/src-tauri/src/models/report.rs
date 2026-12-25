@@ -168,6 +168,7 @@ pub struct PipelineReport {
 
 impl PipelineReport {
     /// Get all step outputs, normalizing from legacy format if needed.
+    #[cfg(test)]
     pub fn all_outputs(&self) -> Vec<StepOutput> {
         self.outputs().into_owned()
     }

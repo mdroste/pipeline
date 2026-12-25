@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { taskClient, type AutomationUsage } from "../../lib/taskClient";
 import { formatUsd, type UsageEstimate } from "../../lib/usageEstimate";
 import type { Chain, Step } from "../../lib/taskTypes";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function AllowanceField({
   cents,
@@ -57,7 +58,7 @@ export function ReviewEstimate({
           if (live) setResult(r);
         })
         .catch((e) => {
-          if (live) setError(String(e));
+          if (live) setError(workbenchErrorMessage(e));
         });
     return () => {
       live = false;
@@ -124,7 +125,7 @@ export function RecordedUsage({
         if (live) setUsage(v);
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;

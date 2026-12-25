@@ -22,7 +22,7 @@ use super::{
     with_session, RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
 };
 use crate::workbench::chat_approval::Mode;
-use crate::workbench::store::{ReconcileResult, WorkbenchError, WorkbenchResult};
+use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -108,12 +108,6 @@ pub(super) async fn thread_supervisor(
         .await
 }
 pub(crate) use bridge_events::BridgeEvents;
-
-pub(crate) async fn reconcile_workspace_roots(
-    operation_id: String,
-) -> WorkbenchResult<ReconcileResult> {
-    run_store(move |store| store.reconcile_workspace_roots(&operation_id)).await
-}
 
 pub(crate) async fn codex_send_turn(
     app: tauri::AppHandle,

@@ -6,6 +6,7 @@ import EmptyState from "../ui/EmptyState";
 import Notice from "../ui/Notice";
 import Spinner from "../ui/Spinner";
 import { dateTimeLabel } from "../lib/time";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 export default function DeliveredAutomationFiles({
   sessionId,
@@ -33,7 +34,7 @@ export default function DeliveredAutomationFiles({
         }
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(workbenchErrorMessage(e));
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -47,7 +48,7 @@ export default function DeliveredAutomationFiles({
     try {
       await taskClient.saveDeliveredFile(sessionId, file);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setSaving(false);
     }

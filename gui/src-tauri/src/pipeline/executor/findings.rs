@@ -4,7 +4,6 @@ use super::outputs::effective_output_schema;
 use super::units::{artifact_fan_out_elements, artifact_item_suffix};
 use crate::models::StepOutput;
 use crate::pipeline_config::StepConfig;
-use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PreservedFinding {
@@ -312,7 +311,7 @@ pub(super) fn collapse_findings_fan_out(
     steps: &[&StepConfig],
     upstream_outputs: &[StepOutput],
     mut outputs: Vec<StepOutput>,
-    output_budget: &Arc<OutputBudget>,
+    output_budget: &OutputBudget,
 ) -> Vec<StepOutput> {
     for step in steps {
         let Some(for_each) = &step.for_each else {

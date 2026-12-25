@@ -2,7 +2,7 @@
 //! them. The frontend's tests read `published` from this same fixture, so a
 //! test double cannot hide a field that a real findings-v2 review never sets.
 
-use pipeline_gui_lib::findings::{output_schema, parse_value, validate_v2_semantics};
+use pipeline_gui_lib::schema_checks::{output_schema, parse_value, validate_v2_semantics};
 use serde_json::Value;
 
 const FIXTURE: &str = include_str!("../../tests/fixtures/workflow/findings-v2.json");

@@ -421,7 +421,7 @@ it("says plainly when a table cannot be previewed in this view", async () => {
   expect(
     await screen.findByText("This table can't be previewed here."),
   ).toBeInTheDocument();
-  expect(screen.getByText("Table file · 3.0 GB")).toBeInTheDocument();
+  expect(screen.getByText("Table file · 3.2 GB")).toBeInTheDocument();
   expect(
     screen.queryByText("This type of file can't be shown here."),
   ).toBeNull();
@@ -447,7 +447,7 @@ it("shows a data file's size and actions when it has no dictionary", async () =>
   expect(
     await screen.findByText("This data file can't be shown here."),
   ).toBeInTheDocument();
-  expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
+  expect(screen.getByText("Data file · 3.2 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
   expect(screen.queryByRole("table")).toBeNull();
   expect(table).not.toHaveBeenCalled();
@@ -501,7 +501,7 @@ it("opens a data file on its variables, and on its size when they are unreadable
   expect(
     await screen.findByText(/Parquet file refused: its footer is encrypted/),
   ).toBeVisible();
-  expect(screen.getByText("Data file · 3.0 GB")).toBeInTheDocument();
+  expect(screen.getByText("Data file · 3.2 GB")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Open externally" })).toBeEnabled();
 });
 
@@ -553,7 +553,7 @@ it("names what it cannot show and offers the system's viewer", async () => {
       initial={{ path: "a.heic" }}
     />,
   );
-  expect(await screen.findByText(/Binary file · 2.0 KB/)).toBeVisible();
+  expect(await screen.findByText(/Binary file · 2 KB/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open externally" }));
   expect(external).toHaveBeenCalledWith("a.heic");
 });

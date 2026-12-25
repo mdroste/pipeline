@@ -70,8 +70,10 @@ pub struct Policy {
     pub experiment_ids: Vec<String>,
     #[serde(default)]
     pub review_profile_id: Option<String>,
-    #[serde(default)]
-    pub monitor_ids: Vec<String>,
+    /// Checks that woke an automation in versions through 1.8.5. Read so saved
+    /// automations still open; nothing acts on them.
+    #[serde(default, rename = "monitorIds", skip_serializing)]
+    pub(crate) _monitor_ids: serde::de::IgnoredAny,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -109,9 +111,6 @@ pub struct Mission {
     pub updated_at: i64,
     pub deadline_at: Option<i64>,
     pub due_at: Option<i64>,
-    pub watch_cursor: i64,
-    #[serde(default)]
-    pub watch_snapshots: BTreeMap<String, Value>,
     #[serde(default)]
     pub watch_epoch: i64,
     pub changes: Vec<Value>,
@@ -336,18 +335,6 @@ pub struct Summary {
     pub open_questions: usize,
 }
 impl Mission {
-    pub fn summary(&self) -> Summary {
-        Summary {
-            id: self.id.clone(),
-            name: self.definition.name.clone(),
-            state: self.state.clone(),
-            reason: self.reason.clone(),
-            workspace_id: self.workspace_id.clone(),
-            updated_at: self.updated_at,
-            rounds: self.rounds.len(),
-            open_questions: self.questions.iter().filter(|q| q.answer.is_none()).count(),
-        }
-    }
     pub fn terminal(&self) -> bool {
         matches!(self.state.as_str(), "completed" | "exhausted" | "stopped")
     }

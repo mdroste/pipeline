@@ -35,8 +35,6 @@ const LOG_FLUSH_DELAY = 200;
 /** Only the review page shows logs. Elsewhere a flush re-renders for nothing. */
 const BACKGROUND_LOG_FLUSH_DELAY = 2000;
 
-export type { RunView };
-
 /** Events from one run carry its queue key; untagged events are ignored. */
 type Tagged<T> = T & { runKey?: string };
 

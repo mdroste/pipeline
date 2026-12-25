@@ -107,7 +107,7 @@ export const isWorkspaceDestination = (
 ): value is WorkspaceDestination =>
   typeof value === "string" &&
   Object.prototype.hasOwnProperty.call(workspaceDestinations, value);
-export const destinationsInSection = (destination: WorkspaceDestination) =>
+const destinationsInSection = (destination: WorkspaceDestination) =>
   openDestinations.filter(
     (id) =>
       workspaceDestinations[id].section ===
@@ -161,29 +161,4 @@ export function sectionTabs(
   return destinationsInSection(destination).filter(
     (id) => id === destination || !overviewTabs.includes(id),
   );
-}
-
-export const defaultWorkspacePins: WorkspaceDestination[] = [
-  "files",
-  "writing",
-  "reviews",
-];
-export function loadWorkspacePins(workspaceId: string): WorkspaceDestination[] {
-  try {
-    const raw: unknown = JSON.parse(
-      localStorage.getItem(`pipeline.workspace.pins.${workspaceId}`) ?? "null",
-    );
-    if (
-      raw &&
-      typeof raw === "object" &&
-      "version" in raw &&
-      raw.version === 1 &&
-      "pins" in raw &&
-      Array.isArray(raw.pins)
-    )
-      return [...new Set(raw.pins.filter(isWorkspaceDestination))].slice(0, 4);
-  } catch {
-    /* Corrupt or inaccessible optional preferences use defaults. */
-  }
-  return [...defaultWorkspacePins];
 }

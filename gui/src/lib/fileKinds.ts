@@ -61,14 +61,3 @@ export function defaultMode(file: FilePreview): FileMode {
 export function modeLabel(mode: FileMode): string {
   return mode === "diff" ? "Changes" : mode[0].toUpperCase() + mode.slice(1);
 }
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes;
-  let unit = -1;
-  do {
-    value /= 1024;
-    unit++;
-  } while (value >= 1024 && unit < units.length - 1);
-  return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
-}

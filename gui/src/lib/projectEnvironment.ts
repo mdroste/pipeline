@@ -21,10 +21,7 @@ export interface ProjectEnvironmentValue {
     typeof researchClient,
     "importPaper" | "createNote" | "updateNote"
   >;
-  projectClient: Pick<
-    typeof projectClient,
-    "home" | "mutate" | "taskPage" | "setOverviewLayout"
-  >;
+  projectClient: Pick<typeof projectClient, "home" | "mutate" | "taskPage">;
   folderClient: Pick<typeof folderClient, "list">;
   harnessClient: Pick<
     typeof harnessClient,

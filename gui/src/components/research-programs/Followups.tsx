@@ -12,7 +12,7 @@ import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { Button, Checkbox, TextField } from "../../ui";
 import { plainLabel } from "../research-panel/format";
-import { muted, Inspect } from "./shared";
+import { muted } from "../research-desk/shared";
 import { queuedStateLabel } from "../workspace/QueuedMessages";
 interface Props {
   sessionId: string;
@@ -100,6 +100,23 @@ function FollowupMenuItems({
         [queued(row) && control("cancel", true)],
       ]}
     />
+  );
+}
+
+function Inspect({
+  value,
+  label = "View saved record",
+}: {
+  value: unknown;
+  label?: string;
+}) {
+  return (
+    <details className="text-xs">
+      <summary>{label}</summary>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words pt-2">
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    </details>
   );
 }
 

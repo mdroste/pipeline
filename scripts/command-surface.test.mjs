@@ -190,3 +190,55 @@ test("every Tauri command declaration has a registration", () => {
   ).sort();
   assert.deepEqual(declared, registered);
 });
+
+test("every method of a typed client has a caller in the interface", () => {
+  // A method nobody calls keeps its backend command, and everything behind it,
+  // looking used. A client is an exported object literal named `...Client`.
+  const sources = interfaceSource(path.join(ROOT, "gui/src"));
+  const uses = new Map();
+  const count = (name) => uses.set(name, (uses.get(name) ?? 0) + 1);
+  const methods = [];
+  for (const { file, code } of sources) {
+    const { program } = parseSync(file, code);
+    const visit = (node, parent) => {
+      if (node.type === "MemberExpression" && !node.computed)
+        count(node.property.name);
+      // `const { list } = client`, `{ client, method: "list" }`, Pick<..., "list">
+      if (node.type === "Property" && parent?.type === "ObjectPattern")
+        count(node.key.name);
+      if (node.type === "Literal" && typeof node.value === "string")
+        count(node.value);
+      for (const child of Object.values(node)) {
+        if (Array.isArray(child)) {
+          for (const item of child) if (item?.type) visit(item, node);
+        } else if (child?.type) visit(child, node);
+      }
+    };
+    visit(program, null);
+    for (const node of program.body) {
+      const declaration =
+        node.type === "ExportNamedDeclaration" &&
+        node.declaration?.type === "VariableDeclaration"
+          ? node.declaration.declarations[0]
+          : null;
+      if (
+        declaration?.id.name?.endsWith("Client") &&
+        declaration.init?.type === "ObjectExpression"
+      )
+        for (const property of declaration.init.properties)
+          if (property.type === "Property" && property.key.name)
+            methods.push([property.key.name, declaration.id.name]);
+    }
+  }
+  // Settings can install the local model engine but not remove it yet.
+  const waiting = new Set(["localModelsClient.removeEngine"]);
+  assert.ok(methods.length > 200, "client methods must be found");
+  assert.deepEqual(
+    methods
+      .filter(([method]) => !uses.has(method))
+      .map(([method, client]) => `${client}.${method}`)
+      .filter((method) => !waiting.has(method))
+      .sort(),
+    [],
+  );
+});

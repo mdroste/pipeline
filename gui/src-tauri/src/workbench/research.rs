@@ -48,7 +48,8 @@ pub(crate) use config::inherited_mode;
 pub use config::{clone_preset, harness_catalog, load_config, save_config, update_preset};
 pub use harness::{fingerprint_without_result, resolve_harness};
 pub(crate) use harness::{resolve_automation_harness, resolve_harness_as};
-pub use snapshots::prepare_turn;
+#[cfg(test)]
+pub(crate) use snapshots::prepare_turn;
 pub(crate) use snapshots::prepare_turn_as;
 
 /// Reuses an idle connection to the default store when one waits. Turn setup
@@ -237,9 +238,8 @@ pub use papers::*;
 pub use sources::*;
 pub use tools::*;
 
-pub(crate) use notes::get_note;
 pub(crate) use papers::revision_from_row;
-use papers::{copy_immutable, extension_kind, extract_import_text, hash_file};
+use papers::{copy_immutable, hash_file};
 pub(crate) use sources::source_by_id;
 use tools::{provider_identifier, tool_response};
 
@@ -256,6 +256,10 @@ mod tests;
 
 #[cfg(test)]
 mod evidence_tests;
+#[cfg(test)]
+mod older_records;
+#[cfg(test)]
+pub use older_records::*;
 
 #[cfg(test)]
 mod harness_contract_tests;

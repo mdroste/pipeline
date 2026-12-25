@@ -1,5 +1,6 @@
-import { gigabytes, type LocalDownload } from "../../lib/localModels";
+import { type LocalDownload } from "../../lib/localModels";
 import Button from "../../ui/Button";
+import { formatBytes } from "../../lib/format";
 
 /** Models on their way, and ones that stopped. Finished ones are in the list. */
 export default function Downloads({
@@ -32,7 +33,7 @@ export default function Downloads({
                   ? item.problem
                   : item.state === "waiting"
                     ? "Waiting"
-                    : `${gigabytes(item.received)} of ${gigabytes(item.bytes)}${item.state === "paused" ? " · Paused" : ""}`}
+                    : `${formatBytes(item.received)} of ${formatBytes(item.bytes)}${item.state === "paused" ? " · Paused" : ""}`}
               </span>
               <div
                 role="progressbar"

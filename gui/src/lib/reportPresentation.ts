@@ -7,6 +7,7 @@ import type {
   RunSummary,
 } from "./reviewTypes";
 import { workStatus } from "./workStatus";
+import { plural } from "./format";
 
 type CanonicalReportProblem =
   | "failed-final-step"
@@ -241,9 +242,6 @@ export function canonicalProblemMessage(
 
 const WITHHELD_IMAGE_TEXT_NOTE = "Image text withheld as unverified";
 
-const counted = (count: number, one: string, many: string) =>
-  count === 1 ? `1 ${one}` : `${count} ${many}`;
-
 /**
  * The status to show once the report text has been checked. A stored `done` or
  * `degraded` both claim a finished report, which a missing one contradicts.
@@ -310,10 +308,10 @@ export function reportStatusDisplay(
     ...(readingLimited ? ["Part of the document may be incomplete"] : []),
     ...(inputSkipped ? ["Some files or items were not read"] : []),
     ...(quotes > 0
-      ? [`${counted(quotes, "quote needs", "quotes need")} checking`]
+      ? [`${plural(quotes, "quote needs", "quotes need")} checking`]
       : []),
     ...(manual > 0
-      ? [`${counted(manual, "finding needs", "findings need")} manual review`]
+      ? [`${plural(manual, "finding needs", "findings need")} manual review`]
       : []),
   ];
   return limited

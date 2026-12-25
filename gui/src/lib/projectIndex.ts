@@ -68,14 +68,6 @@ export function projectDate(value: string) {
       });
 }
 
-export const activityKind = (kind: string) =>
-  ({
-    conversation: "Conversation",
-    document: "Document",
-    note: "Saved note",
-    task: "Action item",
-  })[kind] ?? "Project";
-
 const PIN_KEY = "pipeline.projects.pinned";
 export function loadProjectPins(): string[] {
   try {

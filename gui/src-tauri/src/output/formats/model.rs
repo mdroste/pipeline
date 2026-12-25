@@ -20,6 +20,7 @@ pub enum Verification {
 }
 
 impl Verification {
+    #[cfg(test)]
     pub const ALL: [Verification; 6] = [
         Verification::Verified,
         Verification::VerifiedWithNormalization,

@@ -57,13 +57,6 @@ export interface PaperWithRevision {
   paper: ResearchPaper;
   revision: PaperRevision | null;
 }
-export interface PaperReadResult {
-  revisionId: string;
-  contentHash: string;
-  start: number;
-  end: number;
-  text: string;
-}
 export interface PaperSearchHit {
   revisionId: string;
   contentHash: string;

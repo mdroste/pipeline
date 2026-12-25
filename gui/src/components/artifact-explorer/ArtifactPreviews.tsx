@@ -4,11 +4,12 @@ import { fileLanguage } from "../../lib/fileLanguages";
 import type { ArtifactEntry, ArtifactContent } from "../../lib/artifactTypes";
 import HighlightedCode from "../file-workspace/HighlightedCode";
 import { parseResearchTable } from "../ResearchTablePreview";
-import { ext, formatBytes } from "./format";
+import { ext } from "./format";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { formatBytes } from "../../lib/format";
 const MAX_CSV_ROWS = 200;
 export function CodeView({ text, relPath }: { text: string; relPath: string }) {
   return <HighlightedCode text={text} language={fileLanguage(relPath)} />;

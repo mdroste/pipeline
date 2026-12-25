@@ -2,7 +2,7 @@
 
 use super::CodexSessionMode;
 use crate::pipeline::claude::normalize_cli_root;
-use crate::pipeline::providers::LlmOverrides;
+use crate::pipeline::request::LlmOverrides;
 
 pub(super) fn codex_effective_cwd(
     needs_write: bool,

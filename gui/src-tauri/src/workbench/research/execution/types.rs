@@ -127,59 +127,6 @@ pub struct ResearchResultV1 {
     pub artifact_locator: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompareResultsRequest {
-    pub left: ResearchResultV1,
-    pub right: ResearchResultV1,
-    pub absolute_tolerance: f64,
-    pub rationale: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct ResultComparison {
-    pub comparable: bool,
-    pub passed: bool,
-    pub absolute_difference: Option<f64>,
-    pub tolerance: f64,
-    pub incompatibilities: Vec<String>,
-    pub limitations: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecordStructuredResultRequest {
-    pub workspace_id: String,
-    pub result: ResearchResultV1,
-    pub operation_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct VerificationRecord {
-    pub id: String,
-    pub evidence_link_id: String,
-    pub method: String,
-    pub checker_identity: String,
-    pub input_hashes: Value,
-    pub observed_result: Value,
-    pub limitations: String,
-    pub passed: bool,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VerifyEvidenceResultsRequest {
-    pub evidence_id: String,
-    pub left_result_id: String,
-    pub right_result_id: String,
-    pub absolute_tolerance: f64,
-    pub rationale: Option<String>,
-    pub operation_id: String,
-}
-
 /// One step of a plan of runs, as the researcher reviewed it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]

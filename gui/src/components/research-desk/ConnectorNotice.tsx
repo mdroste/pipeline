@@ -2,11 +2,10 @@ import { open as openExternal } from "@tauri-apps/plugin-shell";
 import type { ConnectorId, DatasetVersion } from "../../lib/deskClient";
 import { linkButton, muted } from "../../ui/classes";
 
-export const FRED_TERMS_URL =
-  "https://fred.stlouisfed.org/docs/api/terms_of_use.html";
+const FRED_TERMS_URL = "https://fred.stlouisfed.org/docs/api/terms_of_use.html";
 
 /** Attribution each statistical source requires wherever its data appear. */
-export const CONNECTOR_NOTICES: Record<
+const CONNECTOR_NOTICES: Record<
   ConnectorId,
   { source: string; text: string[]; link: string; url: string }
 > = {

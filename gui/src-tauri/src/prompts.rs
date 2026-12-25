@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+pub const MAX_STEP_PROMPT_BYTES: usize = 1024 * 1024;
+
 // Default prompts compiled into the binary.
 // Referee (Parallel) prompts:
 const DEFAULT_CONTRIBUTION: &str = include_str!("../prompts/contribution.md");
@@ -93,7 +95,7 @@ pub fn load_prompt(filename: &str) -> Result<String, String> {
             use std::io::Read as _;
             let file = crate::safety::open_regular_file(&user_path)?;
             let mut bytes = Vec::with_capacity(64 * 1024);
-            file.take(crate::pipeline_config::MAX_STEP_PROMPT_BYTES as u64 + 1)
+            file.take(MAX_STEP_PROMPT_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|e| {
                     format!(
@@ -101,7 +103,7 @@ pub fn load_prompt(filename: &str) -> Result<String, String> {
                         crate::file_viewer::display_path(&user_path)
                     )
                 })?;
-            if bytes.len() > crate::pipeline_config::MAX_STEP_PROMPT_BYTES {
+            if bytes.len() > MAX_STEP_PROMPT_BYTES {
                 return Err(format!(
                     "Prompt override {} is too large",
                     crate::file_viewer::display_path(&user_path)

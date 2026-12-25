@@ -141,15 +141,6 @@ pub struct ConversationSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct ReconcileResult {
-    pub changed: usize,
-    pub missing: usize,
-    pub restored: usize,
-    pub sequence: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
 pub struct SessionBinding {
     pub id: String,
     pub session_id: String,
@@ -178,14 +169,6 @@ pub struct CreateWorkspaceRequest {
 pub struct RegisterWorkspaceRootRequest {
     pub workspace_id: String,
     pub root: String,
-    pub operation_id: String,
-    pub expected_revision: i64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClearWorkspaceRootRequest {
-    pub workspace_id: String,
     pub operation_id: String,
     pub expected_revision: i64,
 }

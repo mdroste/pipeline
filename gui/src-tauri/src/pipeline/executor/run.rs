@@ -1,30 +1,33 @@
 //! Run-level mutable execution state and completion ordering.
-use super::analyzer_step::{analyzer_result, AnalyzerInputs};
+use super::analyzer_step::{analyzer_result, crossref_api, AnalyzerInputs};
 use super::checkpoints::{
     checkpoint_failures, checkpoint_output, checkpoint_wave, reuse_outputs, set_aside_step_files,
-    OutputBudget,
 };
-use super::contracts::{ExecutionRequest, ExecutionSources};
+use super::contracts::{ExecutionRequest, RunInputs};
 use super::findings::collapse_findings_fan_out;
-use super::outputs::{effective_output_schema, enforce_merge_output_schemas, note_kept_apart};
-use super::parallel::run_parallel_wave;
+use super::merging::merge_wave;
+use super::model_call::CallFailure;
+use super::parallel::{run_parallel_wave, WaveResult};
 use super::schedule::{
-    base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, mark_steps_done,
-    ready_indices, resolve_dependencies, skip_output,
+    base_id, dependency_policy_failure, emit_skip, empty_fan_out_failure, not_started, phase_name,
+    skip_output, Schedule, Wave,
 };
-use super::sequential::{run_sequential_step, SequentialArtifacts, SequentialFailure};
+use super::sequential::run_sequential_step;
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
-use crate::pipeline::merge;
-use crate::pipeline_config::{Phase, StepConfig, StepKind};
+use crate::pipeline::budget::BudgetLedger;
+use crate::pipeline::review_budget;
+use crate::pipeline_config::{Phase, PipelineConfig, StepConfig, StepKind};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use tokio::sync::Semaphore;
 
 /// Result of pipeline execution: successful outputs and any step failures.
 pub struct ExecutionResult {
     pub outputs: Vec<StepOutput>,
     pub failed_steps: Vec<StepFailure>,
-    /// The Review limit that stopped scheduling, when one did.
+    /// The Review limit that stopped scheduling, when one did. The report reads
+    /// it from the steps; only tests look here.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub budget_stop: Option<String>,
 }
 
@@ -42,123 +45,78 @@ pub(super) fn record_coverage_notes(outputs: &mut [StepOutput], notes: Vec<(Stri
     }
 }
 
-/// Records every step not yet started as stopped by the Review's limit.
-async fn stop_at_budget(
-    app: &crate::emit::EventBus,
-    write_dir: Option<&str>,
-    steps: &[&StepConfig],
-    reason: &str,
-) -> Result<Vec<StepFailure>, String> {
-    let failures = super::schedule::not_started(
-        steps.iter().copied(),
-        &format!("{} {reason}.", super::budget::BUDGET_STOP_PREFIX),
+fn emit_pass(app: &crate::emit::EventBus, step: &StepConfig, status: &str) {
+    let _ = app.emit_event(
+        "pipeline:pass",
+        serde_json::json!({"name": step.id, "status": status}),
     );
-    for step in steps {
-        let _ = app.emit_event(
-            "pipeline:pass",
-            serde_json::json!({"name": step.id, "status": "error"}),
-        );
+}
+
+fn failure(step: &StepConfig, error: String) -> StepFailure {
+    StepFailure {
+        step_id: step.id.clone(),
+        step_label: step.label.clone(),
+        phase: phase_name(step).into(),
+        error,
+        ..Default::default()
     }
+}
+
+/// Names the reviewers an automatic review's plan chose.
+fn announce_reviewers(app: &crate::emit::EventBus, orientation: &serde_json::Value) {
+    let Some(plan) = orientation
+        .pointer("/review_plan")
+        .cloned()
+        .and_then(|value| serde_json::from_value::<crate::models::ReviewPlan>(value).ok())
+    else {
+        return;
+    };
+    let labels = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| crate::auto_review::label_for(id).unwrap_or(id).to_string())
+            .collect::<Vec<_>>()
+    };
+    let subject_ids: Vec<&str> = plan
+        .subject_specialist_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let method_ids: Vec<&str> = plan
+        .method_specialist_ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+        .collect();
+    let ids = [subject_ids.as_slice(), method_ids.as_slice()].concat();
+    let _ = app.emit_event(
+        "pipeline:routing",
+        serde_json::json!({
+            "primaryDomain": plan.primary_domain,
+            "subject": plan.subject,
+            "subjectIds": subject_ids,
+            "subjectLabels": labels(&subject_ids),
+            "methodIds": method_ids,
+            "methodLabels": labels(&method_ids),
+            "specialistIds": ids,
+            "specialistLabels": labels(&ids),
+        }),
+    );
     crate::pipeline::logging::emit(
         app,
         format!(
-            "Stopped: this Review reached its {reason}. {} step(s) were not started; completed results are kept.",
-            steps.len()
+            "Auto review detected {} / {}; selected {}",
+            plan.primary_domain,
+            plan.subject,
+            labels(&ids).join(", ")
         ),
     );
-    checkpoint_failures(app, write_dir, &failures).await?;
-    Ok(failures)
 }
 
-/// Marks every wave the scheduler will no longer start as skipped, so the
-/// progress view never shows steps that did not run as completed. Continues
-/// the readiness simulation of `execution_plan` from the current state, so the
-/// stage ids match the preflight plan. Call before any pass event for those
-/// steps, so the events cannot land in the last wave that did run.
-fn emit_unstarted_waves(
-    app: &crate::emit::EventBus,
-    merge_enabled: bool,
-    enabled: &[&StepConfig],
-    deps: &[std::collections::HashSet<String>],
-    remaining: &[usize],
-    done: &std::collections::HashSet<String>,
-    (mut schedule_index, mut parallel_number, mut sequential_number): (usize, usize, usize),
-) {
-    let mut remaining = remaining.to_vec();
-    let mut done = done.clone();
-    loop {
-        let ready = ready_indices(&remaining, deps, &done);
-        let Some(&first) = ready.iter().min() else {
-            return;
-        };
-        schedule_index += 1;
-        let parallel: Vec<usize> = ready
-            .iter()
-            .copied()
-            .filter(|&i| enabled[i].phase == Phase::Parallel)
-            .collect();
-        let wave = if parallel.is_empty() {
-            sequential_number += 1;
-            let step = enabled[first];
-            let _ = app.emit_event(
-                "pipeline:stage",
-                serde_json::json!({
-                    "stage": "synthesizing",
-                    "id": format!("wave-{schedule_index}-sequential"),
-                    "label": super::schedule::step_stage_label(step),
-                    "stepIds": [step.id.clone()],
-                    "stepLabels": [if step.label.is_empty() {
-                        format!("Sequential step {sequential_number}")
-                    } else {
-                        step.label.clone()
-                    }],
-                    "skipped": true,
-                }),
-            );
-            vec![first]
-        } else {
-            parallel_number += 1;
-            let steps: Vec<&StepConfig> = parallel.iter().map(|&i| enabled[i]).collect();
-            let merged: Vec<&StepConfig> = steps
-                .iter()
-                .copied()
-                .filter(|step| step.agents.len() > 1)
-                .collect();
-            let ids =
-                |steps: &[&StepConfig]| steps.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
-            let labels =
-                |steps: &[&StepConfig]| steps.iter().map(|s| s.label.clone()).collect::<Vec<_>>();
-            let _ = app.emit_event(
-                "pipeline:stage",
-                serde_json::json!({
-                    "stage": "dispatching",
-                    "id": format!("wave-{schedule_index}-parallel"),
-                    "label": "Parallel agent wave",
-                    "stepIds": ids(&steps),
-                    "stepLabels": labels(&steps),
-                    "mergeStepIds": ids(&merged),
-                    "mergeStepLabels": labels(&merged),
-                    "skipped": true,
-                }),
-            );
-            if merge_enabled && !merged.is_empty() {
-                let _ = app.emit_event(
-                    "pipeline:stage",
-                    serde_json::json!({
-                        "stage": "merging",
-                        "id": format!("wave-{schedule_index}-merge"),
-                        "label": format!("Merge parallel wave {parallel_number}"),
-                        "stepIds": ids(&merged),
-                        "stepLabels": labels(&merged),
-                        "skipped": true,
-                    }),
-                );
-            }
-            parallel
-        };
-        done.extend(wave.iter().map(|&i| enabled[i].id.clone()));
-        remaining.retain(|i| !wave.contains(i));
-    }
+/// The review whose files are written under `write_dir`, `<run>/artifacts`.
+fn run_id(write_dir: Option<&str>) -> &str {
+    write_dir
+        .and_then(|dir| std::path::Path::new(dir).parent()?.file_name()?.to_str())
+        .unwrap_or_default()
 }
 
 /// Execute all enabled steps in the pipeline.
@@ -169,830 +127,469 @@ fn emit_unstarted_waves(
 /// dependents proceed. A failed sequential step stops further execution but
 /// does not discard prior outputs. Review limits count from the start that
 /// `budget::counted_from` sets around this call, or from this call.
+pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionResult, String> {
+    let run = Arc::new(RunInputs::new(&request));
+    announce_reviewers(&run.app, &run.orientation_value);
+    Execution {
+        config: request.config,
+        preloaded: request.preloaded,
+        crossref_api: crossref_api(),
+        schedule: Schedule::new(request.config),
+        ledger: BudgetLedger::new(&run.settings, crate::pipeline::budget::run_start()),
+        run,
+        outputs: Arc::default(),
+        failed: Vec::new(),
+        successful: HashSet::new(),
+        budget_stop: None,
+    }
+    .execute()
+    .await
+}
+
+/// What the scheduler decides for a step whose turn has come.
+enum Admission<'a> {
+    /// A step it needs did not succeed.
+    Blocked(String),
+    /// Resume: the parent run's results stand.
+    Reuse(&'a [StepOutput]),
+    /// Its `run_if` condition is not met.
+    Skip,
+    Run,
+}
+
+/// Where admission left a step.
+#[derive(PartialEq)]
+enum Admitted {
+    /// It still has to run.
+    Run,
+    /// It ended without running, and the workflow goes on.
+    Settled,
+    /// The parent run's results could not be kept.
+    ReuseFailed,
+}
+
 /// Scheduling progress is distinct from immutable inputs and provider policy.
-struct RunState {
+struct Execution<'a> {
+    run: Arc<RunInputs>,
+    config: &'a PipelineConfig,
+    preloaded: &'a HashMap<String, Vec<StepOutput>>,
+    crossref_api: String,
+    schedule: Schedule<'a>,
+    ledger: BudgetLedger,
     // Blocking staging and parallel waves share the same immutable prefix.
-    all_outputs: Arc<Vec<StepOutput>>,
-    failed_steps: Vec<StepFailure>,
-    done: std::collections::HashSet<String>,
-    successful: std::collections::HashSet<String>,
-    remaining: Vec<usize>,
+    outputs: Arc<Vec<StepOutput>>,
+    failed: Vec<StepFailure>,
+    /// Steps with a complete result. Unlike the schedule's finished steps,
+    /// this leaves out skipped, failed, partially failed and blocked ones.
+    successful: HashSet<String>,
     budget_stop: Option<String>,
 }
-impl RunState {
-    fn new(steps: usize) -> Self {
-        Self {
-            all_outputs: Arc::default(),
-            failed_steps: vec![],
-            done: Default::default(),
-            successful: Default::default(),
-            remaining: (0..steps).collect(),
-            budget_stop: None,
+
+impl<'a> Execution<'a> {
+    async fn execute(mut self) -> Result<ExecutionResult, String> {
+        self.run_waves().await?;
+        // A failed step ends the workflow, so the report names those after it
+        // too.
+        if let (None, Some(last)) = (&self.budget_stop, self.failed.last()) {
+            let unstarted = not_started(
+                self.schedule.remaining(),
+                &format!("Not started, because {} failed.", last.step_label),
+            );
+            self.checkpoint_failures(&unstarted).await?;
+            self.failed.extend(unstarted);
+        }
+        self.run.context_pool.release().await;
+        Ok(ExecutionResult {
+            outputs: Arc::unwrap_or_clone(self.outputs),
+            failed_steps: self.failed,
+            budget_stop: self.budget_stop,
+        })
+    }
+
+    /// Runs wave after wave until none is left, a sequential step fails, or
+    /// the Review reaches its limit.
+    async fn run_waves(&mut self) -> Result<(), String> {
+        while !self.schedule.remaining().is_empty() {
+            if let Some(reason) = self.limit_reached() {
+                self.schedule.announce_unstarted(&self.run.app);
+                return self.stop_at_budget(reason).await;
+            }
+            let Some(wave) = self.schedule.next_wave() else {
+                let stuck: Vec<&str> = self
+                    .schedule
+                    .remaining()
+                    .iter()
+                    .map(|step| step.label.as_str())
+                    .collect();
+                return Err(format!(
+                    "Pipeline stalled — steps have unsatisfiable dependencies (a cycle or a disabled upstream step): {}",
+                    stuck.join(", ")
+                ));
+            };
+            wave.announce(&self.run.app);
+            if wave.is_parallel() {
+                self.run_parallel(&wave).await?;
+            } else if !self.run_sequential(wave.steps[0]).await? {
+                self.schedule.announce_unstarted(&self.run.app);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    fn limit_reached(&mut self) -> Option<String> {
+        self.ledger.observe(&crate::pipeline::logging::run_usage());
+        if review_budget::active() {
+            review_budget::reason()
+        } else {
+            self.ledger.exhausted()
         }
     }
-}
-/// The review whose files are written under `write_dir`, `<run>/artifacts`.
-fn run_id(write_dir: Option<&str>) -> &str {
-    write_dir
-        .and_then(|dir| std::path::Path::new(dir).parent()?.file_name()?.to_str())
-        .unwrap_or_default()
-}
 
-pub async fn execute_steps(request: ExecutionRequest<'_>) -> Result<ExecutionResult, String> {
-    let ExecutionRequest {
-        app,
-        config,
-        variables,
-        extra_inputs,
-        extra_input_sources,
-        preloaded,
-        write_dir,
-        settings,
-        author_note,
-        sources:
-            ExecutionSources {
-                orientation_path,
-                orientation_value,
-                paper_text_path,
-                document_bundle_path,
-                source_path,
-                paper_type,
-                survey_hint,
-            },
-    } = request;
-    let semaphore = Arc::new(Semaphore::new(settings.max_workers.max(1) as usize));
-    let output_budget = Arc::new(OutputBudget::default());
-    let shared_context_pool =
-        crate::pipeline::context_cache::PreparedContextPool::with_author_note(author_note);
-
-    if let Some(plan) = orientation_value
-        .pointer("/review_plan")
-        .cloned()
-        .and_then(|value| serde_json::from_value::<crate::models::ReviewPlan>(value).ok())
-    {
-        let subject_ids = plan
-            .subject_specialist_ids
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>();
-        let method_ids = plan
-            .method_specialist_ids
-            .iter()
-            .map(String::as_str)
-            .filter(|id| !id.is_empty())
-            .collect::<Vec<_>>();
-        let subject_labels = subject_ids
-            .iter()
-            .map(|id| crate::auto_review::label_for(id).unwrap_or(id).to_string())
-            .collect::<Vec<_>>();
-        let method_labels = method_ids
-            .iter()
-            .map(|id| crate::auto_review::label_for(id).unwrap_or(id).to_string())
-            .collect::<Vec<_>>();
-        let ids = subject_ids
-            .iter()
-            .chain(method_ids.iter())
-            .copied()
-            .collect::<Vec<_>>();
-        let labels = ids
-            .iter()
-            .map(|id| crate::auto_review::label_for(id).unwrap_or(id).to_string())
-            .collect::<Vec<_>>();
-        let _ = app.emit_event(
-            "pipeline:routing",
-            serde_json::json!({
-                "primaryDomain": plan.primary_domain,
-                "subject": plan.subject,
-                "subjectIds": subject_ids,
-                "subjectLabels": subject_labels,
-                "methodIds": method_ids,
-                "methodLabels": method_labels,
-                "specialistIds": ids,
-                "specialistLabels": labels,
-            }),
+    /// Records every step not yet started as stopped by the Review's limit.
+    async fn stop_at_budget(&mut self, reason: String) -> Result<(), String> {
+        let steps = self.schedule.remaining();
+        let failures = not_started(
+            steps.iter().copied(),
+            &format!("{} {reason}.", crate::pipeline::budget::BUDGET_STOP_PREFIX),
         );
+        for step in &steps {
+            emit_pass(&self.run.app, step, "error");
+        }
         crate::pipeline::logging::emit(
-            app,
+            &self.run.app,
             format!(
-                "Auto review detected {} / {}; selected {}",
-                plan.primary_domain,
-                plan.subject,
-                labels.join(", ")
+                "Stopped: this Review reached its {reason}. {} step(s) were not started; completed results are kept.",
+                steps.len()
             ),
         );
+        self.checkpoint_failures(&failures).await?;
+        self.failed.extend(failures);
+        self.budget_stop = Some(reason);
+        Ok(())
     }
 
-    let enabled: Vec<&StepConfig> = config.steps.iter().filter(|s| s.enabled).collect();
-    let deps = resolve_dependencies(&enabled);
+    async fn checkpoint_failures(&self, failures: &[StepFailure]) -> Result<(), String> {
+        checkpoint_failures(&self.run.app, self.run.write_dir.as_deref(), failures).await
+    }
 
-    // Producer steps whose structured artifact renders back to a readable
-    // referee report when it enters downstream sequential context.
-    let specialist_steps: std::collections::HashSet<String> = config
-        .steps
-        .iter()
-        .filter(|step| {
-            step.output_schema
-                .as_ref()
-                .is_some_and(crate::auto_review::is_specialist_schema)
-        })
-        .map(|step| step.id.clone())
-        .collect();
-
-    // Ids that have completed (including skipped) so dependents can start.
-    // Ids that produced a complete successful result. Unlike `done`, this
-    // excludes skipped, failed, partially failed fan-out, and blocked steps.
-    let mut state = RunState::new(enabled.len());
-    let mut schedule_index = 0usize;
-    let mut parallel_number = 0usize;
-    let mut sequential_number = 0usize;
-    let mut ledger = super::budget::BudgetLedger::new(settings, super::budget::run_start());
-    let crossref_api = super::analyzer_step::crossref_api();
-    let analyzer_inputs = AnalyzerInputs {
-        document_bundle_path,
-        paper_text_path,
-        source_path,
-        crossref_api: &crossref_api,
-        extra_input_sources,
-        extra_inputs,
-        steps: &config.steps,
-        run: run_id(write_dir),
-    };
-
-    while !state.remaining.is_empty() {
-        ledger.observe(&crate::pipeline::logging::run_usage());
-        if let Some(reason) = if crate::pipeline::review_budget::active() {
-            crate::pipeline::review_budget::reason()
-        } else {
-            ledger.exhausted()
-        } {
-            emit_unstarted_waves(
-                app,
-                config.merge.enabled,
-                &enabled,
-                &deps,
-                &state.remaining,
-                &state.done,
-                (schedule_index, parallel_number, sequential_number),
-            );
-            let unstarted = state
-                .remaining
-                .iter()
-                .map(|&i| enabled[i])
-                .collect::<Vec<_>>();
-            state
-                .failed_steps
-                .extend(stop_at_budget(app, write_dir, &unstarted, &reason).await?);
-            state.budget_stop = Some(reason);
-            break;
+    fn admission(&self, step: &StepConfig) -> Admission<'a> {
+        if let Some(error) = dependency_policy_failure(step, &self.successful) {
+            return Admission::Blocked(error);
         }
-        let ready = ready_indices(&state.remaining, &deps, &state.done);
-        if ready.is_empty() {
-            let stuck: Vec<&str> = state
-                .remaining
-                .iter()
-                .map(|&i| enabled[i].label.as_str())
-                .collect();
-            return Err(format!(
-                "Pipeline stalled — steps have unsatisfiable dependencies (a cycle or a disabled upstream step): {}",
-                stuck.join(", ")
-            ));
+        if let Some(cached) = self.preloaded.get(&step.id) {
+            return Admission::Reuse(cached);
         }
-        schedule_index += 1;
-
-        let ready_parallel: Vec<usize> = ready
-            .iter()
-            .copied()
-            .filter(|&i| enabled[i].phase == Phase::Parallel)
-            .collect();
-
-        if !ready_parallel.is_empty() {
-            parallel_number += 1;
-            let wave_id = format!("wave-{schedule_index}-parallel");
-            let wave_label = "Parallel agent wave";
-            let wave_step_ids = ready_parallel
-                .iter()
-                .map(|index| enabled[*index].id.clone())
-                .collect::<Vec<_>>();
-            let wave_step_labels = ready_parallel
-                .iter()
-                .map(|index| enabled[*index].label.clone())
-                .collect::<Vec<_>>();
-            let merged_step_ids = ready_parallel
-                .iter()
-                .filter(|index| enabled[**index].agents.len() > 1)
-                .map(|index| enabled[*index].id.clone())
-                .collect::<Vec<_>>();
-            let merged_step_labels = ready_parallel
-                .iter()
-                .filter(|index| enabled[**index].agents.len() > 1)
-                .map(|index| enabled[*index].label.clone())
-                .collect::<Vec<_>>();
-            let planned_merge = config.merge.enabled && !merged_step_ids.is_empty();
-            app.emit_event(
-                "pipeline:stage",
-                serde_json::json!({
-                    "stage": "dispatching",
-                    "id": wave_id,
-                    "label": wave_label,
-                    "stepIds": wave_step_ids,
-                    "stepLabels": wave_step_labels,
-                    "mergeStepIds": merged_step_ids,
-                    "mergeStepLabels": merged_step_labels,
-                }),
+        let met = step.run_if.as_ref().is_none_or(|condition| {
+            crate::pipeline::conditions::condition_met(
+                condition,
+                &self.run.orientation_value,
+                &self.outputs,
             )
-            .ok();
+        });
+        if met {
+            Admission::Run
+        } else {
+            Admission::Skip
+        }
+    }
 
-            // Partition into steps whose run_if guard passes (dispatch) and
-            // those it skips (record a placeholder so dependents proceed).
-            let mut to_run: Vec<&StepConfig> = Vec::new();
-            for &i in &ready_parallel {
-                let step = enabled[i];
-                if let Some(error) = dependency_policy_failure(step, &state.successful) {
-                    let failure = StepFailure {
-                        step_id: step.id.clone(),
-                        step_label: step.label.clone(),
-                        phase: "parallel".to_string(),
-                        error,
-                        ..Default::default()
-                    };
-                    let _ = app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({"name": step.id, "status": "error"}),
-                    );
-                    checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-                    state.failed_steps.push(failure);
-                    state.done.insert(step.id.clone());
-                    continue;
-                }
-                // Resume: a preloaded step reuses the parent run's output.
-                if let Some(cached) = preloaded.get(&step.id) {
-                    let start = state.all_outputs.len();
-                    match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await?
-                    {
-                        Ok(completed) => {
-                            Arc::make_mut(&mut state.all_outputs).extend(completed);
-                            if !cached.is_empty() {
-                                state.successful.insert(step.id.clone());
-                            }
-                        }
-                        Err(failure) => {
-                            checkpoint_failures(app, write_dir, std::slice::from_ref(&failure))
-                                .await?;
-                            state.failed_steps.push(failure);
-                        }
-                    }
-                    state.done.insert(step.id.clone());
-                    continue;
-                }
-                if let Some(cond) = &step.run_if {
-                    if !crate::pipeline::conditions::condition_met(
-                        cond,
-                        orientation_value,
-                        &state.all_outputs,
-                    ) {
-                        emit_skip(app, step);
-                        let skipped = skip_output(step);
-                        let [skipped] = checkpoint_wave(
-                            write_dir,
-                            state.all_outputs.len(),
-                            vec![step.id.clone()],
-                            [skipped],
-                        )
-                        .await?;
-                        Arc::make_mut(&mut state.all_outputs).push(skipped);
-                        state.done.insert(step.id.clone());
-                        continue;
-                    }
-                }
-                to_run.push(step);
+    /// Settles a step that needs no run of its own.
+    async fn admit(&mut self, step: &StepConfig) -> Result<Admitted, String> {
+        let run = self.run.clone();
+        let (app, write_dir) = (&run.app, run.write_dir.as_deref());
+        let start = self.outputs.len();
+        let admitted = match self.admission(step) {
+            Admission::Run => return Ok(Admitted::Run),
+            Admission::Blocked(error) => {
+                let error = if step.phase == Phase::Sequential {
+                    empty_fan_out_failure(step, &self.successful, &self.outputs).unwrap_or(error)
+                } else {
+                    error
+                };
+                emit_pass(app, step, "error");
+                self.fail(failure(step, error)).await?;
+                Admitted::Settled
             }
-            state.remaining.retain(|i| !ready_parallel.contains(i));
-
-            // Analyzer steps run on the host alongside the wave's model calls;
-            // steps in one wave never depend on each other. Each check settles
-            // its status and checkpoints as soon as it ends, so a slow network
-            // check holds back no reviewer.
-            let (analyzer_steps, to_run): (Vec<&StepConfig>, Vec<&StepConfig>) = to_run
-                .into_iter()
-                .partition(|step| step.kind == StepKind::Analyzer);
-            let analyzers = async {
-                let mut ordinal = state.all_outputs.len();
-                let mut results = Vec::with_capacity(analyzer_steps.len());
-                for step in &analyzer_steps {
-                    match analyzer_result(
-                        app,
-                        step,
-                        &analyzer_inputs,
-                        &state.all_outputs,
-                        &output_budget,
-                    )
-                    .await?
-                    {
-                        Ok(output) => {
-                            let output = checkpoint_output(write_dir, ordinal, output).await?;
-                            let _ = app.emit_event(
-                                "pipeline:pass",
-                                serde_json::json!({"name": step.id, "status": "done"}),
-                            );
-                            let [output] = checkpoint_wave(
-                                write_dir,
-                                ordinal,
-                                vec![step.id.clone()],
-                                [output],
-                            )
-                            .await?;
-                            ordinal += 1;
-                            results.push((*step, Ok(output)));
+            Admission::Reuse(cached) => {
+                match reuse_outputs(app, write_dir, &run.output_budget, step, cached, start).await?
+                {
+                    Ok(completed) => {
+                        Arc::make_mut(&mut self.outputs).extend(completed);
+                        if !cached.is_empty() {
+                            self.successful.insert(step.id.clone());
                         }
-                        Err(failure) => {
-                            checkpoint_failures(app, write_dir, std::slice::from_ref(&failure))
-                                .await?;
-                            results.push((*step, Err(failure)));
-                        }
+                        Admitted::Settled
+                    }
+                    Err(failure) => {
+                        self.fail(failure).await?;
+                        Admitted::ReuseFailed
                     }
                 }
-                Ok::<_, String>(results)
-            };
-            let prior_outputs = Arc::clone(&state.all_outputs);
-            let wave = async {
-                if to_run.is_empty() {
-                    return Ok(None);
-                }
-                run_parallel_wave(
-                    app,
-                    &to_run,
-                    settings,
-                    &semaphore,
-                    orientation_path,
-                    orientation_value,
-                    paper_text_path,
-                    document_bundle_path,
-                    source_path,
-                    paper_type,
-                    survey_hint,
-                    &config.parallel_context_template,
-                    variables,
-                    extra_inputs,
-                    extra_input_sources,
-                    prior_outputs,
-                    write_dir,
-                    &output_budget,
-                    config.context_cache.enabled,
-                    &shared_context_pool,
-                    author_note,
-                )
+            }
+            Admission::Skip => {
+                emit_skip(app, step);
+                let steps = vec![step.id.clone()];
+                let [skipped] =
+                    checkpoint_wave(write_dir, start, steps, [skip_output(step)]).await?;
+                Arc::make_mut(&mut self.outputs).push(skipped);
+                Admitted::Settled
+            }
+        };
+        self.schedule.finish(step);
+        Ok(admitted)
+    }
+
+    async fn fail(&mut self, failure: StepFailure) -> Result<(), String> {
+        self.checkpoint_failures(std::slice::from_ref(&failure))
+            .await?;
+        self.failed.push(failure);
+        Ok(())
+    }
+
+    fn succeed(&mut self, step: &StepConfig, output: StepOutput) {
+        self.successful.insert(step.id.clone());
+        Arc::make_mut(&mut self.outputs).push(output);
+    }
+
+    /// Checkpoints a finished step's only output, at its position in the run.
+    async fn keep(
+        &self,
+        step: &StepConfig,
+        position: usize,
+        output: StepOutput,
+    ) -> Result<StepOutput, String> {
+        let write_dir = self.run.write_dir.as_deref();
+        let output = checkpoint_output(write_dir, position, output).await?;
+        emit_pass(&self.run.app, step, "done");
+        let steps = vec![step.id.clone()];
+        let [output] = checkpoint_wave(write_dir, position, steps, [output]).await?;
+        Ok(output)
+    }
+
+    /// Runs one check on this computer and checkpoints how it ended.
+    async fn run_check(
+        &self,
+        step: &StepConfig,
+        position: usize,
+    ) -> Result<Result<StepOutput, StepFailure>, String> {
+        let run = &self.run;
+        let inputs = AnalyzerInputs {
+            document_bundle_path: &run.document_bundle_path,
+            paper_text_path: &run.paper_text_path,
+            source_path: &run.source_path,
+            crossref_api: &self.crossref_api,
+            extra_input_sources: &run.extra_input_sources,
+            extra_inputs: &run.extra_inputs,
+            steps: &self.config.steps,
+            run: run_id(run.write_dir.as_deref()),
+        };
+        match analyzer_result(&run.app, step, &inputs, &self.outputs, &run.output_budget).await? {
+            Ok(output) => self.keep(step, position, output).await.map(Ok),
+            Err(failure) => {
+                self.checkpoint_failures(std::slice::from_ref(&failure))
+                    .await?;
+                Ok(Err(failure))
+            }
+        }
+    }
+
+    /// Analyzer steps run on the host alongside the wave's model calls; steps
+    /// in one wave never depend on each other. Each check settles its status
+    /// and checkpoints as soon as it ends, so a slow network check holds back
+    /// no reviewer.
+    async fn run_parallel(&mut self, wave: &Wave<'a>) -> Result<(), String> {
+        let mut to_run = Vec::new();
+        for step in &wave.steps {
+            if self.admit(step).await? == Admitted::Run {
+                to_run.push(*step);
+            }
+        }
+        let (checks, calls): (Vec<&StepConfig>, Vec<&StepConfig>) = to_run
+            .into_iter()
+            .partition(|step| step.kind == StepKind::Analyzer);
+        let checked = async {
+            let mut position = self.outputs.len();
+            let mut results = Vec::with_capacity(checks.len());
+            for step in &checks {
+                let result = self.run_check(step, position).await?;
+                position += usize::from(result.is_ok());
+                results.push((*step, result));
+            }
+            Ok::<_, String>(results)
+        };
+        let called = async {
+            if calls.is_empty() {
+                return Ok(None);
+            }
+            run_parallel_wave(&self.run, &calls, Arc::clone(&self.outputs))
                 .await
                 .map(Some)
-            };
-            let (analyzer_results, wave) = tokio::try_join!(analyzers, wave)?;
-            for (step, result) in analyzer_results {
-                state.done.insert(step.id.clone());
-                match result {
-                    Ok(output) => {
-                        state.successful.insert(step.id.clone());
-                        Arc::make_mut(&mut state.all_outputs).push(output);
-                    }
-                    Err(failure) => state.failed_steps.push(failure),
-                }
-            }
-
-            if let Some(wave) = wave {
-                let mut wave_outputs = wave.outputs;
-                let wave_failures = wave.failures;
-                let failed_calls = wave.failed_calls;
-                // Every dispatched step is terminal once its wave returns. A
-                // failed unit and a fan-out with zero matching units both lack
-                // a StepOutput, so deriving completion from outputs alone
-                // leaves their dependents permanently blocked.
-                let failed_bases = wave_failures
-                    .iter()
-                    .map(|failure| base_id(&failure.step_id))
-                    .collect::<std::collections::HashSet<_>>();
-                for step in &to_run {
-                    let produced = wave_outputs
-                        .iter()
-                        .any(|output| !output.skipped && base_id(&output.step_id) == step.id);
-                    if produced && !failed_bases.contains(step.id.as_str()) {
-                        state.successful.insert(step.id.clone());
-                    }
-                }
-                mark_steps_done(&mut state.done, &to_run);
-                checkpoint_failures(app, write_dir, &wave_failures).await?;
-                state.failed_steps.extend(wave_failures);
-
-                let has_multi_agent = wave_outputs.iter().any(|o| !o.merge_group.is_empty());
-                if planned_merge {
-                    app.emit_event(
-                        "pipeline:stage",
-                        serde_json::json!({
-                            "stage": "merging",
-                            "id": format!("wave-{schedule_index}-merge"),
-                            "label": format!("Merge parallel wave {parallel_number}"),
-                            "stepIds": merged_step_ids,
-                            "stepLabels": merged_step_labels,
-                            "skipped": !has_multi_agent,
-                        }),
-                    )
-                    .ok();
-                }
-                if has_multi_agent && config.merge.enabled {
-                    let mut output_schemas = std::collections::BTreeMap::new();
-                    for step in &to_run {
-                        if let Some(schema) = effective_output_schema(step)? {
-                            output_schemas.insert(step.id.clone(), schema);
-                        }
-                    }
-                    match merge::merge_step_outputs(
-                        app,
-                        wave_outputs.clone(),
-                        &config.merge,
-                        &semaphore,
-                        write_dir,
-                        settings,
-                        &output_schemas,
-                        author_note,
-                    )
-                    .await
-                    {
-                        Ok(merge::MergedOutputs {
-                            outputs: mut merged,
-                            responses,
-                        }) => {
-                            for output in &merged {
-                                if let Some(reason) =
-                                    output.coverage_note.as_deref().filter(|note| {
-                                        note.starts_with(super::budget::BUDGET_STOP_PREFIX)
-                                    })
-                                {
-                                    let base = base_id(&output.step_id);
-                                    state.successful.remove(base);
-                                    let failure = StepFailure {
-                                        step_id: output.step_id.clone(),
-                                        step_label: output.step_label.clone(),
-                                        phase: "merge".into(),
-                                        error: reason.into(),
-                                        ..Default::default()
-                                    };
-                                    checkpoint_failures(
-                                        app,
-                                        write_dir,
-                                        std::slice::from_ref(&failure),
-                                    )
-                                    .await?;
-                                    state.failed_steps.push(failure);
-                                }
-                            }
-                            let rejected = enforce_merge_output_schemas(
-                                app,
-                                &enabled,
-                                &wave_outputs,
-                                &state.all_outputs,
-                                &mut merged,
-                            );
-                            // `merged` holds clones of already-reserved
-                            // pass-through outputs plus newly synthesized
-                            // per-group merge reports; only the latter are new
-                            // bytes. A merge result that would exceed the run
-                            // budget degrades to the (already reserved)
-                            // unmerged outputs instead of failing the run.
-                            let already_reserved: std::collections::HashSet<&str> = wave_outputs
-                                .iter()
-                                .map(|output| output.raw_text.as_str())
-                                .collect();
-                            let mut reserve_failure = None;
-                            for output in &merged {
-                                if already_reserved.contains(output.raw_text.as_str()) {
-                                    continue;
-                                }
-                                if let Err(error) = output_budget.reserve(output) {
-                                    reserve_failure = Some(error);
-                                    break;
-                                }
-                            }
-                            merge::close_merge_responses(
-                                app,
-                                responses,
-                                &rejected,
-                                reserve_failure.is_some().then_some(
-                                    "Not used: the merged reports would exceed the run output limit, so the unmerged analyses were kept.",
-                                ),
-                            )
-                            .await;
-                            match reserve_failure {
-                                None => wave_outputs = merged,
-                                Some(error) => {
-                                    crate::pipeline::logging::emit(
-                                        app,
-                                        format!(
-                                            "WARNING: merged outputs exceed the run output budget ({error}); keeping the unmerged analyses."
-                                        ),
-                                    );
-                                    note_kept_apart(&mut wave_outputs);
-                                }
-                            }
-                        }
-                        Err(e) if is_cancellation_error(&e) => return Err(e),
-                        Err(e) => {
-                            crate::pipeline::logging::emit(
-                                app,
-                                format!("WARNING: merge failed: {e}. Using unmerged outputs."),
-                            );
-                            note_kept_apart(&mut wave_outputs);
-                        }
-                    }
-                }
-                wave_outputs = collapse_findings_fan_out(
-                    app,
-                    &to_run,
-                    &state.all_outputs,
-                    wave_outputs,
-                    &output_budget,
-                );
-                record_coverage_notes(&mut wave_outputs, wave.coverage_notes);
-                let wave_outputs = checkpoint_wave(
-                    write_dir,
-                    state.all_outputs.len(),
-                    to_run.iter().map(|s| s.id.clone()).collect(),
-                    wave_outputs,
-                )
-                .await?;
-                ledger.record(&wave_outputs, settings);
-                ledger.record_failed_calls(&failed_calls, settings);
-                Arc::make_mut(&mut state.all_outputs).extend(wave_outputs);
-            } else if planned_merge {
-                app.emit_event(
-                    "pipeline:stage",
-                    serde_json::json!({
-                        "stage": "merging",
-                        "id": format!("wave-{schedule_index}-merge"),
-                        "label": format!("Merge parallel wave {parallel_number}"),
-                        "stepIds": merged_step_ids,
-                        "stepLabels": merged_step_labels,
-                        "skipped": true,
-                    }),
-                )
-                .ok();
-            }
-            continue;
-        }
-
-        // No parallel steps ready — run one sequential step (lowest index).
-        let i = *ready.iter().min().unwrap();
-        let step = enabled[i];
-        state.remaining.retain(|&j| j != i);
-        sequential_number += 1;
-        app.emit_event(
-            "pipeline:stage",
-            serde_json::json!({
-                "stage": "synthesizing",
-                "id": format!("wave-{schedule_index}-sequential"),
-                "label": super::schedule::step_stage_label(step),
-                "stepIds": [step.id.clone()],
-                "stepLabels": [if step.label.is_empty() {
-                    format!("Sequential step {sequential_number}")
-                } else {
-                    step.label.clone()
-                }],
-            }),
-        )
-        .ok();
-
-        if let Some(error) = dependency_policy_failure(step, &state.successful) {
-            let error =
-                empty_fan_out_failure(step, &state.successful, &state.all_outputs).unwrap_or(error);
-            let failure = StepFailure {
-                step_id: step.id.clone(),
-                step_label: step.label.clone(),
-                phase: "sequential".to_string(),
-                error,
-                ..Default::default()
-            };
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({"name": step.id, "status": "error"}),
-            );
-            checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-            state.failed_steps.push(failure);
-            state.done.insert(step.id.clone());
-            continue;
-        }
-
-        // Resume: a preloaded step reuses the parent run's output.
-        if let Some(cached) = preloaded.get(&step.id) {
-            let start = state.all_outputs.len();
-            state.done.insert(step.id.clone());
-            match reuse_outputs(app, write_dir, &output_budget, step, cached, start).await? {
-                Ok(completed) => {
-                    Arc::make_mut(&mut state.all_outputs).extend(completed);
-                    if !cached.is_empty() {
-                        state.successful.insert(step.id.clone());
-                    }
-                    continue;
-                }
-                Err(failure) => {
-                    checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-                    state.failed_steps.push(failure);
-                    emit_unstarted_waves(
-                        app,
-                        config.merge.enabled,
-                        &enabled,
-                        &deps,
-                        &state.remaining,
-                        &state.done,
-                        (schedule_index, parallel_number, sequential_number),
-                    );
-                    break;
-                }
+        };
+        let (checked, called) = tokio::try_join!(checked, called)?;
+        for (step, result) in checked {
+            self.schedule.finish(step);
+            match result {
+                Ok(output) => self.succeed(step, output),
+                Err(failure) => self.failed.push(failure),
             }
         }
-
-        if let Some(cond) = &step.run_if {
-            if !crate::pipeline::conditions::condition_met(
-                cond,
-                orientation_value,
-                &state.all_outputs,
-            ) {
-                emit_skip(app, step);
-                let skipped = skip_output(step);
-                let [skipped] = checkpoint_wave(
-                    write_dir,
-                    state.all_outputs.len(),
-                    vec![step.id.clone()],
-                    [skipped],
-                )
-                .await?;
-                Arc::make_mut(&mut state.all_outputs).push(skipped);
-                state.done.insert(step.id.clone());
-                continue;
+        match called {
+            Some(result) => self.settle_wave(wave, &calls, result).await,
+            None => {
+                wave.announce_merge(&self.run.app, true);
+                Ok(())
             }
         }
+    }
 
-        if step.kind == StepKind::Analyzer {
-            match analyzer_result(
-                app,
-                step,
-                &analyzer_inputs,
-                &state.all_outputs,
-                &output_budget,
+    async fn settle_wave(
+        &mut self,
+        wave: &Wave<'a>,
+        steps: &[&StepConfig],
+        result: WaveResult,
+    ) -> Result<(), String> {
+        let run = self.run.clone();
+        let WaveResult {
+            mut outputs,
+            failures,
+            failed_calls,
+            coverage_notes,
+        } = result;
+        // Every dispatched step is terminal once its wave returns. A failed
+        // unit and a fan-out with zero matching units both lack a StepOutput,
+        // so deriving completion from outputs alone leaves their dependents
+        // permanently blocked.
+        let failed: HashSet<_> = failures.iter().map(|f| base_id(&f.step_id)).collect();
+        for step in steps {
+            let produced = outputs
+                .iter()
+                .any(|output| !output.skipped && base_id(&output.step_id) == step.id);
+            if produced && !failed.contains(step.id.as_str()) {
+                self.successful.insert(step.id.clone());
+            }
+            self.schedule.finish(step);
+        }
+        self.checkpoint_failures(&failures).await?;
+        self.failed.extend(failures);
+
+        let to_merge = outputs.iter().any(|output| !output.merge_group.is_empty());
+        wave.announce_merge(&run.app, !to_merge);
+        if to_merge && self.config.merge.enabled {
+            let merged = merge_wave(
+                &run,
+                &self.config.merge,
+                self.schedule.steps(),
+                steps,
+                &self.outputs,
+                outputs,
             )
-            .await?
-            {
+            .await?;
+            outputs = merged.outputs;
+            for failure in merged.failures {
+                self.successful.remove(base_id(&failure.step_id));
+                self.failed.push(failure);
+            }
+        }
+        outputs =
+            collapse_findings_fan_out(&run.app, steps, &self.outputs, outputs, &run.output_budget);
+        record_coverage_notes(&mut outputs, coverage_notes);
+        let outputs = checkpoint_wave(
+            run.write_dir.as_deref(),
+            self.outputs.len(),
+            steps.iter().map(|step| step.id.clone()).collect(),
+            outputs,
+        )
+        .await?;
+        self.ledger.record(&outputs, &run.settings);
+        self.ledger
+            .record_failed_calls(&failed_calls, &run.settings);
+        Arc::make_mut(&mut self.outputs).extend(outputs);
+        Ok(())
+    }
+
+    /// Returns false when the step failed, which ends the workflow. A step
+    /// that was blocked does not.
+    async fn run_sequential(&mut self, step: &StepConfig) -> Result<bool, String> {
+        match self.admit(step).await? {
+            Admitted::Run => {}
+            Admitted::Settled => return Ok(true),
+            Admitted::ReuseFailed => return Ok(false),
+        }
+        let position = self.outputs.len();
+        let result = if step.kind == StepKind::Analyzer {
+            self.run_check(step, position).await?
+        } else {
+            match self.call_sequential(step).await? {
                 Ok(output) => {
-                    let output =
-                        checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
-                    let _ = app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({"name": step.id, "status": "done"}),
-                    );
-                    state.done.insert(step.id.clone());
-                    state.successful.insert(step.id.clone());
-                    let [output] = checkpoint_wave(
-                        write_dir,
-                        state.all_outputs.len(),
-                        vec![step.id.clone()],
-                        [output],
-                    )
-                    .await?;
-                    Arc::make_mut(&mut state.all_outputs).push(output);
-                    continue;
+                    let output = self.keep(step, position, output).await?;
+                    self.ledger
+                        .record(std::slice::from_ref(&output), &self.run.settings);
+                    Ok(output)
                 }
                 Err(failure) => {
-                    checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-                    state.failed_steps.push(failure);
-                    state.done.insert(step.id.clone());
-                    emit_unstarted_waves(
-                        app,
-                        config.merge.enabled,
-                        &enabled,
-                        &deps,
-                        &state.remaining,
-                        &state.done,
-                        (schedule_index, parallel_number, sequential_number),
-                    );
-                    break;
+                    self.checkpoint_failures(std::slice::from_ref(&failure))
+                        .await?;
+                    Err(failure)
                 }
             }
-        }
-
-        // Staging copies files, so it runs on a blocking worker. A staging
-        // failure fails this step like a provider error; only stopping the
-        // Review ends the run.
-        let artifacts = SequentialArtifacts {
-            orientation_path: orientation_path.to_string(),
-            orientation_value: orientation_value.clone(),
-            paper_text_path: paper_text_path.to_string(),
-            document_bundle_path: document_bundle_path.to_string(),
-            source_path: source_path.to_string(),
-            extra_inputs: extra_inputs.clone(),
-            extra_input_sources: extra_input_sources.clone(),
-            outputs: state.all_outputs.clone(),
-            write_dir: write_dir.map(str::to_string),
-            context_cache_enabled: config.context_cache.enabled,
-            context_pool: shared_context_pool.clone(),
         };
-        let outcome = run_sequential_step(
-            app,
-            step,
-            artifacts,
-            survey_hint,
-            variables,
-            write_dir,
-            settings,
-            &specialist_steps,
-            author_note,
-        )
-        .await;
-        if outcome
-            .as_ref()
-            .is_err_and(|failure| is_cancellation_error(&failure.error))
-            && crate::cancellation::is_cancelled()
-        {
-            return Err("Pipeline cancelled".into());
-        }
-        // A report over the run output limit fails this step like a provider
-        // error; its files are set aside, as a rejected unit's are.
-        let outcome = match outcome.map(|output| (output_budget.reserve(&output), output)) {
-            Ok((Ok(()), output)) => Ok(output),
-            Ok((Err(error), output)) => {
-                set_aside_step_files(app, write_dir, &step.id).await;
-                Err(SequentialFailure {
-                    error,
-                    calls: output.calls,
-                })
-            }
-            Err(failure) => Err(failure),
-        };
-        match outcome {
+        self.schedule.finish(step);
+        Ok(match result {
             Ok(output) => {
-                let output = checkpoint_output(write_dir, state.all_outputs.len(), output).await?;
-                let _ = app.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({"name": step.id, "status": "done"}),
-                );
-                state.done.insert(step.id.clone());
-                state.successful.insert(step.id.clone());
-                let [output] = checkpoint_wave(
-                    write_dir,
-                    state.all_outputs.len(),
-                    vec![step.id.clone()],
-                    [output],
-                )
-                .await?;
-                ledger.record(std::slice::from_ref(&output), settings);
-                Arc::make_mut(&mut state.all_outputs).push(output);
+                self.succeed(step, output);
+                true
             }
-            Err(SequentialFailure { error: e, calls }) => {
-                let _ = app.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({"name": step.id, "status": "error"}),
-                );
-                crate::pipeline::logging::emit(
-                    app,
-                    format!(
-                        "WARNING: step '{}' failed: {e}. Returning prior outputs.",
-                        step.label
-                    ),
-                );
-                ledger.record_failed_calls(&calls, settings);
-                // The step's calls go with its failure, so the report shows
-                // what it spent.
-                let failure = StepFailure {
-                    step_id: step.id.clone(),
-                    step_label: step.label.clone(),
-                    phase: "sequential".to_string(),
-                    error: e,
-                    calls,
-                };
-                checkpoint_failures(app, write_dir, std::slice::from_ref(&failure)).await?;
-                state.failed_steps.push(failure);
-                state.done.insert(step.id.clone());
-                emit_unstarted_waves(
-                    app,
-                    config.merge.enabled,
-                    &enabled,
-                    &deps,
-                    &state.remaining,
-                    &state.done,
-                    (schedule_index, parallel_number, sequential_number),
-                );
-                break;
+            Err(failure) => {
+                self.failed.push(failure);
+                false
             }
-        }
+        })
     }
 
-    // A failed step ends the workflow, so the report names those after it too.
-    if let (None, Some(last)) = (&state.budget_stop, state.failed_steps.last()) {
-        let unstarted = super::schedule::not_started(
-            state.remaining.iter().map(|&i| enabled[i]),
-            &format!("Not started, because {} failed.", last.step_label),
+    /// Makes a sequential step's model calls. A staging failure, or a report
+    /// over the run output limit, fails the step like a provider error; only
+    /// stopping the Review ends the run.
+    async fn call_sequential(
+        &mut self,
+        step: &StepConfig,
+    ) -> Result<Result<StepOutput, StepFailure>, String> {
+        let run = self.run.clone();
+        let CallFailure { error, calls } =
+            match run_sequential_step(&run, step, self.outputs.clone()).await {
+                Ok(output) => match run.output_budget.reserve(&output) {
+                    Ok(()) => return Ok(Ok(output)),
+                    Err(error) => {
+                        // Its files are set aside, as a rejected unit's are.
+                        set_aside_step_files(&run.app, run.write_dir.as_deref(), &step.id).await;
+                        CallFailure {
+                            error,
+                            calls: output.calls,
+                        }
+                    }
+                },
+                Err(failure)
+                    if is_cancellation_error(&failure.error)
+                        && crate::cancellation::is_cancelled() =>
+                {
+                    return Err("Pipeline cancelled".into());
+                }
+                Err(failure) => failure,
+            };
+        emit_pass(&run.app, step, "error");
+        crate::pipeline::logging::emit(
+            &run.app,
+            format!(
+                "WARNING: step '{}' failed: {error}. Returning prior outputs.",
+                step.label
+            ),
         );
-        checkpoint_failures(app, write_dir, &unstarted).await?;
-        state.failed_steps.extend(unstarted);
+        self.ledger.record_failed_calls(&calls, &run.settings);
+        // The step's calls go with its failure, so the report shows what it
+        // spent.
+        Ok(Err(StepFailure {
+            calls,
+            ..failure(step, error)
+        }))
     }
-    shared_context_pool.release().await;
-    Ok(ExecutionResult {
-        outputs: Arc::unwrap_or_clone(state.all_outputs),
-        failed_steps: state.failed_steps,
-        budget_stop: state.budget_stop,
-    })
 }

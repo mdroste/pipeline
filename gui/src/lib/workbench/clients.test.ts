@@ -92,11 +92,6 @@ describe("Workbench DTO boundary", () => {
     });
     await runtimeClient.modelCatalog();
     expect(invoke).toHaveBeenLastCalledWith("workbench_codex_model_catalog");
-    await runtimeClient.validateModelSelection("gpt-test", "high");
-    expect(invoke).toHaveBeenLastCalledWith(
-      "workbench_codex_validate_model_selection",
-      { model: "gpt-test", effort: "high" },
-    );
     const sendRequest = {
       sessionId: "session_fixture",
       text: "Estimate the comparative static.",

@@ -37,7 +37,7 @@ export interface RunView {
 /** Maximum log entries kept per run. */
 export const LOG_MAX = 10000;
 /** When truncating, keep this many entries. */
-export const LOG_KEEP = 8000;
+const LOG_KEEP = 8000;
 
 function emptyTotals(): TokenTotals {
   return {
@@ -382,7 +382,7 @@ export function isCancellationMessage(message: string | undefined): boolean {
 }
 
 /** `lastStage` stands in for the failing stage when no events were seen. */
-export function failRun(
+function failRun(
   view: RunView,
   message: string,
   lastStage?: string | null,

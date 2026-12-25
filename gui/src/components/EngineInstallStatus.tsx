@@ -1,6 +1,7 @@
 import { Icon } from "../ui/icons";
 import { useCallback, useEffect, useRef } from "react";
 import type { EngineDownloadProgress } from "../lib/engineTypes";
+import { formatBytes } from "../lib/format";
 
 export type PhaseStatus = "running" | "done" | "failed";
 
@@ -27,18 +28,6 @@ const GPU_PHASES: typeof PHASES = [
   },
 ];
 
-/** Sizes use the decimal units of the download estimate on the Install button. */
-function formatSize(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
-  return `${Math.round(bytes / 1e6)} MB`;
-}
-
-function formatSpeed(bytesPerSecond: number): string {
-  return bytesPerSecond >= 1e6
-    ? `${(bytesPerSecond / 1e6).toFixed(1)} MB/s`
-    : `${Math.round(bytesPerSecond / 1e3)} KB/s`;
-}
-
 function formatTimeLeft(seconds: number): string {
   if (seconds < 60) return "less than a minute left";
   const minutes = Math.ceil(seconds / 60);
@@ -51,10 +40,10 @@ function formatTimeLeft(seconds: number): string {
 function transferSummary(download: EngineDownloadProgress): string {
   const { received_bytes, total_bytes, bytes_per_second } = download;
   const size = total_bytes
-    ? `${formatSize(received_bytes)} of ${formatSize(total_bytes)}`
-    : formatSize(received_bytes);
+    ? `${formatBytes(received_bytes)} of ${formatBytes(total_bytes)}`
+    : formatBytes(received_bytes);
   if (bytes_per_second <= 0) return size;
-  const parts = [size, formatSpeed(bytes_per_second)];
+  const parts = [size, `${formatBytes(bytes_per_second)}/s`];
   if (total_bytes && total_bytes > received_bytes) {
     parts.push(
       formatTimeLeft((total_bytes - received_bytes) / bytes_per_second),
@@ -192,7 +181,7 @@ export default function EngineInstallStatus({
               }`}
             >
               {download.retrying
-                ? `Connection interrupted. Reconnecting and continuing from ${formatSize(download.received_bytes)}.`
+                ? `Connection interrupted. Reconnecting and continuing from ${formatBytes(download.received_bytes)}.`
                 : transferSummary(download)}
             </p>
           )}

@@ -11,6 +11,7 @@ import {
   chatgptAccountClient,
   type AccountStatus,
 } from "../../lib/chatgptAccountClient";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface ChatgptAccount {
   /** null until the first read lands. */
@@ -33,9 +34,6 @@ export interface ChatgptAccount {
   /** Whether results that began under `identity` still apply. */
   isCurrent: (identity: string | null) => boolean;
 }
-
-const message = (error: unknown) =>
-  typeof error === "string" ? error : String(error);
 
 export default function useChatgptAccount({
   onAccountChange,
@@ -76,7 +74,7 @@ export default function useChatgptAccount({
   const poll = useCallback(
     () =>
       void refresh().catch((e) => {
-        if (mounted.current) setPollError(message(e));
+        if (mounted.current) setPollError(workbenchErrorMessage(e));
       }),
     [refresh],
   );
@@ -133,7 +131,7 @@ export default function useChatgptAccount({
         await action();
         await refresh();
       } catch (e) {
-        setActionError(message(e));
+        setActionError(workbenchErrorMessage(e));
       } finally {
         setBusy(false);
       }

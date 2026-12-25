@@ -82,7 +82,7 @@ export interface PdfPageMenuActions {
   rotate: () => void;
 }
 
-export function PdfPageMenuItems({
+function PdfPageMenuItems({
   text,
   actions,
 }: {
@@ -136,13 +136,7 @@ export function PdfPageMenuItems({
   );
 }
 
-export function PdfLinkMenuItems({
-  href,
-  open,
-}: {
-  href: string;
-  open: () => void;
-}) {
+function PdfLinkMenuItems({ href, open }: { href: string; open: () => void }) {
   return (
     <MenuGroups
       groups={[

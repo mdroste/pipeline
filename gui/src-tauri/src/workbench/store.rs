@@ -30,11 +30,10 @@ use records::{
     WORKSPACE_COLUMNS,
 };
 pub use records::{
-    ClearWorkspaceRootRequest, ConversationSnapshot, ConversationTurn, CreateSessionRequest,
-    CreateWorkspaceRequest, DeleteSessionRequest, MoveSessionRequest, Mutation, ReconcileResult,
-    RegisterWorkspaceRootRequest, SessionBinding, SessionCursor, SessionList, SessionSnapshot,
-    TranscriptItem, UpdateSessionRequest, UpdateWorkspaceRequest, WorkbenchSession, Workspace,
-    WorkspaceList,
+    ConversationSnapshot, ConversationTurn, CreateSessionRequest, CreateWorkspaceRequest,
+    DeleteSessionRequest, MoveSessionRequest, Mutation, RegisterWorkspaceRootRequest,
+    SessionBinding, SessionCursor, SessionList, SessionSnapshot, TranscriptItem,
+    UpdateSessionRequest, UpdateWorkspaceRequest, WorkbenchSession, Workspace, WorkspaceList,
 };
 #[cfg(test)]
 pub(super) use schema::historical_test_database;
@@ -337,19 +336,6 @@ impl Store {
         Ok(store)
     }
 
-    /// Compare on the same keeper connection across checks. Commits by any
-    /// writer, including another Pipeline instance, change its data version.
-    pub(super) fn scheduling_version(&self) -> Option<i64> {
-        let idle = IDLE_CONNECTION.lock().ok()?;
-        let connection = idle.as_ref()?;
-        if connection.path()? != self.database.to_str()? {
-            return None;
-        }
-        connection
-            .pragma_query_value(None, "data_version", |row| row.get(0))
-            .ok()
-    }
-
     /// Lets the last close fold the log into the database, so `research.sqlite3`
     /// is complete on its own whenever the app is not running.
     pub fn close_idle_connection() {
@@ -409,6 +395,7 @@ impl Store {
         Ok((store, keeper))
     }
 
+    #[cfg(test)]
     pub fn database_path(&self) -> &Path {
         &self.database
     }
@@ -626,5 +613,5 @@ pub use history::{TranscriptCursor, TranscriptPage};
 
 mod message_search;
 mod recall;
-pub use message_search::{MessageSearchCursor, MessageSearchPage, MessageSearchRequest};
+pub use message_search::{MessageSearchPage, MessageSearchRequest};
 pub(crate) use recall::Words;

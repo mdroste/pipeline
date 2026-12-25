@@ -157,7 +157,7 @@ pub(crate) fn select_main_tex(dir: &Path) -> MainTexSearch {
         let Ok((content, _)) = read_latex_capped(&path, MAX_LATEX_SIZE) else {
             continue;
         };
-        let visible = latex_without_comments(&content);
+        let visible = crate::latex_text::latex_without_comments(&content);
         if !visible.contains("\\documentclass") {
             continue;
         }

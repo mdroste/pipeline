@@ -74,7 +74,7 @@ export function reviewerFile(reviewer: Reviewer): string {
 }
 
 /** "Group 5, attempt 1 (rejected)": a response named within its reviewer. */
-export function responseLabel(entry: ArtifactEntry, reviewer: Reviewer) {
+function responseLabel(entry: ArtifactEntry, reviewer: Reviewer) {
   const [producer = ""] = entry.label.split(" · ", 1);
   const name = comparableProducer(producer);
   const part = name.startsWith(`${reviewer.key}-`)
@@ -163,7 +163,7 @@ export type SourcesPlace =
   | { kind: "file" };
 
 /** The figure or table that shows a saved image, whole or in part. */
-export const exhibitOfFile = (exhibits: RunExhibit[], path: string) =>
+const exhibitOfFile = (exhibits: RunExhibit[], path: string) =>
   exhibits.find(
     ({ parts, panels }) =>
       parts.some((part) => part.rel_path === path) ||

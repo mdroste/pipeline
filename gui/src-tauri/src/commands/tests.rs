@@ -103,9 +103,6 @@ fn write_export_test_run(source: &std::path::Path) {
     .unwrap();
 }
 
-// Exercises the batch job-status helpers over the global BATCH state. This
-// is the only test that touches BATCH, so parallel test runs can't race it.
-
 mod export_boundaries;
 mod exports;
 

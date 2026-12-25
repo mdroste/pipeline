@@ -51,6 +51,7 @@ pub(crate) mod receipts;
 mod records;
 mod recovery;
 mod retention;
+pub(crate) mod run_lock;
 mod stored;
 mod trash;
 mod unlisted;
@@ -62,13 +63,11 @@ pub use artifacts::{
     read_page_artifact, read_pdf_artifact_bytes, read_pdf_artifact_page, read_pdf_artifact_raw,
     stored_artifact_path,
 };
-pub use compaction::{compact_finished_runs, enable_background_compaction, schedule_compaction};
+pub use compaction::enable_background_compaction;
 pub use exhibits::{list_exhibits, read_page_region, PageRegionImage, RunExhibit};
-pub use history::{created_before, list_runs, load_latest_report_for_input, update_run_meta};
+pub use history::{created_before, list_runs, update_run_meta};
 pub(crate) use history::{creation_order, load_prior_report, PriorReport, WorkflowIdentity};
-pub use identity::{
-    input_identity, new_run_id, open_run_lock, run_lock_path, runs_dir, validate_run_id,
-};
+pub use identity::{input_identity, new_run_id, runs_dir, validate_run_id};
 pub use inspection::detect_kind;
 pub(crate) use inspection::sync_run_file;
 pub use persistence::load_manifest;
@@ -85,6 +84,7 @@ pub use retention::{
     purge_runs_with_expected_preview, purge_runs_with_limits, read_annotations, write_annotations,
     RetentionHold,
 };
+pub use run_lock::{open_run_lock, pipeline_is_running, run_lock_path};
 pub(crate) use stored::{
     exists as run_file_exists, expand_copy as expand_compressed_copy, locate as locate_run_file,
     read_run_file_bytes, restore_pages_in_copy, RebuiltPages, StoredFile, GZIP_SUFFIX,

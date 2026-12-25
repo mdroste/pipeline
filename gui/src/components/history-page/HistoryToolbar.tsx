@@ -11,7 +11,7 @@ import {
   type HistoryStatusTab,
 } from "./selectors";
 
-export const SEARCH_LABEL = "Filter report history";
+const SEARCH_LABEL = "Filter report history";
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },

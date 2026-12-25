@@ -30,10 +30,10 @@ const RATCHET = {
   // title= on <button> or <Button>: use ui/Tooltip, Button's tooltip or
   // IconButton. A title stays right only for the full text of a truncated
   // row, which is rarely a button.
-  buttonTitles: 14,
+  buttonTitles: 13,
   // Tailwind palette colors (bg-gray-200, text-red-600, border-white) in
   // TSX/TS: use the semantic colors (bg-sunken, text-danger, border-line).
-  rawPaletteColors: 17,
+  rawPaletteColors: 16,
   // theme("colors.*") in CSS: use the --ui-* tokens.
   cssThemeColors: 3,
   // animate-spin outside ui/: use ui/Spinner.

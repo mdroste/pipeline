@@ -1,6 +1,7 @@
-//! Immutable tabular vintages and declared sample definitions. No rows enter context implicitly.
+//! Data files: previews of datasets that earlier versions captured, and the
+//! viewer's reading of live files. No rows enter context implicitly.
 //!
-//! `catalog` owns capture, previews and samples; `csv`, `dta` and `xlsx` are
+//! `catalog` owns the previews; `csv`, `dta` and `xlsx` are
 //! the bounded format readers. `file_table` and `delimited_table` show live files in the viewer.
 //! `dictionary` is what a Stata or Parquet file in the project folder declares:
 //! variables, labels, types and a row count, read by `dta::live` and `parquet`
@@ -11,31 +12,31 @@ mod delimited_table;
 mod dictionary;
 mod dta;
 mod file_table;
+#[cfg(test)]
+mod older;
 mod parquet;
 mod profile;
 #[cfg(test)]
 mod tests;
 mod xlsx;
 
-#[cfg(test)]
-pub(crate) use catalog::import_bytes;
-pub use catalog::{
-    commit, import, import_metadata, prepare_local, preview_rows, save_sample, PreparedDataset,
-};
+pub use catalog::preview_rows;
 pub use delimited_table::{delimited_table, TableResume};
-pub use dictionary::{
-    codebook_text, data_dictionary, data_rows, is_data_file, DataDictionary, DataVariable,
-};
+#[cfg(test)]
+pub use dictionary::DataVariable;
+pub use dictionary::{codebook_text, data_dictionary, data_rows, is_data_file, DataDictionary};
 pub use file_table::{file_table, FileTable};
-pub use profile::{MissingCell, RowPreview};
+#[cfg(test)]
+pub(crate) use older::{import_bytes, save_policy};
+pub use profile::MissingCell;
 #[cfg(test)]
 pub(crate) use tests::{parquet::sample as parquet_fixture, stata::sample as stata_fixture};
 
 use super::{
-    desk::{err, ResearchObjectRef},
-    store::{Store, WorkbenchError, WorkbenchResult},
+    desk::err,
+    store::{Store, WorkbenchResult},
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -71,22 +72,6 @@ pub fn policy(store: &Store, ws: &str) -> WorkbenchResult<DataPolicy> {
         .map_err(err)?;
     s.map(|s| serde_json::from_str(&s).map_err(err))
         .unwrap_or(Ok(DataPolicy::default()))
-}
-pub fn save_policy(store: &Store, ws: &str, value: DataPolicy) -> WorkbenchResult<DataPolicy> {
-    store.workspace(ws)?;
-    let mut connection = store.connection()?;
-    let tx = connection
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(err)?;
-    let active: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM turns t JOIN session_bindings b ON b.id=t.binding_id JOIN sessions s ON s.id=b.session_id WHERE s.workspace_id=?1 AND b.retired_at IS NULL AND t.terminal_at IS NULL)",[ws],|r|r.get(0)).map_err(err)?;
-    if active {
-        return Err(WorkbenchError::conflict(
-            "Wait for this project's active turn before changing dataset access",
-        ));
-    }
-    tx.execute("INSERT INTO data_policies VALUES(?1,1,?2) ON CONFLICT(workspace_id) DO UPDATE SET revision=revision+1,body_json=?2",params![ws,serde_json::to_string(&value).map_err(err)?]).map_err(err)?;
-    tx.commit().map_err(err)?;
-    Ok(value)
 }
 /// One variable of a captured dataset. Optional fields are omitted when a
 /// format does not declare them, so CSV dictionaries keep their original shape.
@@ -207,39 +192,6 @@ pub struct DatasetVersion {
     /// Statistical-source terms, notice and citation recorded at capture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<ConnectorProvenance>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SampleDefinition {
-    pub datasets: Vec<ResearchObjectRef>,
-    pub inclusion_rules: String,
-    pub filters: Vec<String>,
-    pub weights: Option<String>,
-    pub date_range: Option<String>,
-    pub unit_of_observation: String,
-    pub membership_hash: Option<String>,
-    pub origin: String,
-}
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportDataset {
-    pub workspace_id: String,
-    pub title: String,
-    pub path: String,
-    pub acquisition: DataAcquisition,
-    pub supersedes: Option<String>,
-    pub operation_id: String,
-    /// Worksheet name for `.xlsx`; the first sheet when omitted.
-    #[serde(default)]
-    pub sheet: Option<String>,
-}
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MetadataDataset {
-    pub workspace_id: String,
-    pub title: String,
-    pub version: DatasetVersion,
-    pub operation_id: String,
 }
 /// Policy applies before indexing or assembling context, including inferred
 /// diagnostics. Labels and formats are dictionary; missing counts are summaries.

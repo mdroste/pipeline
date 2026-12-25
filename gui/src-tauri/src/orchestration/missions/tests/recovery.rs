@@ -282,7 +282,7 @@ async fn an_answer_given_during_the_pause_goes_back_to_the_planner() {
 #[tokio::test]
 async fn a_change_wait_resumes_waiting_only_if_no_change_ended_it() {
     let (_temp, s, mut m) = fixture();
-    m.definition.policy.monitor_ids = vec!["monitor".into()];
+    m.definition.mode = Mode::Maintenance;
     let wait = waiting_on(Disposition::WaitForChange, Vec::new());
     apply_plan(&mut m, wait, "planner").unwrap();
     pause(&s, &mut m);
@@ -291,14 +291,27 @@ async fn a_change_wait_resumes_waiting_only_if_no_change_ended_it() {
     assert_eq!(m.state, "waiting");
     // A wait for a change is routine, so its notice is no call for attention.
     assert_eq!(super::super::planning::waiting_for(&m), Some("change"));
-    // Due at once, so the first check reads what changed during the pause.
-    assert!(m.due_at.is_some_and(|due| due <= now()));
+    // The next change in the project wakes it.
+    assert_eq!(m.due_at, None);
 
     // The change had already woken it, and the pause came before the new plan.
     m.watch_epoch += 1;
     m.state = "paused".into();
     commands::resume(&c, &mut m).await.unwrap();
     assert_eq!(m.state, "queued");
+}
+
+/// Versions through 1.8.5 saved the checks that woke an automation.
+#[test]
+fn a_policy_saved_with_monitors_still_opens() {
+    let mut saved = serde_json::to_value(Policy::default()).unwrap();
+    assert!(saved.get("monitorIds").is_none());
+    saved["monitorIds"] = serde_json::json!(["monitor"]);
+    let policy: Policy = serde_json::from_value(saved).unwrap();
+    assert_eq!(
+        serde_json::to_value(policy).unwrap(),
+        serde_json::to_value(Policy::default()).unwrap()
+    );
 }
 
 #[tokio::test]
@@ -497,45 +510,6 @@ fn a_mission_saved_before_availability_was_tracked_still_reads() {
     assert_eq!(serde_json::to_value(&capability).unwrap(), saved);
 }
 
-#[test]
-fn a_new_automation_watches_only_what_comes_after_it_in_its_own_project() {
-    let w = crate::orchestration::tests::disposable_workspace();
-    let project = |name: &str| {
-        w.create_legacy_workspace(workbench::CreateWorkspaceRequest {
-            name: name.into(),
-            root: None,
-            operation_id: format!("watch-{}", store::id()),
-        })
-        .unwrap()
-        .record
-        .id
-    };
-    let (ours, other) = (project("Ours"), project("Other"));
-    // The baseline reads only this table, so the row needs no monitor behind it.
-    let record = |ws: &str| {
-        let c = w.connection().unwrap();
-        c.pragma_update(None, "foreign_keys", false).unwrap();
-        c.execute(
-            "INSERT INTO research_attention(id,workspace_id,check_id,fingerprint,body_json,created_at) VALUES(?1,?2,'monitor',?1,'{}',0)",
-            [store::id().as_str(), ws],
-        )
-        .unwrap();
-    };
-    assert_eq!(workspace::watch_baseline(&w, &ours).unwrap(), 0);
-    record(&ours);
-    let baseline = workspace::watch_baseline(&w, &ours).unwrap();
-    assert!(baseline > 0);
-    let monitors = ["monitor".to_string()];
-    let (_, before) = workspace::changes(&w, &ours, &monitors, baseline).unwrap();
-    assert!(before.is_empty());
-
-    record(&other);
-    assert_eq!(workspace::watch_baseline(&w, &ours).unwrap(), baseline);
-    record(&ours);
-    let (_, after) = workspace::changes(&w, &ours, &monitors, baseline).unwrap();
-    assert_eq!(after.len(), 1);
-}
-
 #[tokio::test]
 async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner() {
     use super::super::{hurry_child, pause_child};
@@ -550,7 +524,7 @@ async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner
     child.progress.receipts.insert(
         address.clone(),
         Receipt {
-            action_kind: Some(adapters::contract::Kind::Workspace),
+            action_kind: Some(crate::orchestration::definition::Kind::Workspace),
             sequence: 1,
             address: address.clone(),
             step_id: address.clone(),
@@ -615,7 +589,7 @@ async fn pausing_during_an_action_holds_its_next_attempt_until_resume() {
         child.progress.receipts.insert(
             address.clone(),
             Receipt {
-                action_kind: Some(adapters::contract::Kind::Workspace),
+                action_kind: Some(crate::orchestration::definition::Kind::Workspace),
                 sequence: 1,
                 address: address.clone(),
                 step_id: address.clone(),

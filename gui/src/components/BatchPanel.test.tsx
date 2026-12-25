@@ -3,13 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BatchPanel from "./BatchPanel";
 import { rememberBatch } from "../lib/reviewBatch";
-import type { BatchJob, QueuedRun } from "../lib/reviewTypes";
+import type { QueuedRun } from "../lib/reviewTypes";
 
 const invoke = vi.hoisted(() => vi.fn());
-const listen = vi.hoisted(() => vi.fn());
 const confirmDialog = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-vi.mock("@tauri-apps/api/event", () => ({ listen }));
 vi.mock("./DialogService", () => ({ confirmDialog, notify: vi.fn() }));
 
 function run(key: string, patch: Partial<QueuedRun> = {}): QueuedRun {
@@ -34,30 +32,15 @@ function run(key: string, patch: Partial<QueuedRun> = {}): QueuedRun {
   };
 }
 
-function mockBackend(jobs: BatchJob[] = []) {
-  invoke.mockImplementation((command: string) => {
-    if (command === "get_batch_status") return Promise.resolve(jobs);
-    if (command === "list_profiles")
-      return Promise.resolve([
-        { id: "review", name: "Paper Review", step_count: 3, builtin: true },
-      ]);
-    if (command === "cancel_pipeline" || command === "cancel_batch")
-      return Promise.resolve();
-    return Promise.reject(new Error(`unexpected command: ${command}`));
-  });
-}
-
 describe("BatchPanel", () => {
   beforeEach(() => {
     invoke.mockReset();
-    listen.mockReset();
-    listen.mockResolvedValue(() => {});
+    invoke.mockResolvedValue(undefined);
     confirmDialog.mockClear();
     localStorage.clear();
   });
 
   it("offers New review when there is no batch", async () => {
-    mockBackend();
     const onNewReview = vi.fn();
     render(
       <BatchPanel onOpenRun={vi.fn()} runs={[]} onNewReview={onNewReview} />,
@@ -75,7 +58,6 @@ describe("BatchPanel", () => {
   });
 
   it("shows the latest New review batch with plain statuses and its reports", async () => {
-    mockBackend();
     rememberBatch({ keys: ["a", "b", "c"], startedAt: Date.now() - 60_000 });
     const onOpenQueuedRun = vi.fn();
     render(
@@ -106,7 +88,7 @@ describe("BatchPanel", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent("a.pdf");
     expect(rows[0]).toHaveTextContent("Finished");
-    expect(rows[0]).toHaveTextContent("2m 0s");
+    expect(rows[0]).toHaveTextContent("2m");
     expect(rows[1]).toHaveTextContent("Failed");
     expect(rows[2]).toHaveTextContent("Running");
     expect(screen.queryByText(/done|pending|snapshot/)).toBeNull();
@@ -118,7 +100,6 @@ describe("BatchPanel", () => {
   });
 
   it("confirms before stopping the reviews still running or waiting", async () => {
-    mockBackend();
     rememberBatch({ keys: ["a", "b", "c"], startedAt: Date.now() });
     render(
       <BatchPanel
@@ -147,51 +128,5 @@ describe("BatchPanel", () => {
     expect(invoke).not.toHaveBeenCalledWith("cancel_pipeline", {
       runKey: "a",
     });
-  });
-
-  it("shows a batch from an earlier version while it runs", async () => {
-    mockBackend([
-      {
-        path: "/papers/old.pdf",
-        name: "old.pdf",
-        status: "running",
-        run_id: null,
-        error: null,
-        duration_secs: 0,
-        profile_id: "review",
-        profile_snapshot_id: "snapshot-123",
-      },
-      {
-        path: "/papers/done.pdf",
-        name: "done.pdf",
-        status: "done",
-        run_id: "run-done",
-        error: null,
-        duration_secs: 42,
-        profile_id: "review",
-      },
-    ]);
-    const onOpenRun = vi.fn();
-    render(<BatchPanel onOpenRun={onOpenRun} runs={[]} />);
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: "Batch reviews · 2 documents",
-      }),
-    ).toBeVisible();
-    expect(await screen.findByText("Paper Review")).toBeVisible();
-    expect(screen.queryByText(/snapshot-123/)).toBeNull();
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Open report" }));
-    expect(onOpenRun).toHaveBeenCalledWith("run-done");
-    await userEvent
-      .setup()
-      .click(screen.getByRole("button", { name: "Stop batch" }));
-    await waitFor(() =>
-      expect(invoke.mock.calls.map(([command]) => command)).toContain(
-        "cancel_batch",
-      ),
-    );
   });
 });

@@ -377,35 +377,6 @@ fn host_authorization_is_bound_to_current_inputs_and_profiles() {
     );
 }
 #[test]
-fn rationale_does_not_convert_incompatible_units() {
-    let left = research::ResearchResultV1 {
-        result_id: "r".into(),
-        estimand: "ATE".into(),
-        specification_id: "s".into(),
-        sample_id: "n".into(),
-        estimate: 0.1,
-        standard_error: None,
-        confidence_interval: None,
-        n: None,
-        units: "fraction".into(),
-        transformation: None,
-        uncertainty_method: None,
-        source_execution_id: "execution".into(),
-        artifact_locator: "result.json".into(),
-    };
-    let mut right = left.clone();
-    right.units = "percent".into();
-    let result = research::compare_results(research::CompareResultsRequest {
-        left,
-        right,
-        absolute_tolerance: 1.0,
-        rationale: Some("I want to compare them".into()),
-    })
-    .unwrap();
-    assert!(!result.comparable);
-    assert!(!result.passed);
-}
-#[test]
 #[cfg(unix)]
 #[ignore = "Runs real Git; on this Mac run only through an authorized unsandboxed zsh test invocation"]
 fn live_git_worktree_preserves_index_dirty_and_untracked_files() {

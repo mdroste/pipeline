@@ -1,34 +1,9 @@
-//! Review cancellation and per-run state, independent of IPC wrappers.
-/// Per-run cleanup. A batch holds `PipelineGuard` across several jobs, so each
-/// job must close its own log sink and API read/write windows on every return
-/// path, including extraction or provider failures.
-pub(crate) struct RunStateGuard {
-    scope: std::sync::Arc<crate::run_scope::RunScope>,
-}
+//! Stopping a run or one of its passes, independent of IPC wrappers.
 
-/// Reset per-job state in the current run scope. Cancellation is not reset: a
-/// run scope stays cancelled once cancelled, so a stop that lands before the
-/// job starts cannot be erased here.
-pub(crate) fn begin_run_state() -> RunStateGuard {
-    let scope = crate::run_scope::current();
-    if scope.is_fallback() {
-        scope.reset_cancel();
-    }
-    scope.reset_pass_cancels();
-    scope.reset_usage();
-    scope.reset_stage_calls();
-    scope.set_log_sink(None);
-    scope.set_run_id(None);
-    scope.reset_write_budget();
-    RunStateGuard { scope }
-}
-
-impl Drop for RunStateGuard {
-    fn drop(&mut self) {
-        self.scope.set_log_sink(None);
-        self.scope.reset_pass_cancels();
-    }
-}
+/// How long units get to stop after the run is cancelled. A provider call
+/// keeps five seconds to reap its children and the unit then journals what it
+/// received, so a unit still running after this is ignoring cancellation.
+pub(crate) const UNIT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Whether a specific pass (step key, e.g. "technical/claude") of the current
 /// run was cancelled by the user.
@@ -97,7 +72,7 @@ where
     .await
 }
 
-pub(crate) fn stop_scopes(scopes: Vec<std::sync::Arc<crate::run_scope::RunScope>>) {
+pub fn stop_scopes(scopes: Vec<std::sync::Arc<crate::run_scope::RunScope>>) {
     for scope in scopes {
         scope.cancel();
     }
@@ -131,22 +106,6 @@ pub async fn cancel_pass(pass_key: String, run_key: Option<String>) -> Result<()
 mod tests {
     use super::is_pipeline_cancellation_error;
 
-    /// A batch runs every job in one scope. Calls a failed job left behind
-    /// must not appear in the next job's report.
-    #[test]
-    fn each_job_starts_without_the_previous_jobs_stage_calls() {
-        let run = crate::run_scope::ActiveScope::begin("batch-stage-calls");
-        let scope = run.scope().clone();
-        scope.record_stage_call(crate::models::StepCallRecord {
-            model: "previous paper".into(),
-            ..Default::default()
-        });
-        crate::run_scope::enter_blocking(scope.clone(), || {
-            let _job = super::begin_run_state();
-        });
-        assert!(scope.take_stage_calls().is_empty());
-    }
-
     #[tokio::test]
     async fn a_ready_review_operation_wins_over_cancellation() {
         let run = crate::run_scope::ActiveScope::begin("ready-review-operation");
@@ -168,7 +127,7 @@ mod tests {
         let run = crate::run_scope::ActiveScope::begin("exit-stops-detached-child");
         let mut command = std::process::Command::new("/bin/sh");
         command.args(["-c", "sleep 60"]);
-        crate::agent_runtime::process::configure_silent_command(&mut command);
+        crate::process::configure_isolation(&mut command);
         let mut child = command.spawn().unwrap();
         crate::run_scope::enter_blocking(run.scope().clone(), || {
             crate::process_tree::register_child_pid(child.id());

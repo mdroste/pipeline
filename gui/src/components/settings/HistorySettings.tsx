@@ -9,6 +9,7 @@ import ValidatedNumber from "./ValidatedNumber";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import { formatBytes } from "../../lib/format";
 
 export function RunRetention({
   settings,
@@ -33,13 +34,6 @@ export function RunRetention({
     void loadUsage();
   }, []);
 
-  const fmtBytes = (n: number) =>
-    n >= 1_000_000_000
-      ? (n / 1_000_000_000).toFixed(1) + " GB"
-      : n >= 1_000_000
-        ? (n / 1_000_000).toFixed(0) + " MB"
-        : (n / 1_000).toFixed(0) + " KB";
-
   const purgeNow = async () => {
     setPurging(true);
     setPurgeError(null);
@@ -58,9 +52,9 @@ export function RunRetention({
       const confirmed = await confirmDialog(
         `This will move ${preview.delete_count} completed report${
           preview.delete_count === 1 ? "" : "s"
-        } (${fmtBytes(preview.delete_bytes)}). ` +
+        } (${formatBytes(preview.delete_bytes)}). ` +
           `${preview.remaining_count} report${preview.remaining_count === 1 ? "" : "s"} ` +
-          `(${fmtBytes(preview.remaining_bytes)}) will remain.\n\n` +
+          `(${formatBytes(preview.remaining_bytes)}) will remain.\n\n` +
           "You can restore reports from Trash for 30 days. After that, Pipeline deletes them permanently.",
         {
           title: "Move old reports to Trash?",
@@ -103,9 +97,9 @@ export function RunRetention({
         {usage && (
           <span className="ml-auto text-xs font-normal text-ink-muted">
             {usage.count} report{usage.count === 1 ? "" : "s"} ·{" "}
-            {fmtBytes(usage.bytes)}
+            {formatBytes(usage.bytes)}
             {usage.trash_count > 0 &&
-              ` · ${fmtBytes(usage.trash_bytes)} in Trash`}
+              ` · ${formatBytes(usage.trash_bytes)} in Trash`}
           </span>
         )}
       </div>

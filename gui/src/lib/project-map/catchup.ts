@@ -15,6 +15,7 @@ import type {
   MapSection,
   ProjectMap,
 } from "./types";
+import { plural } from "../format";
 
 export interface CatchUpInput {
   since: string;
@@ -102,8 +103,6 @@ const MAX_ITEMS = 30;
 const ROUTINE =
   /(^|\/)(\.git|node_modules|__pycache__|\.pipeline[^/]*|_freeze|\.Rproj\.user|\.ipynb_checkpoints)(\/|$)|\.(aux|log|toc|out|fls|fdb_latexmk|synctex\.gz|bbl|blg|nav|snm|bcf|run\.xml)$/i;
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`;
 const times = (count: number) =>
   count === 1 ? "" : count === 2 ? " twice" : ` ${count} times`;
 

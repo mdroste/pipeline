@@ -172,7 +172,7 @@ async fn a_review_limit_reached_before_any_wave_skips_every_wave_first() {
     assert_eq!(result.failed_steps.len(), 3);
     assert!(result.failed_steps.iter().all(|failure| failure
         .error
-        .starts_with(super::super::budget::BUDGET_STOP_PREFIX)));
+        .starts_with(crate::pipeline::budget::BUDGET_STOP_PREFIX)));
     assert_eq!(skipped_stages(&events), planned_waves(&workflow));
     // The not-started errors follow every skipped stage, so the progress view
     // cannot attach them to an earlier wave.

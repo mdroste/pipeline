@@ -21,7 +21,7 @@ pub(super) struct RunCompletion {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete_run(
     app: &crate::emit::EventBus,
-    writer: Option<crate::runs::RunWriter>,
+    writer: crate::runs::RunWriter,
     report: &PipelineReport,
     markdown: &str,
     extracted_text: &str,
@@ -64,10 +64,6 @@ pub(super) fn complete_run(
         extra_input_sources: completion.extra_input_sources,
         parent_run_id: completion.parent_run_id,
     };
-    let writer = writer.ok_or_else(|| {
-        "The run completed model work but has no durable workspace; partial checkpoints were preserved where possible."
-            .to_string()
-    })?;
     // Another review's retention must not trash this run while it finishes,
     // and neither must its own: a later-started review can sit ahead of it.
     let _retention_hold = crate::runs::hold_from_retention(writer.run_id());
@@ -178,9 +174,9 @@ pub struct HeadlessCheckReport {
     pub stages: Vec<crate::pipeline::executor::ExecutionPlanStage>,
     pub parallel_agents: Vec<String>,
     pub merge_agent: Option<String>,
-    pub budget: crate::safety::RunBudgetEstimate,
+    pub budget: crate::pipeline_config::run_limits::RunBudgetEstimate,
     /// Rough calls, tokens, and API list-price range with the limits in force.
-    pub usage_estimate: crate::pipeline::executor::budget::UsageEstimate,
+    pub usage_estimate: crate::pipeline::executor::estimate::UsageEstimate,
     /// Files in the selected folders that won't fit in the Review's copy.
     pub input_notices: Vec<String>,
     /// Flatten the historical dependency report so existing `ready`/`deps`
@@ -255,6 +251,7 @@ pub fn validate_headless_input(options: &HeadlessRunOptions) -> Result<(), Strin
 /// Check the exact dependency set for one prospective headless run without
 /// starting extraction or contacting a model. The CLI `check` command and the
 /// execution path both call this preparation routine.
+#[cfg(test)]
 pub async fn check_headless_dependencies(
     options: &HeadlessRunOptions,
 ) -> Result<crate::deps::DepsReport, String> {
@@ -271,9 +268,10 @@ pub async fn check_headless_plan(
     let (snapshot, readiness) = prepare_headless_run(options).await?;
     let mut config = snapshot.config.clone();
     pipeline_config::apply_agent_defaults(&mut config, &snapshot.settings);
-    let budget = crate::safety::estimate_run_budget(&config, &snapshot.settings)?;
-    crate::safety::validate_run_budget(&config, &snapshot.settings)?;
-    let usage_estimate = crate::pipeline::executor::budget::preview_estimate(
+    let budget =
+        crate::pipeline_config::run_limits::estimate_run_budget(&config, &snapshot.settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&config, &snapshot.settings)?;
+    let usage_estimate = crate::pipeline::executor::estimate::preview_estimate(
         &config,
         &snapshot.settings,
         Some(options.input_path.as_str()),
@@ -337,6 +335,7 @@ pub async fn check_headless_plan(
 /// Headless entry point for the CLI. It performs the same concrete input,
 /// named-input, run-budget, and provider dependency preflight as the GUI, then
 /// runs one immutable settings/profile snapshot without a Tauri `AppHandle`.
+#[cfg(test)]
 pub async fn run_headless_with_options(
     bus: crate::emit::EventBus,
     options: HeadlessRunOptions,
@@ -401,6 +400,7 @@ pub async fn run_headless_batch_item(
 /// Compatibility wrapper for existing crate callers. New headless clients
 /// should use `run_headless_with_options` so they can select a profile and an
 /// explicit input interpretation.
+#[cfg(test)]
 pub async fn run_headless(
     bus: crate::emit::EventBus,
     paper_path: &str,

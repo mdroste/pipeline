@@ -45,7 +45,6 @@ import {
   pdfError,
   rangeTransport,
 } from "./pdfDocument";
-export { decodePdf, pdfBytes } from "./pdfDocument";
 import ReportIssueLink from "../ReportIssueLink";
 GlobalWorkerOptions.workerSrc = workerUrl;
 

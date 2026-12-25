@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 /// waits a minute for it.
 const START_LIMIT: Duration = Duration::from_secs(75);
 /// How long LM Studio's word about its port is good for. Asking takes a second.
+#[cfg(not(test))]
 const PORT_KEPT: Duration = Duration::from_secs(20);
 
 /// LM Studio's own command. LM Studio and Bionic both install it, and it opens
@@ -25,6 +26,7 @@ fn lms() -> Option<PathBuf> {
 static PORT: Mutex<Option<(Instant, Option<u16>)>> = Mutex::new(None);
 
 /// The port LM Studio says its server is using, if it is running.
+#[cfg(not(test))]
 pub fn lm_studio_port() -> Option<u16> {
     // One question at a time; the others wait for its answer.
     let mut last = PORT.lock().unwrap_or_else(|e| e.into_inner());

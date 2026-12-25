@@ -34,6 +34,7 @@ import {
   STARTS_ON_START,
 } from "../tasks/BuilderShell";
 import "./Builder.css";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 const draftKey = "pipeline.researchMission.draft.v1";
 interface MissionDraft {
@@ -141,7 +142,7 @@ export default function MissionBuilder({
         }
       })
       .catch((e) => {
-        if (live) setError(String(e));
+        if (live) setError(workbenchErrorMessage(e));
       });
     return () => {
       live = false;
@@ -169,7 +170,8 @@ export default function MissionBuilder({
           if (version === choiceVersion.current) setMethods(available);
         })
         .catch((e) => {
-          if (version === choiceVersion.current) setError(String(e));
+          if (version === choiceVersion.current)
+            setError(workbenchErrorMessage(e));
         });
     return () => {
       choiceVersion.current++;
@@ -221,7 +223,7 @@ export default function MissionBuilder({
       setStartError("");
       setReviewing(true);
     } catch (e) {
-      setError(String(e));
+      setError(workbenchErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -235,7 +237,7 @@ export default function MissionBuilder({
       onDirtyChange?.(false);
       onStarted(m);
     } catch (e) {
-      setStartError(String(e));
+      setStartError(workbenchErrorMessage(e));
     } finally {
       setStarting(false);
     }

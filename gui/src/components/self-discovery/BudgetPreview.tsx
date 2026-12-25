@@ -5,6 +5,7 @@ import {
   type DiscoveryBudgetPreview,
 } from "../../lib/discoveryClient";
 import { ReviewEstimate } from "../tasks/Budget";
+import { workbenchErrorMessage } from "../../lib/workbenchError";
 export default function BudgetPreview({
   definition: d,
 }: {
@@ -33,7 +34,7 @@ export default function BudgetPreview({
         .catch((e) => {
           if (!live) return;
           setPreview(null);
-          setError(String(e));
+          setError(workbenchErrorMessage(e));
         });
     }, 300);
     return () => {

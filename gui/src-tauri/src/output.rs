@@ -9,9 +9,8 @@ mod structured;
 mod summary;
 
 pub use artifact_contract::{
-    extract_report_envelope, extract_text_artifact, new_report_nonce, report_markers,
-    structured_output_format, text_artifact_output_format, text_artifact_schema,
-    ReportRejectionKind, ReportValidationError,
+    extract_text_artifact, structured_output_format, text_artifact_output_format,
+    text_artifact_schema,
 };
 pub use markdown::{clean_export_markdown, normalize_math_delimiters, strip_to_report};
 pub(crate) use markdown::{fence_marker, report_body};

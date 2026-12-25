@@ -1,6 +1,8 @@
 //! Qualified Codex App Server integration boundary.
 
 use crate::agent_runtime::codex::compatibility;
+#[cfg(test)]
+pub use wire::InitializeResult;
 pub mod native_prompts;
 mod probe;
 mod process;
@@ -20,17 +22,13 @@ pub(crate) fn reopens(namespace: &str) -> bool {
     namespace.starts_with(NAMESPACE)
 }
 
-pub use compatibility::{
-    detected_version, DetectedCodexVersion, EXPERIMENTAL_SCHEMA_SHA256, MINIMUM_CODEX_VERSION,
-    SCHEMA_REFERENCE_CODEX_VERSION, STABLE_SCHEMA_SHA256,
-};
-pub use probe::{run_qualification_probe, QualificationProbeReport};
+pub use probe::run_qualification_probe;
 pub use requests::{request_details, RequestDetails};
 pub(crate) use supervisor::event_thread_id;
 pub use supervisor::{
-    supervisor_manager, AccountState, AccountStatus, AppServerSupervisor, LoginStart, ModelCatalog,
-    ReasoningEffortOption, SideTurnRequest, StartThreadRequest, StartTurnRequest,
-    SupervisorManager, SupervisorStatus, ThreadConnection, WorkspaceModel,
+    supervisor_manager, AccountState, AppServerSupervisor, LoginStart, ModelCatalog,
+    SideTurnRequest, StartThreadRequest, StartTurnRequest, SupervisorManager, SupervisorStatus,
+    ThreadConnection, WorkspaceModel,
 };
-pub use transport::{AppServerClient, RequestError, DEFAULT_REQUEST_TIMEOUT};
-pub use wire::{InitializeResult, NormalizedEvent};
+pub use transport::{AppServerClient, RequestError};
+pub use wire::NormalizedEvent;

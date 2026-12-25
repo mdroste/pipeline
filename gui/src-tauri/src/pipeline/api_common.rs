@@ -1,7 +1,15 @@
 //! Shared types and the tool-use loop for direct API calls.
 
+#[cfg(test)]
+pub use crate::agent_runtime::api::http::CUSTOM_HTTPS_HTTP_CLIENT;
 use crate::cancellation::await_or_cancel;
 use serde::Serialize;
+#[cfg(test)]
+pub use wire::OpenAIFunctionCall;
+#[cfg(test)]
+pub use wire::OpenAIToolCall;
+#[cfg(test)]
+pub use wire::OpenAIUsage;
 
 /// Maximum model requests in one tool loop, not counting continuations and
 /// compatibility retries. The last one has tools turned off and asks for the
@@ -28,9 +36,7 @@ const MAX_TOOL_HISTORY_MESSAGES: usize = 2
     + 8;
 const MAX_TOOL_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
-pub use crate::agent_runtime::api::http::{
-    custom_endpoint_client, CUSTOM_HTTPS_HTTP_CLIENT, HTTP_CLIENT, LOCAL_HTTP_CLIENT,
-};
+pub use crate::agent_runtime::api::http::{custom_endpoint_client, HTTP_CLIENT, LOCAL_HTTP_CLIENT};
 
 /// Maximum text file size for Read tool calls (5 MB).
 const MAX_READ_SIZE: usize = 5 * 1024 * 1024;
@@ -226,6 +232,7 @@ mod tool_access;
 mod tool_files;
 mod tool_schema;
 mod usage;
+mod warm_up;
 pub(super) mod web;
 use crate::agent_runtime::api::records as wire;
 
@@ -250,7 +257,6 @@ use retry::transient_api_status;
 
 pub use crate::agent_runtime::api::tool_output::{ToolImage, ToolResult};
 pub use clock::StepClock;
-pub(crate) use clock::{log_slot_wait_skipped, WARM_UP_MAX};
 pub(crate) use execution::{execute_native_tool, ToolBudget};
 pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, GoogleToolLoopContext};
 pub use responses_loop::responses_tool_loop;
@@ -264,12 +270,11 @@ pub use tool_schema::{
     WriteToolDef,
 };
 pub use usage::Usage;
+pub(crate) use warm_up::{WarmUp, WARM_UP_OUTPUT_TOKENS, WARM_UP_PROMPT};
 pub use wire::{
     anthropic_extract_text, anthropic_has_tool_use, AnthropicMessage, AnthropicRequest,
-    AnthropicResponse, AnthropicServerToolUsage, AnthropicUsage, GoogleCandidate, GoogleContent,
-    GoogleError, GoogleFunctionCall, GoogleFunctionResponse, GoogleRequest, GoogleResponse,
-    OpenAIChoice, OpenAIFunctionCall, OpenAIMessage, OpenAIPromptTokenDetails, OpenAIRequest,
-    OpenAIResponse, OpenAIToolCall, OpenAIUsage, ResponsesRequest,
+    AnthropicResponse, GoogleContent, GoogleFunctionCall, GoogleRequest, GoogleResponse,
+    OpenAIMessage, OpenAIRequest, OpenAIResponse, ResponsesRequest,
 };
 
 #[cfg(test)]

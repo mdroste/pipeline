@@ -31,7 +31,6 @@ export interface MissionPolicy {
   checkProfileIds: string[];
   experimentIds: string[];
   reviewProfileId: string | null;
-  monitorIds: string[];
 }
 export interface MissionDefinition {
   schemaVersion: 1;
@@ -201,7 +200,6 @@ export interface MissionChoices {
   canHostCompute: boolean;
   checks: { id: string; name: string; testStatus: string }[];
   experiments: { id: string; title: string; kind: string }[];
-  monitors: { id: string; title: string }[];
 }
 
 export const missionClient = {
@@ -383,7 +381,6 @@ export function newMission(mode: MissionMode = "theory"): MissionDefinition {
       checkProfileIds: [],
       experimentIds: [],
       reviewProfileId: null,
-      monitorIds: [],
     },
     methodIds: [],
   };

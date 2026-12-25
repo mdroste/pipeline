@@ -220,18 +220,6 @@ it("shows tables, figures and checks as short sections that open their views", a
   ).toHaveAttribute("aria-expanded", "true");
 });
 
-it("opens the same single overview for a project saved with an earlier layout", async () => {
-  backend({ workbench_project_map: projectMapFixture().map });
-  mount({ ...home(), overviewLayout: "quickJump" });
-  await folderRead();
-  expect(screen.queryByRole("searchbox", { name: "Quick jump" })).toBeNull();
-  expect(screen.getByRole("region", { name: "Next step" })).toBeVisible();
-  expect(invoke).not.toHaveBeenCalledWith(
-    "workbench_set_overview_layout",
-    expect.anything(),
-  );
-});
-
 it("waits for the folder's first reading instead of drawing the page", async () => {
   backend({});
   const fallback = invoke.getMockImplementation()!;

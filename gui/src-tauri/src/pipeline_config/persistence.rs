@@ -152,12 +152,6 @@ pub(super) fn save_profile_unlocked_at(path: &Path, profile: &ProfileData) -> Re
     })
 }
 
-pub fn save_profile(id: &str, profile: &ProfileData) -> Result<(), String> {
-    let _lock = lock_profile_mutations()?;
-    validate_enabled_sequential_step(&profile.steps)?;
-    save_profile_unlocked(id, profile)
-}
-
 // ── Public API ──────────────────────────────────────────────────────
 
 /// Load the active profile as a PipelineConfig.
@@ -207,14 +201,6 @@ pub fn load() -> PipelineConfig {
             defaults()
         }
     }
-}
-
-/// Load the executable config and its display name from one profile-file
-/// snapshot. Run manifests use the returned name so a concurrent profile edit
-/// cannot make their metadata disagree with the workflow that actually ran.
-pub fn load_required_profile_for(active_profile: &str) -> Result<(PipelineConfig, String), String> {
-    let workflow = load_required_workflow_for(active_profile)?;
-    Ok((workflow.config, workflow.name))
 }
 
 /// Load an installed profile as the same normalized portable document used by

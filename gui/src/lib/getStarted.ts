@@ -87,7 +87,7 @@ export function saveGetStarted(
  * app ran here before this sheet existed. Upgrades then reach the sheet from
  * Home or Settings instead of having it open over their work.
  */
-export function hasPriorPipelineState(
+function hasPriorPipelineState(
   storage: Pick<Storage, "length" | "key">,
 ): boolean {
   for (let index = 0; index < storage.length; index += 1) {

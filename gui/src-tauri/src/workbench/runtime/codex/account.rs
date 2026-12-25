@@ -59,14 +59,3 @@ pub(crate) async fn codex_model_catalog(
         .model_catalog()
         .await
 }
-
-pub(crate) async fn codex_validate_model_selection(
-    model: String,
-    effort: Option<String>,
-) -> Result<crate::workbench::codex::WorkspaceModel, crate::workbench::codex::RequestError> {
-    crate::workbench::codex::supervisor_manager()
-        .connect()
-        .await?
-        .validate_model_selection(&model, effort.as_deref())
-        .await
-}

@@ -196,12 +196,13 @@ impl Coordinator {
         // no reason of its own, as a turn this step stopped records, or when
         // Pipeline is quitting. The receipt still records the turn's ending.
         let mut stopped_turn = None;
-        if result.as_ref().is_err_and(|e| {
-            !e.starts_with("task_busy:") && e != super::scheduler::TIME_LIMIT_REACHED
-        }) {
+        if result
+            .as_ref()
+            .is_err_and(|e| !e.starts_with("task_busy:") && e != super::state::TIME_LIMIT_REACHED)
+        {
             use adapters::contract::{lookup, Outcome};
             let mut steps = Vec::new();
-            adapters::flatten(&run.chain.steps, &mut steps);
+            crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
             if let Some(step) = steps.iter().find(|s| s.id == previous.step_id) {
                 match lookup(&self.store, &run.scope, &step.action, previous).await {
                     Ok(Outcome::Completed(v) | Outcome::Failed(v)) => {

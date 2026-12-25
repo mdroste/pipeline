@@ -8,8 +8,8 @@
 use super::run_store;
 use crate::workbench::runtime::{hold_turns_or, TurnHold, TurnScope};
 use crate::workbench::store::{
-    ClearWorkspaceRootRequest, CreateWorkspaceRequest, Mutation, RegisterWorkspaceRootRequest,
-    UpdateWorkspaceRequest, WorkbenchResult, Workspace, WorkspaceList,
+    CreateWorkspaceRequest, Mutation, RegisterWorkspaceRootRequest, UpdateWorkspaceRequest,
+    WorkbenchResult, Workspace, WorkspaceList,
 };
 
 /// Keeps new responses out of the project for the whole change, and refuses
@@ -50,13 +50,6 @@ fn register_root(
 ) -> WorkbenchResult<Mutation<Workspace>> {
     let _hold = hold_idle_project(&request.workspace_id, "changing this project's folder")?;
     store.register_workspace_root(request)
-}
-
-#[tauri::command]
-pub async fn workbench_clear_workspace_root(
-    request: ClearWorkspaceRootRequest,
-) -> WorkbenchResult<Mutation<Workspace>> {
-    run_store(move |store| store.clear_workspace_root(request)).await
 }
 
 #[tauri::command]

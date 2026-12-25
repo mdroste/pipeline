@@ -25,14 +25,6 @@ impl ApiProvider {
             Self::Local => "local",
         }
     }
-    pub fn catalog_provider(self) -> &'static str {
-        match self {
-            Self::OpenAi => "codex",
-            Self::Anthropic => "claude",
-            Self::Google => "antigravity",
-            Self::Local => "local",
-        }
-    }
 }
 
 #[derive(Clone)]

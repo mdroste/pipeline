@@ -1,7 +1,7 @@
 //! Review Claude Code adapter and scoped CLI workspace. `argv.rs` owns the
 //! command line and its permission rules; `read_probe_tests.rs` checks them
 //! against the installed CLI without a model.
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use std::io::Write;
 use std::process::Stdio;
 use tempfile::TempDir;

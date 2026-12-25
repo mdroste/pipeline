@@ -62,7 +62,7 @@ test("unsigned local macOS builds need no release identity; official builds do",
     assert.equal(result.binary,path.resolve("/repo",expected));
   }
 });
-test("cached Poppler inventory detects changed, missing and added files", () => {
+test("the Poppler inventory detects changed, missing and added files", () => {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),"pipeline-inventory-"));
   try {
     fs.writeFileSync(path.join(root,"pdftotext"),"test");
@@ -86,6 +86,47 @@ test("the inventory command verifies the installed folder it is given", () => {
     const changed = spawnSync(process.execPath, [script, "--verify", root], { encoding: "utf8" });
     assert.notEqual(changed.status, 0);
     assert.match(changed.stderr, /changed/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test("a Mac build unpacks the pinned Poppler and refuses any other archive", { skip: process.platform === "win32" }, () => {
+  // The inventory script runs only when started by its real path.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-pinned-poppler-")));
+  try {
+    const scripts = path.join(root, "scripts", "release"), published = path.join(root, "published");
+    const bundled = path.join(published, "Pipeline.app", "Contents", "Resources", "resources", "poppler");
+    fs.mkdirSync(scripts, { recursive: true });
+    for (const name of ["bundle-poppler.sh", "poppler-inventory.mjs"])
+      fs.copyFileSync(fileURLToPath(new URL(`./${name}`, import.meta.url)), path.join(scripts, name));
+    fs.mkdirSync(path.join(bundled, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(bundled, "lib", "libpoppler.dylib"), "library");
+    fs.writeFileSync(path.join(bundled, "pdftotext"), "#!/bin/sh\necho pdftotext version 1.2.3\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(published, "Pipeline.app", "Contents", "Info.plist"), "not a PDF tool");
+    fs.writeFileSync(path.join(bundled, "BUNDLE_INVENTORY.json"), JSON.stringify({ schemaVersion: 1, files: inventoryFiles(bundled) }));
+    const archive = path.join(root, "published.tar.gz");
+    const destination = path.join(root, "gui", "src-tauri", "resources", "poppler");
+    const bundle = (checksum) => {
+      fs.writeFileSync(path.join(scripts, "poppler-lock.json"), JSON.stringify({ macos: { archives: {
+        "macos-x64": { url: `file://${archive}`, sha256: checksum ?? createHash("sha256").update(fs.readFileSync(archive)).digest("hex") },
+      } } }));
+      return spawnSync("bash", [path.join(scripts, "bundle-poppler.sh"), "macos-x64"], { encoding: "utf8" });
+    };
+    const pack = () => execFileSync("tar", ["-czf", archive, "-C", published, "Pipeline.app"]);
+
+    pack();
+    const passed = bundle();
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.deepEqual(fs.readdirSync(destination).sort(), ["BUNDLE_INVENTORY.json", "lib", "pdftotext"]);
+    assert.equal(verifyInventory(destination).versionOutput, "pdftotext version 1.2.3");
+
+    assert.notEqual(bundle("0".repeat(64)).status, 0);
+    assert.deepEqual(fs.readdirSync(destination), [], "a wrong checksum must stop before anything is unpacked");
+    // The right archive, but its tools aren't the ones that release recorded.
+    fs.writeFileSync(path.join(bundled, "lib", "libpoppler.dylib"), "changed");
+    pack();
+    const changed = bundle();
+    assert.notEqual(changed.status, 0);
+    assert.match(changed.stderr, /changed/);
+    assert.deepEqual(fs.readdirSync(destination), []);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 test("an official build won't ship without its library list", () => {

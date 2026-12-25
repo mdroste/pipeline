@@ -22,7 +22,7 @@ import type {
   FileListEntry,
   FileSearchResult,
 } from "../../lib/fileWorkspaceClient";
-import { formatFileSize } from "../../lib/fileKinds";
+import { formatBytes } from "../../lib/format";
 import { onFileDrop } from "../../lib/fileDrop";
 import {
   baseName,
@@ -742,7 +742,7 @@ export default memo(function FileBrowser({
                   entry.kind === "link"
                     ? `${entry.path} · link, not followed`
                     : entry.kind === "file" && entry.size
-                      ? `${entry.path} · ${formatFileSize(entry.size)}`
+                      ? `${entry.path} · ${formatBytes(entry.size)}`
                       : entry.path
                 }
                 style={{ paddingLeft: 4 + depth * 14 }}

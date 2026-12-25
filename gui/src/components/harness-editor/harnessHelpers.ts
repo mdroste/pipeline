@@ -11,6 +11,7 @@ import type {
   InstructionSection,
   ModuleAvailability,
 } from "../../lib/workbench/harnessTypes";
+import { plural } from "../../lib/format";
 
 /** What a profile's switches choose. Saved profiles and automations still list
  *  inspector modules, which opened views Pipeline no longer has. */
@@ -24,19 +25,15 @@ export const modulesForCopy = (
   preset: Pick<HarnessPreset, "id" | "modules">,
 ): string[] => [...(catalog.copyModules?.[preset.id] ?? preset.modules)];
 
-export const MODULE_KIND_ORDER: ModuleKind[] = [
-  "context_provider",
-  "tool",
-  "recipe",
-];
+const MODULE_KIND_ORDER: ModuleKind[] = ["context_provider", "tool", "recipe"];
 
-export const MODULE_KIND_LABELS: Record<ModuleKind, string> = {
+const MODULE_KIND_LABELS: Record<ModuleKind, string> = {
   context_provider: "Context",
   tool: "Tools",
   recipe: "Recipes",
 };
 
-export const MODULE_KIND_HINTS: Record<ModuleKind, string> = {
+const MODULE_KIND_HINTS: Record<ModuleKind, string> = {
   context_provider: "Source material included with each message.",
   tool: "Tools the assistant can use. Each use is recorded.",
   recipe: "Saved instructions for specific research tasks.",
@@ -117,10 +114,7 @@ function isAutomatic(id: string, catalog: HarnessModule[]) {
 }
 
 /** Return `selected` in catalog order. Unknown ids are dropped. */
-export function orderModules(
-  selected: string[],
-  catalog: HarnessModule[],
-): string[] {
+function orderModules(selected: string[], catalog: HarnessModule[]): string[] {
   const wanted = new Set(selected);
   return catalog
     .filter((module) => wanted.has(module.id))
@@ -170,10 +164,6 @@ export function toggleModule(
       : [...selected, id],
     catalog,
   );
-}
-
-function plural(count: number, singular: string, pluralForm = `${singular}s`) {
-  return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
 function joinList(parts: string[]) {
@@ -422,7 +412,7 @@ export function compactModuleSummary(effective: EffectiveHarness): string {
 
 // --- Instructions -----------------------------------------------------------
 
-export const MAX_PRESET_INSTRUCTION_BYTES = 256 * 1024;
+const MAX_PRESET_INSTRUCTION_BYTES = 256 * 1024;
 const LONG_INSTRUCTION_BYTES = 32 * 1024;
 
 export interface InstructionLint {

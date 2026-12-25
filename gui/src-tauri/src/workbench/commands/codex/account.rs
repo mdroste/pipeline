@@ -37,11 +37,3 @@ pub async fn workbench_codex_model_catalog(
 ) -> Result<crate::workbench::codex::ModelCatalog, crate::workbench::codex::RequestError> {
     crate::workbench::runtime::codex::account::codex_model_catalog().await
 }
-
-#[tauri::command]
-pub async fn workbench_codex_validate_model_selection(
-    model: String,
-    effort: Option<String>,
-) -> Result<crate::workbench::codex::WorkspaceModel, crate::workbench::codex::RequestError> {
-    crate::workbench::runtime::codex::account::codex_validate_model_selection(model, effort).await
-}

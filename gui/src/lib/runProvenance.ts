@@ -1,10 +1,6 @@
 import { reviewStepLabel } from "./autoReview";
 import { PROVIDER_LABELS, type Provider } from "./providers";
-import {
-  isUnrecordedModelLabel,
-  recordedEffortLabel,
-  recordedModelLabel,
-} from "./modelChoice";
+import { recordedEffortLabel, recordedModelLabel } from "./modelChoice";
 import { isPaperOrientation } from "./reviewOrientation";
 import type {
   PipelineReport,
@@ -12,6 +8,7 @@ import type {
   StepCallRecord,
   StepOutput,
 } from "./reviewTypes";
+import { formatDuration } from "./format";
 
 export interface UsageTotals {
   input_tokens: number;
@@ -453,32 +450,11 @@ export function buildRunProvenance({
   };
 }
 
-/**
- * Split the model summary for display. A CLI call that chose its own model and
- * did not report it has no model name, so it reads as a note beside named
- * models instead of as another entry in the list.
- */
-export function namedModelSummary(provenance: RunProvenance): {
-  models: string;
-  usesProviderDefault: boolean;
-} {
-  const models = unique(provenance.usage.map((row) => row.model));
-  const named = models.filter((model) => !isUnrecordedModelLabel(model));
-  if (!named.length || named.length === models.length) {
-    return {
-      models: provenance.model_summary,
-      usesProviderDefault: false,
-    };
-  }
-  return { models: named.join(", "), usesProviderDefault: true };
-}
-
+/** How long a run took, or a dash when it didn't record that. */
 export function formatRunDuration(seconds?: number | null): string {
-  if (!seconds || seconds <= 0 || !Number.isFinite(seconds)) return "—";
-  const roundedSeconds = Math.round(seconds);
-  const minutes = Math.floor(roundedSeconds / 60);
-  const remainder = roundedSeconds % 60;
-  return minutes ? `${minutes}m ${remainder}s` : `${remainder}s`;
+  return seconds && seconds > 0 && Number.isFinite(seconds)
+    ? formatDuration(seconds)
+    : "—";
 }
 
 export function formatRunDate(value?: string | null): string {
@@ -494,7 +470,7 @@ export function formatRunDate(value?: string | null): string {
   });
 }
 
-export function formatTokens(value: number): string {
+function formatTokens(value: number): string {
   return count(value).toLocaleString();
 }
 

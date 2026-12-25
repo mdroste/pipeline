@@ -468,18 +468,6 @@ export interface TrashedRun {
   input_name: string;
 }
 
-/** Mirrors commands::BatchJob — one input in a batch run. */
-export interface BatchJob {
-  path: string;
-  name: string;
-  status: string; // pending | running | done | partial | failed | cancelled | interrupted
-  run_id: string | null;
-  error: string | null;
-  duration_secs: number;
-  profile_id?: string;
-  profile_snapshot_id?: string;
-}
-
 export type QueuedRunStatus =
   "queued" | "running" | "done" | "failed" | "cancelled";
 

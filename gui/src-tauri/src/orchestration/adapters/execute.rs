@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 /// has sent or delivered something there, a message from someone else is a
 /// change to review, and so is one found when the researcher retries.
 fn opens_conversation(store: &Store, run: &TaskRun, address: &str) -> Result<bool> {
-    use super::contract::Kind;
+    use crate::orchestration::definition::Kind;
     let used = run.progress.receipts.values().any(|receipt| {
         receipt.address != address
             && receipt
@@ -41,7 +41,7 @@ fn resolve(binding: &Binding, run: &TaskRun, ready: &Ready) -> Result<Value> {
 /// Whether the run's assistant has not been asked for anything yet.
 fn starting(run: &TaskRun) -> bool {
     let mut steps = Vec::new();
-    super::flatten(&run.chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
     !run.progress.receipts.values().any(|receipt| {
         steps.iter().any(|step| {
             step.id == receipt.step_id && matches!(step.action, Action::Workspace { .. })
@@ -188,7 +188,7 @@ async fn execute_inner(
         super::contract::mark(
             &store,
             &operation,
-            super::contract::Kind::of(&ready.step.action),
+            crate::orchestration::definition::Kind::of(&ready.step.action),
         )
     };
     let result = match &ready.step.action {

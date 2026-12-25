@@ -7,11 +7,11 @@
 //! marked messages until the researcher chooses Send now. Marks live in memory
 //! only, so a relaunch sends nothing by itself.
 //!
-//! The queue row (`programs::followups`) is claimed before its message leaves,
+//! The queue row (`workbench::followups`) is claimed before its message leaves,
 //! so Send now and a completed response can't both send it, and a message whose
 //! delivery is uncertain is never claimed again.
 use super::{run_store, submit_turn, turns, RuntimeCommandError};
-use crate::workbench::programs::followups;
+use crate::workbench::followups;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use crate::workbench::tasks;
 use serde_json::{json, Value};

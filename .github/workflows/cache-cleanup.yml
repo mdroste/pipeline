@@ -1,0 +1,39 @@
+name: Cache cleanup
+
+# Deletes build caches that a newer one has replaced; see the script for why.
+# It is a workflow of its own because deleting a cache needs `actions: write`.
+# Release calls Tests, and a called workflow can't have more rights than its
+# caller, so a job there would need them in Release too.
+on:
+  workflow_run:
+    workflows: [Tests, Release cache]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: cache-cleanup
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Remove outdated caches
+    # The branch filter above compares only names, so a fork's pull request from
+    # a branch called main would pass it. Its event gives it away.
+    if: contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      # Without a `ref`, this is the default branch, never the run's own commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Delete caches a newer one replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/prune-actions-caches.mjs --apply

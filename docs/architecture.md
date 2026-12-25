@@ -160,6 +160,7 @@ Each module's header comment has the details.
 | Path | Owns |
 | --- | --- |
 | `commands/` | Review commands for launch, rerun, queue, and export |
+| `commands/run/execute.rs` | Running a planned review and saving its report, for new reviews and reruns |
 | `commands/run_context/`, `commands/review_setup.rs` | Immutable launch snapshots, input checks, and execution previews |
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |
@@ -196,7 +197,9 @@ Each module's header comment has the details.
 | `agent_runtime/codex/` | Shared Codex transport, launch, and version checks |
 | `agent_runtime/codex/chatgpt/` | The shared ChatGPT account |
 | `agent_runtime/claude.rs` | Claude subscription check |
-| `workbench/commands/` | Workspace handlers and the shared store worker gate |
+| `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, which call the services below |
+| `workbench/runtime/storage.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
+| `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
 | `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |
@@ -211,7 +214,6 @@ Each module's header comment has the details.
 | `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
 | `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
-| `workbench/project/overview.rs` | Local layout preference per project. The project home snapshot includes the choice. Saving it leaves research records and document settings unchanged. |
 | `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, with `flat.rs` for its includes and macros and `floats.rs` for its tables and figures, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project, its file times and Git commit times, and keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
@@ -219,7 +221,7 @@ Each module's header comment has the details.
 | `sha256.rs` | SHA-256 hashing of bytes, readers, and copies. Saved hashes must keep matching, so callers keep what they feed it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
 | `workbench/release/` | Backups, project packages, retention, recipes |
-| `workbench/desk/`, `workbench/data/`, `workbench/programs/` | Research desk, datasets, research programs. `data/dictionary.rs` reads what a Stata or Parquet file in the project declares, without its rows; the assistant's `project_read` and **Ask about this** return that dictionary in place of the file, and only the viewer pages rows |
+| `workbench/desk/`, `workbench/data/`, `workbench/followups.rs` | Saved research records, data files, and follow-ups and branches of a conversation. `data/dictionary.rs` reads what a Stata or Parquet file in the project declares, without its rows; the assistant's `project_read` and **Ask about this** return that dictionary in place of the file, and only the viewer pages rows |
 | `orchestration/` | Automations coordinator, missions, discovery |
 | `engines/`, `deps/` | Managed local engines and dependency checks |
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
@@ -232,6 +234,8 @@ Each module's header comment has the details.
 | `gui/src/components/app/` | Shell services: lazy routes, the one banner place, the window's location and title, focus after navigation, and window-wide shortcuts, including Back and Forward |
 | `gui/src/components/pipeline-editor/` | **Workflow designer** |
 | `gui/src/ui/` | Shared controls; design tokens are in `App.css` |
+
+`scripts/owner-map.test.mjs` fails when a path in this table no longer exists.
 
 Keep modules between about 300 and 800 lines.
 `node scripts/source-size-report.mjs --check` fails when a file grows past
@@ -608,10 +612,10 @@ A request for the primary model to respond leaves the composer draft alone.
 Pipeline never retries an ambiguous send.
 
 **Database gate.** Every production store operation goes through the helpers
-in `workbench/commands.rs`. Ordinary work shares a read gate and four blocking
-workers. Whole-store export and restore take the gate exclusively. Process
-waits hold neither a worker nor the gate. Blocking workers own their admission
-guards until completion, including after a caller cancels its wait.
+in `workbench/runtime/storage.rs`. Ordinary work shares a read gate and four
+blocking workers. Whole-store export and restore take the gate exclusively.
+Process waits hold neither a worker nor the gate. Blocking workers own their
+admission guards until completion, including after a caller cancels its wait.
 
 Project home reads share one SQLite snapshot, released before checking files.
 Folder scans and working-file previews use two separately admitted file workers
@@ -898,7 +902,7 @@ one another's internals.
 | Native conversation lifecycle | [runtime/mod.rs](../gui/src-tauri/src/workbench/runtime/mod.rs) | Submission admits its conversation before preparing, acknowledges before clearing the sent draft, and publishes terminal state before releasing that conversation's slot. IPC wrappers import services; services never import wrappers. |
 | Process ownership | [process_tree.rs](../gui/src-tauri/src/process_tree.rs), [cancellation.rs](../gui/src-tauri/src/cancellation.rs) | Review scope cancellation cannot kill independently owned conversation, installer or probe processes. |
 | Project persistence | [operations.rs](../gui/src-tauri/src/workbench/project/operations.rs), [records.rs](../gui/src-tauri/src/workbench/project/records.rs) | The caller holds the project lock. Unknown outcomes are durable before filesystem writes; replay preserves stored JSON. Typed reads retain the raw compatibility boundary. |
-| Review scheduling | [contracts.rs](../gui/src-tauri/src/pipeline/executor/contracts.rs), [run.rs](../gui/src-tauri/src/pipeline/executor/run.rs) | Immutable inputs are separate from scheduling progress. Completed and successful steps remain distinct. Provider failure classification preserves displayed errors. |
+| Review scheduling | [contracts.rs](../gui/src-tauri/src/pipeline/executor/contracts.rs), [schedule.rs](../gui/src-tauri/src/pipeline/executor/schedule.rs), [run.rs](../gui/src-tauri/src/pipeline/executor/run.rs) | Immutable inputs are separate from scheduling progress. Completed and successful steps remain distinct. Provider failure classification preserves displayed errors. |
 
 From `gui/`, run `npm test -- Manuscript FileWorkspace` for draft changes and
 `npm test -- useWorkspacePageController` for conversation ordering. From
@@ -949,12 +953,15 @@ checks. Shared web transport tests run with
 | `claude_subscription_handshake_probe` | Claude Code sign-in |
 | `claude_subscription_model_probe` | Claude Code sign-in; uses quota |
 | `claude_review_read_confinement_probe` | Claude Code installed; no sign-in or network. Run after changing Review Claude Code permissions |
-| `live_studio_build_and_synctex` | TeX |
 | `live_oldstata_and_cooperative_cancellation` | The `oldstata` wrapper |
 | `qualified_scientific_figures_and_tex_table` | TeX, `PIPELINE_PROGRAM_PYTHON`, `PIPELINE_PROGRAM_QA_DIR` |
 
-Other opt-in tests need Git, Python, or network access. Search for
-`#[ignore =` to find them. Each reason names what the test needs.
+Search for `#[ignore` to find the others. Most give a reason that names what
+they need.
+
+GitHub's **Weekly tests** workflow runs the ones that need only the internet,
+Python, Git, or TeX, on a Mac. You can also start it by hand. Add a new opt-in
+test to it if the test needs no secret, account, model, or license.
 
 **Codex schemas.** To review a new Codex release, generate its schemas and
 compare them with the pinned bundles:

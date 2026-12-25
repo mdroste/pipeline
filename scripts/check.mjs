@@ -11,12 +11,11 @@ const checks = [
   ["Frontend formatting", "gui", "npm run --silent format:check"],
   ["Rust formatting", "gui/src-tauri", "cargo fmt --all -- --check"],
   ["Source size budget", ".", "node scripts/source-size-report.mjs --check"],
-  [
-    "Source ownership",
-    ".",
-    "node --test gui/frontend-ownership.test.mjs scripts/command-surface.test.mjs scripts/runtime-ownership.test.mjs",
-  ],
-  ["Rust test runner", ".", "node --test scripts/run-rust-tests.test.mjs"],
+  ["Frontend ownership", ".", "node --test gui/frontend-ownership.test.mjs"],
+  // Native ownership and the scripts' own tests. Node expands the pattern, so a
+  // new test in this folder is included on every system.
+  ["Script tests", ".", 'node --test "scripts/*.test.mjs"'],
+  ["Interface lint", ".", "node scripts/check-lint.mjs"],
   ["UI design-system contracts", ".", "node scripts/check-ui-contracts.mjs"],
   ["Documentation links", ".", "node scripts/check-markdown-links.mjs"],
   ["Documentation style", ".", "node scripts/check-doc-style.mjs"],

@@ -85,7 +85,7 @@ function ordered(keys: readonly ComboKey[], mac: boolean) {
 }
 
 /** A key combination's caps on a platform, modifiers in its usual order. */
-export function comboKeys(keys: readonly ComboKey[], mac = isMac) {
+function comboKeys(keys: readonly ComboKey[], mac = isMac) {
   const caps = mac ? MAC_CAPS : OTHER_CAPS;
   return ordered(keys, mac).map((key) => caps[key.toLowerCase()] ?? key);
 }

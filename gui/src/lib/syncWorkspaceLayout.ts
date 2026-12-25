@@ -19,7 +19,7 @@ const prefixes = [
   "pipeline.workspace.openConversations.",
   "pipeline.workspace.pins.",
 ];
-export const isSyncLayoutKey = (key: string) =>
+const isSyncLayoutKey = (key: string) =>
   exact.has(key) || prefixes.some((prefix) => key.startsWith(prefix));
 const BACKUP = "pipeline.sync.previousLayout";
 

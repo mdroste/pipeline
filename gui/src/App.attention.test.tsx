@@ -7,7 +7,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import App from "./App";
-import { router } from "./lib/router";
 import { queuedRun } from "./test/queuedRunFixture";
 import {
   createAppTestFixture,
@@ -277,48 +276,6 @@ describe("App attention", () => {
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("workbench_session_snapshot", {
         sessionId: "session-b",
-      }),
-    );
-  });
-
-  it("announces a research change as a notice naming the project", async () => {
-    const original = invoke.getMockImplementation()!;
-    invoke.mockImplementation((command: string, ...args: unknown[]) =>
-      command === "workbench_get_workspace"
-        ? Promise.resolve({ id: "project-1", name: "Thesis" })
-        : original(command, ...args),
-    );
-    render(<App />);
-    await waitFor(() =>
-      expect(
-        listen.mock.calls.filter(
-          ([name]) => name === "workbench-research-attention",
-        ).length,
-      ).toBe(2),
-    );
-    await act(async () => {
-      for (const [name, handler] of listen.mock.calls)
-        if (name === "workbench-research-attention")
-          handler({ payload: { workspaceId: "project-1", checkId: "c" } });
-    });
-    await waitFor(() =>
-      expect(mocks.notify).toHaveBeenCalledWith(
-        "Something you’re tracking in Thesis has changed.",
-        "info",
-        expect.objectContaining({ label: "View changes" }),
-      ),
-    );
-    expect(mocks.notify).toHaveBeenCalledOnce();
-    expect(
-      screen.queryByRole("button", { name: "View changes" }),
-    ).not.toBeInTheDocument();
-    await act(async () => mocks.notify.mock.calls[0][2].run());
-    await waitFor(() =>
-      expect(router.route).toEqual({
-        page: "workspace",
-        projectId: "project-1",
-        surface: "project",
-        destination: "overview",
       }),
     );
   });

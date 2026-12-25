@@ -44,20 +44,24 @@ produce an AppImage.
 
 ## Prepare and build
 
-1. Choose a reviewed commit and a stable `X.Y.Z` version newer than every
-   earlier stable tag. Update the version in `gui/package.json`,
-   `gui/package-lock.json`, `gui/src-tauri/Cargo.toml`, and
-   `gui/src-tauri/Cargo.lock` together. Update the README version badge,
-   issue templates, release metadata, and current-version fixtures and browser
-   shims. Verify that About, Settings, the built app, and the CLI show that
-   version. Keep Tauri's version sourced from `gui/package.json` and the app
-   identifier `com.pipeline.report`. Preserve historical release notes,
-   compatibility statements, dependency versions, and deliberately different
-   versions in update tests. Resumed reviews reuse steps that an earlier version
-   finished. If this version builds prompts or reads responses so differently
-   that those results can't be used, raise `REVISION` in
+1. Choose a reviewed commit and set the next version:
+
+   ```bash
+   node scripts/set-version.mjs X.Y.Z
+   ```
+
+   It updates the package manifests, lockfiles, README badge, and bug report
+   form, and names the changelog's **Unreleased** section. It accepts only the
+   next patch, minor, or major version. The app, the CLI, and the test fixtures
+   read their version from those files. Verify that About, Settings, the built
+   app, and the CLI show it.
+
+   Keep Tauri's version sourced from `gui/package.json` and the app
+   identifier `com.pipeline.report`. Resumed reviews reuse steps that an earlier
+   version finished. If this version builds prompts or reads responses so
+   differently that those results can't be used, raise `REVISION` in
    `commands/run_contract.rs`.
-2. Update the [changelog](../CHANGELOG.md), the guides, and the notices. Run
+2. Finish the [changelog](../CHANGELOG.md), the guides, and the notices. Run
    every check in [Contributing](../.github/CONTRIBUTING.md). Run **Dependency
    advisories** on the release commit and review what it reports. A new advisory
    fails that workflow, but it doesn't stop a release.
@@ -114,15 +118,6 @@ dependencies or the toolchain, and twice a week. If a release changes either,
 wait for it to finish on `main` before you start **Release**. Otherwise, the
 release still works but compiles every dependency.
 
-If Homebrew fails while installing Poppler on an Intel Mac runner, run
-[Restore Intel Poppler](../.github/workflows/intel-poppler.yml) on `main`.
-It checks that the packaging inputs match the reviewed set, verifies the
-signed Intel update from Pipeline 1.7.1, and tests its PDF tools before
-saving them in the release cache. If the inputs differ, review the changes
-before using an older bundle. Once the tools are ready, rerun the failed
-jobs on the original **Release** run. The Intel job signs the tools again
-and checks them inside the new app.
-
 ## Packaged resources
 
 `npm run prepare:release-resources` fills `gui/src-tauri/resources/notices/`
@@ -142,13 +137,15 @@ instead.
 [bundle-poppler.sh](../scripts/release/bundle-poppler.sh) in the platform job:
 - It gets `pdftoppm`, `pdftotext`, the libraries they load, Poppler's data, and
   its license files.
-- macOS uses Homebrew's Poppler, moves its library paths into the app bundle,
-  and signs the binaries before Tauri builds and notarizes the DMG.
+- macOS reuses the tools from the published Pipeline release pinned for each
+  Mac in `scripts/release/poppler-lock.json`, after checking the download's hash
+  and its file inventory. The job signs the binaries again before Tauri builds
+  and notarizes the DMG. See [Updating tools](#updating-tools) for taking a
+  newer Poppler.
 - Linux uses the runner's Ubuntu packages and the shared libraries the AppImage
   needs.
-- Windows downloads the archive pinned in `scripts/release/poppler-lock.json`,
-  checks its hash, and copies only the DLL dependencies of the two PDF tools.
-  The normal and delay imports must match `poppler-windows-files.json`; unknown
+- Windows downloads the archive pinned in the same file, checks its hash, and
+  copies only the DLL dependencies of the two PDF tools. The normal and delay imports must match `poppler-windows-files.json`; unknown
   dependencies fail the build. Tools live in `poppler/Library/bin`, with language data
   at `poppler/share/poppler`, where this Windows build expects it. The PDF test
   corpus compares text, bounding boxes, and rendered pages before signing the
@@ -192,8 +189,7 @@ the `runtime` scope used by `write_install_integrity`. Run the ignored native
 and inventory together. Release builds do not compile this development path.
 
 `resources/poppler/BUNDLE_INVENTORY.json` records the Poppler version and the
-hash of every bundled file. The release cache reuses a bundled Poppler folder
-only when every hash matches. See the
+hash of every bundled file. See the
 [Tauri configuration](../gui/src-tauri/tauri.conf.json) for the exact inputs.
 
 The installer artwork in `gui/src-tauri/installer/` is committed, so builds don't
@@ -210,116 +206,79 @@ rebuilding the same source can produce different bytes.
 ## Manual checks before publishing
 
 Automated tests and no-model probes cover only part of what a release needs.
-Before you publish, test the candidate by hand:
+Before you publish, test the candidate by hand.
+
+### Every release
 
 - Install it on clean machines for each platform. Check upgrading from the
   previous release with existing data, WebView2 setup on Windows, the
   AppImage on a Linux machine with FUSE 2, and that macOS accepts the
-  signature and notarization.
+  signature and notarization. On Windows, confirm the installer and installed
+  application show **Michael Droste** as the verified publisher. Signing
+  doesn't guarantee that every SmartScreen reputation warning disappears
+  immediately.
 - Update from the previous release on each platform. Choose **Install version**
-  with the new number, then **Restart now**, and check that the new version opens with its data. On
-  macOS, repeat this from an account that isn't an administrator. On Windows,
-  check that the installer shows only its progress and reopens Pipeline.
+  with the new number, then **Restart now**, and check that the new version
+  opens with its data. On macOS, repeat this from an account that isn't an
+  administrator. On Windows, check that the installer shows only its progress
+  and reopens Pipeline.
+- Hold one conversation and run one review with each connection: ChatGPT,
+  Claude Code, OpenAI API, Anthropic API, Gemini API, and a local or custom
+  server. Providers change without a change here.
+- In one conversation, have the assistant edit a file, inspect the captured
+  changes, accept them, and undo them. Run an automation with a saved model.
+- Quit during a conversation and during a review, reopen Pipeline, and confirm
+  both recover.
+- Measure startup, the first message, and idle CPU and memory on each platform.
+- Go through the table below.
+
+### If this changed, also check
+
+Compare the release commit with the last release's tag, for example with
+`git diff --stat vX.Y.Z -- gui/src-tauri/src/engines`. Paths are relative to
+`gui/src-tauri/src/` unless they start with `gui/` or `scripts/`. A new version
+of an operating system, Codex, or Claude Code counts as a change to the rows
+that depend on it.
+
+| If this changed | Also check |
+| --- | --- |
+| `gui/src-tauri/installer/`, `gui/src-tauri/tauri.conf.json`, `gui/src-tauri/tauri.windows.conf.json` | [Installer windows](#installer-windows) |
+| `main_window.rs`, `app_close.rs`, `app_menu.rs`, `gui/src/components/app/`, `gui/src/components/WindowTitleBar.tsx`, `gui/src/ui/ContextMenu.tsx`, `gui/src/lib/browserKeys.ts` | [Windows, menus, and quitting](#windows-menus-and-quitting) |
+| `connections/`, `model_catalog/`, `agent_runtime/`, `pipeline/providers.rs`, `workbench/api/`, `workbench/codex/`, `workbench/claude/`, `usage_allowance.rs` | [Connections](#connections) |
+| `gui/src-tauri/prompts/`, `gui/src-tauri/model-policy.json`, `workbench/research/`, or a new model came out | [Answer quality](#answer-quality) |
+| `workbench/voice.rs`, `gui/src-tauri/Entitlements.plist`, `gui/src-tauri/Info.plist` | [Voice chat](#voice-chat) |
+| `public_web.rs`, `public_web/`, `pipeline/api_common/web.rs`, `workbench/web.rs` | [Web access](#web-access) |
+| `workbench/project/`, `workbench/conversation_tools/`, `workbench/missions/`, `workbench/discovery/` | [Assistant edits](#assistant-edits) |
+| `workbench/shell.rs`, `workbench/shell/`, `workbench/shell_policy.rs`, `process_tree.rs`, `workbench/research/execution/` | [Commands](#commands) |
+| `commands/export/`, `output/` | [Saved PDFs](#saved-pdfs) |
+| `workbench/project/file_browser.rs`, `workbench/project/version_control/` | [Files on Windows](#files-on-windows) |
+| `workbench/claude/wsl.rs`, `workbench/claude/transport.rs` | [Claude Code in WSL2](#claude-code-in-wsl2) |
+| `pipeline/extract/slides/`, `pipeline/extract/slides.rs`, `workbench/research/execution/toolchains/` | [LaTeX on Windows](#latex-on-windows) |
+| `emit.rs`, `agent_runtime/api/`, `gui/src/hooks/workspace/`, `gui/src/components/WorkspaceConversationView.tsx` | [Speed](#speed) |
+| `runs/`, `storage.rs`, `commands/lifecycle.rs`, `commands/run_queue/`, `workbench/runtime/`, `workbench/store/`, `orchestration/` | [Crash recovery](#crash-recovery) |
+| `engines/`, `engines.rs`, `paddle_parser_sidecar.py`, `gui/src-tauri/resources/paddle-parser/`, `scripts/release/llama-vulkan-lock.json` | [Full Parser](#full-parser) |
+| `gui/src-tauri/Cargo.lock`, `gui/package-lock.json`, `scripts/release/poppler-lock.json`, `scripts/release/llama-vulkan-lock.json` | [Notices](#notices) |
+
+#### Installer windows
+
 - On macOS, open the disk image in light and dark mode. It should open without
   a license prompt and show Pipeline, an arrow, and Applications, with both
   labels easy to read.
 - On Windows, go through the installer at 100% and 150% display scale. The logo
   should look sharp, no text should be cut off, and the installer should move
   from the progress bar to the finish page without a click.
-- On Windows, confirm the installer and installed application show **Michael
-  Droste** as the verified publisher. Signing doesn't guarantee that every
-  SmartScreen reputation warning disappears immediately.
+
+#### Windows, menus, and quitting
+
 - On Windows, test with the sidebar both open and folded to icons. Drag the
   window from the top and double-click there to maximize. Snap it to a screen
   edge, resize it from every edge, and use the minimize, maximize, and close
   buttons.
-- Set up ChatGPT, Claude Code, OpenAI API, Anthropic API, Gemini API, and a
-  local/custom server. Run real conversations and reviews through each,
-  including supported tool calls, image inputs, and approvals. Check model
-  selection, thinking controls, provider switching, and API key errors.
-- When a new model has come out, or the Deslopify reading prompt, its cutoff, or
-  its test passages have changed, run
-  `node scripts/deslopify-benchmark.mjs --set <folder>` on your own account. It
-  has to pass. The header of the script says what the folder holds. Replace the
-  AI-written half of `gui/src-tauri/prompts/declaude/test_passages.json` with
-  text from current models, and check the habits in `habits.json` that are due.
-- On macOS, try **Voice chat** with microphone and speech recognition access
-  denied, then granted. Ask two questions in one conversation. Check that
-  the microphone turns off during replies and when you switch conversations.
-  Try **Mute mic**, **Skip reply**, and **End voice chat**.
-- Run review steps with **Web search** on OpenAI API and a tool-capable
-  local/custom server. Check search results, page reads, citations, and usage.
-  Turn search off and confirm web calls are denied. Cancel an active search,
-  and check that a server rejecting tools reports an actionable error.
-- For every conversation connection, create and undo files, edit in a working
-  copy, interrupt commands, and inspect the captured changes before accepting
-  them. Check that concurrent changes are preserved. Run an automation with a
-  saved model, and confirm discovery authors can edit their paper folders
-  while referees remain read-only.
-- Check native commands on macOS, Linux, and supported Windows 11. Verify
-  read-only and working-copy access, protected-file denial, and child-process
-  cleanup after interruption, timeout, and normal completion. On unsupported Windows
-  systems, confirm that project, research, and web tools remain usable.
-- Check web search, page reading, downloads, and each command internet setting.
-- On macOS, Linux, and supported Windows 11, run the native command probes:
-  `cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1`.
-  Confirm restricted reads and writes, allowed and blocked sites, direct-network
-  denial, and descendant cancellation. On Windows and Linux, first build the
-  desktop executable with `cargo build --locked --bin pipeline-gui` and set
-  `PIPELINE_NATIVE_TEST_HELPER` to its absolute path. Windows also needs
-  `PIPELINE_LINK_TEST_MANIFEST=1` when compiling the test program.
-  Windows Server CI checks compilation
-  and refusal on unsupported hosts; it does not qualify Windows 11 isolation.
-  On macOS, also check children detached through `posix_spawn` with `SETSID`,
-  including children that close their output pipes. They must stop with the command.
-  Confirm Python and subprocess commands work, and cleanup preserves unrelated commands.
-  On Linux, check read-only and editable folders without `.env`. Create `.env`
-  during a command and confirm it stays unreadable. Check FUSE access and
-  app-specific namespace permissions with AppArmor enabled.
-  On Windows, run from a standard account. Accept and decline the firewall
-  guard's administrator prompt, and verify that offline commands need no prompt.
-  Check that a networked command still works after reopening Pipeline, and that
-  ending either Pipeline or the guard stops its commands. Test incoming IPv4
-  and IPv6 connections and access to unrelated local services. Force a guard
-  crash and confirm restrictions remain until cleanup stops its processes.
-  Verify that allowed sites work, denied sites fail, and commands cannot bypass
-  the site restriction. Check private-address and redirect denial in web tools.
-- On Windows, choose **Show in File Explorer** on a file whose path has a
-  space, and confirm Explorer opens that folder with the file selected.
 - Right-click a file, a folder, a file tab, a conversation tab, a History row,
   a link and a table in a report, and a context chip. Each menu should open at
   the pointer and close on Escape, returning focus to the item. With a row
   focused, the context-menu key and Shift+F10 open the same menu. Text fields
   and selected text keep the platform's own menu.
-- On macOS, Windows, and Linux, use **Save as PDF…** offline with no
-  command tools installed. Export a long report with inline and display equations,
-  a wide equation, and a table spanning pages. Check searchable text, complete
-  rows, page numbers, and consistent margins. Only the save dialog should appear.
-  Repeat with a destination containing spaces and Unicode, replace an existing
-  export, and cancel the save dialog. Check **Show in Finder** (**Show in File
-  Explorer** on Windows, **Show in folder** on Linux) and **Print…**.
-- On Windows, open a project on a mapped network drive. **Move to Recycle Bin**
-  and **Discard changes** should refuse and leave the file in place. On a local
-  project, check **Open externally** and **Show in File Explorer** on a file in
-  a subfolder.
-- On Windows, test Claude inside WSL2 with paths containing spaces and Unicode,
-  a separate Linux sign-in, and cancellation that stops Linux child processes.
-  Check native ChatGPT commands and native research jobs separately.
-- On Windows with native TeX Live and MiKTeX, review a Beamer project from a path
-  containing spaces and Unicode. Check pdfLaTeX, XeLaTeX, and LuaLaTeX, included
-  files, overlays, and saved page images. Cancel compilation and quit Pipeline
-  during a build; confirm the compiler and its children stop. Check missing-engine
-  errors and that MiKTeX does not install missing packages or open prompts.
-- Restart the app and switch accounts to check saved usage reports. Check both
-  usage windows, their reporting times, and the display after a window resets.
-- Run the 20 tasks in
-  [`research-evaluation-v1.json`](../gui/src-tauri/tests/fixtures/research-evaluation-v1.json)
-  with the same files, model, and effort in each conversation mode. Have a
-  researcher score correctness and traceability.
-- Measure startup, first message, streaming, long conversations,
-  cancellation, and idle CPU and memory on each platform. Include streamed API
-  tool calls and a custom server that returns a complete JSON reply.
-- Stop a running Stata job and confirm its processes are cleaned up.
 - With one review running and another queued, close the window, and on macOS
   also press Command+Q. Each should ask once. Confirm, reopen Pipeline, and check
   that it names the queued review and starts nothing. Turn on **Keep running when
@@ -331,9 +290,129 @@ Before you publish, test the candidate by hand:
   on Windows and Linux until every tab is closed. The next press should ask before
   it quits, even with nothing running. On Windows and Linux, press F5,
   Ctrl+R, and Ctrl+P on a page with unsaved settings. Nothing should reload or print.
-- Quit the packaged app at each point in the crash and recovery table in
-  [Architecture](architecture.md#crash-and-recovery), and confirm it
-  recovers.
+
+#### Connections
+
+- Set up ChatGPT, Claude Code, OpenAI API, Anthropic API, Gemini API, and a
+  local/custom server. In the conversation and review you run with each,
+  include supported tool calls, image inputs, and approvals. Check model
+  selection, thinking controls, provider switching, and API key errors.
+- Restart the app and switch accounts to check saved usage reports. Check both
+  usage windows, their reporting times, and the display after a window resets.
+
+#### Answer quality
+
+- When a new model has come out, or the Deslopify reading prompt, its cutoff, or
+  its test passages have changed, run
+  `node scripts/deslopify-benchmark.mjs --set <folder>` on your own account. It
+  has to pass. The header of the script says what the folder holds. Replace the
+  AI-written half of `gui/src-tauri/prompts/declaude/test_passages.json` with
+  text from current models, and check the habits in `habits.json` that are due.
+- Run the 20 tasks in
+  [`research-evaluation-v1.json`](../gui/src-tauri/tests/fixtures/research-evaluation-v1.json)
+  with the same files, model, and effort in each conversation mode. Have a
+  researcher score correctness and traceability.
+
+#### Voice chat
+
+On macOS, try **Voice chat** with microphone and speech recognition access
+denied, then granted. Ask two questions in one conversation. Check that
+the microphone turns off during replies and when you switch conversations.
+Try **Mute mic**, **Skip reply**, and **End voice chat**.
+
+#### Web access
+
+- Run review steps with **Web search** on OpenAI API and a tool-capable
+  local/custom server. Check search results, page reads, citations, and usage.
+  Turn search off and confirm web calls are denied. Cancel an active search,
+  and check that a server rejecting tools reports an actionable error.
+- In conversations, check web search, page reading, downloads, and each command
+  internet setting.
+
+#### Assistant edits
+
+- For every conversation connection, create and undo files, edit in a working
+  copy, interrupt commands, and inspect the captured changes before accepting
+  them. Check that concurrent changes are preserved.
+- Confirm discovery authors can edit their paper folders while referees remain
+  read-only.
+
+#### Commands
+
+- Check native commands on macOS, Linux, and supported Windows 11. Verify
+  read-only and working-copy access, protected-file denial, and child-process
+  cleanup after interruption, timeout, and normal completion. On unsupported Windows
+  systems, confirm that project, research, and web tools remain usable.
+- On macOS, Linux, and supported Windows 11, run the native command probes:
+  `cargo test --locked --lib workbench::shell:: -- --include-ignored --skip linux_command_guard_entry --nocapture --test-threads=1`.
+  Confirm restricted reads and writes, allowed and blocked sites, direct-network
+  denial, and descendant cancellation. On Windows and Linux, first build the
+  desktop executable with `cargo build --locked --bin pipeline-gui` and set
+  `PIPELINE_NATIVE_TEST_HELPER` to its absolute path. Windows also needs
+  `PIPELINE_LINK_TEST_MANIFEST=1` when compiling the test program.
+  Windows Server CI checks compilation
+  and refusal on unsupported hosts; it does not qualify Windows 11 isolation.
+- On macOS, also check children detached through `posix_spawn` with `SETSID`,
+  including children that close their output pipes. They must stop with the command.
+  Confirm Python and subprocess commands work, and cleanup preserves unrelated commands.
+- On Linux, check read-only and editable folders without `.env`. Create `.env`
+  during a command and confirm it stays unreadable. Check FUSE access and
+  app-specific namespace permissions with AppArmor enabled.
+- On Windows, run from a standard account. Accept and decline the firewall
+  guard's administrator prompt, and verify that offline commands need no prompt.
+  Check that a networked command still works after reopening Pipeline, and that
+  ending either Pipeline or the guard stops its commands. Test incoming IPv4
+  and IPv6 connections and access to unrelated local services. Force a guard
+  crash and confirm restrictions remain until cleanup stops its processes.
+  Verify that allowed sites work, denied sites fail, and commands cannot bypass
+  the site restriction. Check private-address and redirect denial in web tools.
+- Stop a running Stata job and confirm its processes are cleaned up.
+
+#### Saved PDFs
+
+On macOS, Windows, and Linux, use **Save as PDF…** offline with no
+command tools installed. Export a long report with inline and display equations,
+a wide equation, and a table spanning pages. Check searchable text, complete
+rows, page numbers, and consistent margins. Only the save dialog should appear.
+Repeat with a destination containing spaces and Unicode, replace an existing
+export, and cancel the save dialog. Check **Show in Finder** (**Show in File
+Explorer** on Windows, **Show in folder** on Linux) and **Print…**.
+
+#### Files on Windows
+
+- Open a project on a mapped network drive. **Move to Recycle Bin** and
+  **Discard changes** should refuse and leave the file in place.
+- On a local project, check **Open externally** and **Show in File Explorer** on
+  a file in a subfolder and on a file whose path has a space. Explorer should
+  open that folder with the file selected.
+
+#### Claude Code in WSL2
+
+On Windows, test Claude inside WSL2 with paths containing spaces and Unicode,
+a separate Linux sign-in, and cancellation that stops Linux child processes.
+Check native ChatGPT commands and native research jobs separately.
+
+#### LaTeX on Windows
+
+With native TeX Live and MiKTeX, review a Beamer project from a path
+containing spaces and Unicode. Check pdfLaTeX, XeLaTeX, and LuaLaTeX, included
+files, overlays, and saved page images. Cancel compilation and quit Pipeline
+during a build; confirm the compiler and its children stop. Check missing-engine
+errors and that MiKTeX does not install missing packages or open prompts.
+
+#### Speed
+
+Measure streaming, long conversations, and cancellation on each platform.
+Include streamed API tool calls and a custom server that returns a complete
+JSON reply.
+
+#### Crash recovery
+
+Quit the packaged app at each point in the crash and recovery table in
+[Architecture](architecture.md#crash-and-recovery), and confirm it recovers.
+
+#### Full Parser
+
 - Install the PaddleOCR-VL Full Parser on each platform, on a machine with no
   earlier parser, and extract a PDF with a table and an equation. Windows matters
   most, because no automated run covers its recognition path.
@@ -349,17 +428,21 @@ Before you publish, test the candidate by hand:
   as `José`, install the Full Parser, and extract the same PDF. Run this with short
   file names on, then off for that drive. With them off, the install must stop
   before any download and say why. No automated run covers this path.
-- If `gui/src-tauri/resources/paddle-parser/` or `gui/src-tauri/src/engines/`
-  changed since the last release, run **Paddle parser qualification** on the
-  release tag. It covers Linux x64 only. It stays out of the **Release** workflow
-  because it depends on third-party model and package hosts, and an outage there
-  shouldn't fail a release.
-- Check that the third-party notices cover what's actually bundled, and that
-  GPL source obligations for Poppler are met. In `THIRD_PARTY_LIBRARIES.txt`,
-  read **Published without a license file**. Those libraries state a license but
-  ship no text, so add any notice their licenses require. The Windows Poppler
-  archive doesn't include a license file for every library, so add any missing
-  notices.
+- Run **Paddle parser qualification** on the release tag. It covers Linux x64
+  only. It stays out of the **Release** workflow because it depends on
+  third-party model and package hosts, and an outage there shouldn't fail a
+  release.
+
+#### Notices
+
+Check that the third-party notices cover what's actually bundled, and that
+GPL source obligations for Poppler are met. In `THIRD_PARTY_LIBRARIES.txt`,
+read **Published without a license file**. Those libraries state a license but
+ship no text, so add any notice their licenses require. The Windows Poppler
+archive doesn't include a license file for every library, so add any missing
+notices.
+
+### Record the results
 
 Record the results in an evidence file based on
 [`docs/releases/1.1.0-qualification.json`](releases/1.1.0-qualification.json),
@@ -378,6 +461,10 @@ node scripts/release/qualify-release.mjs /absolute/path/evidence.json /absolute/
 Run both from a clone of this repository. Paths under `evidence` in the evidence
 file are relative to the folder holding that file. `installer` is a bare file name
 in the installers folder.
+
+The evidence file has the same eight scenarios for every release. For a check you
+skipped, write which release you compared with and that nothing in its row
+changed.
 
 It fails if the tag doesn't point at the candidate commit, a scenario is missing
 or pending, the commit or version differs, an installer belongs to another
@@ -411,12 +498,26 @@ Don't change a published tag or asset. GitHub doesn't enforce this.
 
 ## Updating tools
 
-Keep `gui/.nvmrc`, `rust-toolchain.toml`, and the toolchain versions in the
-Tests, Release, Release cache, and Dependency advisories workflows in step. Third-party Actions are
-pinned to commit SHAs. Update a pin
-only after reviewing the upstream change, then rerun the release tests.
+`gui/.nvmrc` and `rust-toolchain.toml` set the toolchains, and the Tests and
+Weekly tests workflows read them. When either file changes, change the versions
+in the Release, Release cache, and Dependency advisories workflows to match.
+Third-party Actions are pinned to commit SHAs. Update a pin only after reviewing
+the upstream change, then rerun the release tests.
 Changes to Poppler packaging need a careful review of the bundling script and
 its pinned inputs.
+
+Poppler reads files from other people, so follow its security fixes. To take a
+newer one on a Mac:
+
+1. Remove that Mac's entry from `archives` in `scripts/release/poppler-lock.json`.
+   The next release then builds from Homebrew's current Poppler, moving its
+   library paths into the app bundle.
+2. After you publish that release, add the entry back with the release's
+   `.app.tar.gz`, its SHA-256, and Poppler's version and source.
+
+Homebrew has no Poppler build for Intel Macs, so there it compiles Poppler and
+its libraries. That can take longer than the 90 minutes the job allows. Don't
+delete a release that the lock names.
 
 ## Local unsigned macOS builds
 

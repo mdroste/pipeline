@@ -17,17 +17,9 @@ import type { Workspace } from "../../lib/workbench/sessionTypes";
 export type ProjectTab =
   import("../../lib/workspaceNavigation").WorkspaceDestination;
 
-import {
-  button,
-  primaryButton,
-  linkButton,
-  input,
-  card,
-  muted,
-  notice,
-} from "../../ui/classes";
+import { button, linkButton, input, muted } from "../../ui/classes";
 import "./ProjectPage.css";
-export { button, primaryButton, linkButton, input, card, muted, notice };
+export { button, linkButton, input, muted };
 
 export const op = () => `project-${crypto.randomUUID()}`;
 
@@ -115,17 +107,6 @@ const RUN_OUTCOMES: Record<ResearchExecution["outcome"], string> = {
 export const runOutcomeLabel = (outcome: string) =>
   RUN_OUTCOMES[outcome as ResearchExecution["outcome"]] ??
   outcome.replaceAll("_", " ");
-
-/** Ordered list of versions referenced by the project that no longer have a paper row. */
-export function earlierVersions(data: ProjectHome): string[] {
-  const referenced = [
-    data.settings.body.manuscriptRevisionId,
-    ...data.anchors.map((a) => a.body.selection.revisionId),
-  ].filter((v): v is string => Boolean(v));
-  return [...new Set(referenced)].filter(
-    (id) => !data.papers.some((p) => p.revision?.id === id),
-  );
-}
 
 /** Shared state and actions the tab components receive from the surface. */
 export interface SurfaceApi {

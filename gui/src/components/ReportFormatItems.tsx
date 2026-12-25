@@ -13,6 +13,7 @@ import Button from "../ui/Button";
 import { notify } from "./DialogService";
 import type { EditChoice } from "../lib/reviewTypes";
 import type { SavedExport } from "./ExportResultCard";
+import { workbenchErrorMessage } from "../lib/workbenchError";
 
 type ReviewedFileKind = "docx" | "pdf";
 
@@ -193,7 +194,7 @@ export default function ReportFormatItems({
         };
       }
     } catch (e: unknown) {
-      notify(`Couldn't export: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't export: ${workbenchErrorMessage(e)}`);
     } finally {
       onFinish(saved);
     }

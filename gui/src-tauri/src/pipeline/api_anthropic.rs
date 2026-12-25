@@ -1,7 +1,7 @@
 //! Direct Anthropic Messages API client.
 
 use super::api_common::*;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use crate::settings::Settings;
 use std::time::Instant;
 
@@ -84,14 +84,13 @@ fn remove_structured_format(config: &mut Option<serde_json::Value>) {
 /// The request that warms a shared context. It keeps the real request's
 /// `thinking`, effort and structured-output format: each is rendered into the
 /// prompt ahead of the cached context, so a warm-up without them would write a
-/// cache entry the real request never reads. The warm-up accepts stopping at
-/// its output cap, so a cut-off JSON reply does not matter.
+/// cache entry the real request never reads.
 fn warm_up_request(
     request: &AnthropicRequest,
     messages: Vec<AnthropicMessage>,
 ) -> AnthropicRequest {
     let mut warm_request = request.clone();
-    warm_request.max_tokens = 32;
+    warm_request.max_tokens = WARM_UP_OUTPUT_TOKENS;
     warm_request.messages = messages;
     warm_request
 }
@@ -286,9 +285,7 @@ pub async fn call_anthropic_api(
 
     let request = AnthropicRequest {
         model,
-        max_tokens: overrides
-            .max_output_tokens
-            .unwrap_or(DEFAULT_STEP_MAX_OUTPUT_TOKENS),
+        max_tokens: overrides.output_ceiling(),
         system: system_prompt.map(|s| s.to_string()),
         messages,
         tools,
@@ -296,6 +293,7 @@ pub async fn call_anthropic_api(
         thinking: connection.thinking,
     };
 
+    let api_key = crate::connections::ApiProvider::Anthropic.key(settings)?;
     let mut warm_usage = Usage::default();
     if let Some(context) = shared_context {
         let tools_key = serde_json::to_string(&request.tools).unwrap_or_default();
@@ -317,69 +315,52 @@ pub async fn call_anthropic_api(
                 output_key.as_str(),
             ],
         );
-        let slot = context.slot(cache_key).await;
-        let state = clock.lock_slot(&slot).await;
-        if state.is_none() {
-            log_slot_wait_skipped(app, label);
+        warm_usage = WarmUp {
+            app,
+            label,
+            clock,
+            provider: "Anthropic",
+            fallback: "the cached prefix",
         }
-        // Only an unprepared slot needs the warm-up.
-        let unprepared = state.filter(|state| state.is_none());
-        if let Some(mut state) = unprepared {
-            let warm_request = warm_up_request(
-                &request,
-                vec![AnthropicMessage {
-                    role: "user".to_string(),
-                    content: build_content(
-                        "Acknowledge this shared context by replying only: Context prepared. Do not call tools.",
-                        overrides.pdf_attachment,
-                        Some(context),
-                    )?,
-                }],
-            );
-            let warm_label = format!("{label} · cache warm-up");
-            match anthropic_tool_loop(
-                app,
-                client,
-                crate::connections::ApiProvider::Anthropic.key(settings)?,
-                warm_request,
-                clock.capped(WARM_UP_MAX),
-                &warm_label,
-                true,
-                &access,
-            )
-            .await
-            {
-                Ok((_text, usage)) => {
-                    warm_usage = usage;
-                    *state = Some("ready".to_string());
-                    log(app, format!("{label}: Anthropic shared context warmed"));
-                }
-                Err(error) => {
-                    *state = Some("implicit".to_string());
-                    log(
+        .run(
+            context,
+            cache_key,
+            || {
+                let content =
+                    build_content(WARM_UP_PROMPT, overrides.pdf_attachment, Some(context))?;
+                Ok(warm_up_request(
+                    &request,
+                    vec![AnthropicMessage {
+                        role: "user".to_string(),
+                        content,
+                    }],
+                ))
+            },
+            |warm_request, clock, label| {
+                let access = &access;
+                async move {
+                    anthropic_tool_loop(
                         app,
-                        format!(
-                            "WARNING: {label}: Anthropic cache warm-up was unavailable ({error}); continuing with the cached prefix"
-                        ),
-                    );
+                        client,
+                        api_key,
+                        warm_request,
+                        clock,
+                        &label,
+                        true,
+                        access,
+                    )
+                    .await
                 }
-            }
-        }
+            },
+        )
+        .await?
+        .usage;
     }
 
     let mut fallback_request = request.clone();
     let hosted_search_enabled = has_hosted_search(&request);
-    let result = anthropic_tool_loop(
-        app,
-        client,
-        crate::connections::ApiProvider::Anthropic.key(settings)?,
-        request,
-        clock,
-        label,
-        false,
-        &access,
-    )
-    .await;
+    let result =
+        anthropic_tool_loop(app, client, api_key, request, clock, label, false, &access).await;
     let (text, mut usage) = match result {
         // The step asked for search; a review must never read as searched
         // when it was not.
@@ -404,7 +385,7 @@ pub async fn call_anthropic_api(
             anthropic_tool_loop(
                 app,
                 client,
-                crate::connections::ApiProvider::Anthropic.key(settings)?,
+                api_key,
                 fallback_request,
                 clock,
                 label,
@@ -431,7 +412,7 @@ pub async fn call_anthropic_api(
             anthropic_tool_loop(
                 app,
                 client,
-                crate::connections::ApiProvider::Anthropic.key(settings)?,
+                api_key,
                 fallback_request,
                 clock,
                 label,

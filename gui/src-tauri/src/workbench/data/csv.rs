@@ -1,10 +1,9 @@
 //! RFC-4180 CSV/TSV reader. Rows are streamed from the captured bytes, so only
 //! column statistics and a preview window are kept in memory.
 use super::delimited_table::separator;
-use super::profile::{cell_text, Profile, Window, PREVIEW_COLUMNS};
-use super::VariableDefinition;
+use super::profile::{cell_text, Window, PREVIEW_COLUMNS};
 use crate::workbench::{
-    desk::{self, err},
+    desk::err,
     store::{WorkbenchError, WorkbenchResult},
 };
 
@@ -148,76 +147,6 @@ fn rows(
         separator(ext, bytes),
         visit,
     )
-}
-/// Dictionary and missingness over every captured row.
-pub(super) fn profile(bytes: &[u8], ext: &str) -> WorkbenchResult<Profile> {
-    struct Column {
-        name: String,
-        missing: usize,
-        numeric: bool,
-    }
-    let mut columns: Vec<Column> = Vec::new();
-    let mut count = 0usize;
-    rows(bytes, ext, |index, row| {
-        if index == 0 {
-            let mut names = std::collections::HashSet::new();
-            for name in row {
-                desk::check_text(name, 500)?;
-                if !names.insert(name) {
-                    return Err(WorkbenchError::invalid(
-                        "Dataset column names must be unique",
-                    ));
-                }
-                columns.push(Column {
-                    name: name.clone(),
-                    missing: 0,
-                    numeric: true,
-                });
-            }
-            return Ok(());
-        }
-        count += 1;
-        for (column, cell) in columns.iter_mut().zip(row) {
-            if missing(cell) {
-                column.missing += 1;
-            } else if column.numeric {
-                column.numeric = cell.parse::<f64>().is_ok_and(f64::is_finite);
-            }
-        }
-        Ok(())
-    })?;
-    Ok(Profile {
-        rows: count,
-        columns: columns
-            .into_iter()
-            .map(|c| VariableDefinition {
-                name: c.name,
-                inferred_type: if c.missing == count {
-                    "unknown"
-                } else if c.numeric {
-                    "number"
-                } else {
-                    "text"
-                }
-                .into(),
-                missing: c.missing,
-                units: None,
-                description: None,
-                origin: "inferred from all captured rows".into(),
-                label: None,
-                storage_type: None,
-                display_format: None,
-                value_labels: None,
-                missing_codes: Default::default(),
-            })
-            .collect(),
-        limitations: vec![
-            "Missing: empty, NA, N/A, NaN, null, or dot. Values are never replaced with zero."
-                .into(),
-            "Inferred types are observations, not declared economic units.".into(),
-        ],
-        ..Profile::default()
-    })
 }
 pub(super) fn window(bytes: &[u8], ext: &str, start: usize) -> WorkbenchResult<Window> {
     let mut window = Window::new(start);

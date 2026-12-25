@@ -20,13 +20,21 @@ mod quote_match;
 mod raw_html;
 mod text;
 
-pub use docx_comments::{annotate_docx, DocxAnnotation};
+pub use docx_comments::annotate_docx;
 pub use docx_package::render_docx_report;
 pub use html::render_html_report;
 pub(crate) use math::{protect_math, restore_tokens, ProtectedMath};
-pub use model::{ExportEvidence, ExportFinding, ReportExport, ReportMetadata, Verification};
-pub use pdf_annotate::{annotate_pdf, PdfAnnotation};
-pub use pdf_words::{parse_bbox_layout, pdftotext_bbox_layout, PageWords};
+#[cfg(test)]
+pub use model::ExportEvidence;
+#[cfg(test)]
+pub use model::ExportFinding;
+#[cfg(test)]
+pub use model::Verification;
+pub use model::{ReportExport, ReportMetadata};
+pub use pdf_annotate::annotate_pdf;
+pub use pdf_words::pdftotext_bbox_layout;
+#[cfg(test)]
+pub use pdf_words::PageWords;
 pub(crate) use raw_html::escape_html_text;
 
 /// Author recorded on Word comments and PDF annotations.

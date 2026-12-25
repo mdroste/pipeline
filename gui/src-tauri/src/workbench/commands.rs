@@ -1,6 +1,6 @@
 //! Thin asynchronous Tauri facade for the blocking Workbench research store.
 
-use super::store::{ReconcileResult, WorkbenchError, WorkbenchResult};
+use super::store::{WorkbenchError, WorkbenchResult};
 
 #[cfg(test)]
 use serde_json::json;
@@ -14,9 +14,11 @@ use std::sync::Mutex as StdMutex;
 use tauri_plugin_shell::ShellExt;
 
 mod active_turn;
+pub(crate) mod activity;
 pub(crate) mod codex;
 mod desk;
 mod folders;
+pub(crate) mod followups;
 mod message_search;
 mod project;
 mod project_integrations;

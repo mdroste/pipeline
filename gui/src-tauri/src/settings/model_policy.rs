@@ -166,12 +166,9 @@ impl Settings {
         }
     }
 
+    #[cfg(test)]
     pub fn parallel_model_selection(&self, provider: &str) -> Option<ModelSelection> {
         self.role_model_selection(&self.default_parallel_model_overrides, provider)
-    }
-
-    pub fn parallel_effort(&self, provider: &str) -> String {
-        self.role_effort(&self.default_parallel_effort_overrides, provider)
     }
 
     pub fn sequential_model_selection(&self, provider: &str) -> Option<ModelSelection> {

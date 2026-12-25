@@ -9,8 +9,8 @@ export const ADAPTIVE_REVIEW_PROFILE_IDS: readonly string[] = [
   "slide-review",
 ];
 export const ADAPTIVE_AGENT_COUNT_KEY = "x-pipeline-adaptive-agent-count";
-export const MIN_ADAPTIVE_AGENTS = 2;
-export const MAX_ADAPTIVE_AGENTS = 6;
+const MIN_ADAPTIVE_AGENTS = 2;
+const MAX_ADAPTIVE_AGENTS = 6;
 
 /** Built-in steps' names on screen, by step ID and the label they ship with. */
 const STEP_LABELS = new Map<string, [shipped: string, shown: string]>(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { executionClient } from "../lib/workbench/executionClient";
 import { recipeClient } from "../lib/workbench/recipeClient";
@@ -17,12 +17,12 @@ import type { ResearchExecution } from "../lib/workbench/executionTypes";
 import Button from "../ui/Button";
 import Checkbox from "../ui/Checkbox";
 import { input } from "../ui/classes";
-import { Field } from "./research-programs/shared";
 import Tag from "../ui/Tag";
 import Select from "../ui/Select";
 import { conversationProvider } from "../lib/workspaceProviders";
 import { assistantLabel } from "../lib/secondModel";
 import { accessLabel } from "./workspace/conversationAccess";
+import { plural } from "../lib/format";
 
 function operation(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -120,8 +120,14 @@ interface WorkspaceRecipesPanelProps {
   onError: (message: string) => void;
 }
 
-const countLabel = (count: number, one: string) =>
-  `${count} ${count === 1 ? one : `${one}s`}`;
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="block space-y-1 text-ui-label">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
 
 export default function WorkspaceRecipesPanel({
   snapshot,
@@ -482,8 +488,8 @@ export default function WorkspaceRecipesPanel({
                 </span>
               </div>
               <p className="mt-1 text-ui-meta text-ink-muted">
-                {countLabel(run.artifacts.length, "output")} ·{" "}
-                {countLabel(run.checks.length, "check")} recorded ·{" "}
+                {plural(run.artifacts.length, "output")} ·{" "}
+                {plural(run.checks.length, "check")} recorded ·{" "}
                 {run.unresolvedIssues.length} unresolved ·{" "}
                 {run.missingEvidence.length} missing evidence
               </p>

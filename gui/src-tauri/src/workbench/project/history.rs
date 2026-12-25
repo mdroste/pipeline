@@ -9,8 +9,7 @@
 
 use super::repository;
 use super::version_control::Git;
-use super::{root, valid_id};
-use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -630,18 +629,6 @@ pub fn page_at(root: &Path, skip: usize) -> HistoryPage {
         commits,
         more,
     }
-}
-
-/// What changed in a project's folder since `since`.
-pub fn since(store: &Store, workspace_id: &str, since: &str) -> WorkbenchResult<HistorySince> {
-    valid_id(workspace_id)?;
-    since_at(&root(store, workspace_id)?, since)
-}
-
-/// One page of a project's commits.
-pub fn page(store: &Store, workspace_id: &str, skip: usize) -> WorkbenchResult<HistoryPage> {
-    valid_id(workspace_id)?;
-    Ok(page_at(&root(store, workspace_id)?, skip))
 }
 
 #[cfg(test)]

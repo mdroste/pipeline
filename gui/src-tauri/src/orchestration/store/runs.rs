@@ -27,6 +27,28 @@ fn validated_run(id: &str, body: &str) -> Result<TaskRun> {
 }
 
 impl Store {
+    /// The research automation a task belongs to.
+    pub fn mission_of(&self, task: &str) -> Result<Option<String>> {
+        self.connection()?
+            .query_row(
+                "SELECT mission_id FROM mission_children WHERE task_id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)
+    }
+    /// The discovery run a task belongs to.
+    pub fn discovery_of(&self, task: &str) -> Result<Option<String>> {
+        self.connection()?
+            .query_row(
+                "SELECT run_id FROM discovery_children WHERE task_id=?1",
+                [task],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)
+    }
     pub fn create(
         &self,
         operation: &str,
@@ -314,8 +336,8 @@ impl Store {
         // A run already in attention was announced, and one owned by an automation
         // is announced by that automation when it reads the interruption.
         let announce = run.state != "attention"
-            && crate::orchestration::missions::storage::owner(self, id)?.is_none()
-            && crate::orchestration::discovery::storage::owner(self, id)?.is_none();
+            && self.mission_of(id)?.is_none()
+            && self.discovery_of(id)?.is_none();
         for receipt in run.progress.receipts.values_mut() {
             if receipt.state == "running" {
                 receipt.state = "unknown".into();

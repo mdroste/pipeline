@@ -4,7 +4,6 @@ import type {
   RunProfileSnapshot,
 } from "./appRunPreparation";
 import type {
-  BatchJob,
   LeftReview,
   PipelineResult,
   QueuedRun,
@@ -86,8 +85,6 @@ export const appClient = {
   }) => invoke<{ method: string }>("review_pdf_options", args),
   cancelPass: (args: { passKey: string | undefined; runKey: string | null }) =>
     invoke<void>("cancel_pass", args),
-  cancelBatch: () => invoke<void>("cancel_batch"),
-  batchStatus: () => invoke<BatchJob[]>("get_batch_status"),
   runSetup: () => invoke<RunProfileSnapshot>("get_run_setup"),
   executionPlan: <T extends ExecutionPlanRequest & { readinessOnly?: true }>(
     request: T,
@@ -98,8 +95,6 @@ export const appClient = {
         : ExecutionPlanEnvelope
     >("get_execution_plan", { ...request } as Record<string, unknown>),
   inputFiles: (dir: string) => invoke<string[]>("list_input_files", { dir }),
-  startBatch: (request: StartBatchRequest) =>
-    invoke<void>("start_batch", { ...request }),
   runQueue: () => invoke<RunQueueSnapshot>("list_run_queue"),
   enqueueRun: (request: EnqueueRunRequest) =>
     invoke<QueuedRun>("enqueue_run", { ...request }),

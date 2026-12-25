@@ -6,10 +6,9 @@
 use super::super::files::relative;
 use super::super::version_control::Git;
 use super::super::{err, files};
-use super::super::{root, valid_id};
 use super::{head, text};
-use crate::workbench::project::map::{self, Grid};
-use crate::workbench::store::{Store, WorkbenchResult};
+use crate::workbench::project::map::Grid;
+use crate::workbench::store::WorkbenchResult;
 use base64::Engine as _;
 use serde::Serialize;
 #[cfg(test)]
@@ -177,17 +176,6 @@ fn earlier_bytes(root: &Path, path: &str, copy: &mut EarlierCopy) -> Option<Vec<
         return None;
     }
     git.read(&["cat-file", "blob", &object]).ok()
-}
-
-/// The earlier copy of a project file, with the map's readings of it when it
-/// is a table the paper shows.
-pub fn earlier(store: &Store, workspace_id: &str, path: &str) -> WorkbenchResult<EarlierCopy> {
-    valid_id(workspace_id)?;
-    let (folder, inside) = super::super::folders::locate(store, workspace_id, path)?;
-    let mut copy = earlier_at(&root(store, &folder)?, &inside)?;
-    copy.path = path.replace('\\', "/");
-    copy.readings = map::earlier_tables(store, workspace_id, &copy.path);
-    Ok(copy)
 }
 
 #[cfg(test)]

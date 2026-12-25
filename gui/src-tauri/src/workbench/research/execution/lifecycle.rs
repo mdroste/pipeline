@@ -612,7 +612,7 @@ pub(in crate::workbench::research) fn record_execution(
     get_execution(store, &execution_id)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub fn run_execution(
     store: &Store,
     request: RunExecutionRequest,

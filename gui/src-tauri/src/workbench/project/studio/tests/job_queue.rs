@@ -129,10 +129,6 @@ async fn a_second_job_waits_while_undeclared_work_continues_and_declared_files_s
         },
     )
     .unwrap();
-    assert_eq!(
-        program_file_hash(&f.store, &f.ws, "input.txt").unwrap(),
-        Some(crate::sha256::hex(b"data"))
-    );
 
     let opened = editor_file(&f.store, &f.ws, None, "input.txt").unwrap();
     let refused = studio_mutate(
@@ -489,70 +485,6 @@ fn live_latexmk_rebuild_with_nothing_changed_is_a_finished_build() {
     assert!(receipt["pdf"]["revision"]["id"].is_string(), "{receipt}");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staging_a_publication_writes_nothing_into_a_copy_a_job_works_in() {
-    let _gate = JOB_TEST_GATE.lock().await;
-    let f = fixture();
-    fs::write(f.root.join("paper.md"), "text").unwrap();
-    let task = project_action(
-        &f.store,
-        &f.ws,
-        ProjectAction::CreateTask {
-            objective: "Prepare the publication".into(),
-            anchor_id: None,
-            expected_outputs: vec![],
-            expected_checks: vec![],
-        },
-    )
-    .unwrap();
-    let copy = project_action(
-        &f.store,
-        &f.ws,
-        ProjectAction::Checkpoint {
-            task_id: task["id"].as_str().unwrap().into(),
-            paths: vec!["paper.md".into()],
-            backend: "copy".into(),
-        },
-    )
-    .unwrap();
-    let copy_id = copy["id"].as_str().unwrap().to_owned();
-    let task_root = PathBuf::from(copy["body"]["taskRoot"].as_str().unwrap());
-    let inside = research::save_execution_profile(
-        &f.store,
-        research::SaveExecutionProfileRequest {
-            profile_id: None,
-            workspace_id: f.ws.clone(),
-            name: "fixture".into(),
-            adapter: "command".into(),
-            argv: vec!["/bin/sh".into(), "-c".into(), HOLD.into()],
-            cwd: task_root.to_string_lossy().into_owned(),
-            environment: json!({}),
-            inputs: vec![],
-            timeout_seconds: 10,
-            outputs: vec!["first.out".into()],
-            expected_revision: None,
-            operation_id: id("profile").unwrap(),
-        },
-    )
-    .unwrap();
-    let preview = research::preview_host_execution(&f.store, &inside.id).unwrap();
-    research::authorize_host_execution(&f.store, &inside.id, &preview.fingerprint).unwrap();
-    let running = job(&f, inside);
-    research::jobs::launch_pending();
-    wait_until(|| task_root.join("first.out").exists()).await;
-
-    let refused = stage_publication(&f.store, &f.ws, &copy_id, "out.md", None, b"staged");
-    let message = refused.unwrap_err().message;
-    assert!(message.contains("this working copy"), "{message}");
-    assert!(!task_root.join("out.md").exists());
-
-    fs::write(task_root.join("go"), "").unwrap();
-    wait_until(|| !research::jobs::workspace_active(&f.ws)).await;
-    assert_eq!(outcome(&f, &running.id), "completed");
-    stage_publication(&f.store, &f.ws, &copy_id, "out.md", None, b"staged").unwrap();
-    assert_eq!(fs::read(task_root.join("out.md")).unwrap(), b"staged");
-}
-
 fn journal(f: &Fixture, id: &str) -> Option<String> {
     f.store
         .connection()
@@ -568,7 +500,7 @@ fn journal(f: &Fixture, id: &str) -> Option<String> {
 #[test]
 fn a_job_left_by_an_earlier_launch_is_marked_at_startup_and_reconciling_clears_its_journal() {
     let f = fixture();
-    let (e, _) = exported_result(&f, 1., "units");
+    let e = exported_result(&f, 1., "units");
     let c = f.store.connection().unwrap();
     c.execute("INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at,finalization_json) VALUES(?1,'operation','hash','detached','previous-instance','now',?2)",params![e.id,json!({"outcome":e.outcome,"endedAt":e.ended_at,"exitStatus":e.exit_status,"stdout":e.stdout,"stderr":e.stderr,"outputs":e.output_manifest,"validation":e.validation}).to_string()]).unwrap();
     c.execute(
@@ -590,7 +522,7 @@ fn a_job_left_by_an_earlier_launch_is_marked_at_startup_and_reconciling_clears_i
 #[test]
 fn a_job_of_this_launch_is_left_alone_at_startup() {
     let f = fixture();
-    let (e, _) = exported_result(&f, 1., "units");
+    let e = exported_result(&f, 1., "units");
     let c = f.store.connection().unwrap();
     c.execute("INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at) VALUES(?1,'operation','hash','detached',?2,'now')",params![e.id,research::jobs::process_instance()]).unwrap();
     c.execute(
@@ -653,7 +585,7 @@ fn a_live_log_holds_back_a_character_still_arriving() {
 
 /// A job row owned by another instance, in the given state.
 fn job_of(f: &Fixture, operation: &str, instance: &str, state: &str) -> String {
-    let (e, _) = exported_result(f, 1., operation);
+    let e = exported_result(f, 1., operation);
     let c = f.store.connection().unwrap();
     c.execute("INSERT INTO execution_jobs(execution_id,operation_id,request_hash,owner,process_instance,created_at) VALUES(?1,?2,'hash','detached',?3,'now')",params![e.id,operation,instance]).unwrap();
     c.execute(

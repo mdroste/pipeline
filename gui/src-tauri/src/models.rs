@@ -18,15 +18,43 @@ pub use findings::{
     Finding, FindingEvidence, FindingSet, NamedRunProduct, PaperReviewIndex, PaperTopic,
     ReviewerComment, RunProducts, ValidationDisposition,
 };
-pub use orientation::{
-    paper_view, survey_hint, ExtractionQualityNote, FormalResult, NotationEntry, OrientationMap,
-    PaperMetadata, PaperType, ReviewPlan, ReviewSelectionNote, SectionEntry, TableFigure,
-};
+#[cfg(test)]
+pub use orientation::PaperMetadata;
+#[cfg(test)]
+pub use orientation::PaperType;
+pub use orientation::{paper_view, survey_hint, OrientationMap, ReviewPlan};
 pub use pangram::{
     PangramLabel, PangramParagraph, PangramPiece, PangramPlacement, PangramReport, PangramSection,
     PangramSegment,
 };
-pub use report::{EditorSynthesis, PipelineReport, RefereeReport, ReportQuality, StepFailure};
+#[cfg(test)]
+pub use report::EditorSynthesis;
+#[cfg(test)]
+pub use report::RefereeReport;
+pub use report::{PipelineReport, ReportQuality, StepFailure};
 
 #[cfg(test)]
 mod tests;
+
+/// Whether an exhibit is a figure or a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ExhibitKind {
+    Figure,
+    Table,
+}
+
+impl ExhibitKind {
+    pub fn noun(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Figure => "figure",
+            Self::Table => "table",
+        }
+    }
+}

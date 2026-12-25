@@ -80,7 +80,7 @@ pub(crate) fn apply_plan(m: &mut Mission, p: Plan, child: &str) -> Result<()> {
             {
                 return Err("The proposed input wait has no unanswered question".into());
             }
-            m.due_at = wait_due(m).map(|due| due + 60);
+            m.due_at = None;
         }
     }
     Ok(())
@@ -93,11 +93,6 @@ pub(super) fn waiting_for(m: &Mission) -> Option<&'static str> {
         Some(round) if round.plan.disposition == Disposition::WaitForChange => "change",
         _ => "input",
     })
-}
-
-/// Only tracked project changes can end a wait on their own.
-pub(super) fn wait_due(m: &Mission) -> Option<i64> {
-    (!m.definition.policy.monitor_ids.is_empty()).then(now)
 }
 
 /// The reason for the wait the last plan asked for, if nothing has ended it. Any

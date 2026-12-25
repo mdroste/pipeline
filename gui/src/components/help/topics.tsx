@@ -22,9 +22,8 @@ export interface HelpTopic {
   Body: () => ReactNode;
 }
 
-export const PRIVACY_URL =
-  "https://github.com/mdroste/pipeline/blob/main/PRIVACY.md";
-export const ISSUES_URL = "https://github.com/mdroste/pipeline/issues";
+const PRIVACY_URL = "https://github.com/mdroste/pipeline/blob/main/PRIVACY.md";
+const ISSUES_URL = "https://github.com/mdroste/pipeline/issues";
 
 /** Listed until `list_profiles` answers; its results reuse these descriptions. */
 export const BUILTIN_REVIEWS = [

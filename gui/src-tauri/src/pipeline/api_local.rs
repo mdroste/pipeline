@@ -3,7 +3,7 @@
 
 use super::api_common::*;
 use super::api_openai::{build_tools, output_schema};
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use crate::connections::ApiProvider;
 use crate::settings::Settings;
 use std::time::Instant;

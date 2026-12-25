@@ -106,7 +106,7 @@ pub(super) async fn send_with_status_retry(
 ) -> Result<
     (
         reqwest::Response,
-        crate::pipeline::executor::budget_dispatch::Reservation,
+        crate::pipeline::budget::dispatch::Reservation,
     ),
     String,
 > {
@@ -131,7 +131,7 @@ pub(super) async fn send_with_status_retry(
     // A request that fits once running requests report their cost waits for
     // them; only spend already settled refuses it.
     let admit = |logical_start: bool| {
-        crate::pipeline::executor::budget_dispatch::reserve_waiting(
+        crate::pipeline::budget::dispatch::reserve_waiting(
             Some((model, input, output_tokens)),
             logical_start,
             class,
@@ -216,13 +216,13 @@ pub(super) async fn send_with_status_retry(
 /// and keeps the estimate, which dropping the reservation does.
 fn unsent_costs_nothing(
     sent: Result<reqwest::Response, reqwest::Error>,
-    receipt: crate::pipeline::executor::budget_dispatch::Reservation,
+    receipt: crate::pipeline::budget::dispatch::Reservation,
     provider: &str,
     model: &str,
 ) -> Result<
     (
         reqwest::Response,
-        crate::pipeline::executor::budget_dispatch::Reservation,
+        crate::pipeline::budget::dispatch::Reservation,
     ),
     String,
 > {
@@ -351,6 +351,7 @@ fn far_deadline() -> std::time::Instant {
 #[cfg(test)]
 mod admission_tests {
     use super::*;
+    use crate::review_run::ReviewRun as _;
     #[tokio::test]
     async fn a_rate_limit_retry_cannot_send_another_request_after_the_last_slot() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -392,7 +393,7 @@ mod admission_tests {
             .err()
             .unwrap();
             assert!(
-                error.starts_with(crate::pipeline::executor::budget::BUDGET_STOP_PREFIX),
+                error.starts_with(crate::pipeline::budget::BUDGET_STOP_PREFIX),
                 "{error}"
             );
             assert_eq!(scope.scope().usage().provider_attempts, 1);
@@ -411,6 +412,7 @@ mod admission_tests {
 mod quota_tests {
     use super::*;
     use crate::pipeline::provider_error::{is_usage_limit_error, Failure};
+    use crate::review_run::ReviewRun as _;
 
     const GEMINI_PER_MINUTE: &str = r#"{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. Please retry in 33.2s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_free_tier_requests","quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"33s"}]}}"#;
     const GEMINI_PER_DAY: &str = r#"{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"},{"quotaId":"GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"20s"}]}}"#;
@@ -568,7 +570,7 @@ mod quota_tests {
             .unwrap();
         let meter = std::sync::Arc::new(Recording(Default::default()));
         let active = crate::run_scope::ActiveScope::begin("retry-unsent-allowance");
-        let _ = active.scope().allowance.set(meter.clone());
+        let _ = active.scope().review().allowance.set(meter.clone());
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
         let request = crate::http_client::builder()
             .build()

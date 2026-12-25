@@ -622,6 +622,7 @@ pub(super) fn arrived_since(before: &RepositoryStatus, run: &GitRunner<'_>) -> O
 }
 
 /// `fetch_reporting`, for a caller that only wants the status after it.
+#[cfg(all(test, unix))]
 pub fn fetch(root: &Path) -> WorkbenchResult<RepositoryStatus> {
     fetch_reporting(root, &mut None)
 }

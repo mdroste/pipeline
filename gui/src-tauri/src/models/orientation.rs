@@ -164,6 +164,7 @@ pub struct OrientationMap {
 
 impl OrientationMap {
     /// Minimal compatibility placeholder for older saved reports without an orientation map.
+    #[cfg(test)]
     pub fn empty(paper_text: &str) -> Self {
         // Guess paper type from text heuristics
         let lower = paper_text.to_lowercase();

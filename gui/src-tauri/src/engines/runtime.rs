@@ -488,12 +488,6 @@ fn refresh_verified_sidecar(
     Ok((verified, script, digest))
 }
 
-/// Resolve the managed full parser and the native VLM stack it depends on.
-pub fn paddle_full_parser_paths() -> Result<PaddleFullParserPaths, String> {
-    let (paths, _lease) = paddle_full_parser_lease(true)?;
-    Ok(paths)
-}
-
 /// Keep the managed installation fixed through validation and native extraction.
 /// The same cross-process gate protects install, repair, cleanup and uninstall.
 pub(crate) fn paddle_full_parser_lease(

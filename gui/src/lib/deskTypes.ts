@@ -41,14 +41,6 @@ export interface ContextSelection {
   revision: number;
   items: ContextItem[];
 }
-export interface Decision {
-  statement: string;
-  rationale: string;
-  alternatives: string[];
-  assumptions: OpenResearchObject[];
-  state: "proposed" | "accepted" | "rejected";
-  noteId: string | null;
-}
 export interface DataAcquisition {
   provider: string;
   source: string;
@@ -118,12 +110,4 @@ export interface DatasetVersion {
   valueLabels?: ValueLabelSet[];
   sourceFormat?: SourceFormat | null;
   connector?: ConnectorProvenance | null;
-}
-export interface Candidate {
-  title: string;
-  doi: string | null;
-  authors: string[];
-  year: number | null;
-  url: string | null;
-  abstractText: string | null;
 }

@@ -6,6 +6,8 @@
 //! Revision list (see revisions.rs). Pipeline maintains its runs; researchers
 //! cannot add or remove runs by hand or move it to Trash.
 
+#[cfg(test)]
+pub use ledger::ProjectIssueLedger;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read as _, Write as _};
@@ -13,7 +15,6 @@ use std::path::{Path, PathBuf};
 
 pub(crate) mod ledger;
 pub(crate) mod revisions;
-pub use ledger::{ProjectIssue, ProjectIssueEvidence, ProjectIssueLedger, ProjectIssueOccurrence};
 
 const PROJECT_SCHEMA_VERSION: u32 = 1;
 const MAX_PROJECT_BYTES: u64 = 1_000_000;

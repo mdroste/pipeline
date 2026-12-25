@@ -185,6 +185,7 @@ fn archived_note(note: &str, saved: &LeftOutFiles, edits: &[String]) -> String {
     archived
 }
 
+#[cfg(test)]
 pub fn export_archive(
     store: &Store,
     request: ExportArchiveRequest,

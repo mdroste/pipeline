@@ -209,10 +209,10 @@ pub(super) fn folder_file_limit(
     };
     let named_folders = config.extraction.extra_inputs.iter().filter(is_selected);
     let folders = named_folders.count() + usize::from(primary_is_folder);
-    let steps = crate::safety::estimate_run_budget(config, settings)
+    let steps = crate::pipeline_config::run_limits::estimate_run_budget(config, settings)
         .map(|estimate| estimate.step_units_upper_bound)
-        .unwrap_or(crate::safety::MAX_RUN_STEP_UNITS)
-        .min(crate::safety::MAX_RUN_STEP_UNITS) as usize;
+        .unwrap_or(crate::pipeline_config::run_limits::MAX_RUN_STEP_UNITS)
+        .min(crate::pipeline_config::run_limits::MAX_RUN_STEP_UNITS) as usize;
     (crate::runs::MAX_RUN_PLANNED_ARTIFACTS.saturating_sub(steps) / folders.max(1))
         .min(MAX_FOLDER_COPY_FILES)
 }

@@ -31,27 +31,7 @@ pub(crate) const PARSER_DPI: f64 = 144.0;
 const MIN_UNCAPTIONED_SHARE: f64 = 0.04;
 const MAX_NOTES_CHARS: usize = 4_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum ExhibitKind {
-    Figure,
-    Table,
-}
-
-impl ExhibitKind {
-    pub fn noun(self) -> &'static str {
-        match self {
-            Self::Figure => "Figure",
-            Self::Table => "Table",
-        }
-    }
-
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::Figure => "figure",
-            Self::Table => "table",
-        }
-    }
-}
+pub(crate) use crate::models::ExhibitKind;
 
 /// Left, top, right, bottom.
 pub(crate) type Region = [f64; 4];

@@ -1,5 +1,6 @@
 import katex, { type KatexOptions } from "katex";
 import { bareMathRanges } from "./bareMath";
+import { workbenchErrorMessage } from "./workbenchError";
 
 interface MarkdownNode {
   type: string;
@@ -514,7 +515,7 @@ function fallbackNode(
   display: boolean,
 ): HastNode {
   const readable = latexToReadableText(source);
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = workbenchErrorMessage(error);
   return {
     type: "element",
     tagName: display ? "div" : "span",

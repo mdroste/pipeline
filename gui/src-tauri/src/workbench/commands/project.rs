@@ -91,22 +91,6 @@ pub async fn workbench_project_home(
     )
     .await
 }
-/// A display change requires no project mutation, folder check or home refresh.
-#[tauri::command]
-pub async fn workbench_set_overview_layout(
-    workspace_id: String,
-    layout: crate::workbench::project::overview::OverviewLayout,
-) -> WorkbenchResult<()> {
-    run_store(move |store| crate::workbench::project::overview::save(&store, &workspace_id, layout))
-        .await
-}
-
-/// The assistant-only layout needs just the brief of a project without a
-/// folder or captured paper. Leave inventory, tasks and ledgers unopened.
-#[tauri::command]
-pub async fn workbench_chat_brief(workspace_id: String) -> WorkbenchResult<Option<String>> {
-    run_store(move |store| crate::workbench::project::chat_brief(&store, &workspace_id)).await
-}
 
 /// Git runs outside the database workers: a slow repository or remote must not
 /// hold one of them.
@@ -869,7 +853,6 @@ pub async fn workbench_studio_mutate(
     let _turn_guard = if matches!(
         request.action,
         crate::workbench::project::StudioAction::SaveText { .. }
-            | crate::workbench::project::StudioAction::GenerateValues { .. }
             | crate::workbench::project::StudioAction::CreateFolder { .. }
             | crate::workbench::project::StudioAction::MoveEntry { .. }
             | crate::workbench::project::StudioAction::TrashEntry { .. }

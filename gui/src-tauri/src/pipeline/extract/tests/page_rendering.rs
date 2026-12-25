@@ -104,7 +104,6 @@ fn a_single_page_preview_renders_only_that_page_and_reads_the_count() {
     assert!(preview.has_next);
     assert!(preview.next_name.is_none());
     assert!(!preview.next_has_next);
-    assert_eq!(preview.page_count, Some(3));
 
     let last = root.path().join("last");
     let preview = render_pdf_page_span(&pdf, &last, 3, PreviewSpan::Single, Some(3)).unwrap();
@@ -179,7 +178,6 @@ fn without_a_page_count_previews_probe_like_before() {
             preview.next_name.is_some(),
             span == PreviewSpan::WithNext && has_next
         );
-        assert_eq!(preview.page_count, None);
     }
 }
 

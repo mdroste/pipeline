@@ -11,11 +11,11 @@ import { chooseOption } from "../../test/selectHelpers";
 let engines: EngineStatus[] = [];
 
 vi.mock("../EnginesPanel", () => ({
-  default: ({
+  default: function EnginesPanel({
     onEngineStatusChange,
   }: {
     onEngineStatusChange?: (engines: EngineStatus[]) => void;
-  }) => {
+  }) {
     useEffect(() => onEngineStatusChange?.(engines), [onEngineStatusChange]);
     return null;
   },

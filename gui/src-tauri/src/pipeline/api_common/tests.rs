@@ -1,4 +1,5 @@
 use super::*;
+use crate::review_run::ReviewRun as _;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::io::Write as _;
 
@@ -673,7 +674,7 @@ fn in_flight_future_is_interrupted_by_pass_cancellation() {
         .unwrap()
         .block_on(async {
             let key = "api-common-cancellation-test";
-            crate::commands::cancel_pass(key.to_string(), None)
+            crate::cancellation::cancel_pass(key.to_string(), None)
                 .await
                 .unwrap();
             let result = tokio::time::timeout(
@@ -787,11 +788,17 @@ fn write_tool_confinement_in_scope() {
     // Rejected writes do not consume either quota.
     let scope = crate::run_scope::current();
     assert_eq!(
-        scope.write_count.load(std::sync::atomic::Ordering::SeqCst),
+        scope
+            .review()
+            .write_count
+            .load(std::sync::atomic::Ordering::SeqCst),
         2
     );
     assert_eq!(
-        scope.write_bytes.load(std::sync::atomic::Ordering::SeqCst),
+        scope
+            .review()
+            .write_bytes
+            .load(std::sync::atomic::Ordering::SeqCst),
         5
     );
 
@@ -887,30 +894,41 @@ fn write_quota_is_run_owned_and_failed_reservations_roll_back() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_string_lossy().to_string();
     let access = ToolAccess::new(&[], Some(&root));
-    first.scope().write_count.store(4, Ordering::SeqCst);
     first
         .scope()
+        .review()
+        .write_count
+        .store(4, Ordering::SeqCst);
+    first
+        .scope()
+        .review()
         .write_bytes
         .store(MAX_WRITE_BYTES_PER_RUN, Ordering::SeqCst);
     crate::run_scope::enter_blocking(first.scope().clone(), || {
         assert!(write_file_for_tool(&access, "first.txt", "x")
             .unwrap_err()
             .contains("Run artifact quota reached"));
-        assert_eq!(first.scope().write_count.load(Ordering::SeqCst), 4);
+        assert_eq!(first.scope().review().write_count.load(Ordering::SeqCst), 4);
         assert_eq!(
-            first.scope().write_bytes.load(Ordering::SeqCst),
+            first.scope().review().write_bytes.load(Ordering::SeqCst),
             MAX_WRITE_BYTES_PER_RUN
         );
         assert!(!dir.path().join("first.txt").exists());
     });
     crate::run_scope::enter_blocking(second.scope().clone(), || {
         write_file_for_tool(&access, "second.txt", "second").unwrap();
-        assert_eq!(second.scope().write_count.load(Ordering::SeqCst), 1);
-        assert_eq!(second.scope().write_bytes.load(Ordering::SeqCst), 6);
+        assert_eq!(
+            second.scope().review().write_count.load(Ordering::SeqCst),
+            1
+        );
+        assert_eq!(
+            second.scope().review().write_bytes.load(Ordering::SeqCst),
+            6
+        );
     });
-    assert_eq!(first.scope().write_count.load(Ordering::SeqCst), 4);
+    assert_eq!(first.scope().review().write_count.load(Ordering::SeqCst), 4);
     assert_eq!(
-        first.scope().write_bytes.load(Ordering::SeqCst),
+        first.scope().review().write_bytes.load(Ordering::SeqCst),
         MAX_WRITE_BYTES_PER_RUN
     );
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);

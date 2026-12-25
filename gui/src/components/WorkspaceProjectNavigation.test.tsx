@@ -1,10 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
-import {
-  loadWorkspacePins,
-  workspaceSections,
-} from "../lib/workspaceNavigation";
+import { workspaceSections } from "../lib/workspaceNavigation";
 beforeEach(() => localStorage.clear());
 it("exposes seven stable project areas and routes each to its default view", () => {
   const navigate = vi.fn();
@@ -62,20 +59,4 @@ it("shows only the sections it is given and can mark none as current", () => {
   ]);
   for (const button of buttons)
     expect(button).not.toHaveAttribute("aria-current");
-});
-it("rejects corrupt destinations, duplicates, and unsupported preference versions", () => {
-  localStorage.setItem(
-    "pipeline.workspace.pins.one",
-    JSON.stringify({
-      version: 1,
-      pins: ["files", "files", "__proto__", "removed", "results"],
-    }),
-  );
-  // "results" names a retired view, so it is dropped like an unknown one.
-  expect(loadWorkspacePins("one")).toEqual(["files"]);
-  localStorage.setItem(
-    "pipeline.workspace.pins.one",
-    JSON.stringify({ version: 999, pins: ["evidence"] }),
-  );
-  expect(loadWorkspacePins("one")).toEqual(["files", "writing", "reviews"]);
 });

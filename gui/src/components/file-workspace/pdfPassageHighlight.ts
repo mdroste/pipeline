@@ -1,7 +1,7 @@
 /** Recover saved quotations against the rendered PDF.js text layer. Span and
  * line boundaries can change with rendering, so match the visible characters
  * and use the original PDF location to distinguish repeated quotations. */
-export function passageFragments(
+function passageFragments(
   page: HTMLElement,
   quote: string,
   near: { left: number; top: number },

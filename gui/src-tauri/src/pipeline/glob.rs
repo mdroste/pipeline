@@ -59,15 +59,6 @@ pub fn glob_to_regex(pattern: &str) -> String {
     re
 }
 
-/// Whether `rel_path` (forward slashes, relative to the fan-out root) matches
-/// `pattern`. A malformed pattern matches nothing.
-pub fn glob_match(pattern: &str, rel_path: &str) -> bool {
-    match Regex::new(&glob_to_regex(pattern)) {
-        Ok(re) => re.is_match(rel_path),
-        Err(_) => false,
-    }
-}
-
 /// Expand `pattern` against `root`, returning matching files' absolute paths
 /// (forward slashes), sorted, capped at `max`. The regex is compiled once.
 /// Hidden/common generated trees and symlinks are skipped; entry/time budgets
@@ -166,6 +157,12 @@ pub fn expand(root: &Path, pattern: &str, max: usize) -> ExpandResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn glob_match(pattern: &str, rel_path: &str) -> bool {
+        regex::Regex::new(&glob_to_regex(pattern))
+            .unwrap()
+            .is_match(rel_path)
+    }
 
     #[test]
     fn star_matches_within_segment() {

@@ -230,9 +230,9 @@ fn bib_files(source_path: &str, latex: &str) -> BibliographySources {
         return BibliographySources::default();
     };
     let mut sources = BibliographySources::default();
-    let visible = crate::pipeline::extract::latex_without_comments(latex);
+    let visible = crate::latex_text::latex_without_comments(latex);
     let mut candidates = Vec::new();
-    let declarations = crate::pipeline::extract::bibliography_targets(&visible);
+    let declarations = crate::latex_text::bibliography_targets(&visible);
     for name in &declarations {
         let file = if name.ends_with(".bib") {
             name.clone()

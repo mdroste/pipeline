@@ -12,10 +12,6 @@ pub struct CitationRequest {
     pub checkpoint_id: Option<String>,
 }
 
-pub fn citation_keys(text: &str) -> Vec<String> {
-    scan_citations(text).0
-}
-
 fn whitespace(bytes: &[u8], at: &mut usize) {
     while bytes.get(*at).is_some_and(u8::is_ascii_whitespace) {
         *at += 1;
@@ -594,7 +590,7 @@ mod tests {
     #[test]
     fn commented_out_citations_are_not_missing() {
         let text = "\\begin{comment}\n\\cite{old}\n\\end{comment}\n\\iffalse \\cite{older} \\fi \\cite{kept}";
-        assert_eq!(citation_keys(text), ["kept"]);
+        assert_eq!(scan_citations(text).0, ["kept"]);
     }
 
     #[test]
@@ -613,9 +609,10 @@ mod tests {
     #[test]
     fn keys_skip_comments_verbatim_and_all_entries_command() {
         assert_eq!(
-            citation_keys(
+            scan_citations(
                 "% \\cite{hidden}\n\\verb|\\cite{literal}| \\citep[a]{one,two} \\nocite{*}"
-            ),
+            )
+            .0,
             vec!["one", "two"]
         );
     }

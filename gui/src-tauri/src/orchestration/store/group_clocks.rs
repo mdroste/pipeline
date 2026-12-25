@@ -2,12 +2,12 @@
 //! A current or archived attempt proves entry no later than its start time.
 //! Do not reopen completed groups or start a future loop iteration early.
 use super::{err, Result, Store, TaskRun};
-use crate::orchestration::{adapters, definition::Action};
+use crate::orchestration::definition::{self, Action};
 use std::collections::BTreeMap;
 impl Store {
     pub(super) fn restore_group_clocks(&self, run: &mut TaskRun) -> Result<bool> {
         let mut steps = Vec::new();
-        adapters::flatten(&run.chain.steps, &mut steps);
+        definition::flatten(&run.chain.steps, &mut steps);
         let limits: BTreeMap<_, _> = steps
             .iter()
             .filter_map(|s| match &s.action {
