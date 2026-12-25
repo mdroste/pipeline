@@ -48,13 +48,13 @@ pub(in crate::pipeline_config) fn refresh_stale_grant_review_suite(
     let json = serde_json::to_string_pretty(&replacement).map_err(|error| {
         format!(
             "Failed to serialize '{}': {error}",
-            crate::file_viewer::display_path(&path)
+            crate::external_path::display_path(&path)
         )
     })?;
     restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
         format!(
             "Failed to write '{}': {error}",
-            crate::file_viewer::display_path(&path)
+            crate::external_path::display_path(&path)
         )
     })?;
     Ok(vec![id])
@@ -104,13 +104,13 @@ pub(in crate::pipeline_config) fn refresh_stale_auto_review_suites(
         let json = serde_json::to_string_pretty(&replacement).map_err(|error| {
             format!(
                 "Failed to serialize '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
         restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
             format!(
                 "Failed to write '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
         replaced.push(id);
@@ -164,13 +164,13 @@ pub(in crate::pipeline_config) fn refresh_builtin_auto_review_contracts(
         let json = serde_json::to_string_pretty(&profile).map_err(|error| {
             format!(
                 "Failed to serialize '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
         restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
             format!(
                 "Failed to update '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
     }
@@ -206,13 +206,13 @@ pub(in crate::pipeline_config) fn compact_builtin_auto_review_prompts(
         let json = serde_json::to_string_pretty(&profile).map_err(|error| {
             format!(
                 "Failed to serialize '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
         restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
             format!(
                 "Failed to update '{}': {error}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
     }
@@ -282,13 +282,13 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
             let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                 format!(
                     "Failed to serialize '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
             restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                 format!(
                     "Failed to update '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
         }
@@ -331,13 +331,13 @@ pub(in crate::pipeline_config) fn refresh_parsimonious_prompt_defaults(
             let json = serde_json::to_string_pretty(&profile).map_err(|error| {
                 format!(
                     "Failed to serialize '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
             restore_profile_bytes(&path, json.as_bytes()).map_err(|error| {
                 format!(
                     "Failed to update '{}': {error}",
-                    crate::file_viewer::display_path(&path)
+                    crate::external_path::display_path(&path)
                 )
             })?;
         }

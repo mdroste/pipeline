@@ -223,7 +223,7 @@ fn windows_path(value: &str) -> bool {
     b.len() > 2 && b[0].is_ascii_alphabetic() && b[1] == b':' || value.starts_with("\\\\")
 }
 fn path_for_wsl(value: &str) -> String {
-    crate::file_viewer::normalize_external_path(value).replace('/', "\\")
+    crate::external_path::normalize_external_path(value).replace('/', "\\")
 }
 impl Environment {
     fn path(&self, value: &str) -> Result<String, String> {

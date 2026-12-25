@@ -710,7 +710,7 @@ fn named(found: &BTreeSet<RepoPath>, prefix: &[u8], top: &Path) -> String {
     let mut names: Vec<String> = names
         .map(|path| match path.strip_prefix(prefix) {
             Some(inside) => String::from_utf8_lossy(inside).into_owned(),
-            None => crate::file_viewer::display_path(&top.join(os_path(path))),
+            None => crate::external_path::display_path(&top.join(os_path(path))),
         })
         .collect();
     if found.len() > NAMED {
@@ -831,8 +831,8 @@ impl SetAside {
             } else {
                 left.push(format!(
                     "Your copy of {} could not be put back. It is in {}.",
-                    crate::file_viewer::display_path(&original),
-                    crate::file_viewer::display_path(&folder)
+                    crate::external_path::display_path(&original),
+                    crate::external_path::display_path(&folder)
                 ));
             }
         }
@@ -867,8 +867,8 @@ impl SetAside {
                     failure.get_or_insert(error);
                     left.push(format!(
                         "your copy of {} is still in {}",
-                        crate::file_viewer::display_path(&original),
-                        crate::file_viewer::display_path(&folder)
+                        crate::external_path::display_path(&original),
+                        crate::external_path::display_path(&folder)
                     ));
                 }
             }

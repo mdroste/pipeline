@@ -363,7 +363,7 @@ pub(super) fn refresh_builtin_profiles(profiles: &Path) -> Result<(), String> {
         restore_profile_bytes(&path, json.as_bytes()).map_err(|e| {
             format!(
                 "Failed to write {}: {e}",
-                crate::file_viewer::display_path(&path)
+                crate::external_path::display_path(&path)
             )
         })?;
     }
@@ -594,7 +594,7 @@ pub(super) fn write_builtin_if_missing(path: &Path, profile: &ProfileData) -> Re
     restore_profile_bytes(path, json.as_bytes()).map_err(|e| {
         format!(
             "Failed to write {}: {e}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })
 }

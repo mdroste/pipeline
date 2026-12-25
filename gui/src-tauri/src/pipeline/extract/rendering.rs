@@ -164,7 +164,7 @@ fn render_preview_pages(
     fs::create_dir_all(out_dir).map_err(|e| {
         format!(
             "Failed to create {}: {e}",
-            crate::file_viewer::display_path(out_dir)
+            crate::external_path::display_path(out_dir)
         )
     })?;
     let prefix = out_dir.join("page");
@@ -208,7 +208,7 @@ fn render_preview_pages(
         .map_err(|e| {
             format!(
                 "Failed to list {}: {e}",
-                crate::file_viewer::display_path(out_dir)
+                crate::external_path::display_path(out_dir)
             )
         })?
         .filter_map(|entry| entry.ok())
@@ -270,7 +270,7 @@ pub fn render_retained_pdf_page(
     fs::create_dir_all(out_dir).map_err(|e| {
         format!(
             "Failed to create {}: {e}",
-            crate::file_viewer::display_path(out_dir)
+            crate::external_path::display_path(out_dir)
         )
     })?;
     let prefix = out_dir.join("page");
@@ -314,7 +314,7 @@ pub fn render_retained_pdf_page(
         .map_err(|e| {
             format!(
                 "Failed to list {}: {e}",
-                crate::file_viewer::display_path(out_dir)
+                crate::external_path::display_path(out_dir)
             )
         })?
         .flatten()
@@ -502,7 +502,7 @@ pub(super) fn render_page_images(
     fs::create_dir_all(out_dir).map_err(|e| {
         format!(
             "Failed to create {}: {e}",
-            crate::file_viewer::display_path(out_dir)
+            crate::external_path::display_path(out_dir)
         )
     })?;
     let prefix = out_dir.join("page");
@@ -591,7 +591,7 @@ pub(super) fn render_page_images(
         .map_err(|e| {
             format!(
                 "Failed to list {}: {e}",
-                crate::file_viewer::display_path(out_dir)
+                crate::external_path::display_path(out_dir)
             )
         })?
         .filter_map(|e| e.ok())

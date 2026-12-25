@@ -8,7 +8,7 @@
 
 use super::args::{ProjectAction, ProjectArgs, ProjectOutput};
 use super::io::emit_stdout;
-use crate::file_viewer::display_path;
+use crate::external_path::display_path;
 use crate::workbench::project::folder_map::{self, FolderReading};
 use crate::workbench::project::map::checks::Check;
 use crate::workbench::project::map::{

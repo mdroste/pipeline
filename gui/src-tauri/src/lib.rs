@@ -15,6 +15,7 @@ mod document_bundle;
 mod emit;
 mod engines;
 mod env;
+mod external_path;
 mod file_stream;
 mod file_viewer;
 mod findings;

@@ -39,7 +39,7 @@ fn reviews(store: &Store, project: &str) -> WorkbenchResult<Vec<RunSummary>> {
         .project_folders(project)?
         .into_iter()
         .filter_map(|folder| folder.root)
-        .map(|root| crate::file_viewer::system_path(Path::new(&root)))
+        .map(|root| crate::external_path::system_path(Path::new(&root)))
         .collect();
     let mut found: Vec<RunSummary> = crate::runs::list_runs()
         .map_err(|error| WorkbenchError::invalid(format!("Saved reviews can't be read: {error}")))?
@@ -66,7 +66,7 @@ fn belongs(
     links: &[(String, Option<String>)],
     folders: &[PathBuf],
 ) -> bool {
-    let path = crate::file_viewer::system_path(Path::new(input));
+    let path = crate::external_path::system_path(Path::new(input));
     links
         .iter()
         .any(|(id, reference)| handoff == Some(id) || reference.as_deref() == Some(run))

@@ -415,14 +415,14 @@ pub(super) fn copy_scoped_source_file(
         .map_err(|error| {
             format!(
                 "Failed to inspect {}: {error}",
-                crate::file_viewer::display_path(source)
+                crate::external_path::display_path(source)
             )
         })?
         .len();
     if size > per_file_cap {
         return Err(format!(
             "Source file '{}' exceeds the {} MB staging limit",
-            crate::file_viewer::display_path(source),
+            crate::external_path::display_path(source),
             per_file_cap / (1024 * 1024)
         ));
     }
@@ -436,7 +436,7 @@ pub(super) fn copy_scoped_source_file(
         fs::create_dir_all(parent).map_err(|error| {
             format!(
                 "Failed to create private source directory '{}': {error}",
-                crate::file_viewer::display_path(parent)
+                crate::external_path::display_path(parent)
             )
         })?;
     }
@@ -447,7 +447,7 @@ pub(super) fn copy_scoped_source_file(
         .map_err(|error| {
             format!(
                 "Failed to create private source file '{}': {error}",
-                crate::file_viewer::display_path(destination)
+                crate::external_path::display_path(destination)
             )
         })?;
     let mut limited = std::io::Read::take(&mut input, per_file_cap + 1);
@@ -455,20 +455,20 @@ pub(super) fn copy_scoped_source_file(
         .map_err(|error| {
             format!(
                 "Failed to stage '{}': {error}",
-                crate::file_viewer::display_path(source)
+                crate::external_path::display_path(source)
             )
         })
         .and_then(|copied| {
             if copied > per_file_cap {
                 Err(format!(
                     "Source file '{}' exceeds the {} MB staging limit",
-                    crate::file_viewer::display_path(source),
+                    crate::external_path::display_path(source),
                     per_file_cap / (1024 * 1024)
                 ))
             } else if copied != size {
                 Err(format!(
                     "Source file '{}' changed while it was being staged",
-                    crate::file_viewer::display_path(source)
+                    crate::external_path::display_path(source)
                 ))
             } else {
                 Ok(copied)
@@ -509,13 +509,13 @@ fn stage_latex_closure(
     let main_file = main_file.canonicalize().map_err(|error| {
         format!(
             "Failed to resolve {}: {error}",
-            crate::file_viewer::display_path(main_file)
+            crate::external_path::display_path(main_file)
         )
     })?;
     let project_root = project_root.canonicalize().map_err(|error| {
         format!(
             "Failed to resolve {}: {error}",
-            crate::file_viewer::display_path(project_root)
+            crate::external_path::display_path(project_root)
         )
     })?;
     if !main_file.starts_with(&project_root) {
@@ -573,7 +573,7 @@ fn stage_latex_closure(
                     &mut skipped,
                     format!(
                         "Skipped referenced source file '{}' ({} MB): it exceeds the {} MB per-file staging limit",
-                        crate::file_viewer::display_path(&source),
+                        crate::external_path::display_path(&source),
                         size.unwrap_or_default() / (1024 * 1024),
                         MAX_SCOPED_SOURCE_FILE_BYTES / (1024 * 1024)
                     ),
@@ -799,7 +799,7 @@ pub(crate) fn stage_selected_source(
         if !selected.is_dir() {
             return Err(format!(
                 "Selected folder '{}' is not a directory",
-                crate::file_viewer::display_path(&selected)
+                crate::external_path::display_path(&selected)
             ));
         }
         return Ok(ScopedSourceContext {
@@ -823,7 +823,7 @@ pub(crate) fn stage_selected_source(
     fs::create_dir_all(&destination_root).map_err(|error| {
         format!(
             "Failed to create private source root '{}': {error}",
-            crate::file_viewer::display_path(&destination_root)
+            crate::external_path::display_path(&destination_root)
         )
     })?;
     if let Some((main_file, also_found)) = latex_main {
@@ -1055,7 +1055,7 @@ fn expand_latex_includes(
                         warnings,
                         format!(
                             "\\input{{{include_name}}} — read from outside the selected directory ({}).",
-                            crate::file_viewer::display_path(resolved)
+                            crate::external_path::display_path(resolved)
                         ),
                     );
                 }

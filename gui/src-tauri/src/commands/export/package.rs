@@ -313,7 +313,7 @@ fn write_rebuilt_page(
         std::fs::create_dir_all(parent).map_err(|error| {
             format!(
                 "Could not create '{}': {error}",
-                crate::file_viewer::display_path(parent)
+                crate::external_path::display_path(parent)
             )
         })?;
     }
@@ -325,7 +325,7 @@ fn write_rebuilt_page(
         .map_err(|error| {
             format!(
                 "Could not create '{}': {error}",
-                crate::file_viewer::display_path(&target)
+                crate::external_path::display_path(&target)
             )
         })?;
     *remaining -= size;

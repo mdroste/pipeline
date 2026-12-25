@@ -246,7 +246,7 @@ pub(super) fn capture_companion_pdf(
             let _ = std::fs::remove_file(destination);
             quality_notes.push(format!(
                 "The compiled PDF {} was not used for page images: {error}",
-                crate::file_viewer::display_path(&companion)
+                crate::external_path::display_path(&companion)
             ));
             None
         }

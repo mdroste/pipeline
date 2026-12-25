@@ -412,7 +412,7 @@ async fn reconcile_codex_thread(
         }
     };
     ensure_event_bridge(app.clone(), supervisor.clone());
-    let root = crate::file_viewer::system_path(&root)
+    let root = crate::external_path::system_path(&root)
         .to_string_lossy()
         .into_owned();
     let Some(connection) = supervisor

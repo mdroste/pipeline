@@ -85,19 +85,19 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
     let file = options.open(path).map_err(|error| {
         format!(
             "Failed to open regular file {}: {error}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     let metadata = file.metadata().map_err(|error| {
         format!(
             "Failed to inspect {}: {error}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     if !metadata.file_type().is_file() {
         return Err(format!(
             "{} is not a regular file",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         ));
     }
     #[cfg(windows)]
@@ -132,7 +132,7 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
             if handle == INVALID_HANDLE_VALUE {
                 return Err(format!(
                     "Failed to open {} (a cloud-placeholder file that could not be hydrated): {}",
-                    crate::file_viewer::display_path(path),
+                    crate::external_path::display_path(path),
                     std::io::Error::last_os_error()
                 ));
             }
@@ -142,13 +142,13 @@ pub fn open_regular_file(path: &Path) -> Result<fs::File, String> {
             let metadata = reopened.metadata().map_err(|error| {
                 format!(
                     "Failed to inspect {}: {error}",
-                    crate::file_viewer::display_path(path)
+                    crate::external_path::display_path(path)
                 )
             })?;
             if !metadata.file_type().is_file() {
                 return Err(format!(
                     "{} is not a regular file",
-                    crate::file_viewer::display_path(path)
+                    crate::external_path::display_path(path)
                 ));
             }
             return Ok(reopened);

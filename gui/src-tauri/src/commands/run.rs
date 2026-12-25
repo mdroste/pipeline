@@ -210,7 +210,7 @@ async fn run_new_review(
                     app,
                     format!(
                         "Preprocessing log retained at {}",
-                        crate::file_viewer::display_path(path)
+                        crate::external_path::display_path(path)
                     ),
                 );
             }

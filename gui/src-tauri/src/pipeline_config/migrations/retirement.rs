@@ -34,7 +34,7 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
             let content = read_profile_file(&source).map_err(|error| {
                 format!(
                     "Failed to read '{}': {error}",
-                    crate::file_viewer::display_path(&source)
+                    crate::external_path::display_path(&source)
                 )
             })?;
             let content = match serde_json::from_str::<ProfileData>(&content) {
@@ -43,7 +43,7 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
                     serde_json::to_string_pretty(&profile).map_err(|error| {
                         format!(
                             "Failed to serialize '{}': {error}",
-                            crate::file_viewer::display_path(&source)
+                            crate::external_path::display_path(&source)
                         )
                     })?
                 }
@@ -52,13 +52,13 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
             restore_profile_bytes(&destination, content.as_bytes()).map_err(|error| {
                 format!(
                     "Failed to write '{}': {error}",
-                    crate::file_viewer::display_path(&destination)
+                    crate::external_path::display_path(&destination)
                 )
             })?;
             fs::remove_file(&source).map_err(|error| {
                 format!(
                     "Failed to remove '{}': {error}",
-                    crate::file_viewer::display_path(&source)
+                    crate::external_path::display_path(&source)
                 )
             })?;
         }
@@ -68,7 +68,7 @@ pub(in crate::pipeline_config) fn migrate_renamed_builtin_ids(
     fs::write(&marker, b"paper-review-profile-ids\n").map_err(|error| {
         format!(
             "Failed to record the built-in profile rename '{}': {error}",
-            crate::file_viewer::display_path(&marker)
+            crate::external_path::display_path(&marker)
         )
     })
 }
@@ -98,7 +98,7 @@ pub(in crate::pipeline_config) fn archive_profile_file(
     fs::create_dir_all(&archive_dir).map_err(|error| {
         format!(
             "Failed to create retired-profile archive '{}': {error}",
-            crate::file_viewer::display_path(&archive_dir)
+            crate::external_path::display_path(&archive_dir)
         )
     })?;
     let destination = (1..=1000)
@@ -116,8 +116,8 @@ pub(in crate::pipeline_config) fn archive_profile_file(
     fs::rename(source, &destination).map_err(|error| {
         format!(
             "Failed to archive retired profile '{}' as '{}': {error}",
-            crate::file_viewer::display_path(source),
-            crate::file_viewer::display_path(&destination)
+            crate::external_path::display_path(source),
+            crate::external_path::display_path(&destination)
         )
     })
 }

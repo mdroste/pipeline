@@ -369,7 +369,7 @@ pub(crate) async fn submit_turn(
         .await?;
         // Codex runs the model's commands in this folder; a verbatim `\\?\` path
         // would put cmd.exe in C:\Windows. Path checks canonicalize both sides.
-        let root = crate::file_viewer::system_path(&runtime_root)
+        let root = crate::external_path::system_path(&runtime_root)
             .to_string_lossy()
             .into_owned();
         // Each conversation has its own App Server, so another conversation's

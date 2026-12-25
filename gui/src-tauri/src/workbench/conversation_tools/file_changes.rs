@@ -137,7 +137,7 @@ impl Change {
         };
         let shown = change_text::describe(preview.before.as_deref(), preview.after.as_deref());
         json!({
-            "cwd": crate::file_viewer::system_path(&preview.folder).to_string_lossy(),
+            "cwd": crate::external_path::system_path(&preview.folder).to_string_lossy(),
             "changes": [{
                 "path": preview.path,
                 "created": preview.before.is_none(),

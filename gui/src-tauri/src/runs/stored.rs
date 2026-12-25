@@ -86,7 +86,7 @@ pub(super) fn save_record(run_dir: &Path, record: &CompactionRecord) -> Result<(
         Err(error) => {
             return Err(format!(
                 "Cannot create {}: {error}",
-                crate::file_viewer::display_path(&directory)
+                crate::external_path::display_path(&directory)
             ))
         }
     }
@@ -157,7 +157,7 @@ impl StoredFile {
                 .map_err(|error| {
                     format!(
                         "Cannot inspect {}: {error}",
-                        crate::file_viewer::display_path(path)
+                        crate::external_path::display_path(path)
                     )
                 }),
             Self::Gzip(path) => gzip_original_len(path).map(Some),
@@ -211,7 +211,7 @@ fn gzip_original_len(path: &Path) -> Result<u64, String> {
         .map_err(|error| {
             format!(
                 "Cannot read {}: {error}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
     Ok(u64::from(u32::from_le_bytes(trailer)))
@@ -249,7 +249,7 @@ pub(crate) fn write_original(stored: &StoredFile, destination: &Path) -> Result<
     if more {
         return Err(format!(
             "{} is larger than a run file can be",
-            crate::file_viewer::display_path(destination)
+            crate::external_path::display_path(destination)
         ));
     }
     // A compressed copy carries the original's modified time, and so does
@@ -269,19 +269,19 @@ fn write_new_file(
     let parent = destination.parent().ok_or_else(|| {
         format!(
             "{} has no parent folder",
-            crate::file_viewer::display_path(destination)
+            crate::external_path::display_path(destination)
         )
     })?;
     fs::create_dir_all(parent).map_err(|error| {
         format!(
             "Cannot create {}: {error}",
-            crate::file_viewer::display_path(parent)
+            crate::external_path::display_path(parent)
         )
     })?;
     let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|error| {
         format!(
             "Cannot write {}: {error}",
-            crate::file_viewer::display_path(destination)
+            crate::external_path::display_path(destination)
         )
     })?;
     temp.write_all(bytes)
@@ -289,7 +289,7 @@ fn write_new_file(
         .map_err(|error| {
             format!(
                 "Cannot write {}: {error}",
-                crate::file_viewer::display_path(destination)
+                crate::external_path::display_path(destination)
             )
         })?;
     if let Some(modified) = modified {
@@ -298,7 +298,7 @@ fn write_new_file(
     crate::safety::persist_file(temp, destination).map_err(|error| {
         format!(
             "Cannot write {}: {}",
-            crate::file_viewer::display_path(destination),
+            crate::external_path::display_path(destination),
             error.error
         )
     })?;

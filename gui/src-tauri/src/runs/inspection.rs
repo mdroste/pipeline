@@ -151,7 +151,7 @@ pub(crate) fn sync_run_file(path: &Path) -> Result<(), String> {
         .map_err(|e| {
             format!(
                 "Failed to sync {}: {e}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
     #[cfg(unix)]

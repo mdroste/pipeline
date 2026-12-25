@@ -695,7 +695,7 @@ fn resolve(
         .readable_folders(&snapshot)?
         .iter()
         .map(|(_, root)| {
-            crate::file_viewer::system_path(root)
+            crate::external_path::system_path(root)
                 .to_string_lossy()
                 .into_owned()
         })
@@ -720,7 +720,7 @@ fn project_folders(
             format!(
                 "@{} at {}",
                 folder.name,
-                crate::file_viewer::system_path(root).display()
+                crate::external_path::system_path(root).display()
             )
         })
         .collect::<Vec<_>>()

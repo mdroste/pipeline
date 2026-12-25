@@ -63,7 +63,7 @@ fn read_source(path: &Path, origin: &str) -> Result<Option<NativePromptSource>, 
         Err(_) => {
             return Err(format!(
                 "Could not read {}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             ))
         }
     };
@@ -74,23 +74,28 @@ fn read_source(path: &Path, origin: &str) -> Result<Option<NativePromptSource>, 
     {
         return Err(format!(
             "Model cache is not a regular file: {}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         ));
     }
     let mut bytes = Vec::new();
     file.take(MAX_CACHE_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| format!("Could not read {}", crate::file_viewer::display_path(path)))?;
+        .map_err(|_| {
+            format!(
+                "Could not read {}",
+                crate::external_path::display_path(path)
+            )
+        })?;
     if bytes.len() as u64 > MAX_CACHE_BYTES {
         return Err(format!(
             "Model cache exceeds 16 MiB: {}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         ));
     }
     let cache: Value = serde_json::from_slice(&bytes).map_err(|_| {
         format!(
             "Model cache is not valid JSON: {}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         )
     })?;
     let records = cache
@@ -99,7 +104,7 @@ fn read_source(path: &Path, origin: &str) -> Result<Option<NativePromptSource>, 
         .ok_or_else(|| {
             format!(
                 "Unrecognized model cache format: {}",
-                crate::file_viewer::display_path(path)
+                crate::external_path::display_path(path)
             )
         })?;
     let mut models = Vec::new();
@@ -142,7 +147,7 @@ fn read_source(path: &Path, origin: &str) -> Result<Option<NativePromptSource>, 
     if models.is_empty() {
         return Err(format!(
             "No supported base prompt templates found in {}",
-            crate::file_viewer::display_path(path)
+            crate::external_path::display_path(path)
         ));
     }
     Ok(Some(NativePromptSource {
