@@ -17,6 +17,13 @@ use serde_json::{json, Map, Value};
 /// turns it off; it inherits like the access settings.
 pub(super) const ABOUT_YOU_KEY: &str = "aboutYou";
 
+/// Marks a conversation an automation runs, in its saved settings.
+pub(crate) const ROLE_OVERRIDE: &str = "automationRole";
+
+pub(crate) fn marks_role(overrides: &Value) -> bool {
+    overrides.get(ROLE_OVERRIDE).and_then(Value::as_bool) == Some(true)
+}
+
 /// The access mode a conversation has until it, its project, or the app's
 /// defaults choose another.
 pub(super) const DEFAULT_MODE: &str = "inspect";

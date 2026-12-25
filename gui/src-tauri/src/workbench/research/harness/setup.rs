@@ -1,7 +1,9 @@
 //! What a conversation's settings come to, before any text is written from them.
 
 use super::super::catalog::OWN_WRITING;
-use super::super::config::{find_preset, load_config, merge_config, ABOUT_YOU_KEY, DEFAULT_MODE};
+use super::super::config::{
+    find_preset, load_config, marks_role, merge_config, ABOUT_YOU_KEY, DEFAULT_MODE,
+};
 use super::super::{
     harness_modules, open_connection, validate_id, HarnessModule, HarnessPreset,
     ModuleAvailability, WorkspaceConfig, DEFAULT_CONTEXT_BYTES, MAX_CONTEXT_BYTES,
@@ -119,7 +121,7 @@ impl Setup {
             // A research automation's checks run through its coordinator, only
             // as approved, so its roles never gain the run tool, whatever
             // passes a test.
-            automation_role: crate::workbench::missions::marks_role(&snapshot.session.overrides),
+            automation_role: marks_role(&snapshot.session.overrides),
             about_you,
         };
         let mut modules =

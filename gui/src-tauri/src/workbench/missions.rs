@@ -1,6 +1,12 @@
 //! Workspace-owned services used by the mission coordinator. No coordinator DB access.
 mod claim_receipts;
-use super::{desk, project::conversation_copy, research, store::*, tasks};
+use super::{
+    desk,
+    project::conversation_copy,
+    research::{self, marks_role, ROLE_OVERRIDE},
+    store::*,
+    tasks,
+};
 use crate::orchestration::{
     missions::model::{Capability, Policy},
     store::Scope,
@@ -13,8 +19,6 @@ use std::collections::BTreeMap;
 fn error(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Research automation", e)
 }
-
-const ROLE_OVERRIDE: &str = "automationRole";
 
 /// Marks fingerprints from `authority`. A run saved with `access-v2:` keeps that
 /// comparison, and an unmarked one was saved before either, so `legacy_authority`
@@ -129,10 +133,6 @@ pub fn archive_roles(store: &Store, sessions: &[String]) -> WorkbenchResult<()> 
         }
     }
     Ok(())
-}
-
-pub(crate) fn marks_role(overrides: &Value) -> bool {
-    overrides.get(ROLE_OVERRIDE).and_then(Value::as_bool) == Some(true)
 }
 
 /// Whether the conversation still works in the folder the scope was made for. A
