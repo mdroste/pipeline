@@ -127,30 +127,43 @@ impl Events for NullEvents {
     }
 }
 
+/// Keeps every event in order, for tests to read back.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Recorded(pub(crate) std::sync::Mutex<Vec<(String, serde_json::Value)>>);
+
+#[cfg(test)]
+impl Recorded {
+    /// What the events carried, without their names.
+    pub(crate) fn payloads(&self) -> Vec<serde_json::Value> {
+        let events = self.0.lock().unwrap();
+        events.iter().map(|(_, payload)| payload.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+impl Events for Recorded {
+    fn emit_event(&self, event: &str, payload: serde_json::Value) -> Result<(), EmitError> {
+        self.0.lock().unwrap().push((event.to_string(), payload));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    #[derive(Default)]
-    struct RecordingEvents(Mutex<Vec<String>>);
-
-    impl Events for RecordingEvents {
-        fn emit_event(&self, event: &str, _payload: serde_json::Value) -> Result<(), EmitError> {
-            self.0.lock().unwrap().push(event.to_string());
-            Ok(())
-        }
-    }
 
     #[test]
     fn background_sink_hides_foreground_pipeline_lifecycle() {
-        let recorder = Arc::new(RecordingEvents::default());
+        let recorder = Arc::new(Recorded::default());
         let inner: EventBus = recorder.clone();
         let bus = background(&inner);
         bus.emit_event("pipeline:stage", serde_json::json!({}))
             .unwrap();
         bus.emit_event("batch:progress", serde_json::json!({}))
             .unwrap();
-        assert_eq!(*recorder.0.lock().unwrap(), vec!["batch:progress"]);
+        let events = recorder.0.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "batch:progress");
     }
 }

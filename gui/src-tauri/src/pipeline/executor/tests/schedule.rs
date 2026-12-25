@@ -300,7 +300,7 @@ fn run_wave_recording(
     closed: bool,
 ) -> (WaveOutcome, Vec<serde_json::Value>) {
     let settings = crate::settings::Settings::default();
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let run = run_inputs(&bus, &settings, source.to_str().unwrap(), None);
     if closed {
@@ -434,7 +434,7 @@ fn unit_preparation_error_fails_only_its_own_unit() {
 #[test]
 fn abandoned_wave_settles_every_unfinished_unit() {
     use super::super::parallel::{abandon, Announced, ParallelTaskResult};
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

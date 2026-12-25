@@ -28,20 +28,6 @@ use crate::pipeline_config::{PipelineConfig, StepConfig};
 use crate::runs::step_slug;
 use std::sync::{Arc, Mutex};
 
-#[derive(Default)]
-struct RecordingEvents(Mutex<Vec<(String, serde_json::Value)>>);
-
-impl crate::emit::Events for RecordingEvents {
-    fn emit_event(
-        &self,
-        event: &str,
-        payload: serde_json::Value,
-    ) -> Result<(), crate::emit::EmitError> {
-        self.0.lock().unwrap().push((event.to_string(), payload));
-        Ok(())
-    }
-}
-
 /// What steps with these settings work from when the run has only a source.
 pub(super) fn run_inputs(
     app: &crate::emit::EventBus,
@@ -116,7 +102,7 @@ async fn assert_resumed_runtime_emits_every_planned_scheduler_stage_id() {
             )
         })
         .collect();
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let empty = std::collections::HashMap::new();
 

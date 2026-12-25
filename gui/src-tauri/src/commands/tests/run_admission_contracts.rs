@@ -3,20 +3,6 @@
 use super::*;
 use crate::review_run::ReviewRun as _;
 
-#[derive(Default)]
-struct RecordedRunEvents(std::sync::Mutex<Vec<(String, serde_json::Value)>>);
-
-impl crate::emit::Events for RecordedRunEvents {
-    fn emit_event(
-        &self,
-        event: &str,
-        payload: serde_json::Value,
-    ) -> Result<(), crate::emit::EmitError> {
-        self.0.lock().unwrap().push((event.to_string(), payload));
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn no_source_admission_preserves_validation_order_and_scope_cleanup() {
     let mut config = empty_test_config();
@@ -42,7 +28,7 @@ async fn no_source_admission_preserves_validation_order_and_scope_cleanup() {
         specialist_catalog_revision: String::new(),
         agent_overrides: None,
     };
-    let recorded = std::sync::Arc::new(RecordedRunEvents::default());
+    let recorded = std::sync::Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorded.clone();
     let active = crate::run_scope::ActiveScope::begin("no-source-admission-characterization");
     active.scope().request_cancel();

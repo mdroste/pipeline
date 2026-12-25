@@ -341,25 +341,9 @@ fn record_failed_revision_diff(
 mod revision_diff_tests {
     use super::*;
 
-    #[derive(Default)]
-    struct Lines(std::sync::Mutex<Vec<String>>);
-
-    impl crate::emit::Events for Lines {
-        fn emit_event(
-            &self,
-            event: &str,
-            payload: serde_json::Value,
-        ) -> Result<(), crate::emit::EmitError> {
-            if event == "pipeline:log" {
-                self.0.lock().unwrap().push(payload.to_string());
-            }
-            Ok(())
-        }
-    }
-
     #[test]
     fn a_failed_revision_diff_is_named_in_the_report_and_the_log() {
-        let lines = std::sync::Arc::new(Lines::default());
+        let lines = std::sync::Arc::new(crate::emit::Recorded::default());
         let app: crate::emit::EventBus = lines.clone();
         let mut report = crate::models::PipelineReport {
             orientation: serde_json::Value::Null,
@@ -388,12 +372,10 @@ mod revision_diff_tests {
             &crate::settings::Settings::default(),
         );
         assert!(markdown.contains("no revision diff"), "{markdown}");
-        assert!(lines
-            .0
-            .lock()
+        assert!(lines.payloads().iter().any(|line| line["line"]
+            .as_str()
             .unwrap()
-            .iter()
-            .any(|line| line.contains("revision diff failed: You've hit your limit")));
+            .contains("revision diff failed: You've hit your limit")));
 
         record_failed_revision_diff(
             &app,

@@ -1,19 +1,5 @@
 use super::*;
 
-#[derive(Default)]
-struct RecordingEvents(std::sync::Mutex<Vec<(String, serde_json::Value)>>);
-
-impl crate::emit::Events for RecordingEvents {
-    fn emit_event(
-        &self,
-        event: &str,
-        payload: serde_json::Value,
-    ) -> Result<(), crate::emit::EmitError> {
-        self.0.lock().unwrap().push((event.to_string(), payload));
-        Ok(())
-    }
-}
-
 #[tokio::test]
 async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
     let selected = tempfile::tempdir().unwrap();
@@ -46,7 +32,7 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
         "rubric".to_string(),
         original.to_string_lossy().into_owned(),
     )]);
-    let recorded = std::sync::Arc::new(RecordingEvents::default());
+    let recorded = std::sync::Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorded.clone();
     let active = crate::run_scope::ActiveScope::begin("named-input-lifetime-fixture");
     crate::run_scope::scoped(active.scope().clone(), async {

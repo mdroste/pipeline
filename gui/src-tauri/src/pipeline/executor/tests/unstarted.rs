@@ -59,7 +59,7 @@ async fn run(
     source_path: &str,
     settings: &crate::settings::Settings,
 ) -> (ExecutionResult, Vec<(String, serde_json::Value)>) {
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let empty = std::collections::HashMap::new();
     let preloaded = std::collections::HashMap::new();

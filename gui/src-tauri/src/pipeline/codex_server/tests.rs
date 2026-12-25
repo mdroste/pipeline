@@ -253,15 +253,7 @@ async fn scenario(mode: &'static str) {
             send(&mut write, json!({"id":request["id"],"result":result})).await;
         }
     });
-    #[derive(Default)]
-    struct CapturedEvents(std::sync::Mutex<Vec<Value>>);
-    impl crate::emit::Events for CapturedEvents {
-        fn emit_event(&self, _: &str, payload: Value) -> Result<(), crate::emit::EmitError> {
-            self.0.lock().unwrap().push(payload);
-            Ok(())
-        }
-    }
-    let captured = Arc::new(CapturedEvents::default());
+    let captured = Arc::new(crate::emit::Recorded::default());
     let app: crate::emit::EventBus = captured.clone();
     let overrides = LlmOverrides {
         model: Some("fixture"),
@@ -330,7 +322,7 @@ async fn scenario(mode: &'static str) {
         "denied" => {
             let error = result.unwrap().unwrap_err();
             assert!(error.contains("denied"), "{error}");
-            let events = captured.0.lock().unwrap();
+            let events = captured.payloads();
             assert!(
                 events
                     .iter()
@@ -400,7 +392,7 @@ async fn scenario(mode: &'static str) {
         assert_eq!(record["native_thread_deleted"], true, "{mode}");
     }
     if mode == "success" {
-        let events = captured.0.lock().unwrap();
+        let events = captured.payloads();
         let responses: Vec<_> = events
             .iter()
             .filter(|event| event.get("response").is_some())

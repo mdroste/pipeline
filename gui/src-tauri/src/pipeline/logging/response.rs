@@ -206,21 +206,9 @@ impl ResponsePreview {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[derive(Default)]
-    struct Events(std::sync::Mutex<Vec<serde_json::Value>>);
-    impl crate::emit::Events for Events {
-        fn emit_event(
-            &self,
-            _: &str,
-            payload: serde_json::Value,
-        ) -> Result<(), crate::emit::EmitError> {
-            self.0.lock().unwrap().push(payload);
-            Ok(())
-        }
-    }
     #[test]
     fn previews_are_bounded_unicode_safe_and_session_tagged() {
-        let events = std::sync::Arc::new(Events::default());
+        let events = std::sync::Arc::new(crate::emit::Recorded::default());
         let bus: EventBus = events.clone();
         tokio::runtime::Builder::new_current_thread()
             .build()
@@ -234,7 +222,7 @@ mod tests {
                 assert!(live.truncated);
                 emit_finished(&bus, Ok("done"), Duration::from_secs(75));
             }));
-        let values = events.0.lock().unwrap();
+        let values = events.payloads();
         assert_eq!(values[0]["session"], 42);
         assert_eq!(values[0]["response"]["state"], "complete");
         assert_eq!(values[0]["response"]["truncated"], true);
@@ -263,7 +251,7 @@ mod tests {
     }
 
     fn in_session(work: impl FnOnce(&EventBus)) -> Vec<serde_json::Value> {
-        let events = std::sync::Arc::new(Events::default());
+        let events = std::sync::Arc::new(crate::emit::Recorded::default());
         let bus: EventBus = events.clone();
         tokio::runtime::Builder::new_current_thread()
             .build()
@@ -271,7 +259,7 @@ mod tests {
             .block_on(super::super::with_session(7, "Review", async {
                 work(&bus)
             }));
-        let sent = events.0.lock().unwrap().clone();
+        let sent = events.payloads().clone();
         sent
     }
 

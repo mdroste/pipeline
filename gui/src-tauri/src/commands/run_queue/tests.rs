@@ -256,19 +256,7 @@ fn a_stopped_review_keeps_the_id_of_its_saved_run() {
 
 #[test]
 fn queued_run_events_tag_pipeline_events_only() {
-    #[derive(Default)]
-    struct Recorder(Mutex<Vec<(String, serde_json::Value)>>);
-    impl crate::emit::Events for Recorder {
-        fn emit_event(
-            &self,
-            event: &str,
-            payload: serde_json::Value,
-        ) -> Result<(), crate::emit::EmitError> {
-            self.0.lock().unwrap().push((event.into(), payload));
-            Ok(())
-        }
-    }
-    let recorder = std::sync::Arc::new(Recorder::default());
+    let recorder = std::sync::Arc::new(crate::emit::Recorded::default());
     let bus = QueuedRunEvents {
         inner: recorder.clone(),
         key: "run-test-tag".into(),

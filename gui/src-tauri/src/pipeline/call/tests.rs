@@ -5,19 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn a_blocked_billing_switch_never_announces_starting() {
-    #[derive(Default)]
-    struct Events(std::sync::Mutex<Vec<serde_json::Value>>);
-    impl crate::emit::Events for Events {
-        fn emit_event(
-            &self,
-            _: &str,
-            payload: serde_json::Value,
-        ) -> std::result::Result<(), crate::emit::EmitError> {
-            self.0.lock().unwrap().push(payload);
-            Ok(())
-        }
-    }
-    let events = Arc::new(Events::default());
+    let events = Arc::new(crate::emit::Recorded::default());
     let app: crate::emit::EventBus = events.clone();
     let mut req = OwnedRequest::new(&app, "test", "test", "test", 60);
     let settings = crate::settings::Settings {
@@ -27,7 +15,7 @@ fn a_blocked_billing_switch_never_announces_starting() {
     };
     req.settings = Arc::new(settings);
     assert!(announce_usage_fallback(&req, "claude", "usage limit reached", Some("codex")).is_err());
-    let values = events.0.lock().unwrap();
+    let values = events.payloads();
     assert_eq!(values.len(), 1);
     assert_eq!(values[0]["status"], "fallback_blocked");
     assert_eq!(values[0]["connection"], "claude");
@@ -58,19 +46,7 @@ fn a_stage_model_gets_a_thinking_level_it_lists() {
 
 #[test]
 fn a_level_changed_for_a_model_is_named_in_the_run_log() {
-    #[derive(Default)]
-    struct Events(std::sync::Mutex<Vec<String>>);
-    impl crate::emit::Events for Events {
-        fn emit_event(
-            &self,
-            _: &str,
-            payload: serde_json::Value,
-        ) -> std::result::Result<(), crate::emit::EmitError> {
-            self.0.lock().unwrap().push(payload.to_string());
-            Ok(())
-        }
-    }
-    let events = Arc::new(Events::default());
+    let events = Arc::new(crate::emit::Recorded::default());
     let app: crate::emit::EventBus = events.clone();
     let sent = |model: &str, chosen: &str| {
         let resolution: crate::model_catalog::ResolvedModel =
@@ -85,12 +61,14 @@ fn a_level_changed_for_a_model_is_named_in_the_run_log() {
         thinking_for(&app, "Referee", &resolution, chosen.to_string())
     };
     assert_eq!(sent("gemini-3-pro-preview", "low"), "low");
-    assert!(events.0.lock().unwrap().is_empty());
+    assert!(events.payloads().is_empty());
     assert_eq!(sent("gemini-3-pro-preview", "medium"), "low");
-    assert!(events.0.lock().unwrap()[0].contains("using low"));
+    assert!(events.payloads()[0].to_string().contains("using low"));
     // The request leaves the level out for a model this build doesn't know.
     assert_eq!(sent("gemini-9-new", "medium"), "");
-    assert!(events.0.lock().unwrap()[1].contains("using its default"));
+    assert!(events.payloads()[1]
+        .to_string()
+        .contains("using its default"));
 }
 
 fn empty_result() -> Result {

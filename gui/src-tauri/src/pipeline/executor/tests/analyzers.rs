@@ -47,7 +47,7 @@ async fn execute(
     source_path: &str,
     extra_inputs: &std::collections::HashMap<String, String>,
 ) -> (ExecutionResult, Vec<(String, serde_json::Value)>) {
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let empty = std::collections::HashMap::new();
     let preloaded = std::collections::HashMap::new();
@@ -345,7 +345,7 @@ async fn an_analyzer_over_the_run_output_limit_fails_only_that_check() {
     let package = tempfile::tempdir().unwrap();
     std::fs::write(package.path().join("main.do"), "use \"data.dta\"\n").unwrap();
     let step = analyzer("package", Phase::Parallel, "replication_static");
-    let recorder = Arc::new(RecordingEvents::default());
+    let recorder = Arc::new(crate::emit::Recorded::default());
     let bus: crate::emit::EventBus = recorder.clone();
     let inputs = super::super::analyzer_step::AnalyzerInputs {
         document_bundle_path: "",
