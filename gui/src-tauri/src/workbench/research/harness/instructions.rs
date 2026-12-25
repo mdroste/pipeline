@@ -8,7 +8,7 @@ use super::super::{
 use super::setup::Setup;
 use crate::text::prefix;
 use crate::workbench::project::conversation_copy;
-use crate::workbench::runtime::RuntimeKind;
+use crate::workbench::runtime_kind::RuntimeKind;
 use crate::workbench::store::{SessionSnapshot, Store, WorkbenchError, WorkbenchResult};
 use serde_json::Value;
 

@@ -10,7 +10,6 @@ pub(crate) mod admission;
 pub(crate) mod chat_approval;
 pub(crate) mod codex;
 pub(crate) mod contracts;
-pub(crate) mod kind;
 pub(crate) mod limits;
 pub(crate) mod local_submission;
 pub(crate) mod local_turns;
@@ -37,7 +36,6 @@ pub(crate) use contracts::{
     QueuedTurn, ResolveServerRequest, RuntimeCommandError, SendTurnRequest, SendTurnResult,
     QUEUED_FOR_ANOTHER,
 };
-pub(crate) use kind::RuntimeKind;
 pub(crate) use limits::usage_resets_at;
 pub(crate) use session_state::clear_sent_draft;
 pub(crate) use steering::steer_turn;

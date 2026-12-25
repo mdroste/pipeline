@@ -15,7 +15,8 @@ use crate::workbench::{
     capabilities::ApprovalMode,
     host_requests::{self, Answer, Request},
     project::assistant_files::{self, Preview},
-    runtime::{kind::chosen_approval_mode, TurnOrigin},
+    runtime::TurnOrigin,
+    runtime_kind::chosen_approval_mode,
 };
 use std::sync::Arc;
 

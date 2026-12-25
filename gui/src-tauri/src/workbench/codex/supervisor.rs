@@ -602,7 +602,7 @@ impl AppServerSupervisor {
     }
 
     pub(crate) fn runtime_namespace(&self) -> String {
-        crate::workbench::runtime::kind::codex_namespace(self.epoch)
+        crate::workbench::runtime_kind::codex_namespace(self.epoch)
     }
 
     /// Projects a bound thread's events. A session's previous thread stops

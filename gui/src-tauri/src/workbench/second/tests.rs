@@ -187,7 +187,7 @@ fn history_names_the_model_that_wrote_each_answer() {
     let binding = store
         .bind_session(
             &id,
-            crate::workbench::runtime::kind::CLAUDE_NAMESPACE,
+            crate::workbench::runtime_kind::CLAUDE_NAMESPACE,
             "claude-thread",
         )
         .unwrap();

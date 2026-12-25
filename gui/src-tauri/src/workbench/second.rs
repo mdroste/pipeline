@@ -12,7 +12,7 @@
 //! own history, which includes what the second model said.
 
 use super::research::{resolve_access, EffectiveHarness, ToolAccess};
-use super::runtime::{kind::chosen_connection, RuntimeKind};
+use super::runtime_kind::{chosen_connection, RuntimeKind};
 use super::store::{Store, TranscriptCursor, WorkbenchError, WorkbenchResult};
 use super::transcript_text::transcript_text;
 use crate::connections::ConnectionId;

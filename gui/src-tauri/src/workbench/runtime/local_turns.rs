@@ -16,12 +16,13 @@
 use super::local_submission::{record_local_submission, turn_lease, LocalSubmission};
 use super::{
     accept_local_turn, announce_active_turn, clear_sent_draft, finish_local_turn, record_ending,
-    turn_in_setup, RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult,
+    turn_in_setup, RuntimeCommandError, SendTurnRequest, SendTurnResult,
 };
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::codex::RequestError;
 use crate::workbench::conversation_tools;
 use crate::workbench::research::{self, PreparedHarness};
+use crate::workbench::runtime_kind::RuntimeKind;
 use crate::workbench::store::{run_store, SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::submission::{session_lease, SessionLease};
 use crate::workbench::turn_loop::{persist_and_publish, TurnEvents, UnsavedText};

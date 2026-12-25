@@ -5,9 +5,9 @@
 //! use it. `draft_text` also serves passage revisions, whose reply
 //! `passage_replacement` reads however the model wrapped its JSON.
 
-use super::kind::{chosen_connection, claude_sign_in};
 use super::{ensure_event_bridge, RuntimeCommandError};
 use crate::researcher::{self, Passage, MAX_NOTE_BYTES};
+use crate::workbench::runtime_kind::{chosen_connection, claude_sign_in};
 use crate::workbench::{api, claude, codex};
 use serde::Serialize;
 use serde_json::Value;

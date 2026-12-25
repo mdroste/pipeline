@@ -7,7 +7,7 @@ async fn a_poll_write_failure_keeps_the_live_child_and_retries_bookkeeping() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (_w, p, child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (_w, p, child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     storage::touch_due(&c.store, &p.run.id, Some(now() - 1)).unwrap();
     c.store
         .connection()
@@ -95,7 +95,7 @@ async fn replies_that_keep_failing_wait_for_the_researcher_and_retry_tells_the_m
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     first_turn_ended(&c, &w, &mut child);
     for repairs in 1..=2 {
         reply(&c, &p, "Not the contract");
@@ -134,7 +134,7 @@ async fn pausing_does_not_hide_a_reply_that_needs_the_researcher() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (_w, mut p, _child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (_w, mut p, _child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     p.run.repairs = 2;
     p.run.state = "paused".into();
     storage::save(&c.store, &mut p, "pause", None).unwrap();
@@ -148,7 +148,7 @@ async fn a_reply_naming_a_file_that_is_not_there_gets_a_repair() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     first_turn_ended(&c, &w, &mut child);
     let mut text = qualification::response(&p);
     text["files"] = json!(["results/missing.csv"]);
@@ -164,7 +164,7 @@ async fn a_failure_to_save_costs_no_repair_and_retry_reads_the_same_reply_again(
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, p, mut child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (w, p, mut child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     first_turn_ended(&c, &w, &mut child);
     let text = qualification::response(&p).to_string();
     let child = reply(&c, &p, &text);
@@ -197,7 +197,7 @@ async fn retry_adopts_a_journaled_child_without_reserving_another_action() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (w, mut p, mut child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     first_turn_ended(&c, &w, &mut child);
     let op = child.progress.receipts["action"].operation.clone();
     child.progress.receipts.get_mut("action").unwrap().state = "unknown".into();
@@ -231,7 +231,7 @@ async fn a_recovered_reply_too_long_still_gets_its_repair_turn() {
     let _turn = crate::orchestration::tests::exclusive_turn_state().await;
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
-    let (_w, p, mut child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (_w, p, mut child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     child.state = "attention".into();
     let receipt = child.progress.receipts.get_mut("action").unwrap();
     receipt.state = "unknown".into();

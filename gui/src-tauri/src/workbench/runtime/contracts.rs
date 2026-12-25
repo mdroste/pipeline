@@ -1,6 +1,6 @@
 //! Application-owned turn contracts. Wire names remain stable.
-use super::kind::chosen_connection;
 use crate::connections::ConnectionId;
+use crate::workbench::runtime_kind::chosen_connection;
 use crate::workbench::second::{SecondKind, SecondTurn};
 use crate::workbench::store::WorkbenchError;
 use serde::{Deserialize, Serialize};

@@ -117,7 +117,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                 let b = w
                     .bind_session(
                         &session,
-                        crate::workbench::runtime::kind::API_NAMESPACE,
+                        crate::workbench::runtime_kind::API_NAMESPACE,
                         &thread,
                     )
                     .unwrap();

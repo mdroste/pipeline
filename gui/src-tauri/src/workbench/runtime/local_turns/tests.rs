@@ -1,9 +1,9 @@
 use super::*;
 use crate::test_support::{disposable_workspace, exclusive_turn_state};
-use crate::workbench::runtime::kind::{API_NAMESPACE, API_THREAD};
 use crate::workbench::runtime::{
     begin_turn_setup, finish_turn_setup, turn_has_live_owner, TurnOrigin,
 };
+use crate::workbench::runtime_kind::{API_NAMESPACE, API_THREAD};
 use crate::workbench::store::{CreateSessionRequest, UpdateSessionRequest};
 use crate::workbench::turn_loop::RecordedEvents;
 

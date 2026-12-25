@@ -15,7 +15,6 @@ pub(crate) use requests::validate_pending_request;
 pub(crate) use requests::{claim_pending_request, validate_server_response};
 use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
-use super::kind::{chosen_connection, codex_reopens, RuntimeKind};
 use super::{
     announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
     record_ending, record_stop, spawn_title_generation, stop_connection_tools, submit_turn,
@@ -24,6 +23,7 @@ use super::{
 };
 use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::live_events;
+use crate::workbench::runtime_kind::{chosen_connection, codex_reopens, RuntimeKind};
 use crate::workbench::store::run_store;
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
 use serde_json::{json, Value};

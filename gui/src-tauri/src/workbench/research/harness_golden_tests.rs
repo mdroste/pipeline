@@ -17,7 +17,7 @@ use super::*;
 use crate::researcher::{add_sample, folder_beside, save_note, update_sample, Note, SampleUpdate};
 use crate::workbench::desk::{save_context, ContextItem, ResearchObjectRef};
 use crate::workbench::project::{agent_locks, conversation_copy};
-use crate::workbench::runtime::kind::chosen_connection;
+use crate::workbench::runtime_kind::chosen_connection;
 use crate::workbench::store::{
     AddFolderRequest, CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest,
 };

@@ -1,8 +1,7 @@
 //! Another Pipeline process must distinguish a live provider worker from a crashed owner.
 use super::session_lease;
 use crate::workbench::{
-    api, claude,
-    runtime::kind,
+    api, claude, runtime_kind,
     store::{CreateSessionRequest, Store},
 };
 use std::{
@@ -41,8 +40,8 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
                 .map(|id| session_lease(&store, id).unwrap().unwrap())
                 .collect::<Vec<_>>();
             for (id, ns) in ids.iter().zip([
-                kind::API_NAMESPACE,
-                kind::CLAUDE_NAMESPACE,
+                runtime_kind::API_NAMESPACE,
+                runtime_kind::CLAUDE_NAMESPACE,
                 "codex-0-147-0-epoch-1",
             ]) {
                 let binding = store.bind_session(id, ns, "thread").unwrap();

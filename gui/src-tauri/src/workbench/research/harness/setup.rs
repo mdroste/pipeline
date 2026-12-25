@@ -10,7 +10,7 @@ use crate::connections::ConnectionId;
 use crate::researcher::Writing;
 use crate::workbench::project::conversation_copy;
 use crate::workbench::release::{find_recipe, ResearchRecipe};
-use crate::workbench::runtime::kind::chosen_connection;
+use crate::workbench::runtime_kind::chosen_connection;
 use crate::workbench::store::{SessionSnapshot, Store, WorkbenchError, WorkbenchResult};
 use serde_json::{json, Map, Value};
 use std::path::PathBuf;

@@ -151,7 +151,6 @@ test("migrated runtime owners name their production imports", () => {
     "storage",
     "submission",
     "local_turns",
-    "kind",
     "codex",
     "chat_approval",
     "session_state",

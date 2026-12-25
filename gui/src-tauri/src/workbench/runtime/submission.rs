@@ -1,6 +1,5 @@
 //! Provider-neutral admission, preparation, dispatch and acknowledgement.
 use super::codex::ensure_event_bridge;
-use super::kind::{chosen_approval_mode, chosen_connection, claude_sign_in};
 use super::{
     admit_turn, announce_active_turn, begin_turn_setup, bind_turn_folder, bind_turn_project,
     clear_sent_draft, close_active_connection, conversation_available, finish_turn_setup,
@@ -10,6 +9,7 @@ use super::{
 use crate::agent_runtime::codex::CHATGPT_UNREACHABLE;
 use crate::workbench::capabilities::ApprovalMode;
 use crate::workbench::codex::{AppServerSupervisor, StartTurnRequest};
+use crate::workbench::runtime_kind::{chosen_approval_mode, chosen_connection, claude_sign_in};
 use crate::workbench::store::run_store;
 use crate::workbench::store::{Store, UpdateSessionRequest, WorkbenchError};
 use std::sync::Arc;

@@ -35,11 +35,11 @@ mod wsl;
 
 use super::capabilities::ApprovalMode;
 use super::research::PreparedHarness;
-use super::runtime::kind::{CLAUDE_NAMESPACE, CLAUDE_THREAD};
 use super::runtime::local_turns::{
     acknowledge, Added, LocalRuntime, LocalTurn as Turn, LocalTurns,
 };
-use super::runtime::{RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime_kind::{RuntimeKind, CLAUDE_NAMESPACE, CLAUDE_THREAD};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::events::NormalizedEvent;

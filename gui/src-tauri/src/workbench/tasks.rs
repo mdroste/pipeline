@@ -132,7 +132,7 @@ pub fn binding(store: &Store, session: &str) -> WorkbenchResult<TaskBinding> {
         permission_profile: Some(effective.permission_profile),
         preset_id: Some(effective.preset.id),
         follows: false,
-        connection_id: Some(super::runtime::kind::chosen_connection(
+        connection_id: Some(super::runtime_kind::chosen_connection(
             &snapshot.session.overrides,
         )?),
         root_identity: super::store::root_identity(&root)?,

@@ -179,7 +179,7 @@ async fn an_adopted_action_folder_is_reclaimed_but_a_paper_folder_is_kept() {
     let temp = tempfile::tempdir().unwrap();
     let c = coordinator(&temp);
     // The paper's role is read-only here, as it is without computation.
-    let (w, p, child, _) = author_turn(&c, crate::workbench::runtime::kind::API_NAMESPACE);
+    let (w, p, child, _) = author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     let paper_session = child.scope.session_id.clone().unwrap();
     release_action_role(&p, &child).await;
     assert!(workspace::role_policy(&w, &paper_session)

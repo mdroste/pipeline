@@ -6,7 +6,7 @@
 //! has given up on a call.
 use super::{
     research::{offered, Access, EffectiveHarness},
-    runtime::RuntimeKind,
+    runtime_kind::RuntimeKind,
     second::access_now,
     store::{Store, WorkbenchError, WorkbenchResult},
     turn_loop::TurnEvents,

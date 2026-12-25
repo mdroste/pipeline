@@ -27,11 +27,11 @@ mod tests;
 #[cfg(test)]
 mod tool_budget_tests;
 use super::research::PreparedHarness;
-use super::runtime::kind::{API_NAMESPACE, API_THREAD};
 use super::runtime::local_turns::{
     acknowledge, identity, Added, LocalRuntime, LocalTurn, LocalTurns,
 };
-use super::runtime::{RuntimeCommandError, RuntimeKind, SendTurnRequest, SendTurnResult};
+use super::runtime::{RuntimeCommandError, SendTurnRequest, SendTurnResult};
+use super::runtime_kind::{RuntimeKind, API_NAMESPACE, API_THREAD};
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::api::wire;

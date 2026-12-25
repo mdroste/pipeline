@@ -7,7 +7,8 @@
 //! next message. A refusal here is always a definite non-send, so the caller
 //! can keep the message. Anything else is uncertain and is never sent again.
 use super::submission::TURN_NOT_SENT;
-use super::{turns, RuntimeCommandError, RuntimeKind, TurnOrigin};
+use super::{turns, RuntimeCommandError, TurnOrigin};
+use crate::workbench::runtime_kind::RuntimeKind;
 use crate::workbench::store::WorkbenchError;
 
 fn not_sent(message: impl Into<String>) -> RuntimeCommandError {

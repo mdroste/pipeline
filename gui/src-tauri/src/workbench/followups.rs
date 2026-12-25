@@ -330,7 +330,7 @@ pub fn prepare_dispatch(
             "This conversation or its project is archived. Restore it before sending this message.",
         ));
     }
-    let connection = super::runtime::kind::chosen_connection(&now.session.overrides)?;
+    let connection = super::runtime_kind::chosen_connection(&now.session.overrides)?;
     if r.binding.connection_id.as_ref() != Some(&connection)
         || r.binding.workspace_id != now.session.workspace_id
     {

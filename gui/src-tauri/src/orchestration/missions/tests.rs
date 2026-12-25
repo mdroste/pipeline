@@ -952,7 +952,7 @@ fn lost_turn(s: &Store, mut m: Mission) -> (crate::workbench::store::Store, Miss
     let binding = w
         .bind_session(
             &source,
-            crate::workbench::runtime::kind::API_NAMESPACE,
+            crate::workbench::runtime_kind::API_NAMESPACE,
             &thread,
         )
         .unwrap();

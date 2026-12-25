@@ -90,7 +90,7 @@ fn steer(w: &workbench::Store, scope: &Scope) {
     let binding = w
         .bind_session(
             session,
-            crate::workbench::runtime::kind::API_NAMESPACE,
+            crate::workbench::runtime_kind::API_NAMESPACE,
             &thread,
         )
         .unwrap();

@@ -110,7 +110,7 @@ pub(in crate::workbench) fn assert_told(answer: &str, run: &UnreadableRun) {
 
 #[tokio::test]
 async fn chatgpt_is_told_that_a_finished_run_cannot_be_read() {
-    let namespace = crate::workbench::runtime::kind::codex_namespace(1);
+    let namespace = crate::workbench::runtime_kind::codex_namespace(1);
     let run = unreadable_run("chatgpt", &namespace, "lost-run-thread", "turn", "call");
     let params = json!({"threadId":"lost-run-thread","turnId":"turn","callId":"call","tool":RUN,"arguments":{"command":"Analysis"}});
     let answer = answer_tool_call(params, &RecordedEvents::default()).await;

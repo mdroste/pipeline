@@ -46,5 +46,6 @@ pub(crate) mod followups;
 pub(crate) mod startup;
 
 pub(crate) mod runtime;
+pub(crate) mod runtime_kind;
 #[cfg(test)]
 mod test_fixture;
