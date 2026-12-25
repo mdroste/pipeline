@@ -69,7 +69,7 @@ pub(super) struct StepCallResult {
 /// limit can count attempts that left no output.
 pub(super) struct StepCallFailure {
     pub(super) error: String,
-    pub(super) spent: StepCallResult,
+    pub(super) spent: Box<StepCallResult>,
 }
 
 pub(super) async fn capture_response(
@@ -143,7 +143,7 @@ async fn execute_metered_step_call_using(
     request: StepCallRequest<'_>,
     caller: &StepCaller,
 ) -> Result<StepCallResult, StepCallFailure> {
-    let mut spent = StepCallResult::default();
+    let mut spent = Box::new(StepCallResult::default());
     let app = request.app;
     let unit_root = request.write_dir;
     if let Err(error) = unit_root.map_or(Ok(()), unit_files::begin_call) {
@@ -156,7 +156,7 @@ async fn execute_metered_step_call_using(
     slot.release().await;
     match result {
         Ok(text) => match unit_root.map_or(Ok(()), unit_files::accept_call) {
-            Ok(()) => Ok(StepCallResult { text, ..spent }),
+            Ok(()) => Ok(StepCallResult { text, ..*spent }),
             Err(error) => Err(StepCallFailure { error, spent }),
         },
         Err(error) => {

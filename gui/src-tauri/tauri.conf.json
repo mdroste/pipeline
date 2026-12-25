@@ -56,6 +56,7 @@
       "resources/notices/THIRD_PARTY_LIBRARIES.txt",
       "resources/notices/THIRD_PARTY_LICENSES.md"
     ],
+    "homepage": "https://github.com/mdroste/pipeline",
     "copyright": "Copyright © 2026 Michael Droste",
     "macOS": {
       "entitlements": "Entitlements.plist",

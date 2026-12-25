@@ -2,11 +2,10 @@
 name = "pipeline-gui"
 version = "1.8.5"
 description = "Desktop agent orchestration suite for academic research and review"
-homepage = "https://github.com/mdroste/pipeline"
 repository = "https://github.com/mdroste/pipeline"
 license = "MIT"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.95"
 # Two bins (pipeline-gui + pipeline-cli); disambiguate `cargo run` / `tauri dev`.
 default-run = "pipeline-gui"
 
