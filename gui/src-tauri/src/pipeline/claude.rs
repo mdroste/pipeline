@@ -23,13 +23,6 @@ pub use claude_cli::*;
 pub(crate) use cli_workspace::*;
 
 #[cfg(test)]
-use super::providers::artifacts::{
-    check_live_artifact_quota, event_text_preview, MAX_EVENT_TEXT_PREVIEW_BYTES,
-    MAX_LIVE_ARTIFACT_FILE_BYTES,
-};
-#[cfg(test)]
-use super::providers::{request_effort, request_provider_label};
-#[cfg(test)]
 use argv::{
     absolute_rule_path, append_claude_output_schema, cli_deny_list, cli_disallowed_tools,
     review_args, ClaudeSessionMode, ReviewArgs,
