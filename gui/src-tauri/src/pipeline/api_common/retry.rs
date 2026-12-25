@@ -1,6 +1,8 @@
 //! HTTP retry and error policy for direct API providers.
 
-use super::*;
+use super::{
+    await_or_cancel, log, response_bytes_limited, MAX_API_ERROR_BYTES, MIN_REMAINING_SECS,
+};
 use crate::connections::ApiProvider;
 
 pub(super) fn provider_label(provider: ApiProvider) -> &'static str {

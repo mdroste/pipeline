@@ -4,7 +4,11 @@
 //! A Chat Completions step also gets its required format here; see
 //! [`HeldFormat`].
 
-use super::*;
+use super::{
+    log, AnthropicMessage, AnthropicRequest, GoogleContent, GoogleRequest, OpenAIMessage,
+    OpenAIRequest, ResponsesRequest, ToolBudget, MAX_TOOL_ITERATIONS,
+};
+use serde::Serialize;
 
 /// The result every tool call gets once the step's tool budget is used up.
 pub(super) const TOOL_BUDGET_EXHAUSTED: &str =
@@ -236,6 +240,7 @@ pub(super) fn google_finalize(request: &mut GoogleRequest) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{MAX_TOOL_ARGUMENT_BYTES, MAX_TOOL_CALLS};
     use super::*;
     use serde_json::json;
 
