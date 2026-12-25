@@ -6,10 +6,14 @@ use super::{active, config, devices, err, identity, locks, transport, Store, Wor
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Files written per call. Each is flushed to disk, so a first sync of a large
 /// library takes many calls, and the caller can say how far it has come.
 const BATCH: usize = 250;
+/// How long one call writes files. Work that needs the whole database waits for
+/// it, and everything else waits behind that work.
+const TURN: Duration = Duration::from_secs(1);
 
 /// What one call wrote and what is left.
 #[derive(Debug, Clone, Serialize)]
@@ -36,6 +40,14 @@ fn ids(connection: &Connection, sql: &str) -> WorkbenchResult<Vec<String>> {
 /// Writes the next files, and once none are left this computer's file locks
 /// and report. `closing` reports even when nothing changed.
 pub fn publish(store: &Store, closing: bool) -> WorkbenchResult<Published> {
+    publish_for(store, closing, TURN)
+}
+
+pub(super) fn publish_for(
+    store: &Store,
+    closing: bool,
+    turn: Duration,
+) -> WorkbenchResult<Published> {
     let mut connection = store.connection()?;
     let settings = active(&connection)?;
     let root = identity::verified_root(&connection, Path::new(&settings.folder))?;
@@ -54,14 +66,20 @@ pub fn publish(store: &Store, closing: bool) -> WorkbenchResult<Published> {
         .into_iter()
         .filter(|id| !present.contains(id)),
     );
-    let remaining = outbox.len().saturating_sub(BATCH);
-    outbox.truncate(BATCH);
+    let started = Instant::now();
     let mut written = Vec::new();
-    let result: WorkbenchResult<()> = outbox.iter().try_for_each(|id| {
-        write(&connection, &root, id)?;
+    let mut result = Ok(());
+    for id in outbox.iter().take(BATCH) {
+        result = write(&connection, &root, id);
+        if result.is_err() {
+            break;
+        }
         written.push(id);
-        Ok(())
-    });
+        if started.elapsed() >= turn {
+            break;
+        }
+    }
+    let remaining = outbox.len() - written.len();
     // What landed before a failure stays marked as sent.
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)

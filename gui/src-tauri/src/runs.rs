@@ -47,6 +47,7 @@ mod history;
 pub(crate) mod history_reads;
 mod identity;
 mod inspection;
+mod known;
 mod persistence;
 pub(crate) mod receipts;
 mod records;

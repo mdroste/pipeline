@@ -11,6 +11,7 @@ import type {
   ReviewRoutingSummary,
   RuntimeStage,
   RuntimeStageKind,
+  SessionResponse,
   TokenTotals,
   UsageState,
 } from "./reviewRuntimeTypes";
@@ -256,6 +257,21 @@ export function applyProviderLimit(
   return { ...view, providerLimitNotices: notices.slice(-20) };
 }
 
+/** The text a window holds once `piece` arrives, or null to keep what it has:
+ *  a finished answer stays, and a piece whose start was missed waits for the
+ *  whole text, which is sent again every few seconds. */
+function joinResponse(
+  held: SessionResponse | undefined,
+  piece: SessionResponse,
+): SessionResponse | null {
+  if (piece.state === "streaming" && held && held.state !== "streaming")
+    return null;
+  if (!piece.offset) return piece;
+  if (held?.stream !== piece.stream || held?.text.length !== piece.offset)
+    return null;
+  return { ...piece, text: held.text + piece.text, offset: 0 };
+}
+
 /** Append flushed log lines, dropping the oldest beyond the cap while keeping
  *  every LLM request summary whose session would otherwise vanish. */
 export function appendLogs(
@@ -263,35 +279,31 @@ export function appendLogs(
   pending: LogEntry[],
   now = Date.now(),
 ): LogEntry[] {
-  // Response events are snapshots, not an ever-growing token transcript.
+  // A session has one response entry. Its live text arrives in pieces and is
+  // joined here; a whole answer replaces whatever was held.
+  const held = new Map<number, SessionResponse>();
+  for (const entry of logs)
+    if (entry.response && entry.session != null)
+      held.set(entry.session, entry.response);
   const replacements = new Map<number, LogEntry>();
-  const terminal = new Set(
-    logs
-      .filter((entry) => entry.response && entry.response.state !== "streaming")
-      .map((entry) => entry.session),
+  for (const entry of pending) {
+    if (!entry.response || entry.session == null) continue;
+    const response = joinResponse(held.get(entry.session), entry.response);
+    if (!response) continue;
+    held.set(entry.session, response);
+    replacements.set(entry.session, entry);
+  }
+  let next = logs.filter(
+    (entry) =>
+      !entry.response ||
+      entry.session == null ||
+      !replacements.has(entry.session),
   );
-  for (const entry of pending)
-    if (entry.response && entry.session != null) {
-      if (entry.response.state === "streaming" && terminal.has(entry.session))
-        continue;
-      replacements.set(entry.session, entry);
-      if (entry.response.state !== "streaming") terminal.add(entry.session);
-    }
-  let next = logs
-    .filter(
-      (entry) =>
-        !entry.response ||
-        entry.session == null ||
-        !replacements.has(entry.session),
-    )
-    .concat(
-      pending.filter(
-        (entry) =>
-          !entry.response ||
-          entry.session == null ||
-          replacements.get(entry.session) === entry,
-      ),
-    );
+  for (const entry of pending) {
+    if (!entry.response || entry.session == null) next.push(entry);
+    else if (replacements.get(entry.session) === entry)
+      next.push({ ...entry, response: held.get(entry.session) });
+  }
   // At most 128 previews (8 MiB from the backend) per run. Older complete
   // responses remain available through the lazy saved-artifact reader.
   const responseEntries = next.filter((entry) => entry.response);
