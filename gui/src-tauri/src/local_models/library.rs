@@ -461,8 +461,8 @@ pub fn token() -> Option<String> {
     let stored = std::fs::read_to_string(token_file()?).ok()?;
     // Anything else would come back unchanged, as if it were a token.
     stored.starts_with("enc:").then_some(())?;
-    let key = crate::settings::load_or_create_key().ok()?;
-    crate::settings::decrypt_string(stored.trim(), &key).ok()
+    let key = crate::device_key::load_or_create_key().ok()?;
+    crate::device_key::decrypt_string(stored.trim(), &key).ok()
 }
 
 pub fn save_token(token: &str) -> Result<(), String> {
@@ -480,11 +480,11 @@ pub fn save_token(token: &str) -> Result<(), String> {
     if !plain {
         return Err("A Hugging Face token starts with hf_. Copy it again from your account’s Access Tokens page.".into());
     }
-    let key = crate::settings::load_or_create_key()?;
+    let key = crate::device_key::load_or_create_key()?;
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
     }
-    crate::settings::atomic_write(&path, &crate::settings::encrypt_string(token, &key)?)
+    crate::device_key::atomic_write(&path, &crate::device_key::encrypt_string(token, &key)?)
 }
 
 #[cfg(test)]

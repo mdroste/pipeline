@@ -103,7 +103,7 @@ impl Receipts {
         let path = self.path(&receipt.approval)?;
         fs::create_dir_all(&self.folder).map_err(|_| ERROR)?;
         let text = serde_json::to_string_pretty(receipt).map_err(|_| ERROR)?;
-        crate::settings::atomic_write(&path, &text).map_err(|_| ERROR.to_string())
+        crate::device_key::atomic_write(&path, &text).map_err(|_| ERROR.to_string())
     }
 
     /// Nothing was sent, so the approval is unused.

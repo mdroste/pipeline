@@ -1,4 +1,3 @@
-use super::crypto::{decrypt_string, encrypt_string, ENC_PREFIX, KEY_SIZE};
 use super::extraction::resolve_pdf_extractor_for_parser;
 use super::persistence::{
     load_raw_settings_required, prepare_secret_for_save, read_settings_file, save_raw_unlocked,
@@ -7,6 +6,7 @@ use super::persistence::{
 use super::quarantine::quarantine_corrupt_file;
 use super::recovery::discard_undecryptable_secret_at;
 use super::*;
+use crate::device_key::{decrypt_string, encrypt_string, ENC_PREFIX, KEY_SIZE};
 use crate::review_run::ReviewRun as _;
 use std::fs;
 

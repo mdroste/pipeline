@@ -10,6 +10,7 @@ mod commands;
 mod connections;
 mod dashboard;
 mod deps;
+mod device_key;
 mod disk_space;
 mod document_bundle;
 mod emit;

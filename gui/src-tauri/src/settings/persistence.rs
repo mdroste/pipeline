@@ -1,11 +1,11 @@
 //! Bounded settings reads and serialized, secret-preserving writes.
 
-use super::crypto::{
-    atomic_write, decrypt_string, encrypt_string, load_or_create_key, ENC_PREFIX, KEY_SIZE,
-};
 use super::quarantine::quarantine_corrupt_file;
 use super::recovery::load_with_warnings;
 use super::types::Settings;
+use crate::device_key::{
+    atomic_write, decrypt_string, encrypt_string, load_or_create_key, ENC_PREFIX, KEY_SIZE,
+};
 use std::fs;
 use std::path::PathBuf;
 

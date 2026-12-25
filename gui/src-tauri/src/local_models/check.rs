@@ -73,7 +73,7 @@ pub async fn run(settings: &Settings, model: &str) -> Result<Checked, String> {
     known(|all| {
         all.insert(model.to_owned(), checked.clone());
         if let (Some(path), Ok(text)) = (file(), serde_json::to_string_pretty(all)) {
-            let _ = crate::settings::atomic_write(&path, &text);
+            let _ = crate::device_key::atomic_write(&path, &text);
         }
     });
     Ok(checked)

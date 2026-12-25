@@ -6,7 +6,7 @@ import test from "node:test";
 import { appCode, expand, isTest, modules, sourceFiles } from "./rust-modules.mjs";
 
 /** Pairs that use each other today. Lower it when you remove one. */
-const PAIRS = 50;
+const PAIRS = 49;
 
 /** Imports from a lower layer into a higher one today. Lower it when you remove one. */
 const UPWARD = 29;
@@ -14,7 +14,7 @@ const UPWARD = 29;
 /** The top-level modules, lowest layer first. One may use its own layer and those below. */
 const LAYERS = [
   ["disk_space", "emit", "external_path", "home", "regex_cache", "sha256", "text"],
-  ["cancellation", "env", "http_client", "model_calls", "process", "process_tree", "run_scope", "safety", "single_instance", "stata", "storage", "usage_allowance"],
+  ["cancellation", "device_key", "env", "http_client", "model_calls", "process", "process_tree", "run_scope", "safety", "single_instance", "stata", "storage", "usage_allowance"],
   ["settings"],
   ["engines", "local_models", "public_web", "scholarly"],
   ["connections"],

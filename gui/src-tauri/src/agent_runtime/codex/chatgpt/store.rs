@@ -167,7 +167,7 @@ fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
 
 impl Store {
     pub fn open(root: &Path) -> Result<Self, String> {
-        Self::with_key(root, crate::settings::load_or_create_key)
+        Self::with_key(root, crate::device_key::load_or_create_key)
     }
 
     pub(super) fn with_key(
@@ -209,7 +209,7 @@ impl Store {
             return Err(READ_ERROR.into());
         }
         let clear =
-            crate::settings::decrypt_string(&text, &self.file_key()?).map_err(|_| READ_ERROR)?;
+            crate::device_key::decrypt_string(&text, &self.file_key()?).map_err(|_| READ_ERROR)?;
         let record: Record = serde_json::from_str(&clear).map_err(|_| READ_ERROR)?;
         if record
             .registrations
@@ -227,7 +227,7 @@ impl Store {
         record.version = 1;
         let clear = serde_json::to_string(&record).map_err(|_| failed)?;
         let sealed =
-            crate::settings::encrypt_string(&clear, &self.file_key()?).map_err(|_| failed)?;
+            crate::device_key::encrypt_string(&clear, &self.file_key()?).map_err(|_| failed)?;
         private_write(&self.account(), sealed.as_bytes()).map_err(|_| failed.into())
     }
 

@@ -1,4 +1,4 @@
-// ── Encryption helpers ─────────────────────────────────────────────
+//! The key this computer keeps, and what is sealed with it: API keys and sign-ins.
 
 use std::fs;
 
@@ -8,14 +8,13 @@ use aes_gcm::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 
-pub(super) const NONCE_SIZE: usize = 12;
-pub(super) const KEY_SIZE: usize = 32;
-pub(super) const ENC_PREFIX: &str = "enc:";
+const NONCE_SIZE: usize = 12;
+pub(crate) const KEY_SIZE: usize = 32;
+pub(crate) const ENC_PREFIX: &str = "enc:";
 
 /// Cached encryption key to prevent TOCTOU race conditions.
 /// The Mutex ensures only one thread loads/creates the key at a time.
-pub(super) static CACHED_KEY: std::sync::Mutex<Option<[u8; KEY_SIZE]>> =
-    std::sync::Mutex::new(None);
+static CACHED_KEY: std::sync::Mutex<Option<[u8; KEY_SIZE]>> = std::sync::Mutex::new(None);
 
 /// Load the encryption key from ~/.pipeline/keyfile, creating it on first use.
 /// Uses an in-memory cache to prevent race conditions when multiple async
@@ -32,7 +31,7 @@ pub(crate) fn load_or_create_key() -> Result<[u8; KEY_SIZE], String> {
     Ok(key)
 }
 
-pub(super) fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
+fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
     let file = crate::safety::open_regular_file(path)?;
     let mut bytes = Vec::with_capacity(KEY_SIZE + 1);
@@ -42,7 +41,7 @@ pub(super) fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub(super) fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
+fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
     let home = crate::home::dir().ok_or("Cannot determine home directory")?;
     let path = home.join(".pipeline").join("keyfile");
 

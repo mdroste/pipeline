@@ -5,7 +5,7 @@
 //! kept in the process mutex, which also serializes read/modify/write. Apply
 //! changes to a copy so a failed save never silently becomes session-only.
 use super::auth::{self, Grant, Provider, Selection};
-use crate::settings;
+use crate::device_key;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -109,7 +109,7 @@ impl Store {
         let library = super::library().map_err(|_| READ_ERROR)?;
         let at = |scope: &[u8]| Self {
             path: location(&local, scope),
-            key: settings::load_or_create_key,
+            key: device_key::load_or_create_key,
         };
         let store = at(format!("library:{library}").as_bytes());
         store.adopt(&at(folder.as_os_str().as_encoded_bytes()))?;
@@ -130,7 +130,7 @@ impl Store {
         let _writer = self.writer()?;
         if missing(&self.path) {
             self.write(&earlier.read()?)?;
-            settings::atomic_write(&taken, "").map_err(|_| SAVE_ERROR)?;
+            device_key::atomic_write(&taken, "").map_err(|_| SAVE_ERROR)?;
         }
         Ok(())
     }
@@ -158,7 +158,7 @@ impl Store {
         if encoded.len() as u64 > MAX_BYTES || !encoded.starts_with("enc:") {
             return Err(READ_ERROR.into());
         }
-        let plain = settings::decrypt_string(&encoded, &self.file_key().map_err(|_| READ_ERROR)?)
+        let plain = device_key::decrypt_string(&encoded, &self.file_key().map_err(|_| READ_ERROR)?)
             .map_err(|_| READ_ERROR)?;
         serde_json::from_str(&plain).map_err(|_| READ_ERROR.to_string())
     }
@@ -185,14 +185,14 @@ impl Store {
 
     fn write(&self, sources: &[Source]) -> Result<(), String> {
         let plain = serde_json::to_string(sources).map_err(|_| SAVE_ERROR)?;
-        let encoded = settings::encrypt_string(&plain, &self.file_key().map_err(|_| SAVE_ERROR)?)
+        let encoded = device_key::encrypt_string(&plain, &self.file_key().map_err(|_| SAVE_ERROR)?)
             .map_err(|_| SAVE_ERROR)?;
         if encoded.len() as u64 > MAX_BYTES {
             return Err(
                 "Saved connections are too large. Remove a connection and try again.".into(),
             );
         }
-        settings::atomic_write(&self.path, &encoded).map_err(|_| SAVE_ERROR.into())
+        device_key::atomic_write(&self.path, &encoded).map_err(|_| SAVE_ERROR.into())
     }
 
     fn apply(&self, session: &mut Vec<Source>, change: Change) -> Result<Vec<Connection>, String> {

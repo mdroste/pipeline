@@ -2,7 +2,6 @@
 //! Serialization, model resolution, validation, and locked persistence retain
 //! separate owners while the existing settings API remains available here.
 
-mod crypto;
 mod extraction;
 mod model_policy;
 mod persistence;
@@ -12,7 +11,6 @@ mod run_snapshot;
 mod types;
 mod validation;
 
-pub(crate) use crypto::{atomic_write, decrypt_string, encrypt_string, load_or_create_key};
 pub(crate) use extraction::resolve_pdf_extractor_for_parser;
 pub use extraction::{
     resolved_paddle_cpu_threads, resolved_paddle_mtmd_batch_tokens,

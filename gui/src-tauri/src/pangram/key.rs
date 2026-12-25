@@ -1,7 +1,7 @@
 //! The saved key: one small encrypted file under the device's own Pipeline
 //! folder, never the research data folder, which can be synced or backed up.
 
-use crate::settings;
+use crate::device_key;
 use std::{
     fs,
     io::Read,
@@ -63,15 +63,15 @@ impl Store {
         if !encoded.starts_with("enc:") {
             return Err(READ_ERROR.into());
         }
-        let key = settings::decrypt_string(&encoded, &self.secret).map_err(|_| READ_ERROR)?;
+        let key = device_key::decrypt_string(&encoded, &self.secret).map_err(|_| READ_ERROR)?;
         clean(&key).map(Some).map_err(|_| READ_ERROR.into())
     }
 
     fn save(&self, key: &str) -> Result<(), String> {
         let folder = self.path.parent().ok_or(SAVE_ERROR)?;
         fs::create_dir_all(folder).map_err(|_| SAVE_ERROR)?;
-        let encoded = settings::encrypt_string(key, &self.secret).map_err(|_| SAVE_ERROR)?;
-        settings::atomic_write(&self.path, &encoded).map_err(|_| SAVE_ERROR.into())
+        let encoded = device_key::encrypt_string(key, &self.secret).map_err(|_| SAVE_ERROR)?;
+        device_key::atomic_write(&self.path, &encoded).map_err(|_| SAVE_ERROR.into())
     }
 
     fn remove(&self) -> Result<(), String> {
@@ -92,11 +92,11 @@ pub(super) fn load() -> Result<Option<String>, String> {
     if fs::symlink_metadata(folder.join(FILE)).is_err() {
         return Ok(None);
     }
-    Store::at(&folder, settings::load_or_create_key()?).load()
+    Store::at(&folder, device_key::load_or_create_key()?).load()
 }
 
 pub(super) fn save(key: &str) -> Result<(), String> {
-    Store::at(&folder()?, settings::load_or_create_key()?).save(key)
+    Store::at(&folder()?, device_key::load_or_create_key()?).save(key)
 }
 
 /// Works even when the key can no longer be decrypted.
@@ -134,7 +134,7 @@ mod tests {
         assert_eq!(other.load().unwrap_err(), READ_ERROR);
 
         // Another saved secret, encrypted with the same keyfile.
-        let raw = settings::encrypt_string("sk-other-service", &[7; 32]).unwrap();
+        let raw = device_key::encrypt_string("sk-other-service", &[7; 32]).unwrap();
         fs::write(&store.path, raw).unwrap();
         assert_eq!(store.load().unwrap_err(), READ_ERROR);
         // Plain text is never taken for a key.
