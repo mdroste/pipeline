@@ -1,4 +1,6 @@
-//! Codex Tauri commands.
+//! ChatGPT's side of the runtime: one event bridge for each conversation's App
+//! Server, and stopping servers that are unused or on quit. What serves every
+//! model is in `reconcile.rs` and `interrupt.rs`.
 
 pub(crate) mod account;
 pub(crate) mod bridge_events;
@@ -6,8 +8,6 @@ pub(crate) mod bridge_events;
 mod conversation_servers_tests;
 pub(crate) mod requests;
 pub(crate) mod turn_events;
-
-// Include the generated Tauri registration macros with the public handlers.
 
 pub(crate) use requests::refuse_unsupported_request;
 pub(crate) use requests::validate_pending_request;
@@ -17,15 +17,16 @@ use requests::{clear_pending, has_pending, record_pending, remove_pending};
 
 use super::{
     announce_active_turn, close_active_connection, complete_active_turn, has_saved_chat_approval,
-    record_ending, record_stop, spawn_title_generation, stop_connection_tools, submit_turn,
-    turn_has_live_owner, turn_in_setup, turn_origin, turns, turns_on_connection, with_session,
-    RuntimeCommandError, SendTurnRequest, SendTurnResult, TitleRuntime, TurnOrigin,
+    record_ending, spawn_title_generation, stop_connection_tools, turn_has_live_owner, turns,
+    turns_on_connection, with_session, RuntimeCommandError, TitleRuntime,
 };
+use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::capabilities::ApprovalMode;
+use crate::workbench::codex::AppServerSupervisor;
 use crate::workbench::live_events;
-use crate::workbench::runtime_kind::{chosen_connection, codex_reopens, RuntimeKind};
+use crate::workbench::runtime_kind::codex_reopens;
 use crate::workbench::store::run_store;
-use crate::workbench::store::{WorkbenchError, WorkbenchResult};
+use crate::workbench::store::WorkbenchError;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -96,9 +97,7 @@ pub(crate) async fn stop_idle_app_servers(
 }
 
 /// The connection running this thread's turn: its own conversation's.
-pub(super) async fn thread_supervisor(
-    thread_id: &str,
-) -> Option<Arc<crate::workbench::codex::AppServerSupervisor>> {
+pub(super) async fn thread_supervisor(thread_id: &str) -> Option<Arc<AppServerSupervisor>> {
     let epoch = {
         let turns = turns();
         turns
@@ -112,240 +111,7 @@ pub(super) async fn thread_supervisor(
 }
 pub(crate) use bridge_events::BridgeEvents;
 
-pub(crate) async fn codex_send_turn(
-    app: tauri::AppHandle,
-    request: SendTurnRequest,
-) -> Result<SendTurnResult, RuntimeCommandError> {
-    submit_turn(Some(app), request, None, Default::default()).await
-}
-
-pub(crate) async fn codex_interrupt_turn(
-    thread_id: String,
-    turn_id: String,
-) -> Result<(), crate::workbench::codex::RequestError> {
-    if turn_origin(&thread_id, &turn_id) == Some(TurnOrigin::Automation) {
-        return Err(crate::workbench::codex::RequestError::invalid(
-            "Stop this turn from its automation.",
-        ));
-    }
-    record_stop(&thread_id, &turn_id);
-    interrupt_runtime_turn(thread_id, turn_id).await
-}
-
-pub(crate) async fn interrupt_runtime_turn(
-    thread_id: String,
-    turn_id: String,
-) -> Result<(), crate::workbench::codex::RequestError> {
-    // Whatever it was waiting to be allowed can no longer be allowed.
-    crate::workbench::host_requests::withdraw_turn(&thread_id, &turn_id);
-    let result = match RuntimeKind::of_thread(&thread_id) {
-        // Its worker stops its own local jobs as it ends.
-        RuntimeKind::Api => return crate::workbench::api::interrupt(&thread_id, &turn_id),
-        RuntimeKind::Claude => crate::workbench::claude::interrupt(&thread_id, &turn_id),
-        // The turn is stopped on its own conversation's connection. No other
-        // conversation's turn, tools or local jobs are touched.
-        RuntimeKind::Codex => match thread_supervisor(&thread_id).await {
-            Some(supervisor) => supervisor.interrupt_turn(&thread_id, &turn_id).await,
-            None => Err(crate::workbench::codex::RequestError::invalid(
-                "This response is no longer running",
-            )),
-        },
-    };
-    let _ = run_store(move |store| {
-        crate::workbench::research::cancel_executions_for_provider_turn(
-            &store, &thread_id, &turn_id,
-        )
-    })
-    .await;
-    result
-}
-
-/// API and Claude turns are owned in process and need no connection to settle.
-/// False leaves the conversation to Codex.
-pub(crate) async fn reconcile_local_session(session_id: String) -> WorkbenchResult<bool> {
-    run_store(move |store| {
-        let snapshot = store.session_snapshot(&session_id)?;
-        let chosen = RuntimeKind::of(chosen_connection(&snapshot.session.overrides)?);
-        let bound = store
-            .active_binding(&session_id)?
-            .and_then(|binding| RuntimeKind::of_namespace(&binding.runtime_namespace));
-        match bound {
-            Some(RuntimeKind::Api) => crate::workbench::api::reconcile(&store, &session_id),
-            Some(RuntimeKind::Claude) => crate::workbench::claude::reconcile(&store, &session_id),
-            Some(RuntimeKind::Codex) | None => Ok(chosen != RuntimeKind::Codex),
-        }
-    })
-    .await
-}
-
-/// Opening a saved conversation needs recovery only for a live server or
-/// pending work. Explicit retries, disconnects and Automations always use
-/// full reconciliation. Check live owners after the persisted state.
-pub(crate) async fn reconcile_on_open(
-    app: tauri::AppHandle,
-    session_id: String,
-) -> Result<bool, RuntimeCommandError> {
-    let id = session_id.clone();
-    let unfinished = run_store(move |store| store.has_unfinished_turn(&id)).await?;
-    let owned = turns().get(&session_id).is_some();
-    if !unfinished
-        && !owned
-        && crate::workbench::codex::supervisor_manager()
-            .existing_for(&session_id)
-            .is_none()
-    {
-        return Ok(false);
-    }
-    codex_reconcile_session(app, session_id).await
-}
-
-/// True when the conversation's state may have changed, so it is worth
-/// reloading. Closing an abandoned turn needs no matching harness or selected
-/// connection: how a turn ended doesn't depend on either.
-pub(crate) async fn codex_reconcile_session(
-    app: tauri::AppHandle,
-    session_id: String,
-) -> Result<bool, RuntimeCommandError> {
-    let reconciled = if reconcile_local_session(session_id.clone()).await? {
-        Ok(true)
-    } else {
-        reconcile_codex_thread(&app, &session_id).await
-    };
-    // Reconciliation has re-projected each native turn onto the current
-    // binding by now, so what still lies open on a retired one is an orphan.
-    let retired = reconciled.is_ok() && close_retired_turns(session_id.clone()).await?;
-    if settle_abandoned_turns(&app, session_id).await? || retired {
-        return Ok(true);
-    }
-    reconciled
-}
-
-/// Marks interrupted the open turns left on this conversation's retired Codex
-/// bindings. A new App Server connection binds the thread afresh and leaves
-/// the old binding's open turns behind, and nothing else ever closes them.
-async fn close_retired_turns(session_id: String) -> Result<bool, RuntimeCommandError> {
-    Ok(run_store(move |store| {
-        let mut closed = false;
-        for (binding, namespace, thread) in store.retired_bindings_with_open_turns(&session_id)? {
-            if RuntimeKind::in_process(&namespace) {
-                continue;
-            }
-            closed |= close_unowned_turns(&store, &session_id, &binding, &thread)?;
-        }
-        Ok(closed)
-    })
-    .await?)
-}
-
-fn project_interrupted(
-    store: &crate::workbench::store::Store,
-    binding: &str,
-    thread: &str,
-    turn: String,
-) -> WorkbenchResult<()> {
-    let event = crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
-        epoch: crate::workbench::api::next_epoch(),
-        thread_id: thread.to_string(),
-        turn: json!({
-            "id": turn,
-            "status": "interrupted",
-            "error": {"message": "The connection ended; this turn was not replayed."}
-        }),
-        turn_id: turn,
-        status: "interrupted".into(),
-    };
-    store.project_codex_event(binding, &event)?;
-    Ok(())
-}
-
-/// Closes open turns on the conversation's Codex binding that nothing owns, as
-/// a quit or crash leaves them. Each ends as Codex recorded it where the thread
-/// can still be read.
-async fn settle_abandoned_turns(
-    app: &tauri::AppHandle,
-    session_id: String,
-) -> Result<bool, RuntimeCommandError> {
-    let abandoned = run_store(move |store| {
-        let Some(binding) = store
-            .active_binding(&session_id)?
-            .filter(|binding| !RuntimeKind::in_process(&binding.runtime_namespace))
-        else {
-            return Ok(None);
-        };
-        let open = store.open_provider_turns(&binding.id)?;
-        let thread = binding.provider_thread_id.as_str();
-        Ok(open
-            .iter()
-            .any(|turn| turn_is_abandoned(&session_id, thread, turn))
-            .then_some(binding))
-    })
-    .await?;
-    let Some(binding) = abandoned else {
-        return Ok(false);
-    };
-    let native = match crate::workbench::codex::supervisor_manager()
-        .connect_for(&binding.session_id)
-        .await
-    {
-        Ok(supervisor) => Some(supervisor),
-        // Another instance can still be receiving this turn's answer.
-        Err(error) if error.message == crate::agent_runtime::codex::chatgpt::ACCOUNT_IN_USE => {
-            return Ok(false);
-        }
-        Err(_) => None,
-    };
-    if let Some(supervisor) = &native {
-        ensure_event_bridge(app.clone(), supervisor.clone());
-    }
-    close_abandoned_turns(native.as_deref(), binding).await?;
-    Ok(true)
-}
-
-/// Read after the turn list: a turn recorded during setup has its owner by now.
-/// Only this conversation's own setup counts.
-fn turn_is_abandoned(session_id: &str, thread: &str, turn: &str) -> bool {
-    !turn_in_setup(session_id) && !turn_has_live_owner(thread, turn)
-}
-
-/// A missing process-local owner is not enough to infer a crash. Hold the
-/// same lock as submission while checking and closing the remaining rows.
-pub(crate) fn close_unowned_turns(
-    store: &crate::workbench::store::Store,
-    session: &str,
-    binding: &str,
-    thread: &str,
-) -> WorkbenchResult<bool> {
-    let Some(_lease) = crate::workbench::runtime::lease::session_lease(store, session)? else {
-        return Ok(false);
-    };
-    let mut closed = false;
-    for turn in store.open_provider_turns(binding)? {
-        if turn_is_abandoned(session, thread, &turn) {
-            project_interrupted(store, binding, thread, turn)?;
-            closed = true;
-        }
-    }
-    Ok(closed)
-}
-
-/// Projects Codex's own ending for each open turn it still knows, then marks
-/// the rest interrupted. Without a live owner, none of them is still running.
-pub(crate) async fn close_abandoned_turns(
-    native: Option<&crate::workbench::codex::AppServerSupervisor>,
-    binding: crate::workbench::store::SessionBinding,
-) -> WorkbenchResult<()> {
-    let thread = binding.provider_thread_id;
-    if let Some(supervisor) = native {
-        // An error means the thread is unavailable, which the next step covers.
-        let _ = supervisor.reconcile_thread(&binding.id, &thread).await;
-    }
-    let session = binding.session_id;
-    let binding = binding.id;
-    run_store(move |store| close_unowned_turns(&store, &session, &binding, &thread).map(|_| ()))
-        .await
-}
-
-async fn reconcile_codex_thread(
+pub(super) async fn reconcile_codex_thread(
     app: &tauri::AppHandle,
     session_id: &str,
 ) -> Result<bool, RuntimeCommandError> {
@@ -425,190 +191,211 @@ async fn reconcile_codex_thread(
     Ok(true)
 }
 
-pub(crate) fn ensure_event_bridge(
-    app: tauri::AppHandle,
-    supervisor: Arc<crate::workbench::codex::AppServerSupervisor>,
-) {
+pub(crate) fn ensure_event_bridge(app: tauri::AppHandle, supervisor: Arc<AppServerSupervisor>) {
     let epoch = supervisor.status().epoch;
     if !event_bridges().insert(epoch) {
         return;
     }
     start_idle_reaper();
     clear_pending(epoch);
-    let mut source = BridgeEvents::new(supervisor.subscribe(), supervisor.request_sink());
-    let recovery = supervisor.clone();
-    let recovery_app = app.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-        loop {
-            interval.tick().await;
-            if !bridge_live(epoch) {
-                break;
-            }
-            if !recovery.status().connected {
-                recovery.shutdown().await;
-                stop_connection_tools(epoch).await;
-                close_active_connection(epoch);
-                announce_active_turn(&recovery_app, None);
-                break;
-            }
-            reconcile_active_turn(&recovery_app, &recovery).await;
+    let source = BridgeEvents::new(supervisor.subscribe(), supervisor.request_sink());
+    tokio::spawn(watch_connection(supervisor.clone(), app.clone(), epoch));
+    tokio::spawn(pump_events(source, supervisor, app, epoch));
+}
+
+/// Notices within seconds that a connection ended without saying so, and
+/// settles turns whose ending was lost.
+async fn watch_connection(supervisor: Arc<AppServerSupervisor>, app: tauri::AppHandle, epoch: u64) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
+    loop {
+        interval.tick().await;
+        if !bridge_live(epoch) {
+            break;
         }
-    });
-    tokio::spawn(async move {
-        let _bridge = Bridge(epoch);
-        while let Some(received) = source.next().await {
-            match received {
-                Ok(event) => {
-                    if !bridge_live(epoch) {
-                        return;
-                    }
-                    // Host-owned side calls (conversation titles) run in their
-                    // own ephemeral threads; their events must not reach the
-                    // pending-request registry, turn state, or the frontend.
-                    if crate::workbench::codex::event_thread_id(&event)
-                        .is_some_and(|thread| supervisor.is_side_thread(thread))
-                    {
-                        continue;
-                    }
-                    if let crate::agent_runtime::events::NormalizedEvent::ServerRequest {
-                        request_id,
-                        method,
-                        params,
-                        ..
-                    } = &event
-                    {
-                        if method == "item/tool/call" {
-                            let request_id = request_id.clone();
-                            let params = params.clone();
-                            let tool_supervisor = supervisor.clone();
-                            let tool_app = app.clone();
-                            let turn_events = turn_events::CodexTurn {
-                                events: app.clone(),
-                                supervisor: supervisor.clone(),
-                            };
-                            tokio::spawn(async move {
-                                let response =
-                                    turn_events::answer_tool_call(params, &turn_events).await;
-                                let succeeded = response
-                                    .get("success")
-                                    .and_then(Value::as_bool)
-                                    .unwrap_or(false);
-                                let delivered = tool_supervisor
-                                    .respond_to_tool_call(request_id, response)
-                                    .await;
-                                let success = succeeded && matches!(delivered, Ok(true));
-                                let _ = live_events::send(
-                                    &tool_app,
-                                    &json!({"kind":"researchToolCompleted","epoch":epoch,"success":success}),
-                                );
-                            });
-                            continue;
-                        }
-                    }
-                    if requests::resolve_autonomous_request(&supervisor, &event).await {
-                        continue;
-                    }
-                    if refuse_unsupported_request(&supervisor, &event).await {
-                        continue;
-                    }
-                    if let crate::agent_runtime::events::NormalizedEvent::ServerRequest {
-                        request_id,
-                        ..
-                    } = &event
-                    {
-                        if has_saved_chat_approval(&event).await {
-                            let _ = supervisor
-                                .respond_to_server_request(
-                                    request_id.clone(),
-                                    Ok(json!({"decision":"accept"})),
-                                )
-                                .await;
-                            continue;
-                        }
-                    }
-                    crate::workbench::tasks::activity::observe(&event);
-                    turn_events::observe_ended_call(&event);
-                    match &event {
-                        crate::agent_runtime::events::NormalizedEvent::ServerRequest {
-                            request_id,
-                            ..
-                        } => {
-                            record_pending(request_id, &event);
-                        }
-                        crate::agent_runtime::events::NormalizedEvent::ServerRequestResolved {
-                            request_id,
-                            ..
-                        } => {
-                            remove_pending(epoch, request_id);
-                        }
-                        crate::agent_runtime::events::NormalizedEvent::ConnectionClosed {
-                            epoch,
-                            ..
-                        } => {
-                            clear_pending(*epoch);
-                            // Transport failure alone does not prove the native
-                            // process stopped. Reap it before releasing account use.
-                            supervisor.shutdown().await;
-                            stop_connection_tools(*epoch).await;
-                            close_active_connection(*epoch);
-                        }
-                        crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
-                            epoch,
-                            thread_id,
-                            turn_id,
-                            status,
-                            ..
-                        } => {
-                            crate::workbench::conversation_tools::report_capture(
-                                &app,
-                                *epoch,
-                                crate::workbench::conversation_tools::finish(thread_id, turn_id)
-                                    .await,
-                            );
-                            record_ending(thread_id, turn_id, status);
-                            complete_active_turn(*epoch, thread_id, turn_id);
-                            if status == "completed" {
-                                spawn_title_generation(
-                                    app.clone(),
-                                    TitleRuntime::Codex(supervisor.clone()),
-                                    thread_id.clone(),
-                                    turn_id.clone(),
-                                );
-                            }
-                        }
-                        // Nothing in the app reads these, and some carry a whole
-                        // command's output or the turn's cumulative diff.
-                        crate::agent_runtime::events::NormalizedEvent::UnknownNotification {
-                            ..
-                        } => continue,
-                        _ => {}
-                    }
-                    let _ = match event {
-                        crate::agent_runtime::events::NormalizedEvent::ServerRequest { .. } => {
-                            live_events::send(&app, &with_session(event))
-                        }
-                        event => live_events::publish(&app, &event),
-                    };
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
-                    reconcile_active_turn(&app, &supervisor).await;
-                    live_events::flush(&app);
-                    let _ = app.emit(
-                        "workbench:event-lagged",
-                        json!({"epoch":epoch,"skipped":skipped}),
-                    );
-                }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
-                    supervisor.shutdown().await;
-                    stop_connection_tools(epoch).await;
-                    close_active_connection(epoch);
-                    announce_active_turn(&app, None);
+        if !supervisor.status().connected {
+            retire_connection(&supervisor, epoch).await;
+            announce_active_turn(&app, None);
+            break;
+        }
+        reconcile_active_turn(&app, &supervisor).await;
+    }
+}
+
+/// Stops a connection that ended. Transport failure alone does not prove the
+/// native process stopped, so it is reaped before its turns give up the
+/// account.
+async fn retire_connection(supervisor: &AppServerSupervisor, epoch: u64) {
+    supervisor.shutdown().await;
+    stop_connection_tools(epoch).await;
+    close_active_connection(epoch);
+}
+
+/// Handles a connection's events in the server's order until it ends.
+async fn pump_events(
+    mut source: BridgeEvents,
+    supervisor: Arc<AppServerSupervisor>,
+    app: tauri::AppHandle,
+    epoch: u64,
+) {
+    let _bridge = Bridge(epoch);
+    while let Some(received) = source.next().await {
+        match received {
+            Ok(event) => {
+                if !bridge_live(epoch) {
                     return;
                 }
+                if answered_by_host(&supervisor, &app, epoch, &event).await {
+                    continue;
+                }
+                record_event(&supervisor, &app, epoch, &event).await;
+                let _ = match event {
+                    // Nothing in the app reads these, and some carry a whole
+                    // command's output or the turn's cumulative diff.
+                    NormalizedEvent::UnknownNotification { .. } => continue,
+                    NormalizedEvent::ServerRequest { .. } => {
+                        live_events::send(&app, &with_session(event))
+                    }
+                    event => live_events::publish(&app, &event),
+                };
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                reconcile_active_turn(&app, &supervisor).await;
+                live_events::flush(&app);
+                let _ = app.emit(
+                    "workbench:event-lagged",
+                    json!({"epoch":epoch,"skipped":skipped}),
+                );
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                retire_connection(&supervisor, epoch).await;
+                announce_active_turn(&app, None);
+                return;
             }
         }
-    });
+    }
+}
+
+/// Whether the app dealt with this event itself, so neither the turn's records
+/// nor the page may see it.
+async fn answered_by_host(
+    supervisor: &Arc<AppServerSupervisor>,
+    app: &tauri::AppHandle,
+    epoch: u64,
+    event: &NormalizedEvent,
+) -> bool {
+    // Host-owned side calls (conversation titles) run in their own ephemeral
+    // threads; their events must not reach the pending-request registry, turn
+    // state, or the frontend.
+    if crate::workbench::codex::event_thread_id(event)
+        .is_some_and(|thread| supervisor.is_side_thread(thread))
+    {
+        return true;
+    }
+    if let NormalizedEvent::ServerRequest {
+        request_id,
+        method,
+        params,
+        ..
+    } = event
+    {
+        if method == "item/tool/call" {
+            tokio::spawn(run_tool_call(
+                supervisor.clone(),
+                app.clone(),
+                epoch,
+                request_id.clone(),
+                params.clone(),
+            ));
+            return true;
+        }
+    }
+    if requests::resolve_autonomous_request(supervisor, event).await
+        || refuse_unsupported_request(supervisor, event).await
+    {
+        return true;
+    }
+    if let NormalizedEvent::ServerRequest { request_id, .. } = event {
+        if has_saved_chat_approval(event).await {
+            let _ = supervisor
+                .respond_to_server_request(request_id.clone(), Ok(json!({"decision":"accept"})))
+                .await;
+            return true;
+        }
+    }
+    false
+}
+
+/// Runs one of the app's own tools for the model and says when it is done.
+async fn run_tool_call(
+    supervisor: Arc<AppServerSupervisor>,
+    app: tauri::AppHandle,
+    epoch: u64,
+    request_id: Value,
+    params: Value,
+) {
+    let turn_events = turn_events::CodexTurn {
+        events: app.clone(),
+        supervisor: supervisor.clone(),
+    };
+    let response = turn_events::answer_tool_call(params, &turn_events).await;
+    let succeeded = response
+        .get("success")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let delivered = supervisor.respond_to_tool_call(request_id, response).await;
+    let success = succeeded && matches!(delivered, Ok(true));
+    let _ = live_events::send(
+        &app,
+        &json!({"kind":"researchToolCompleted","epoch":epoch,"success":success}),
+    );
+}
+
+/// Updates what the app keeps about running turns before the page hears of an
+/// event.
+async fn record_event(
+    supervisor: &Arc<AppServerSupervisor>,
+    app: &tauri::AppHandle,
+    epoch: u64,
+    event: &NormalizedEvent,
+) {
+    crate::workbench::tasks::activity::observe(event);
+    turn_events::observe_ended_call(event);
+    match event {
+        NormalizedEvent::ServerRequest { request_id, .. } => {
+            record_pending(request_id, event);
+        }
+        NormalizedEvent::ServerRequestResolved { request_id, .. } => {
+            remove_pending(epoch, request_id);
+        }
+        NormalizedEvent::ConnectionClosed { epoch, .. } => {
+            clear_pending(*epoch);
+            retire_connection(supervisor, *epoch).await;
+        }
+        NormalizedEvent::TurnCompleted {
+            epoch,
+            thread_id,
+            turn_id,
+            status,
+            ..
+        } => {
+            crate::workbench::conversation_tools::report_capture(
+                app,
+                *epoch,
+                crate::workbench::conversation_tools::finish(thread_id, turn_id).await,
+            );
+            record_ending(thread_id, turn_id, status);
+            complete_active_turn(*epoch, thread_id, turn_id);
+            if status == "completed" {
+                spawn_title_generation(
+                    app.clone(),
+                    TitleRuntime::Codex(supervisor.clone()),
+                    thread_id.clone(),
+                    turn_id.clone(),
+                );
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Stops ChatGPT conversations for an app exit: every running turn is asked to
@@ -653,10 +440,7 @@ pub(crate) async fn stop_codex(manager: &crate::workbench::codex::SupervisorMana
 
 /// Recover each turn's ownership on this connection from authoritative native
 /// state after event loss.
-async fn reconcile_active_turn(
-    app: &tauri::AppHandle,
-    supervisor: &crate::workbench::codex::AppServerSupervisor,
-) {
+async fn reconcile_active_turn(app: &tauri::AppHandle, supervisor: &AppServerSupervisor) {
     let epoch = supervisor.status().epoch;
     for (thread, turn) in turns_on_connection(epoch) {
         // Status only: the heartbeat runs every few seconds for the whole turn,
@@ -675,7 +459,7 @@ async fn reconcile_active_turn(
             complete_active_turn(epoch, &thread, &turn);
             // The same loss that hid completion from the permit owner can hide
             // it from the renderer. Re-emit the authoritative terminal identity.
-            let ended = crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
+            let ended = NormalizedEvent::TurnCompleted {
                 epoch,
                 thread_id: thread,
                 turn_id: turn,

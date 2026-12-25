@@ -1,9 +1,8 @@
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
-use crate::workbench::runtime::codex::{
-    close_abandoned_turns, refuse_unsupported_request, stop_codex, BridgeEvents,
-};
+use crate::workbench::runtime::codex::{refuse_unsupported_request, stop_codex, BridgeEvents};
 use crate::workbench::runtime::codex_submission::open_thread;
+use crate::workbench::runtime::reconcile::close_abandoned_turns;
 use crate::workbench::store::SessionBinding;
 use crate::workbench::store::{
     CreateSessionRequest, DeleteSessionRequest, MoveSessionRequest, Store, UpdateSessionRequest,

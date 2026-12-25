@@ -57,7 +57,7 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
             assert!(api::reconcile(&store, &ids[0]).unwrap());
             assert!(claude::reconcile(&store, &ids[1]).unwrap());
             let binding = store.active_binding(&ids[2]).unwrap().unwrap();
-            let closed = crate::workbench::runtime::codex::close_unowned_turns(
+            let closed = crate::workbench::runtime::reconcile::close_unowned_turns(
                 &store,
                 &ids[2],
                 &binding.id,

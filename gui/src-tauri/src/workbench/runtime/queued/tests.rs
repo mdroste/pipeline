@@ -2,7 +2,7 @@
 //! back as "not sent": proof that the host tried, and that it tried once.
 use super::*;
 use crate::test_support::{disposable_workspace, exclusive_turn_state};
-use crate::workbench::runtime::codex::codex_interrupt_turn;
+use crate::workbench::runtime::interrupt::codex_interrupt_turn;
 use crate::workbench::runtime::turns::run_test_turn;
 use crate::workbench::runtime::{
     admit_turn, begin_turn_setup, complete_active_turn, finish_turn_setup, record_ending,

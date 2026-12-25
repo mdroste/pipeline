@@ -12,11 +12,13 @@ pub(crate) mod codex;
 pub(crate) mod codex_submission;
 pub(crate) mod contracts;
 pub(crate) mod control;
+pub(crate) mod interrupt;
 pub(crate) mod lease;
 pub(crate) mod limits;
 pub(crate) mod local_submission;
 pub(crate) mod local_turns;
 pub(crate) mod queued;
+pub(crate) mod reconcile;
 pub(crate) mod session_state;
 pub(crate) mod steering;
 pub(crate) mod storage;
@@ -32,15 +34,14 @@ pub(crate) use admission::{
     turns_on_connection, with_session, ActiveTurn, PendingRequest, TurnOrigin,
 };
 pub(crate) use chat_approval::has_saved_chat_approval;
-pub(crate) use codex::{
-    codex_reconcile_session, ensure_event_bridge, interrupt_runtime_turn, reconcile_local_session,
-    stop_codex_runtime,
-};
+pub(crate) use codex::{ensure_event_bridge, stop_codex_runtime};
 pub(crate) use contracts::{
     QueuedTurn, ResolveServerRequest, RuntimeCommandError, SendTurnRequest, SendTurnResult,
     QUEUED_FOR_ANOTHER,
 };
+pub(crate) use interrupt::interrupt_runtime_turn;
 pub(crate) use limits::usage_resets_at;
+pub(crate) use reconcile::{codex_reconcile_session, reconcile_local_session};
 pub(crate) use session_state::clear_sent_draft;
 pub(crate) use steering::steer_turn;
 pub(crate) use storage::{run_storage_maintenance, storage_turn_hold};

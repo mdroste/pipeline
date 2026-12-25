@@ -1,6 +1,7 @@
 //! ChatGPT conversations each run on their own App Server: stopping, closing or
 //! retiring one connection leaves every other conversation's turn alone.
 
+use super::super::interrupt_runtime_turn;
 use super::*;
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::test_support::{disposable_workspace, exclusive_turn_state};
