@@ -3,7 +3,7 @@
 // into a higher one, so both numbers only go down.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appCode, expand, isTest, modules, sourceFiles } from "./rust-modules.mjs";
+import { uses } from "./rust-modules.mjs";
 
 /** Pairs that use each other today. Lower it when you remove one. */
 const PAIRS = 47;
@@ -47,50 +47,18 @@ const LAYERED = ["workbench", "pipeline", "orchestration"];
 const area = (names) =>
   names.slice(0, LAYERED.includes(names[0]) ? 2 : 1).join("::");
 
-/** Every use of one module by another: the file, its module, and the one it names. */
-function* links() {
-  const files = sourceFiles();
-  const paths = modules(files);
-  const known = new Set([...paths.values()].map((names) => names.join("::")));
-  for (const [file, text] of files) {
-    const own = paths.get(file);
-    if (isTest(file) || !own.length || ["bin", "main"].includes(own[0])) continue;
-    const code = appCode(text);
-    const imports = /\buse\s+((?:crate|super|self)\b[^;]*);/g;
-    const found = [...code.matchAll(imports)].flatMap((use) => expand(use[1]));
-    const body = code.replace(/\buse\s+[^;]*;/g, "");
-    for (const [name] of body.matchAll(/\b(?:crate|super|self)(?:::\w+)+/g))
-      found.push(name.split("::"));
-    // A module names its own children, and re-exports them, without a prefix.
-    const children =
-      /\bpub(?:\([^)]*\))?\s+use\s+(\w+)|(?<![:\w])(\w+)(?=::\w)/g;
-    for (const [, exported, named] of code.matchAll(children))
-      if (known.has([...own, exported ?? named].join("::")))
-        found.push(["self", exported ?? named]);
-    for (const names of found) {
-      const base = names[0] === "crate" ? [] : [...own];
-      const rest = [...names];
-      while (["crate", "self", "super"].includes(rest[0]))
-        if (rest.shift() === "super") base.pop();
-      const full = [...base, ...rest];
-      while (full.length && !known.has(full.join("::"))) full.pop();
-      if (full.length) yield { file, own, full };
-    }
-  }
-}
-
 function pairs(all) {
-  const uses = new Map();
+  const areas = new Map();
   for (const { own, full } of all) {
     const [from, to] = [area(own), area(full)];
     if (from === to) continue;
-    if (!uses.has(from)) uses.set(from, new Set());
-    uses.get(from).add(to);
+    if (!areas.has(from)) areas.set(from, new Set());
+    areas.get(from).add(to);
   }
-  return [...uses]
+  return [...areas]
     .flatMap(([from, targets]) =>
       [...targets]
-        .filter((to) => from < to && uses.get(to)?.has(from))
+        .filter((to) => from < to && areas.get(to)?.has(from))
         .map((to) => `${from} and ${to}`),
     )
     .sort();
@@ -107,7 +75,7 @@ function upward(all) {
   return [...new Set(found)].sort();
 }
 
-const all = [...links()];
+const all = [...uses()].filter(({ full }) => full.length);
 
 test("every top-level module has a layer", () => {
   const names = new Set(all.flatMap(({ own, full }) => [own[0], full[0]]));

@@ -1,0 +1,95 @@
+[
+  {
+    "rule": "Raw Codex records stay in the modules that speak to Codex",
+    "from": [""],
+    "outside": ["agent_runtime::codex", "workbench::codex", "pipeline::codex_server"],
+    "mayNotUse": [
+      "agent_runtime::codex::wire",
+      "agent_runtime::codex::InitializeResult",
+      "workbench::codex::InitializeResult"
+    ],
+    "exceptions": {
+      "agent_runtime/events.rs": "The event for a new connection carries the record it opened with."
+    }
+  },
+  {
+    "rule": "The Workspace store is opened only through its own gate",
+    "from": [""],
+    "outside": ["workbench::store"],
+    "mayNotUse": ["workbench::store::Store::open_default"],
+    "exceptions": {
+      "dashboard.rs": "Opens it in a plain worker, outside the gate."
+    }
+  },
+  {
+    "rule": "Reviews do not reach Workspace persistence or execution",
+    "from": ["pipeline", "runs", "review_run", "commands"],
+    "outside": [],
+    "mayNotUse": [
+      "workbench::api",
+      "workbench::claude",
+      "workbench::codex",
+      "workbench::commands",
+      "workbench::runtime",
+      "workbench::store"
+    ],
+    "exceptions": {
+      "commands/run/execute.rs": "Files the finished paper with the conversation that asked for it.",
+      "commands/run_queue.rs": "Checks the inputs that a conversation handed over."
+    }
+  },
+  {
+    "rule": "Workspace does not reach Review persistence or scheduling",
+    "from": ["workbench"],
+    "outside": [],
+    "mayNotUse": [
+      "commands::run",
+      "commands::run_context",
+      "commands::run_entry",
+      "commands::run_queue",
+      "pipeline::executor",
+      "review_run",
+      "runs"
+    ],
+    "exceptions": {
+      "workbench/recall.rs": "Reads the findings saved by earlier reviews."
+    }
+  },
+  {
+    "rule": "Automations start conversations and reviews only through their adapters",
+    "from": ["orchestration"],
+    "outside": ["orchestration::adapters"],
+    "mayNotUse": [
+      "commands::run",
+      "commands::run_entry",
+      "commands::run_queue",
+      "pipeline::call",
+      "pipeline::executor",
+      "workbench::api",
+      "workbench::claude",
+      "workbench::codex",
+      "workbench::commands",
+      "workbench::runtime"
+    ],
+    "exceptions": {
+      "orchestration/commands.rs": "Estimates a review's cost before an automation is saved.",
+      "orchestration/coordinator/retries.rs": "Asks when a used-up plan resets."
+    }
+  },
+  {
+    "rule": "Runtimes and process services do not use the commands above them",
+    "from": [
+      "cancellation",
+      "process",
+      "process_tree",
+      "run_scope",
+      "workbench::api",
+      "workbench::claude",
+      "workbench::codex",
+      "workbench::runtime"
+    ],
+    "outside": [],
+    "mayNotUse": ["commands", "workbench::commands"],
+    "exceptions": {}
+  }
+]

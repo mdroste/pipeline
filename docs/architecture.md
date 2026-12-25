@@ -920,7 +920,8 @@ From `gui/`, run `npm test -- Manuscript FileWorkspace` for draft changes and
 and `npm run test:rust -- pipeline::executor::` for scheduling. Put
 `../scripts/dev/turn.py` before each when other builds share the computer.
 The structural checks in `gui/frontend-ownership.test.mjs` and
-`scripts/runtime-ownership.test.mjs` enforce these migrated boundaries.
+`scripts/architecture-rules.json` enforce these boundaries. Each exception in the
+second file gives its reason; add no new ones.
 
 ## Testing
 

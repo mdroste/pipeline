@@ -203,3 +203,39 @@ export function fileOf(module) {
   while (names.length && !files.has(names.join("::"))) names.pop();
   return files.get(names.join("::"));
 }
+
+/**
+ * Every path app code names: the file, its module, the whole path as `names`, and
+ * the module of the app that path is in as `full`.
+ */
+export function* uses() {
+  const files = sourceFiles();
+  const paths = modules(files);
+  const known = new Set([...paths.values()].map((names) => names.join("::")));
+  for (const [file, text] of files) {
+    const own = paths.get(file);
+    if (isTest(file) || !own.length || ["bin", "main"].includes(own[0])) continue;
+    const code = appCode(text);
+    const imports = /\buse\s+((?:crate|super|self)\b[^;]*);/g;
+    const found = [...code.matchAll(imports)].flatMap((use) => expand(use[1]));
+    const body = code.replace(/\buse\s+[^;]*;/g, "");
+    for (const [name] of body.matchAll(/\b(?:crate|super|self)(?:::\w+)+/g))
+      found.push(name.split("::"));
+    // A module names its own children, and re-exports them, without a prefix.
+    const children =
+      /\bpub(?:\([^)]*\))?\s+use\s+(\w+)|(?<![:\w])(\w+)(?=::\w)/g;
+    for (const [, exported, named] of code.matchAll(children))
+      if (known.has([...own, exported ?? named].join("::")))
+        found.push(["self", exported ?? named]);
+    for (const names of found) {
+      const base = names[0] === "crate" ? [] : [...own];
+      const rest = [...names];
+      while (["crate", "self", "super"].includes(rest[0]))
+        if (rest.shift() === "super") base.pop();
+      const named = [...base, ...rest];
+      const full = [...named];
+      while (full.length && !known.has(full.join("::"))) full.pop();
+      yield { file, own, names: named, full };
+    }
+  }
+}
