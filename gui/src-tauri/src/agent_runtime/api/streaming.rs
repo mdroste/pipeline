@@ -118,173 +118,187 @@ impl Stream {
         }
         match self.provider {
             Provider::OpenAi => self.response_event(event, emit)?,
-            Provider::Local => {
-                if event["usage"].is_object() {
-                    self.value["usage"] = event["usage"].clone();
+            Provider::Local => self.chat_event(&event, emit)?,
+            Provider::Anthropic => self.anthropic_event(&event, emit)?,
+            Provider::Google => self.google_event(&event, emit)?,
+        }
+        Ok(())
+    }
+
+    /// Chat Completions chunks, as local servers send them.
+    fn chat_event(&mut self, event: &Value, emit: &mut dyn FnMut(&str)) -> Result<(), String> {
+        if event["usage"].is_object() {
+            self.value["usage"] = event["usage"].clone();
+        }
+        for choice in event["choices"].as_array().into_iter().flatten() {
+            if choice["index"].as_u64().unwrap_or(0) != 0 {
+                continue;
+            }
+            let delta = &choice["delta"];
+            for field in ["content", "refusal"] {
+                if let Some(text) = delta[field].as_str() {
+                    keep(&mut self.assembled, text.len())?;
+                    append(&mut self.value["choices"][0]["message"][field], text);
+                    emit(text);
                 }
-                for choice in event["choices"].as_array().into_iter().flatten() {
-                    if choice["index"].as_u64().unwrap_or(0) != 0 {
-                        continue;
+            }
+            // Some OpenAI-compatible reasoning servers require these
+            // opaque fields on subsequent tool exchanges.
+            for field in ["reasoning_content", "reasoning"] {
+                if let Some(text) = delta[field].as_str() {
+                    keep(&mut self.assembled, text.len())?;
+                    append(&mut self.value["choices"][0]["message"][field], text);
+                }
+            }
+            for call in delta["tool_calls"].as_array().into_iter().flatten() {
+                // Without an index, a call that has an ID or a name
+                // starts here, and anything else continues the last.
+                let starts = !call["id"].is_null() || !call["function"]["name"].is_null();
+                let index = match (&call["index"], starts) {
+                    (Value::Null, true) => self.calls.len(),
+                    (Value::Null, false) => self.calls.len().saturating_sub(1),
+                    _ => index(call)?,
+                };
+                if index >= 128 {
+                    return Err("Invalid streamed content index".into());
+                }
+                let target = self.calls.entry(index).or_insert_with(
+                    || json!({"type":"function","id":"","function":{"name":"","arguments":""}}),
+                );
+                if let Some(id) = call["id"].as_str() {
+                    keep(&mut self.assembled, id.len())?;
+                    append(&mut target["id"], id);
+                }
+                if let Some(kind) = call["type"].as_str() {
+                    if kind != "function" {
+                        return Err("Unsupported streamed tool type".into());
                     }
-                    let delta = &choice["delta"];
-                    for field in ["content", "refusal"] {
-                        if let Some(text) = delta[field].as_str() {
-                            keep(&mut self.assembled, text.len())?;
-                            append(&mut self.value["choices"][0]["message"][field], text);
-                            emit(text);
-                        }
-                    }
-                    // Some OpenAI-compatible reasoning servers require these
-                    // opaque fields on subsequent tool exchanges.
-                    for field in ["reasoning_content", "reasoning"] {
-                        if let Some(text) = delta[field].as_str() {
-                            keep(&mut self.assembled, text.len())?;
-                            append(&mut self.value["choices"][0]["message"][field], text);
-                        }
-                    }
-                    for call in delta["tool_calls"].as_array().into_iter().flatten() {
-                        // Without an index, a call that has an ID or a name
-                        // starts here, and anything else continues the last.
-                        let starts = !call["id"].is_null() || !call["function"]["name"].is_null();
-                        let index = match (&call["index"], starts) {
-                            (Value::Null, true) => self.calls.len(),
-                            (Value::Null, false) => self.calls.len().saturating_sub(1),
-                            _ => index(call)?,
-                        };
-                        if index >= 128 {
-                            return Err("Invalid streamed content index".into());
-                        }
-                        let target = self.calls.entry(index).or_insert_with(|| json!({"type":"function","id":"","function":{"name":"","arguments":""}}));
-                        if let Some(id) = call["id"].as_str() {
-                            keep(&mut self.assembled, id.len())?;
-                            append(&mut target["id"], id);
-                        }
-                        if let Some(kind) = call["type"].as_str() {
-                            if kind != "function" {
-                                return Err("Unsupported streamed tool type".into());
-                            }
-                        }
-                        if call["function"]["arguments"].is_object() {
-                            let whole = call["function"]["arguments"].to_string();
-                            keep(&mut self.assembled, whole.len())?;
-                            append(&mut target["function"]["arguments"], &whole);
-                        }
-                        for field in ["name", "arguments"] {
-                            if let Some(text) = call["function"][field].as_str() {
-                                keep(&mut self.assembled, text.len())?;
-                                append(&mut target["function"][field], text);
-                            }
-                        }
-                    }
-                    if !choice["finish_reason"].is_null() {
-                        self.value["choices"][0]["finish_reason"] = choice["finish_reason"].clone();
+                }
+                if call["function"]["arguments"].is_object() {
+                    let whole = call["function"]["arguments"].to_string();
+                    keep(&mut self.assembled, whole.len())?;
+                    append(&mut target["function"]["arguments"], &whole);
+                }
+                for field in ["name", "arguments"] {
+                    if let Some(text) = call["function"][field].as_str() {
+                        keep(&mut self.assembled, text.len())?;
+                        append(&mut target["function"][field], text);
                     }
                 }
             }
-            Provider::Anthropic => match event["type"].as_str() {
-                Some("message_start") => {
-                    self.value["usage"] = event["message"]["usage"].clone();
+            if !choice["finish_reason"].is_null() {
+                self.value["choices"][0]["finish_reason"] = choice["finish_reason"].clone();
+            }
+        }
+        Ok(())
+    }
+
+    /// Anthropic's Messages events, one content block at a time.
+    fn anthropic_event(&mut self, event: &Value, emit: &mut dyn FnMut(&str)) -> Result<(), String> {
+        match event["type"].as_str() {
+            Some("message_start") => {
+                self.value["usage"] = event["message"]["usage"].clone();
+            }
+            Some("content_block_start") => {
+                let index = index(event)?;
+                keep(
+                    &mut self.assembled,
+                    event["content_block"].to_string().len(),
+                )?;
+                if self
+                    .calls
+                    .insert(index, event["content_block"].clone())
+                    .is_some()
+                {
+                    return Err("Duplicate streamed content block".into());
                 }
-                Some("content_block_start") => {
-                    let index = index(&event)?;
-                    keep(
-                        &mut self.assembled,
-                        event["content_block"].to_string().len(),
-                    )?;
-                    if self
-                        .calls
-                        .insert(index, event["content_block"].clone())
-                        .is_some()
-                    {
-                        return Err("Duplicate streamed content block".into());
-                    }
-                    if event["content_block"]["type"] == "text" {
-                        if let Some(text) = event["content_block"]["text"].as_str() {
-                            emit(text);
-                        }
-                    }
-                }
-                Some("content_block_delta") => {
-                    let index = index(&event)?;
-                    let target = self
-                        .calls
-                        .get_mut(&index)
-                        .ok_or("Missing streamed content block")?;
-                    let delta = &event["delta"];
-                    match delta["type"].as_str() {
-                        Some("text_delta") => {
-                            let text = delta["text"].as_str().ok_or("Missing text delta")?;
-                            keep(&mut self.assembled, text.len())?;
-                            append(&mut target["text"], text);
-                            emit(text);
-                        }
-                        Some("input_json_delta") => {
-                            let text = delta["partial_json"]
-                                .as_str()
-                                .ok_or("Missing argument delta")?;
-                            keep(&mut self.assembled, text.len())?;
-                            self.inputs.entry(index).or_default().push_str(text);
-                        }
-                        Some("thinking_delta") => {
-                            let text =
-                                delta["thinking"].as_str().ok_or("Missing thinking delta")?;
-                            keep(&mut self.assembled, text.len())?;
-                            append(&mut target["thinking"], text);
-                        }
-                        Some("signature_delta") => {
-                            let text = delta["signature"]
-                                .as_str()
-                                .ok_or("Missing signature delta")?;
-                            keep(&mut self.assembled, text.len())?;
-                            append(&mut target["signature"], text);
-                        }
-                        _ => (),
+                if event["content_block"]["type"] == "text" {
+                    if let Some(text) = event["content_block"]["text"].as_str() {
+                        emit(text);
                     }
                 }
-                Some("message_delta") => {
-                    self.value["stop_reason"] = event["delta"]["stop_reason"].clone();
-                    if let Some(usage) = event["usage"].as_object() {
-                        if !self.value["usage"].is_object() {
-                            self.value["usage"] = json!({});
-                        }
-                        self.value["usage"]
-                            .as_object_mut()
-                            .unwrap()
-                            .extend(usage.clone());
+            }
+            Some("content_block_delta") => {
+                let index = index(event)?;
+                let target = self
+                    .calls
+                    .get_mut(&index)
+                    .ok_or("Missing streamed content block")?;
+                let delta = &event["delta"];
+                match delta["type"].as_str() {
+                    Some("text_delta") => {
+                        let text = delta["text"].as_str().ok_or("Missing text delta")?;
+                        keep(&mut self.assembled, text.len())?;
+                        append(&mut target["text"], text);
+                        emit(text);
+                    }
+                    Some("input_json_delta") => {
+                        let text = delta["partial_json"]
+                            .as_str()
+                            .ok_or("Missing argument delta")?;
+                        keep(&mut self.assembled, text.len())?;
+                        self.inputs.entry(index).or_default().push_str(text);
+                    }
+                    Some("thinking_delta") => {
+                        let text = delta["thinking"].as_str().ok_or("Missing thinking delta")?;
+                        keep(&mut self.assembled, text.len())?;
+                        append(&mut target["thinking"], text);
+                    }
+                    Some("signature_delta") => {
+                        let text = delta["signature"]
+                            .as_str()
+                            .ok_or("Missing signature delta")?;
+                        keep(&mut self.assembled, text.len())?;
+                        append(&mut target["signature"], text);
+                    }
+                    _ => (),
+                }
+            }
+            Some("message_delta") => {
+                self.value["stop_reason"] = event["delta"]["stop_reason"].clone();
+                if let Some(usage) = event["usage"].as_object() {
+                    if !self.value["usage"].is_object() {
+                        self.value["usage"] = json!({});
+                    }
+                    self.value["usage"]
+                        .as_object_mut()
+                        .unwrap()
+                        .extend(usage.clone());
+                }
+            }
+            Some("message_stop") => self.done = true,
+            _ => (),
+        }
+        Ok(())
+    }
+
+    /// Gemini chunks. Each part is kept as it was sent, with its signature.
+    fn google_event(&mut self, event: &Value, emit: &mut dyn FnMut(&str)) -> Result<(), String> {
+        if event["usageMetadata"].is_object() {
+            self.value["usageMetadata"] = event["usageMetadata"].clone();
+        }
+        for candidate in event["candidates"].as_array().into_iter().flatten() {
+            if candidate["index"].as_u64().unwrap_or(0) != 0 {
+                continue;
+            }
+            for part in candidate["content"]["parts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                keep(&mut self.assembled, part.to_string().len())?;
+                if part["thought"] != true {
+                    if let Some(text) = part["text"].as_str() {
+                        emit(text);
                     }
                 }
-                Some("message_stop") => self.done = true,
-                _ => (),
-            },
-            Provider::Google => {
-                if event["usageMetadata"].is_object() {
-                    self.value["usageMetadata"] = event["usageMetadata"].clone();
-                }
-                for candidate in event["candidates"].as_array().into_iter().flatten() {
-                    if candidate["index"].as_u64().unwrap_or(0) != 0 {
-                        continue;
-                    }
-                    for part in candidate["content"]["parts"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                    {
-                        keep(&mut self.assembled, part.to_string().len())?;
-                        if part["thought"] != true {
-                            if let Some(text) = part["text"].as_str() {
-                                emit(text);
-                            }
-                        }
-                        self.value["candidates"][0]["content"]["parts"]
-                            .as_array_mut()
-                            .unwrap()
-                            .push(part.clone());
-                    }
-                    if !candidate["finishReason"].is_null() {
-                        self.value["candidates"][0]["finishReason"] =
-                            candidate["finishReason"].clone();
-                    }
-                }
+                self.value["candidates"][0]["content"]["parts"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(part.clone());
+            }
+            if !candidate["finishReason"].is_null() {
+                self.value["candidates"][0]["finishReason"] = candidate["finishReason"].clone();
             }
         }
         Ok(())
