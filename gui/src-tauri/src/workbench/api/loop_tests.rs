@@ -1,6 +1,6 @@
 //! Whole turns against a stand-in local server: a model that goes in circles,
 //! one that is sent a message while it works, and one that slips in a call.
-use super::tests::{connection, read_tool, scripted_turn};
+use super::tests::{connection, read_tool, scripted_turn, turn_on};
 use super::*;
 use crate::connections::local_server::tests::serve;
 use crate::workbench::tool_calls::tests::{assert_told, unreadable_run};
@@ -183,9 +183,9 @@ async fn a_real_small_model_remembers_a_long_conversation_and_reads_a_file() {
         )
         .unwrap();
         let mut turn = super::tests::turn(&f.thread);
-        turn.id = "turn".into();
-        turn.epoch = f.epoch;
-        turn.binding = f.store.active_binding(&f.session).unwrap().unwrap().id;
+        turn.local.id = "turn".into();
+        turn.local.epoch = f.epoch;
+        turn.local.binding = f.store.active_binding(&f.session).unwrap().unwrap().id;
         let mut conn = connection(Provider::Local);
         conn.endpoint = format!("{url}/v1/chat/completions");
         conn.local.window = Some(8_192);
@@ -233,11 +233,7 @@ async fn a_real_small_model_remembers_a_long_conversation_and_reads_a_file() {
 async fn an_api_model_is_told_that_a_finished_run_cannot_be_read() {
     let (thread, id) = ("api-thread-lost-run", "api-turn-lost-run");
     let lost = unreadable_run("api", API_NAMESPACE, thread, id, &format!("{id}-tool-0-0"));
-    let turn = Turn {
-        id: id.into(),
-        binding: lost.binding.clone(),
-        ..super::tests::turn(thread)
-    };
+    let turn = turn_on(Provider::Local, thread, id, &lost.binding);
     let (url, requests) = serve(|_, body| {
         if body["messages"].as_array().unwrap().len() > 2 {
             return says("The run ended, but I can't read it.");

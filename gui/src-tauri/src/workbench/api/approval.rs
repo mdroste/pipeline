@@ -77,7 +77,7 @@ mod tests {
         let shell = call("shell", json!({"command":"make tables"}));
         // Working freely never asks.
         assert!(allowed(&events, &turn, &shell).await.unwrap());
-        turn.asks = Some("/project".into());
+        turn.local.asks = Some("/project".into());
         let read = call("workbench_paper_read", json!({"id":"p"}));
         assert!(allowed(&events, &turn, &read).await.unwrap());
         for (answer, runs) in [("accept", true), ("decline", false)] {

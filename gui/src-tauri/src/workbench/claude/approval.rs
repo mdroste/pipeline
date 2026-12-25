@@ -18,7 +18,7 @@ pub(super) async fn answer(
     let Some((turn, events)) = context else {
         return Ok(deny());
     };
-    let Some(root) = &turn.approval_root else {
+    let Some(root) = &turn.asks else {
         return Ok(deny());
     };
     let request = &frame["request"];
@@ -84,14 +84,8 @@ mod tests {
 
     fn turn(thread: &str) -> Turn {
         Turn {
-            auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
-            epoch: fresh_epoch(),
-            thread: thread.into(),
-            id: "turn".into(),
-            binding: "unused".into(),
-            model: None,
-            approval_root: Some(std::env::temp_dir().to_string_lossy().into_owned()),
-            unsaved: Default::default(),
+            asks: Some(std::env::temp_dir().to_string_lossy().into_owned()),
+            ..super::super::tests::turn(thread, "turn", "unused")
         }
     }
 

@@ -1,6 +1,21 @@
 use super::super::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
 use super::*;
 
+/// A turn on a saved binding.
+pub(super) fn turn(thread: &str, id: &str, binding: &str) -> Turn {
+    Turn {
+        kind: RuntimeKind::Claude,
+        epoch: fresh_epoch(),
+        thread: thread.into(),
+        id: id.into(),
+        binding: binding.into(),
+        runtime: crate::agent_runtime::claude::AuthMode::Subscription.runtime(),
+        model: None,
+        asks: None,
+        unsaved: Default::default(),
+    }
+}
+
 #[test]
 fn success_marks_only_the_last_answer_final_without_duplicate_transcript_items() {
     for with_assistant in [true, false] {
@@ -12,16 +27,7 @@ fn success_marks_only_the_last_answer_final_without_duplicate_transcript_items()
         f.store
             .record_turn_submission(&bound.id, "submission", "claude-turn")
             .unwrap();
-        let turn = Turn {
-            auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
-            epoch: fresh_epoch(),
-            thread: "claude-thread".into(),
-            id: "claude-turn".into(),
-            binding: bound.id.clone(),
-            model: None,
-            approval_root: None,
-            unsaved: Default::default(),
-        };
+        let turn = turn("claude-thread", "claude-turn", &bound.id);
         let mut answers = super::answers::Answers::default();
         let answer = r#"{"summary":"The calibrated result"}"#;
         let mut frames = Vec::new();
@@ -61,16 +67,7 @@ fn failed_claude_result_never_promotes_partial_json_to_a_final_answer() {
     f.store
         .record_turn_submission(&bound.id, "submission", "claude-turn")
         .unwrap();
-    let turn = Turn {
-        auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
-        epoch: fresh_epoch(),
-        thread: "claude-thread".into(),
-        id: "claude-turn".into(),
-        binding: bound.id.clone(),
-        model: None,
-        approval_root: None,
-        unsaved: Default::default(),
-    };
+    let turn = turn("claude-thread", "claude-turn", &bound.id);
     let mut answers = super::answers::Answers::default();
     assert_eq!(answers.stream_index(), 0);
     for frame in [
@@ -171,7 +168,7 @@ fn claude_recovery_keeps_history_and_interrupts_without_replay() {
             .project_codex_event(
                 &binding.id,
                 &NormalizedEvent::ItemCompleted {
-                    epoch: protocol::next_epoch(),
+                    epoch: fresh_epoch(),
                     thread_id: "claude-test".into(),
                     turn_id: "turn".into(),
                     item_id: id.into(),
@@ -182,20 +179,19 @@ fn claude_recovery_keeps_history_and_interrupts_without_replay() {
             .unwrap();
     }
     let prompt = protocol::prompt(&f.store, &f.session, "Next question", None).unwrap();
-    assert!(prompt.text.contains("Prior question"));
-    assert!(prompt.text.contains("Prior answer"));
-    assert_eq!(prompt.user_text, "Next question");
+    assert!(prompt.contains("Prior question"));
+    assert!(prompt.contains("Prior answer"));
     assert!(protocol::prompt(&f.store, &f.session, " ", None).is_err());
     let lease = crate::workbench::submission::session_lease(&f.store, &f.session)
         .unwrap()
         .unwrap();
-    reconcile(f.store.clone(), f.session.clone()).unwrap();
+    reconcile(&f.store, &f.session).unwrap();
     assert!(f.store.conversation_snapshot(&f.session).unwrap().turns[0]
         .terminal_at
         .is_none());
     drop(lease);
-    reconcile(f.store.clone(), f.session.clone()).unwrap();
-    reconcile(f.store.clone(), f.session.clone()).unwrap();
+    reconcile(&f.store, &f.session).unwrap();
+    reconcile(&f.store, &f.session).unwrap();
     let snapshot = f.store.conversation_snapshot(&f.session).unwrap();
     assert_eq!(snapshot.turns.len(), 1);
     assert_eq!(snapshot.turns[0].state, "interrupted");
@@ -425,16 +421,7 @@ pub(super) fn recorded_turn(label: &str) -> Turn {
     store
         .record_turn_submission(&bound.id, &format!("submission-{label}"), &id)
         .unwrap();
-    Turn {
-        auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
-        epoch: fresh_epoch(),
-        thread,
-        id,
-        binding: bound.id,
-        model: None,
-        approval_root: None,
-        unsaved: Default::default(),
-    }
+    turn(&thread, &id, &bound.id)
 }
 
 #[cfg(unix)]
@@ -446,10 +433,7 @@ async fn drive_fake_cli(label: &str, script: &str, model_limit: u64) -> Result<(
         &mut process,
         &super::super::turn_loop::RecordedEvents::default(),
         &recorded_turn(label),
-        &protocol::Prompt {
-            text: "Run the regressions".into(),
-            user_text: "Run the regressions".into(),
-        },
+        "Run the regressions",
         Vec::new(),
         super::super::turn_loop::ModelClock::new(
             Duration::from_millis(model_limit),
@@ -516,10 +500,7 @@ async fn drive_with_budget(label: &str, script: &str, limit: usize) -> Result<()
         &mut process,
         &super::super::turn_loop::RecordedEvents::default(),
         &recorded_turn(label),
-        &protocol::Prompt {
-            text: "Read the page".into(),
-            user_text: "Read the page".into(),
-        },
+        "Read the page",
         Vec::new(),
         super::super::turn_loop::ModelClock::new(Duration::from_secs(20), Duration::from_secs(20)),
         receiver,
@@ -566,16 +547,6 @@ fn a_tool_reply_too_large_to_write_becomes_a_failed_result() {
     assert_eq!(refused["mcp_response"]["id"], 7);
 }
 
-#[test]
-fn a_sent_message_is_saved_before_anything_can_end_its_turn() {
-    let source = include_str!("mod.rs");
-    let submit = &source[source.find("pub(crate) async fn submit").unwrap()..];
-    let saved = submit.find("\"userMessage\"").unwrap();
-    for later in ["tokio::spawn", "clear_sent_draft"] {
-        assert!(saved < submit.find(later).unwrap(), "{later}");
-    }
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn stop_before_the_worker_writes_keeps_the_saved_message() {
@@ -591,10 +562,7 @@ async fn stop_before_the_worker_writes_keeps_the_saved_message() {
         &mut process,
         &events,
         &turn,
-        &protocol::Prompt {
-            text: "Keep this message".into(),
-            user_text: "Keep this message".into(),
-        },
+        "Keep this message",
         Vec::new(),
         transport::turn_clock(),
         receiver,
@@ -664,20 +632,11 @@ async fn model_time_resumes_after_a_native_command_returns() {
 async fn a_tool_mistake_goes_back_to_claude_as_a_failed_result() {
     let specs = vec![json!({"name":"project_create","inputSchema":{"type":"object"}})];
     let f = fixture();
-    let turn = Turn {
-        auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
-        epoch: fresh_epoch(),
-        thread: "claude-thread".into(),
-        id: "claude-turn".into(),
-        binding: f
-            .store
-            .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-thread")
-            .unwrap()
-            .id,
-        model: None,
-        approval_root: None,
-        unsaved: Default::default(),
-    };
+    let bound = f
+        .store
+        .bind_session(&f.session, CLAUDE_NAMESPACE, "claude-thread")
+        .unwrap();
+    let turn = turn("claude-thread", "claude-turn", &bound.id);
     let events = super::super::turn_loop::RecordedEvents::default();
     let call = |id: u64, name: &str, arguments: Value| json!({"server_name":"pipeline","message":{"id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}}});
     for (request, expected) in [
@@ -1075,17 +1034,14 @@ async fn stopped_turn(label: &str, script: &str, frames: usize) -> Vec<Value> {
     let turn = recorded_turn(label);
     let (cancel, receiver) = watch::channel(false);
     let events = super::super::turn_loop::RecordedEvents::default();
-    let prompt = protocol::Prompt {
-        text: "Draft it".into(),
-        user_text: "Draft it".into(),
-    };
+    let prompt = "Draft it";
     let clock =
         super::super::turn_loop::ModelClock::new(Duration::from_secs(30), Duration::from_secs(30));
     let run = transport::drive(
         &mut process,
         &events,
         &turn,
-        &prompt,
+        prompt,
         Vec::new(),
         clock,
         receiver,

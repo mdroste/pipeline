@@ -1,18 +1,27 @@
 use super::*;
+use std::sync::atomic::Ordering;
 
 /// A turn with no saved conversation behind it.
 pub(super) fn turn(thread: &str) -> Turn {
+    turn_on(Provider::Local, thread, &format!("{thread}-turn"), "")
+}
+
+/// A turn on a saved binding.
+pub(super) fn turn_on(provider: Provider, thread: &str, id: &str, binding: &str) -> Turn {
     Turn {
-        epoch: next_epoch(),
-        thread: thread.into(),
-        id: format!("{thread}-turn"),
-        binding: String::new(),
-        model: None,
-        runtime: Provider::Local.runtime().into(),
+        local: LocalTurn {
+            kind: RuntimeKind::Api,
+            epoch: next_epoch(),
+            thread: thread.into(),
+            id: id.into(),
+            binding: binding.into(),
+            runtime: provider.runtime(),
+            model: None,
+            asks: None,
+            unsaved: Default::default(),
+        },
         usage: Default::default(),
-        unsaved: Default::default(),
         inbox: Default::default(),
-        asks: None,
     }
 }
 
@@ -42,18 +51,7 @@ fn every_api_projects_one_structured_final_answer_after_tool_commentary() {
         store
             .record_turn_submission(&bound.id, "submission", "api-turn")
             .unwrap();
-        let turn = Turn {
-            epoch: next_epoch(),
-            thread: "api-thread".into(),
-            id: "api-turn".into(),
-            binding: bound.id.clone(),
-            model: None,
-            runtime: provider.runtime().into(),
-            usage: Arc::new(Mutex::new(Vec::new())),
-            unsaved: Default::default(),
-            inbox: Default::default(),
-            asks: None,
-        };
+        let turn = turn_on(provider, "api-thread", "api-turn", &bound.id);
         let (progress, final_reply) = match provider {
             Provider::Anthropic => (
                 json!({"stop_reason":"tool_use","content":[{"type":"text","text":"Checking the source"},{"type":"tool_use","id":"call","name":"project_read","input":{"path":"paper.tex"}}]}),
@@ -346,18 +344,7 @@ async fn a_length_stop_saves_the_partial_reply_and_never_runs_its_tool_calls() {
         store
             .record_turn_submission(&bound.id, "submission", "api-turn")
             .unwrap();
-        let turn = Turn {
-            epoch: next_epoch(),
-            thread: "api-thread".into(),
-            id: "api-turn".into(),
-            binding: bound.id.clone(),
-            model: None,
-            runtime: provider.runtime().into(),
-            usage: Arc::new(Mutex::new(Vec::new())),
-            unsaved: Default::default(),
-            inbox: Default::default(),
-            asks: None,
-        };
+        let turn = turn_on(provider, "api-thread", "api-turn", &bound.id);
         store
             .project_codex_event(&bound.id, &turn.reply_event(0, &reply, false))
             .unwrap();
@@ -692,18 +679,18 @@ fn recovery_interrupts_api_turn_without_replay_and_preserves_history() {
     let lease = crate::workbench::submission::session_lease(&store, &session)
         .unwrap()
         .unwrap();
-    assert!(reconcile(store.clone(), session.clone()).unwrap());
+    assert!(reconcile(&store, &session).unwrap());
     assert!(store.conversation_snapshot(&session).unwrap().turns[0]
         .terminal_at
         .is_none());
     drop(lease);
-    assert!(reconcile(store.clone(), session.clone()).unwrap());
+    assert!(reconcile(&store, &session).unwrap());
     let snapshot = store.conversation_snapshot(&session).unwrap();
     assert_eq!(snapshot.turns[0].state, "interrupted");
     assert!(super::super::history::recent_context(&store, &session)
         .unwrap()
         .contains("Prior question"));
-    assert!(reconcile(store.clone(), session.clone()).unwrap());
+    assert!(reconcile(&store, &session).unwrap());
     assert_eq!(
         store.conversation_snapshot(&session).unwrap().turns.len(),
         1
@@ -753,18 +740,7 @@ pub(super) fn scripted_turn(label: &str) -> (Store, String, Turn) {
     store
         .record_turn_submission(&bound.id, &format!("submission-{label}"), &id)
         .unwrap();
-    let turn = Turn {
-        epoch: next_epoch(),
-        thread,
-        id,
-        binding: bound.id,
-        model: None,
-        runtime: Provider::Local.runtime().into(),
-        usage: Arc::new(Mutex::new(Vec::new())),
-        unsaved: Default::default(),
-        inbox: Default::default(),
-        asks: None,
-    };
+    let turn = turn_on(Provider::Local, &thread, &id, &bound.id);
     (store, session, turn)
 }
 

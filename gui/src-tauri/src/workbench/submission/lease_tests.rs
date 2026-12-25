@@ -53,8 +53,8 @@ fn another_instance_recovers_only_after_the_turn_owner_exits() {
             let mut byte = [0u8];
             let _ = std::io::stdin().read(&mut byte);
         } else {
-            assert!(api::reconcile(store.clone(), ids[0].clone()).unwrap());
-            assert!(claude::reconcile(store.clone(), ids[1].clone()).unwrap());
+            assert!(api::reconcile(&store, &ids[0]).unwrap());
+            assert!(claude::reconcile(&store, &ids[1]).unwrap());
             let binding = store.active_binding(&ids[2]).unwrap().unwrap();
             let closed = crate::workbench::runtime::codex::close_unowned_turns(
                 &store,

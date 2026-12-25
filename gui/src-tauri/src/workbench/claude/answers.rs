@@ -92,7 +92,7 @@ impl Answers {
             (true, false) => "final_answer",
             (false, _) => "commentary",
         };
-        let item = json!({"id":item_id,"type":"agentMessage","text":text,"runtime":turn.auth_mode.runtime(),"model":turn.model,"phase":phase});
+        let item = json!({"id":item_id,"type":"agentMessage","text":text,"runtime":turn.runtime,"model":turn.model,"phase":phase});
         if complete {
             NormalizedEvent::ItemCompleted {
                 epoch: turn.epoch,

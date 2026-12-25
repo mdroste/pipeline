@@ -52,27 +52,20 @@ pub(crate) async fn steer_turn(
     message_id: &str,
 ) -> Result<String, RuntimeCommandError> {
     let (thread, turn) = target(session_id)?;
-    match RuntimeKind::of_thread(&thread) {
-        RuntimeKind::Api => {
-            let added =
-                crate::workbench::api::add_message(&thread, &turn, text).map_err(not_sent)?;
-            added
-                .record(app)
-                .await
-                .map_err(|message| WorkbenchError::worker(message, false))?;
-            return Ok(turn);
-        }
+    let added = match RuntimeKind::of_thread(&thread) {
+        RuntimeKind::Api => Some(crate::workbench::api::add_message(&thread, &turn, text)),
         RuntimeKind::Claude => {
-            let added = crate::workbench::claude::add_message(&thread, &turn, text)
-                .await
-                .map_err(not_sent)?;
-            added
-                .record(app)
-                .await
-                .map_err(|message| WorkbenchError::worker(message, false))?;
-            return Ok(turn);
+            Some(crate::workbench::claude::add_message(&thread, &turn, text).await)
         }
-        RuntimeKind::Codex => {}
+        RuntimeKind::Codex => None,
+    };
+    if let Some(added) = added {
+        added
+            .map_err(not_sent)?
+            .record(app)
+            .await
+            .map_err(|message| WorkbenchError::worker(message, false))?;
+        return Ok(turn);
     }
     let supervisor = super::codex::thread_supervisor(&thread)
         .await

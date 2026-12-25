@@ -168,8 +168,8 @@ pub(crate) async fn reconcile_local_session(session_id: String) -> WorkbenchResu
             .active_binding(&session_id)?
             .and_then(|binding| RuntimeKind::of_namespace(&binding.runtime_namespace));
         match bound {
-            Some(RuntimeKind::Api) => crate::workbench::api::reconcile(store, session_id),
-            Some(RuntimeKind::Claude) => crate::workbench::claude::reconcile(store, session_id),
+            Some(RuntimeKind::Api) => crate::workbench::api::reconcile(&store, &session_id),
+            Some(RuntimeKind::Claude) => crate::workbench::claude::reconcile(&store, &session_id),
             Some(RuntimeKind::Codex) | None => Ok(chosen != RuntimeKind::Codex),
         }
     })

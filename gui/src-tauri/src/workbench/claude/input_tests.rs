@@ -32,10 +32,7 @@ async fn drive(label: &str, script: &str, supported: bool) -> (Outcome, Result<(
     }
     let turn = recorded_turn(label);
     let events = RecordedEvents::default();
-    let prompt = protocol::Prompt {
-        text: "Run the regressions".into(),
-        user_text: "Run the regressions".into(),
-    };
+    let prompt = "Run the regressions";
     let (_cancel, receiver) = watch::channel(false);
     let input = process.input.clone();
     let add = async {
@@ -43,9 +40,9 @@ async fn drive(label: &str, script: &str, supported: bool) -> (Outcome, Result<(
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         let id = input.add("Also check table 2.").await?;
-        AddedMessage {
+        Added {
             turn: turn.clone(),
-            id,
+            suffix: format!("user-{id}"),
             text: "Also check table 2.".into(),
         }
         .record(&events)
@@ -56,7 +53,7 @@ async fn drive(label: &str, script: &str, supported: bool) -> (Outcome, Result<(
         &mut process,
         &events,
         &turn,
-        &prompt,
+        prompt,
         Vec::new(),
         clock,
         receiver,

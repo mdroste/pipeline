@@ -30,28 +30,20 @@ fn drive(
     let mut process = fake_cli(script);
     let effective = crate::workbench::research::resolve_harness(&f.store, &f.session).unwrap();
     let specs = tools::catalog(&effective);
+    let binding = f.store.active_binding(&f.session).unwrap().unwrap().id;
     let turn = Turn {
-        auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
         epoch: f.epoch,
-        thread: f.thread.clone(),
-        id: "turn".into(),
-        binding: f.store.active_binding(&f.session).unwrap().unwrap().id,
-        model: None,
-        approval_root: None,
-        unsaved: Default::default(),
+        ..tests::turn(&f.thread, "turn", &binding)
     };
     let events = f.events.clone();
     tokio::spawn(async move {
-        let prompt = protocol::Prompt {
-            text: "Edit the notes".into(),
-            user_text: "Edit the notes".into(),
-        };
+        let prompt = "Edit the notes";
         let clock = ModelClock::new(model, Duration::from_secs(60));
         let result = transport::drive(
             &mut process,
             events.as_ref(),
             &turn,
-            &prompt,
+            prompt,
             specs,
             clock,
             cancel,
@@ -222,28 +214,21 @@ sleep 5
         ask("second", "ls")
     );
     let mut process = fake_cli(&script);
+    let binding = f.store.active_binding(&f.session).unwrap().unwrap().id;
     let turn = Turn {
-        auth_mode: crate::agent_runtime::claude::AuthMode::Subscription,
         epoch: f.epoch,
-        thread: f.thread.clone(),
-        id: "turn".into(),
-        binding: f.store.active_binding(&f.session).unwrap().unwrap().id,
-        model: None,
-        approval_root: Some(std::env::temp_dir().to_string_lossy().into_owned()),
-        unsaved: Default::default(),
+        asks: Some(std::env::temp_dir().to_string_lossy().into_owned()),
+        ..tests::turn(&f.thread, "turn", &binding)
     };
     let events = f.events.clone();
     let running = tokio::spawn(async move {
-        let prompt = protocol::Prompt {
-            text: "x".into(),
-            user_text: "x".into(),
-        };
+        let prompt = "x";
         let clock = ModelClock::new(Duration::from_secs(30), Duration::from_secs(60));
         let result = transport::drive(
             &mut process,
             events.as_ref(),
             &turn,
-            &prompt,
+            prompt,
             vec![],
             clock,
             cancel,

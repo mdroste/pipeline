@@ -1,39 +1,20 @@
 //! Bounded Claude stream-json contract and application-owned history.
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static EPOCH: AtomicU64 = AtomicU64::new(1 << 40);
-pub(super) fn next_epoch() -> u64 {
-    EPOCH.fetch_add(1, Ordering::AcqRel)
-}
-pub(super) fn identity() -> WorkbenchResult<String> {
-    let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes).map_err(|e| WorkbenchError::invalid(e.to_string()))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-pub(super) struct Prompt {
-    pub text: String,
-    pub user_text: String,
-}
-
+/// The prompt for one turn: the conversation so far, then the new message.
 pub(super) fn prompt(
     store: &Store,
     session: &str,
     text: &str,
     second: Option<&super::super::runtime::SecondTurn>,
-) -> WorkbenchResult<Prompt> {
+) -> WorkbenchResult<String> {
     if text.trim().is_empty() || text.len() > 1_000_000 || text.contains('\0') {
         return Err(WorkbenchError::invalid(
             "Claude messages must contain text and fit within 1 MB",
         ));
     }
-    let user_text = text.to_owned();
-    let text = format!(
-        "{}\n\nCurrent user message:\n{text}",
-        super::super::history::turn_context(store, session, second)?
-    );
-    Ok(Prompt { text, user_text })
+    let history = super::super::history::turn_context(store, session, second)?;
+    Ok(format!("{history}\n\nCurrent user message:\n{text}"))
 }
 
 /// `shell_root` offers the sandboxed Bash tool, reading that working root.

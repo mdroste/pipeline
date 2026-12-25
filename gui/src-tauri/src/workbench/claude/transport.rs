@@ -304,7 +304,7 @@ pub(super) async fn drive(
     process: &mut Process,
     app: &impl TurnEvents,
     turn: &Turn,
-    prompt: &protocol::Prompt,
+    prompt: &str,
     specs: Vec<Value>,
     clock: ModelClock,
     cancel: watch::Receiver<bool>,
@@ -318,7 +318,7 @@ pub(super) async fn drive_within(
     process: &mut Process,
     app: &impl TurnEvents,
     turn: &Turn,
-    prompt: &protocol::Prompt,
+    prompt: &str,
     specs: Vec<Value>,
     mut clock: ModelClock,
     mut cancel: watch::Receiver<bool>,
@@ -335,7 +335,7 @@ pub(super) async fn drive_within(
             },
         )
         .await?;
-        let message = json!({"type":"user","message":{"role":"user","content":prompt.text},"parent_tool_use_id":null,"session_id":""});
+        let message = json!({"type":"user","message":{"role":"user","content":prompt},"parent_tool_use_id":null,"session_id":""});
         clock
             .model(process.write(&message))
             .await
