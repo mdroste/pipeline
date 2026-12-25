@@ -11,7 +11,8 @@ mod render;
 pub(crate) mod review;
 mod schema;
 
-pub use parse::parse_value;
+#[cfg(test)]
+pub(crate) use parse::parse_value;
 pub use products::{build_run_products, canonical_findings, ensure_legacy_products};
 pub use render::render_markdown;
 pub(crate) use render::{display_order, grouped_by_category, printed_labels, severity_rank};

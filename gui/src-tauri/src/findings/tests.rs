@@ -324,3 +324,30 @@ fn duplicate_long_ids_get_distinct_bounded_suffixes() {
         }
     }
 }
+
+/// The published findings the Issues tab reads, as the backend really writes them.
+/// The interface's tests read `published` from this same fixture, so a test double
+/// cannot hide a field that a real findings-v2 review never sets.
+#[test]
+fn a_findings_v2_artifact_publishes_the_fixture_findings() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/workflow/findings-v2.json"
+    ))
+    .unwrap();
+    let artifact = &fixture["artifact"];
+    validate_v2_semantics(&output_schema(), artifact).unwrap();
+    let published = parse_value(
+        artifact,
+        fixture["source_step"]["id"].as_str().unwrap(),
+        fixture["source_step"]["label"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&published).unwrap(),
+        fixture["published"]
+    );
+    assert!(published
+        .findings
+        .iter()
+        .all(|finding| finding.sources.is_empty()));
+}

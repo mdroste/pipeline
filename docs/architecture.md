@@ -990,10 +990,11 @@ scored evaluation tasks. Harness snapshots are in
 absolute path before `npm run tauri dev`. Release builds ignore it.
 
 **No-model probe.** After `npm ci` and `npm run prepare:release-resources` in
-`gui/`, run `cargo run --locked --example workbench_probe` from `gui/src-tauri/`.
+`gui/`, run `cargo run --locked --example probe workbench` from
+`gui/src-tauri/`.
 It needs a compatible Codex CLI but no sign-in. It checks the handshake, permission profiles, thread
-lifecycle, sandbox rules, and process cleanup without a model turn. The
-`workflow_codex_probe` example checks the review connection. Run both after
+lifecycle, sandbox rules, and process cleanup without a model turn. With
+`workflow` in place of `workbench` it checks the review connection. Run both after
 changing Codex transport, sandbox, or process code. On Windows, both runtimes
 explicitly select Codex's MXC sandbox to enforce file read restrictions. Startup
 fails if MXC is unavailable. Project discovery stops at the selected folder;

@@ -1,4 +1,4 @@
-//! Development-only, no-model probe (`cargo run --locked --example workbench_probe`).
+//! Development-only, no-model probe (`cargo run --locked --example probe workbench`).
 //! It uses a temporary Codex home and never signs in or starts a turn. Read and
 //! resume use history from `thread/inject_items`, because `thread/start` alone
 //! creates no readable rollout. Rerun after transport, sandbox or permission changes.

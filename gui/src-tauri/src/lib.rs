@@ -61,17 +61,13 @@ mod text;
 mod updates;
 mod usage_allowance;
 mod workbench;
-// All that the app, the command line and the checks in examples/ and tests/ use.
+// All that the app, the command line and examples/probe.rs use.
 // Everything else stays private, so the compiler reports what nothing uses.
 pub use cli::run as run_cli;
 pub use cli_tools::run_headless_if_requested;
 pub use commands::run_pdf_helper_if_requested;
 pub use pipeline::codex_server::probe::run as run_review_probe;
 pub use workbench::codex::run_qualification_probe as run_workspace_probe;
-#[doc(hidden)]
-pub mod schema_checks {
-    pub use crate::findings::{output_schema, parse_value, validate_v2_semantics};
-}
 
 use tauri::Manager;
 
