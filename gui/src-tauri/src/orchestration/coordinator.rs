@@ -26,6 +26,8 @@ pub(super) mod scheduler;
 static INSTANCE: OnceLock<Arc<Coordinator>> = OnceLock::new();
 static INITIALIZE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static DB_WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+type DbAnswer = Box<dyn std::any::Any + Send>;
+type DbJob = Box<dyn FnOnce(Store) -> Result<DbAnswer> + Send>;
 /// Set once a window listens for notices; a coordinator started later takes it up.
 static WINDOW_LISTENING: AtomicBool = AtomicBool::new(false);
 /// Action outcomes still being saved. A worker leaves `active` before it
@@ -214,13 +216,27 @@ impl Coordinator {
         self.listening.store(true, Ordering::Release);
         self.db(|s| s.take_notices()).await
     }
-    pub(crate) async fn db<T: Send + 'static>(
+    /// Runs `f` on a store worker. The closure is boxed, so the worker below is
+    /// compiled once.
+    pub(crate) fn db<T: Send + 'static>(
         &self,
         f: impl FnOnce(Store) -> Result<T> + Send + 'static,
-    ) -> Result<T> {
+    ) -> impl std::future::Future<Output = Result<T>> + Send + '_ {
+        self.db_typed(Box::new(move |store| {
+            f(store).map(|value| Box::new(value) as DbAnswer)
+        }))
+    }
+    /// Generic over the answer only: one copy per answer type, not per caller.
+    async fn db_typed<T: Send + 'static>(&self, job: DbJob) -> Result<T> {
+        let answer = self.db_job(job).await?;
+        Ok(*answer
+            .downcast::<T>()
+            .expect("a store job answers with its own type"))
+    }
+    async fn db_job(&self, job: DbJob) -> Result<DbAnswer> {
         let _permit = DB_WORKERS.acquire().await.map_err(err)?;
         let s = self.store.clone();
-        tokio::task::spawn_blocking(move || f(s))
+        tokio::task::spawn_blocking(move || job(s))
             .await
             .map_err(err)?
     }

@@ -127,6 +127,8 @@ where
     R: Send + 'static,
 {
     let scope = current();
+    // Boxed, so the task Tokio builds depends on the answer and not on the caller.
+    let f: Box<dyn FnOnce() -> R + Send> = Box::new(f);
     tokio::task::spawn_blocking(move || enter_blocking(scope, f))
 }
 
