@@ -42,7 +42,3 @@
 .workspace-chat-open:disabled {
   opacity: 0.5;
 }
-.workspace-chat-note {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}

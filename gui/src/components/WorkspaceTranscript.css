@@ -9,20 +9,6 @@
   padding: var(--ui-space-2) var(--ui-space-4);
   border-bottom: 1px solid var(--ui-border);
 }
-.workspace-chat-heading {
-  flex: 1;
-  min-width: 0;
-}
-.workspace-chat-heading h1 {
-  font-size: var(--ui-text-title);
-  font-weight: 600;
-  letter-spacing: var(--ui-tracking-title);
-}
-.workspace-chat-heading p {
-  margin-top: var(--ui-space-0-5);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-meta);
-}
 
 /* One column for the messages and the message box, so their edges line up. */
 .workspace-transcript,

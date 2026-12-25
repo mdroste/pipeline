@@ -237,14 +237,6 @@
 .nav-session:has([aria-expanded="true"]) > .nav-session-menu {
   opacity: 1;
 }
-.nav-session-status {
-  display: block;
-  overflow: hidden;
-  color: var(--ui-warning);
-  font-size: var(--ui-text-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .nav-primary {
   display: flex;
   height: var(--ui-control-height);
