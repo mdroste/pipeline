@@ -29,7 +29,6 @@ const LONG_FUNCTIONS = [
 /** App files of more than 1,000 lines. */
 const LONG_FILES = [
   "engines/installer_io.rs",
-  "projects/ledger.rs",
   "workbench/project/map/markdown.rs",
   "workbench/project/map/paper.rs",
   "workbench/project/map/word.rs",

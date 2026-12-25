@@ -33,7 +33,7 @@ const ALLOWED_UPWARD = {
   // The saved default follows the ChatGPT sign-in.
   "settings/persistence.rs": "agent_runtime::codex::chatgpt",
   // Workspace carries out the steps that Automations defines.
-  "workbench/tasks.rs": "orchestration",
+  "workbench/tasks/exchanges.rs": "orchestration",
   "workbench/missions.rs": "orchestration",
   "workbench/discovery.rs": "orchestration",
   "workbench/commands/tasks.rs": "orchestration",
