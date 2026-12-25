@@ -93,10 +93,7 @@ pub(super) async fn run_analyzer_step(
         .analyzer
         .as_ref()
         .ok_or_else(|| format!("Analyzer step '{}' names no analyzer", step.id))?;
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({"name": step.id, "status": "running"}),
-    );
+    crate::pipeline::logging::emit_pass(app, &step.id, "running");
     if let Some(info) = analyzers::registry::find(&spec.id, spec.version) {
         let network = analyzers::registry::uses_network(info, &spec.options);
         crate::pipeline::logging::emit(
@@ -178,10 +175,7 @@ pub(super) async fn analyzer_result(
         }
         Err(error) => error,
     };
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({"name": step.id, "status": "error"}),
-    );
+    crate::pipeline::logging::emit_pass(app, &step.id, "error");
     crate::pipeline::logging::emit(
         app,
         format!("WARNING: check '{}' failed: {error}", step.label),

@@ -20,7 +20,6 @@ const LONG_FUNCTIONS = [
   "orchestration/discovery/engine.rs consume",
   "pipeline/codex.rs call_codex_inner",
   "pipeline/executor/artifact_context.rs resolve_artifact_context",
-  "pipeline/executor/parallel.rs run_parallel_wave",
   "pipeline/extract/paddle_full.rs parse",
   "pipeline/providers.rs call_llm",
   "pipeline_config/migrations/catalog.rs migrate_builtin_catalog",

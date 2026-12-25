@@ -44,13 +44,6 @@ pub(super) fn record_coverage_notes(outputs: &mut [StepOutput], notes: Vec<(Stri
     }
 }
 
-fn emit_pass(app: &crate::emit::EventBus, step: &StepConfig, status: &str) {
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({"name": step.id, "status": status}),
-    );
-}
-
 fn failure(step: &StepConfig, error: String) -> StepFailure {
     StepFailure {
         step_id: step.id.clone(),
@@ -253,7 +246,7 @@ impl<'a> Execution<'a> {
             &format!("{} {reason}.", crate::pipeline::budget::BUDGET_STOP_PREFIX),
         );
         for step in &steps {
-            emit_pass(&self.run.app, step, "error");
+            crate::pipeline::logging::emit_pass(&self.run.app, &step.id, "error");
         }
         crate::pipeline::logging::emit(
             &self.run.app,
@@ -306,7 +299,7 @@ impl<'a> Execution<'a> {
                 } else {
                     error
                 };
-                emit_pass(app, step, "error");
+                crate::pipeline::logging::emit_pass(app, &step.id, "error");
                 self.fail(failure(step, error)).await?;
                 Admitted::Settled
             }
@@ -360,7 +353,7 @@ impl<'a> Execution<'a> {
     ) -> Result<StepOutput, String> {
         let write_dir = self.run.write_dir.as_deref();
         let output = checkpoint_output(write_dir, position, output).await?;
-        emit_pass(&self.run.app, step, "done");
+        crate::pipeline::logging::emit_pass(&self.run.app, &step.id, "done");
         let steps = vec![step.id.clone()];
         let [output] = checkpoint_wave(write_dir, position, steps, [output]).await?;
         Ok(output)
@@ -575,7 +568,7 @@ impl<'a> Execution<'a> {
                 }
                 Err(failure) => failure,
             };
-        emit_pass(&run.app, step, "error");
+        crate::pipeline::logging::emit_pass(&run.app, &step.id, "error");
         crate::pipeline::logging::emit(
             &run.app,
             format!(

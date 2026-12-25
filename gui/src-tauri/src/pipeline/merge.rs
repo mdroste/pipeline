@@ -257,10 +257,7 @@ pub async fn merge_step_outputs(
                 let (idx, merge_key) = task_groups
                     .remove(&e.id())
                     .unwrap_or((usize::MAX, String::new()));
-                let _ = app.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({ "name": merge_key, "status": "error" }),
-                );
+                crate::pipeline::logging::emit_pass(app, &merge_key, "error");
                 errors.push(MergeFailure {
                     index: idx,
                     error: format!("Merge task panicked: {e}"),

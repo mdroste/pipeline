@@ -195,10 +195,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
     if let Some(error) = cancellation_error() {
         return Err(early_error(error));
     }
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({ "name": merge_key, "status": "running" }),
-    );
+    crate::pipeline::logging::emit_pass(&app, &merge_key, "running");
     let log_label = format!("Merge: {}", topic);
     let resolution = crate::cancellation::await_or_cancel(
         crate::model_catalog::resolve(&provider, &settings, Some(&selection)),
@@ -299,10 +296,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
                 "cancelled",
             )
             .await;
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({ "name": merge_key, "status": "error" }),
-            );
+            crate::pipeline::logging::emit_pass(&app, &merge_key, "error");
             spent
                 .calls
                 .extend(failed_merge_records(merge_call, fallback));
@@ -336,10 +330,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
                             "Validated and extracted a schema-backed text artifact."
                         },
                     });
-                    let _ = app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": merge_key, "status": "done" }),
-                    );
+                    crate::pipeline::logging::emit_pass(&app, &merge_key, "done");
                     let totals = spent.totals_with(original, attempt + 1);
                     let mut calls = original_calls;
                     calls.extend(spent.calls);
@@ -390,10 +381,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
             && (crate::pipeline::provider_error::Failure::from_legacy(&failure).stops_retries()
                 || crate::pipeline::budget::review::stopped(&failure));
         if stops || attempt >= settings.max_retries {
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({ "name": merge_key, "status": "error" }),
-            );
+            crate::pipeline::logging::emit_pass(&app, &merge_key, "error");
             return Err(spent.failure(index, failure));
         }
         crate::pipeline::logging::emit(
@@ -428,10 +416,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
             }
         };
         if let Err(error) = ready {
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({ "name": merge_key, "status": "error" }),
-            );
+            crate::pipeline::logging::emit_pass(&app, &merge_key, "error");
             return Err(spent.failure(index, error));
         }
         attempt += 1;

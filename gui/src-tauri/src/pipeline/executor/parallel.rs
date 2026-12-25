@@ -4,9 +4,8 @@ use super::contracts::RunInputs;
 use super::model_call::{run_model_call, CallFailure, ModelCall};
 use super::parallel_prepare::{count_readers, prepare_unit, PreparedUnit};
 use super::step_call::{cancellation_error, is_cancellation_error};
-use super::units::build_units;
+use super::units::{build_units, unit_names, Unit, UnitNames};
 use crate::models::{StepCallRecord, StepFailure, StepOutput};
-use crate::output::capitalize;
 use crate::pipeline_config::StepConfig;
 use std::sync::Arc;
 use tokio::task::JoinSet;
@@ -110,25 +109,13 @@ pub(super) async fn run_parallel_wave(
                 return Err(error);
             }
             Err(error) => {
-                let _ = app.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({"name": step.id, "status": "error"}),
-                );
-                failures.push(StepFailure {
-                    step_id: step.id.clone(),
-                    step_label: step.label.clone(),
-                    phase: "parallel".to_string(),
-                    error,
-                    ..Default::default()
-                });
+                crate::pipeline::logging::emit_pass(app, &step.id, "error");
+                failures.push(parallel_failure(&step.id, &step.label, error));
                 continue;
             }
         };
         if units.is_empty() {
-            let _ = app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({"name": step.id, "status": "skipped"}),
-            );
+            crate::pipeline::logging::emit_pass(app, &step.id, "skipped");
             immediate_results.push((
                 (idx, String::new()),
                 StepOutput {
@@ -146,234 +133,31 @@ pub(super) async fn run_parallel_wave(
         let step_config = Arc::new((*step).clone());
         let readers = readers.get(&step.id).copied().unwrap_or(1);
         for unit in units {
-            let id = step.id.clone();
-            let label = step.label.clone();
-            let agent_name = unit.agent.clone();
-            // Artifact fan-out records the element's display id, not the
-            // element text, so manifests stay compact.
-            let fan_out_item = unit
-                .item
-                .clone()
-                .or_else(|| unit.inline_item.is_some().then(|| unit.display.clone()));
-            let unit_lineage_ids = unit.lineage_ids.clone();
-            let merge_group = if unit.merge_agents {
-                if unit.item_suffix.is_empty() {
-                    id.clone()
-                } else {
-                    format!("{}/{}", id, unit.item_suffix)
-                }
-            } else {
-                String::new()
-            };
-
-            // Composite key when this is one of several units (multi-agent or
-            // fan-out); the bare step id when it's a single plain run.
-            let step_key = if unit.suffix.is_empty() {
-                id.clone()
-            } else {
-                format!("{}/{}", id, unit.suffix)
-            };
-            let display_label = if unit.suffix.is_empty() {
-                label.clone()
-            } else {
-                format!("{} [{}]", label, unit.display)
-            };
-            let step_key_emit = step_key.clone();
-            let log_label = if unit.suffix.is_empty() {
-                format!("Step: {}", label)
-            } else if unit.merge_agents {
-                format!(
-                    "Step: {} [{} · {}]",
-                    label,
-                    unit.display,
-                    capitalize(&agent_name)
-                )
-            } else {
-                format!("Step: {} [{}]", label, unit.display)
-            };
-            let sort_key = (idx, unit.suffix.clone());
-            // display_label is moved into the success StepOutput; keep a copy
-            // for failure reporting.
-            let fail_label = display_label.clone();
-            let settled_as = (step_key.clone(), fail_label.clone());
-
+            let names = unit_names(step, &unit, idx);
             // Publish every concrete provider/fan-out unit before it waits for
             // a worker permit. The progress view can then distinguish queued
             // work from a logical step that never expanded into provider calls.
             // Preparation and provider failures both settle the announced unit.
             let mut waiting = serde_json::json!({
-                "name": step_key,
+                "name": names.step_key,
                 "status": "pending"
             });
             // What a repeated step works on, such as "Pages 1–6" or a file name.
-            if fan_out_item.is_some() {
+            if names.fan_out_item.is_some() {
                 waiting["item"] = unit.display.clone().into();
             }
             let _ = app.emit_event("pipeline:pass", waiting);
 
-            let item_is_inline = unit.inline_item.is_some();
-            let run = run.clone();
-            let prior_outputs = prior_outputs.clone();
-            let step_config = step_config.clone();
-            let task = crate::run_scope::spawn_in(&mut tasks, async move {
-                // Every early return settles the announced unit, so the
-                // progress view never shows it running after it stopped.
-                let failed = |error: String| {
-                    let _ = run.app.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": step_key_emit, "status": "error" }),
-                    );
-                    StepFailure {
-                        step_id: step_key_emit.clone(),
-                        step_label: fail_label.clone(),
-                        phase: "parallel".to_string(),
-                        error,
-                        ..Default::default()
-                    }
-                };
-                if let Some(error) = cancellation_error(&step_key_emit) {
-                    return Err(failed(error).into());
-                }
-                let permit = crate::cancellation::await_or_cancel(
-                    run.workers.clone().acquire_owned(),
-                    Some(&step_key_emit),
-                )
-                .await
-                .map_err(failed)?
-                .map_err(|_| failed("Semaphore closed".to_string()))?;
-                // Cancellation can happen while this unit is queued for the
-                // worker permit. Re-check after acquisition before starting a
-                // provider call (and therefore before incurring cost).
-                if let Some(error) = cancellation_error(&step_key_emit) {
-                    return Err(failed(error).into());
-                }
-                let prepare_run = run.clone();
-                let prepare_step = step_config.clone();
-                let prepare_key = step_key.clone();
-                // The blocking worker owns its permit: cancelling the async
-                // waiter must not admit another preparation while it is still
-                // copying artifacts. Only lightweight units wait in the queue.
-                let prepared = crate::cancellation::await_or_cancel(
-                    crate::run_scope::spawn_blocking(move || {
-                        if let Some(error) = cancellation_error(&prepare_key) {
-                            return Err(error);
-                        }
-                        let prepared = prepare_unit(
-                            &prepare_run,
-                            &prior_outputs,
-                            &prepare_step,
-                            readers,
-                            &unit,
-                            &prepare_key,
-                        )?;
-                        Ok((permit, prepared))
-                    }),
-                    Some(&step_key_emit),
-                )
-                .await
-                .map_err(failed)?
-                .map_err(|error| failed(format!("Unit preparation task failed: {error}")))?
-                .map_err(failed)?;
-                let (
-                    _permit,
-                    PreparedUnit {
-                        output_schema,
-                        mut resolved,
-                        shared_context,
-                        task_write_dir,
-                        tools,
-                        prompt,
-                    },
-                ) = prepared;
-                if let Some(error) = cancellation_error(&step_key_emit) {
-                    return Err(failed(error).into());
-                }
-                let _ = run.app.emit_event(
-                    "pipeline:pass",
-                    serde_json::json!({
-                        "name": step_key_emit,
-                        "status": "running"
-                    }),
-                );
-                let call = run_model_call(
-                    &run,
-                    ModelCall {
-                        step: &step_config,
-                        key: &step_key,
-                        journal_key: &step_key,
-                        label: &display_label,
-                        log_label: &log_label,
-                        phase: "parallel",
-                        agent: Some(&agent_name),
-                        prompt: &prompt,
-                        tools: &tools,
-                        artifacts: &mut resolved,
-                        shared_context,
-                        write_dir: task_write_dir.as_deref(),
-                        output_schema: output_schema.as_ref(),
-                        preserved_finding_ids: unit_lineage_ids,
-                        review_comments: None,
-                        item_in_prompt: item_is_inline,
-                        defer_at_tool_limit: false,
-                    },
-                )
-                .await;
-
-                match call {
-                    Ok(mut output) => {
-                        output.merge_group = merge_group;
-                        output.fan_out_item = fan_out_item;
-                        if let Err(error) = run.output_budget.reserve(&output) {
-                            let _ = run.app.emit_event(
-                                "pipeline:pass",
-                                serde_json::json!({ "name": step_key_emit, "status": "error" }),
-                            );
-                            // This output is dropped, so its files go with it.
-                            if let Some(root) = task_write_dir.as_deref() {
-                                if let Err(reason) =
-                                    crate::pipeline::unit_files::reject_call(root).await
-                                {
-                                    crate::pipeline::logging::emit(
-                                        &run.app,
-                                        format!("WARNING: {reason}"),
-                                    );
-                                }
-                            }
-                            return Err(UnitFailure {
-                                failure: StepFailure {
-                                    step_id: step_key.clone(),
-                                    step_label: fail_label.clone(),
-                                    phase: "parallel".to_string(),
-                                    error,
-                                    ..Default::default()
-                                },
-                                spent: output.calls,
-                            });
-                        }
-                        let _ = run.app.emit_event(
-                            "pipeline:pass",
-                            serde_json::json!({ "name": step_key_emit, "status": "done" }),
-                        );
-                        Ok((sort_key, output))
-                    }
-                    Err(CallFailure { error, calls }) => {
-                        let _ = run.app.emit_event(
-                            "pipeline:pass",
-                            serde_json::json!({ "name": step_key_emit, "status": "error" }),
-                        );
-                        Err(UnitFailure {
-                            failure: StepFailure {
-                                step_id: step_key,
-                                step_label: fail_label,
-                                phase: "parallel".to_string(),
-                                error,
-                                ..Default::default()
-                            },
-                            spent: calls,
-                        })
-                    }
-                }
-            });
+            let settled_as = (names.step_key.clone(), names.display_label.clone());
+            let job = UnitJob {
+                run: run.clone(),
+                step: step_config.clone(),
+                prior_outputs: prior_outputs.clone(),
+                readers,
+                unit,
+                names,
+            };
+            let task = crate::run_scope::spawn_in(&mut tasks, run_unit(job));
             announced.insert(task.id(), settled_as);
         }
     }
@@ -429,13 +213,11 @@ pub(super) async fn run_parallel_wave(
             Err(e) => {
                 let (step_id, step_label) = settle_unfinished(app, &announced, &e)
                     .unwrap_or_else(|| ("internal".to_string(), "Internal task".to_string()));
-                failures.push(StepFailure {
-                    step_id,
-                    step_label,
-                    phase: "parallel".to_string(),
-                    error: format!("Task panicked: {e}"),
-                    ..Default::default()
-                });
+                failures.push(parallel_failure(
+                    &step_id,
+                    &step_label,
+                    format!("Task panicked: {e}"),
+                ));
             }
         }
     }
@@ -467,6 +249,164 @@ pub(super) async fn run_parallel_wave(
     })
 }
 
+fn parallel_failure(step_id: &str, step_label: &str, error: String) -> StepFailure {
+    StepFailure {
+        step_id: step_id.to_string(),
+        step_label: step_label.to_string(),
+        phase: "parallel".to_string(),
+        error,
+        ..Default::default()
+    }
+}
+
+/// One announced unit, ready to wait for its worker.
+struct UnitJob {
+    run: Arc<RunInputs>,
+    step: Arc<StepConfig>,
+    prior_outputs: Arc<Vec<StepOutput>>,
+    /// How many readers share the step's material; see `count_readers`.
+    readers: usize,
+    unit: Unit,
+    names: UnitNames,
+}
+
+/// Waits for a worker, prepares the unit's material and makes its call.
+async fn run_unit(job: UnitJob) -> ParallelTaskResult {
+    let UnitJob {
+        run,
+        step,
+        prior_outputs,
+        readers,
+        unit,
+        names:
+            UnitNames {
+                step_key,
+                display_label,
+                log_label,
+                merge_group,
+                fan_out_item,
+                sort_key,
+            },
+    } = job;
+    let agent_name = unit.agent.clone();
+    let unit_lineage_ids = unit.lineage_ids.clone();
+    let item_is_inline = unit.inline_item.is_some();
+    // Every early return settles the announced unit, so the
+    // progress view never shows it running after it stopped.
+    let failed = |error: String| {
+        crate::pipeline::logging::emit_pass(&run.app, &step_key, "error");
+        parallel_failure(&step_key, &display_label, error)
+    };
+    if let Some(error) = cancellation_error(&step_key) {
+        return Err(failed(error).into());
+    }
+    let permit =
+        crate::cancellation::await_or_cancel(run.workers.clone().acquire_owned(), Some(&step_key))
+            .await
+            .map_err(failed)?
+            .map_err(|_| failed("Semaphore closed".to_string()))?;
+    // Cancellation can happen while this unit is queued for the
+    // worker permit. Re-check after acquisition before starting a
+    // provider call (and therefore before incurring cost).
+    if let Some(error) = cancellation_error(&step_key) {
+        return Err(failed(error).into());
+    }
+    let prepare_run = run.clone();
+    let prepare_step = step.clone();
+    let prepare_key = step_key.clone();
+    // The blocking worker owns its permit: cancelling the async
+    // waiter must not admit another preparation while it is still
+    // copying artifacts. Only lightweight units wait in the queue.
+    let prepared = crate::cancellation::await_or_cancel(
+        crate::run_scope::spawn_blocking(move || {
+            if let Some(error) = cancellation_error(&prepare_key) {
+                return Err(error);
+            }
+            let prepared = prepare_unit(
+                &prepare_run,
+                &prior_outputs,
+                &prepare_step,
+                readers,
+                &unit,
+                &prepare_key,
+            )?;
+            Ok((permit, prepared))
+        }),
+        Some(&step_key),
+    )
+    .await
+    .map_err(failed)?
+    .map_err(|error| failed(format!("Unit preparation task failed: {error}")))?
+    .map_err(failed)?;
+    let (
+        _permit,
+        PreparedUnit {
+            output_schema,
+            mut resolved,
+            shared_context,
+            task_write_dir,
+            tools,
+            prompt,
+        },
+    ) = prepared;
+    if let Some(error) = cancellation_error(&step_key) {
+        return Err(failed(error).into());
+    }
+    crate::pipeline::logging::emit_pass(&run.app, &step_key, "running");
+    let call = run_model_call(
+        &run,
+        ModelCall {
+            step: &step,
+            key: &step_key,
+            journal_key: &step_key,
+            label: &display_label,
+            log_label: &log_label,
+            phase: "parallel",
+            agent: Some(&agent_name),
+            prompt: &prompt,
+            tools: &tools,
+            artifacts: &mut resolved,
+            shared_context,
+            write_dir: task_write_dir.as_deref(),
+            output_schema: output_schema.as_ref(),
+            preserved_finding_ids: unit_lineage_ids,
+            review_comments: None,
+            item_in_prompt: item_is_inline,
+            defer_at_tool_limit: false,
+        },
+    )
+    .await;
+
+    match call {
+        Ok(mut output) => {
+            output.merge_group = merge_group;
+            output.fan_out_item = fan_out_item;
+            if let Err(error) = run.output_budget.reserve(&output) {
+                crate::pipeline::logging::emit_pass(&run.app, &step_key, "error");
+                // This output is dropped, so its files go with it.
+                if let Some(root) = task_write_dir.as_deref() {
+                    if let Err(reason) = crate::pipeline::unit_files::reject_call(root).await {
+                        crate::pipeline::logging::emit(&run.app, format!("WARNING: {reason}"));
+                    }
+                }
+                return Err(UnitFailure {
+                    failure: parallel_failure(&step_key, &display_label, error),
+                    spent: output.calls,
+                });
+            }
+            crate::pipeline::logging::emit_pass(&run.app, &step_key, "done");
+            Ok((sort_key, output))
+        }
+        Err(CallFailure { error, calls }) => {
+            crate::pipeline::logging::emit_pass(&run.app, &step_key, "error");
+            Err(UnitFailure {
+                failure: parallel_failure(&step_key, &display_label, error),
+                spent: calls,
+            })
+        }
+    }
+}
+
 /// Reports an announced unit whose task ended without a terminal status
 /// (it panicked or was stopped) as failed. Returns its key and label.
 fn settle_unfinished(
@@ -475,10 +415,7 @@ fn settle_unfinished(
     error: &tokio::task::JoinError,
 ) -> Option<(String, String)> {
     let (key, label) = announced.get(&error.id())?.clone();
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({ "name": key, "status": "error" }),
-    );
+    crate::pipeline::logging::emit_pass(app, &key, "error");
     Some((key, label))
 }
 

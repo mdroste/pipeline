@@ -281,13 +281,7 @@ async fn run_sequential_call(
         specialist_steps,
         ..
     } = run;
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({
-            "name": step.id,
-            "status": "running"
-        }),
-    );
+    crate::pipeline::logging::emit_pass(app, &step.id, "running");
 
     // The lineage baseline reads the untransformed upstream artifact; the
     // prompt context below may render specialist JSON into readable reports.

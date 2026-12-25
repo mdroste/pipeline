@@ -455,10 +455,7 @@ pub(super) fn skip_output(step: &StepConfig) -> StepOutput {
 }
 
 pub(super) fn emit_skip(app: &crate::emit::EventBus, step: &StepConfig) {
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({"name": step.id, "status": "skipped"}),
-    );
+    crate::pipeline::logging::emit_pass(app, &step.id, "skipped");
     crate::pipeline::logging::emit(
         app,
         format!("Step '{}' skipped (run_if condition not met)", step.label),

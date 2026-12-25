@@ -100,10 +100,7 @@ pub(super) async fn reuse_outputs(
     start: usize,
 ) -> Result<Result<Vec<StepOutput>, StepFailure>, String> {
     if let Err(error) = budget.reserve_all(cached) {
-        let _ = app.emit_event(
-            "pipeline:pass",
-            serde_json::json!({"name": step.id, "status": "error"}),
-        );
+        crate::pipeline::logging::emit_pass(app, &step.id, "error");
         crate::pipeline::logging::emit(
             app,
             format!(
@@ -125,10 +122,7 @@ pub(super) async fn reuse_outputs(
         let output = checkpoint_output(write_dir, start + completed.len(), output.clone()).await?;
         completed.push(output);
     }
-    let _ = app.emit_event(
-        "pipeline:pass",
-        serde_json::json!({"name": step.id, "status": "done"}),
-    );
+    crate::pipeline::logging::emit_pass(app, &step.id, "done");
     checkpoint_wave(write_dir, start, vec![step.id.clone()], completed)
         .await
         .map(Ok)

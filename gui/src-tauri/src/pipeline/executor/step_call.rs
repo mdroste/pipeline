@@ -239,10 +239,7 @@ async fn run_step_call_attempts(
                     request.log_label,
                 ),
             );
-            let _ = request.app.emit_event(
-                "pipeline:pass",
-                serde_json::json!({ "name": request.pass_key, "status": "running" }),
-            );
+            crate::pipeline::logging::emit_pass(request.app, request.pass_key, "running");
             // What the rejected attempt wrote must not pass as this attempt's.
             if let Some(root) = request.write_dir {
                 unit_files::set_aside_files(root).await?;

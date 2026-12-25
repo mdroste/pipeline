@@ -348,6 +348,14 @@ fn write_to_sink(line: &str, level: &str, session: Option<u64>, label: Option<&s
     });
 }
 
+/// Tells the progress view where a step, or one unit of it, stands.
+pub(crate) fn emit_pass(app: &crate::emit::EventBus, name: &str, status: &str) {
+    let _ = app.emit_event(
+        "pipeline:pass",
+        serde_json::json!({ "name": name, "status": status }),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

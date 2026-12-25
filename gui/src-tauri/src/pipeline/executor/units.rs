@@ -25,6 +25,63 @@ pub(super) struct Unit {
     pub(super) merge_agents: bool,
 }
 
+/// What one unit is called in the run's records, on screen and in the log.
+pub(super) struct UnitNames {
+    /// The bare step id for a single plain run, and a composite key for one
+    /// of several units.
+    pub(super) step_key: String,
+    pub(super) display_label: String,
+    pub(super) log_label: String,
+    /// The outputs merged with this one share it; empty when none are.
+    pub(super) merge_group: String,
+    /// The file or element a repeated step works on.
+    pub(super) fan_out_item: Option<String>,
+    /// The step's place in the wave, then the unit's in the step.
+    pub(super) sort_key: (usize, String),
+}
+
+pub(super) fn unit_names(step: &StepConfig, unit: &Unit, index: usize) -> UnitNames {
+    let (id, label) = (&step.id, &step.label);
+    let single = unit.suffix.is_empty();
+    UnitNames {
+        step_key: if single {
+            id.clone()
+        } else {
+            format!("{id}/{}", unit.suffix)
+        },
+        display_label: if single {
+            label.clone()
+        } else {
+            format!("{label} [{}]", unit.display)
+        },
+        log_label: if single {
+            format!("Step: {label}")
+        } else if unit.merge_agents {
+            format!(
+                "Step: {label} [{} · {}]",
+                unit.display,
+                capitalize(&unit.agent)
+            )
+        } else {
+            format!("Step: {label} [{}]", unit.display)
+        },
+        merge_group: if !unit.merge_agents {
+            String::new()
+        } else if unit.item_suffix.is_empty() {
+            id.clone()
+        } else {
+            format!("{id}/{}", unit.item_suffix)
+        },
+        // Artifact fan-out records the element's display id, not the
+        // element text, so manifests stay compact.
+        fan_out_item: unit
+            .item
+            .clone()
+            .or_else(|| unit.inline_item.is_some().then(|| unit.display.clone())),
+        sort_key: (index, unit.suffix.clone()),
+    }
+}
+
 /// The units a step dispatches, and what its fan-out limit left out.
 #[derive(Default)]
 pub(super) struct UnitPlan {
