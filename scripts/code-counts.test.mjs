@@ -15,7 +15,6 @@ const LONG_FUNCTIONS = [
   "deps/checks.rs check_all_for",
   "engines/paddle_install.rs install_paddle_full_parser",
   "lib.rs run",
-  "orchestration/coordinator/scheduler.rs tick_run",
   "orchestration/discovery/engine.rs consume",
   "pipeline/codex.rs call_codex_inner",
   "pipeline/extract/paddle_full.rs parse",
