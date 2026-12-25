@@ -75,14 +75,14 @@ impl Spent {
         self.secs = self.secs.saturating_add(secs);
     }
 
-    fn failure(self, index: usize, error: String) -> MergeFailure {
-        MergeFailure {
+    fn failure(self, index: usize, error: String) -> Box<MergeFailure> {
+        Box::new(MergeFailure {
             index,
             error,
             usage: self.usage,
             duration_secs: self.secs,
             calls: self.calls,
-        }
+        })
     }
 
     /// A step output with the totals of the merged reports and of the merge.
@@ -148,7 +148,7 @@ async fn close_entry(
     }
 }
 
-pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFailure> {
+pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, Box<MergeFailure>> {
     let MergeJob {
         index,
         app,
@@ -171,11 +171,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, MergeFail
         author_note,
     } = job;
     let original = CallTotals::of(&original_calls);
-    let early_error = |error: String| MergeFailure {
-        index,
-        error,
-        ..Default::default()
-    };
+    let early_error = |error: String| Spent::default().failure(index, error);
     let cancellation_error = || {
         if crate::cancellation::is_cancelled() {
             Some("Pipeline cancelled".to_string())

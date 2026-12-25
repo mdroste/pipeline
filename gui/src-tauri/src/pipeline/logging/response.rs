@@ -259,8 +259,7 @@ mod tests {
             .block_on(super::super::with_session(7, "Review", async {
                 work(&bus)
             }));
-        let sent = events.payloads().clone();
-        sent
+        events.payloads()
     }
 
     /// A 30 KB answer arriving over a minute, 20 small pieces a second.

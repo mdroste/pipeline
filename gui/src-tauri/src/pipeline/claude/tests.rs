@@ -1,6 +1,7 @@
 use super::cli_workspace::CliWorkspacePlan;
 use super::*;
 use crate::pipeline::cli_paths::cli_parent_dir;
+#[cfg(unix)]
 use crate::pipeline::request::LlmOverrides;
 #[cfg(unix)]
 use crate::review_run::ReviewRun as _;

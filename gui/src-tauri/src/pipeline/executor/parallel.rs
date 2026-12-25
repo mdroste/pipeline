@@ -17,16 +17,16 @@ pub(super) struct UnitFailure {
     pub(super) spent: Vec<StepCallRecord>,
 }
 
-impl From<StepFailure> for UnitFailure {
+impl From<StepFailure> for Box<UnitFailure> {
     fn from(failure: StepFailure) -> Self {
-        Self {
+        Box::new(UnitFailure {
             failure,
             spent: Vec::new(),
-        }
+        })
     }
 }
 
-pub(super) type ParallelTaskResult = Result<((usize, String), StepOutput), UnitFailure>;
+pub(super) type ParallelTaskResult = Result<((usize, String), StepOutput), Box<UnitFailure>>;
 
 /// Announced units by task: their pass key and display label.
 pub(super) type Announced = std::collections::HashMap<tokio::task::Id, (String, String)>;
@@ -389,20 +389,20 @@ async fn run_unit(job: UnitJob) -> ParallelTaskResult {
                         crate::pipeline::logging::emit(&run.app, format!("WARNING: {reason}"));
                     }
                 }
-                return Err(UnitFailure {
+                return Err(Box::new(UnitFailure {
                     failure: parallel_failure(&step_key, &display_label, error),
                     spent: output.calls,
-                });
+                }));
             }
             crate::pipeline::logging::emit_pass(&run.app, &step_key, "done");
             Ok((sort_key, output))
         }
         Err(CallFailure { error, calls }) => {
             crate::pipeline::logging::emit_pass(&run.app, &step_key, "error");
-            Err(UnitFailure {
+            Err(Box::new(UnitFailure {
                 failure: parallel_failure(&step_key, &display_label, error),
                 spent: calls,
-            })
+            }))
         }
     }
 }

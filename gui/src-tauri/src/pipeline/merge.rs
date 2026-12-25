@@ -130,7 +130,7 @@ pub async fn merge_step_outputs(
     let mut results: Vec<Option<StepOutput>> = vec![None; total];
     // Save original multi-agent outputs for fallback on merge failure
     let mut originals: Vec<Option<Vec<StepOutput>>> = vec![None; total];
-    let mut tasks: JoinSet<Result<MergeSuccess, MergeFailure>> = JoinSet::new();
+    let mut tasks: JoinSet<Result<MergeSuccess, Box<MergeFailure>>> = JoinSet::new();
     // A task that panics returns no error of its own, so its group and pass
     // are found from its task id.
     let mut task_groups = std::collections::HashMap::<tokio::task::Id, (usize, String)>::new();
@@ -252,7 +252,7 @@ pub async fn merge_step_outputs(
                 results[idx] = Some(output);
                 responses.extend(response);
             }
-            Ok(Err(error)) => errors.push(error),
+            Ok(Err(error)) => errors.push(*error),
             Err(e) => {
                 let (idx, merge_key) = task_groups
                     .remove(&e.id())
