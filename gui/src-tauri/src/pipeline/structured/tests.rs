@@ -1,3 +1,6 @@
+use super::provider::{
+    declares_type, strictify, MAX_ANTHROPIC_OPTIONAL_PROPERTIES, MAX_PROVIDER_ENUM_VALUES,
+};
 use super::*;
 
 #[test]

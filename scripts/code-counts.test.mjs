@@ -36,7 +36,6 @@ const LONG_FILES = [
   "agent_runtime/api/wire.rs",
   "engines/installer_io.rs",
   "pipeline/extract/latex.rs",
-  "pipeline/structured.rs",
   "projects/ledger.rs",
   "workbench/commands/project.rs",
   "workbench/project/conversation_copy.rs",
