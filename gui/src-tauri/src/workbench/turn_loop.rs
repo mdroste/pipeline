@@ -111,17 +111,6 @@ pub(crate) async fn persist_and_publish(
     sink.publish(&event)
 }
 
-impl TurnEvents for tauri::AppHandle {
-    fn publish(&self, event: &NormalizedEvent) -> Result<(), String> {
-        super::tasks::activity::observe(event);
-        super::live_events::publish(self, event)
-    }
-
-    fn publish_request(&self, event: NormalizedEvent) -> Result<(), String> {
-        super::live_events::send(self, &super::runtime::with_session(event))
-    }
-}
-
 /// Keeps a test's events, and can stand in for a slow step of the turn.
 #[cfg(test)]
 #[derive(Default)]

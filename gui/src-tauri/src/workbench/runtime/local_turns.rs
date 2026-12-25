@@ -32,6 +32,17 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
 
+impl TurnEvents for tauri::AppHandle {
+    fn publish(&self, event: &NormalizedEvent) -> Result<(), String> {
+        crate::workbench::tasks::activity::observe(event);
+        crate::workbench::live_events::publish(self, event)
+    }
+
+    fn publish_request(&self, event: NormalizedEvent) -> Result<(), String> {
+        crate::workbench::live_events::send(self, &super::with_session(event))
+    }
+}
+
 #[cfg(test)]
 mod tests;
 
