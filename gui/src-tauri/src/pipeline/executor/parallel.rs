@@ -382,7 +382,7 @@ pub(super) async fn run_parallel_wave(
     let mut stop_by = None;
 
     loop {
-        let res = match crate::run_scope::join_next_until_stopped(
+        let res = match crate::cancellation::join_next_until_stopped(
             &mut tasks,
             &mut stop_by,
             crate::cancellation::UNIT_STOP_GRACE,

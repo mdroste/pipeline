@@ -119,28 +119,6 @@ where
     tasks.spawn(SCOPE.scope(current(), fut))
 }
 
-/// The next finished unit of a `JoinSet`, or `None` when none remain. Once the
-/// run is cancelled, units have `grace` to stop on their own and report what
-/// they spent, counted from the first wait that sees the cancellation (held in
-/// `stop_by`). `Err` means a unit outlasted it: a unit that ignores
-/// cancellation must not hold the run open, so the caller stops the rest.
-pub async fn join_next_until_stopped<T: 'static>(
-    tasks: &mut tokio::task::JoinSet<T>,
-    stop_by: &mut Option<tokio::time::Instant>,
-    grace: std::time::Duration,
-) -> Result<Option<Result<T, tokio::task::JoinError>>, String> {
-    let deadline = match *stop_by {
-        Some(deadline) => deadline,
-        None => match crate::cancellation::await_or_cancel(tasks.join_next(), None).await {
-            Ok(next) => return Ok(next),
-            Err(_) => *stop_by.insert(tokio::time::Instant::now() + grace),
-        },
-    };
-    tokio::time::timeout_at(deadline, tasks.join_next())
-        .await
-        .map_err(|_| "Pipeline cancelled".to_string())
-}
-
 /// `spawn_blocking` that keeps the caller's run scope, so cancellation checks,
 /// child registration, and settings reads inside the closure see this run.
 pub fn spawn_blocking<F, R>(f: F) -> tokio::task::JoinHandle<R>
@@ -530,16 +508,17 @@ mod tests {
             spawn_in(&mut tasks, std::future::pending::<&str>());
             let mut stop_by = None;
             // Nothing stops a unit before the run is cancelled.
-            let first = join_next_until_stopped(&mut tasks, &mut stop_by, grace)
-                .await
-                .unwrap();
+            let first =
+                crate::cancellation::join_next_until_stopped(&mut tasks, &mut stop_by, grace)
+                    .await
+                    .unwrap();
             assert_eq!(first.unwrap().unwrap(), "finished");
             assert!(stop_by.is_none());
 
             current().request_cancel();
             let stopped = tokio::time::timeout(
                 std::time::Duration::from_secs(5),
-                join_next_until_stopped(&mut tasks, &mut stop_by, grace),
+                crate::cancellation::join_next_until_stopped(&mut tasks, &mut stop_by, grace),
             )
             .await
             .expect("the wait must end with the grace period");

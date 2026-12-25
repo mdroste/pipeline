@@ -161,7 +161,7 @@ pub(super) async fn run_sequential_step(
             if tasks.is_empty() {
                 break;
             }
-            let joined = match crate::run_scope::join_next_until_stopped(
+            let joined = match crate::cancellation::join_next_until_stopped(
                 &mut tasks,
                 &mut stop_by,
                 crate::cancellation::UNIT_STOP_GRACE,

@@ -609,7 +609,7 @@ pub async fn merge_step_outputs(
     let mut responses = Vec::new();
     let mut stop_by = None;
     loop {
-        let res = match crate::run_scope::join_next_until_stopped(
+        let res = match crate::cancellation::join_next_until_stopped(
             &mut tasks,
             &mut stop_by,
             crate::cancellation::UNIT_STOP_GRACE,
