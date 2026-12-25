@@ -506,7 +506,7 @@ mod tests {
     /// or a saved snapshot must not stop on it.
     #[test]
     fn exports_and_snapshots_flush_in_a_way_any_volume_accepts() {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for path in [
             "workbench/commands/project.rs",
             "workbench/commands/research.rs",
@@ -551,13 +551,13 @@ mod tests {
         }
         let mut found = Vec::new();
         visit(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/workbench"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/workbench"),
             &mut found,
         );
         assert_eq!(
             found,
             vec![Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../src/workbench")
+                .join("src/workbench")
                 .join("project")
                 .join("submissions.rs")
                 .display()
