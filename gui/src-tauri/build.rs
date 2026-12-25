@@ -6,8 +6,7 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CatalogManifest {
-    #[serde(rename = "schemaVersion")]
-    _schema_version: u32,
+    schema_version: u32,
     kind: String,
     id: String,
     label: String,
@@ -58,11 +57,53 @@ fn is_os_metadata(name: &std::ffi::OsStr) -> bool {
     })
 }
 
+fn is_catalog_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
+
+/// The rules of `specialist.schema.json` that the types and the checks below don't
+/// cover. They are written out here because checking against the schema itself would
+/// compile a second copy of that library. A test checks every manifest against it.
+fn manifest_problem(manifest: &CatalogManifest, value: &serde_json::Value) -> Option<String> {
+    if manifest.schema_version != 1 {
+        return Some(format!(
+            "has schemaVersion {}; expected 1",
+            manifest.schema_version
+        ));
+    }
+    let group = manifest.group.as_ref().map(|group| group.id.as_str());
+    if let Some(id) = [Some(manifest.id.as_str()), group]
+        .into_iter()
+        .flatten()
+        .find(|id| !is_catalog_id(id))
+    {
+        return Some(format!("has id '{id}'; only a-z, 0-9 and _ are allowed"));
+    }
+    let levels: &[&str] = match manifest.kind.as_str() {
+        "subject" => &["discipline", "subfield"],
+        "method" => &["family", "method"],
+        // Read from the JSON, since a field set to null is there too.
+        _ if value.get("group").is_some() || value.get("level").is_some() => {
+            return Some("must have no group and no level".into());
+        }
+        _ => return None,
+    };
+    if group.is_none() {
+        return Some("needs a group".into());
+    }
+    match manifest.level.as_deref() {
+        Some(level) if levels.contains(&level) => None,
+        level => Some(format!("has level {level:?}; expected one of {levels:?}")),
+    }
+}
+
 fn load_catalog_kind(
     manifest_dir: &Path,
     directory: &str,
     expected_kind: &str,
-    manifest_validator: &jsonschema::Validator,
 ) -> Vec<CatalogManifest> {
     let root = catalog_path(manifest_dir, format!("catalog/{directory}"));
     println!("cargo:rerun-if-changed={}", root.display());
@@ -99,15 +140,9 @@ fn load_catalog_kind(
                 manifest_path.display()
             )
         });
-        if let Err(error) = manifest_validator.validate(&value) {
+        let manifest = CatalogManifest::deserialize(&value).unwrap_or_else(|error| {
             panic!(
-                "catalog manifest '{}' does not satisfy specialist.schema.json: {error}",
-                manifest_path.display(),
-            );
-        }
-        let manifest: CatalogManifest = serde_json::from_value(value).unwrap_or_else(|error| {
-            panic!(
-                "catalog manifest '{}' could not be decoded after schema validation: {error}",
+                "catalog manifest '{}' could not be read: {error}",
                 manifest_path.display()
             )
         });
@@ -118,6 +153,9 @@ fn load_catalog_kind(
                 manifest.kind,
                 expected_kind
             );
+        }
+        if let Some(problem) = manifest_problem(&manifest, &value) {
+            panic!("catalog manifest '{}' {problem}", manifest_path.display());
         }
         let directory_name = path
             .file_name()
@@ -178,32 +216,9 @@ fn validate_group_order(manifests: &[CatalogManifest], directory: &str) {
 }
 
 fn generate_catalog(manifest_dir: &Path) {
-    let schema_path = catalog_path(manifest_dir, "catalog/specialist.schema.json");
-    println!("cargo:rerun-if-changed={}", schema_path.display());
-    let schema_bytes = std::fs::read(&schema_path).unwrap_or_else(|error| {
-        panic!(
-            "failed to read catalog schema '{}': {error}",
-            schema_path.display()
-        )
-    });
-    let schema: serde_json::Value = serde_json::from_slice(&schema_bytes).unwrap_or_else(|error| {
-        panic!(
-            "catalog schema '{}' is not valid JSON: {error}",
-            schema_path.display()
-        )
-    });
-    let manifest_validator = jsonschema::draft202012::options()
-        .build(&schema)
-        .unwrap_or_else(|error| {
-            panic!(
-                "catalog schema '{}' is invalid: {error}",
-                schema_path.display()
-            )
-        });
-
-    let subjects = load_catalog_kind(manifest_dir, "subjects", "subject", &manifest_validator);
-    let methods = load_catalog_kind(manifest_dir, "methods", "method", &manifest_validator);
-    let genres = load_catalog_kind(manifest_dir, "genres", "genre", &manifest_validator);
+    let subjects = load_catalog_kind(manifest_dir, "subjects", "subject");
+    let methods = load_catalog_kind(manifest_dir, "methods", "method");
+    let genres = load_catalog_kind(manifest_dir, "genres", "genre");
     validate_group_order(&subjects, "subjects");
     validate_group_order(&methods, "methods");
 

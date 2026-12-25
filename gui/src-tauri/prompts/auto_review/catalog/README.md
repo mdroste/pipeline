@@ -2,8 +2,9 @@
 
 Paper Review searches this registry for its subject and method specialists. Each
 specialist, and each document type, is one folder with a `specialist.json`
-manifest and a Markdown prompt. The build checks every manifest against
-`specialist.schema.json` and generates the Rust catalog the app uses.
+manifest and a Markdown prompt. `specialist.schema.json` describes a manifest.
+The build checks every manifest and generates the Rust catalog the app uses. A
+rule added to the schema also goes into `manifest_problem` in `build.rs`.
 
 | Folder | Manifest | Prompt |
 | --- | --- | --- |

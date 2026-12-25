@@ -85,6 +85,31 @@ fn valid_orientation() -> serde_json::Value {
     })
 }
 
+/// The build checks the same rules by hand, without compiling this library.
+#[test]
+fn every_catalog_manifest_satisfies_the_schema() {
+    let catalog =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompts/auto_review/catalog");
+    let read = |path: &std::path::Path| -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    };
+    let schema = read(&catalog.join("specialist.schema.json"));
+    let validator = jsonschema::draft202012::options().build(&schema).unwrap();
+    let mut checked = 0;
+    for kind in ["subjects", "methods", "genres"] {
+        for entry in std::fs::read_dir(catalog.join(kind)).unwrap() {
+            let path = entry.unwrap().path().join("specialist.json");
+            if path.is_file() {
+                if let Err(error) = validator.validate(&read(&path)) {
+                    panic!("{}: {error}", path.display());
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, SUBJECTS.len() + METHODS.len() + GENRES.len());
+}
+
 #[test]
 fn catalog_ids_prompts_and_fallbacks_are_complete() {
     assert!(!SUBJECTS.is_empty());
