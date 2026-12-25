@@ -1,3 +1,4 @@
+use super::readme::mentions;
 use super::*;
 
 fn write(root: &Path, path: &str, text: &str) {
