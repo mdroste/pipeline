@@ -332,6 +332,7 @@ impl World {
                 overrides.insert("runtime".into(), json!(connection));
                 let overrides = Value::Object(overrides);
                 let resolved = resolve_harness_as(&self.store, session, &overrides);
+                self.tools_see_the_same_access(session, &overrides, &resolved);
                 cases.push((
                     format!("{name}-{connection}"),
                     self.text(resolved, &overrides),
@@ -352,6 +353,24 @@ impl World {
             format!("changed by the result: {}", result != whole),
         ));
         cases
+    }
+
+    /// A tool call is checked without the instructions, and must be allowed
+    /// and offered exactly what the whole setup says, or refused in its words.
+    fn tools_see_the_same_access(
+        &self,
+        session: &str,
+        overrides: &Value,
+        resolved: &WorkbenchResult<EffectiveHarness>,
+    ) {
+        let seen = resolve_access(&self.store, session, Some(overrides))
+            .map(|seen| (seen.access, seen.tools))
+            .map_err(|error| error.message);
+        let whole = resolved
+            .as_ref()
+            .map(|whole| (whole.access(), whole.dynamic_tools.clone()))
+            .map_err(|error| error.message.clone());
+        assert_eq!(seen, whole);
     }
 
     /// A case in full, with this run's IDs and folders given fixed names.
@@ -575,8 +594,9 @@ fn settings_that_make_no_sense_are_refused_in_the_same_words() {
         ),
         (json!({"runtime":7}), "Choose a connection."),
     ] {
-        let error = resolve_harness_as(&world.store, &session, &overrides).unwrap_err();
-        assert_eq!(error.message, expected);
+        let resolved = resolve_harness_as(&world.store, &session, &overrides);
+        world.tools_see_the_same_access(&session, &overrides, &resolved);
+        assert_eq!(resolved.unwrap_err().message, expected);
     }
     let error = resolve_harness(&world.store, "missing").unwrap_err();
     assert_eq!(error.message, "Workbench session does not exist");

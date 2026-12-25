@@ -133,6 +133,12 @@ impl Conversation {
         });
     }
 
+    fn access(&self) -> Access {
+        crate::workbench::research::resolve_access(&self.store, &self.session, None)
+            .unwrap()
+            .access
+    }
+
     fn set_access(&self, key: &str, value: &str) {
         let saved = self.store.session_snapshot(&self.session).unwrap().session;
         let mut overrides = saved.overrides;
@@ -528,9 +534,7 @@ async fn a_download_shows_its_source_and_is_saved_only_when_accepted() {
             turn: "turn".into(),
             receipt: format!("download-{path}"),
             tool: "project_create".into(),
-            access: access(
-                &crate::workbench::research::resolve_harness(&f.store, &f.session).unwrap(),
-            ),
+            access: f.access(),
             second: false,
         };
         let change = Change::Download {
@@ -707,7 +711,7 @@ async fn a_call_its_provider_gave_up_on_can_no_longer_be_allowed() {
         turn: "turn".into(),
         receipt: "late".into(),
         tool: "project_create".into(),
-        access: access(&crate::workbench::research::resolve_harness(&f.store, &f.session).unwrap()),
+        access: f.access(),
         second: false,
     };
     let call = Call::begin(&f.thread, "late");

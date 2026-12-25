@@ -119,7 +119,7 @@ fn legacy_browser_settings_and_snapshots_cannot_restore_the_tool() {
             .unwrap();
         let effective = research::resolve_harness(&store, &session).unwrap();
         assert_eq!(effective, baseline, "{runtime}");
-        assert!(offered(&effective, "web_fetch"), "{runtime}");
+        assert!(offered(&effective.dynamic_tools, "web_fetch"), "{runtime}");
         // Claude Code searches with its own tool. Connections whose provider
         // gives Pipeline no search are told that they search papers.
         let search = effective
@@ -132,16 +132,17 @@ fn legacy_browser_settings_and_snapshots_cannot_restore_the_tool() {
             "codex" | "openai-api" => assert!(search.unwrap().contains("public web")),
             _ => assert!(search.unwrap().contains("papers, not the whole web")),
         }
-        assert!(!offered(&effective, "web_download"));
+        assert!(!offered(&effective.dynamic_tools, "web_download"));
         let mut project = effective.clone();
         project.workspace_id = Some("project".into());
         project.mode = "edit".into();
-        assert!(
-            catalog(&project, ConnectionId::from_runtime(runtime).unwrap())
-                .iter()
-                .any(|tool| tool["name"] == "web_download")
-        );
-        assert!(!offered(&effective, "browser"));
+        assert!(catalog(
+            &project.access(),
+            ConnectionId::from_runtime(runtime).unwrap()
+        )
+        .iter()
+        .any(|tool| tool["name"] == "web_download"));
+        assert!(!offered(&effective.dynamic_tools, "browser"));
     }
     // A stored turn can still contain the old capability and catalog. Loading
     // it preserves web access, while admission also checks today's catalog.
@@ -456,8 +457,8 @@ fn a_second_models_turn_reads_where_the_conversation_allows_edits() {
         panic!("The second model could not list the project");
     };
     // It works with the access it was given, not the conversation's.
-    assert_eq!(context.access["mode"], "inspect");
-    assert_eq!(active(&store, &context).unwrap().mode, "inspect");
+    assert_eq!(context.access.mode, "inspect");
+    active(&store, &context).unwrap();
     let mut fetch = call.clone();
     fetch["callId"] = json!("two");
     fetch["tool"] = json!("web_fetch");
@@ -481,11 +482,11 @@ fn a_second_models_turn_cannot_write_where_the_conversation_may() {
     let Admission::Run(context) = prepare(&store, &call).unwrap() else {
         panic!("The second model could not list the project");
     };
-    let turn = active(&store, &context).unwrap();
+    active(&store, &context).unwrap();
     let error = crate::workbench::project::assistant_files::call_as(
         &store,
         &session,
-        Some(&turn),
+        Some(&context.access),
         "project_create",
         &create["arguments"],
         "create",

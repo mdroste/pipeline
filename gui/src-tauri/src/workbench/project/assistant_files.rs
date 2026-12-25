@@ -31,13 +31,13 @@ pub(crate) fn call(
     call_as(store, session_id, None, tool, input, operation_id)
 }
 
-/// `turn` is the harness of the turn that calls, when there is one. Writes
-/// follow its access, not the conversation's: a second model's turn is
+/// `turn` is the access of the turn that calls, when there is one. Writes
+/// follow it, not the conversation's: a second model's turn is
 /// read-only even where the conversation allows edits.
 pub(crate) fn call_as(
     store: &Store,
     session_id: &str,
-    turn: Option<&research::EffectiveHarness>,
+    turn: Option<&research::Access>,
     tool: &str,
     input: &Value,
     operation_id: &str,
@@ -161,7 +161,7 @@ pub(crate) fn call_as(
             let turn = match turn {
                 Some(turn) => turn,
                 None => {
-                    own = research::resolve_harness(store, session_id)?;
+                    own = research::resolve_access(store, session_id, None)?.access;
                     &own
                 }
             };
@@ -232,7 +232,7 @@ pub(crate) struct Preview {
 pub(crate) fn preview(
     store: &Store,
     session_id: &str,
-    turn: &research::EffectiveHarness,
+    turn: &research::Access,
     path: &str,
     expected: Option<&str>,
     bytes: &[u8],
@@ -347,7 +347,7 @@ fn noted(mut saved: Value, note: Option<&str>) -> Value {
 
 /// `elsewhere` is the project folder the path names, when it names one.
 fn may_write(
-    turn: &research::EffectiveHarness,
+    turn: &research::Access,
     copy: Option<&str>,
     elsewhere: Option<String>,
 ) -> WorkbenchResult<()> {

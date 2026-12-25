@@ -143,16 +143,7 @@ pub fn handle_dynamic_tool_call(store: &Store, params: &Value) -> WorkbenchResul
         )
     })?;
     let second = crate::workbench::second::marked(&saved);
-    let effective = if second {
-        crate::workbench::second::turn_harness(store, &session_id)?
-    } else {
-        resolve_harness(store, &session_id)?
-    };
-    if !effective
-        .dynamic_tools
-        .iter()
-        .any(|spec| spec.get("name").and_then(Value::as_str) == Some(tool))
-    {
+    if !crate::workbench::second::access_now(store, &session_id, second)?.offers(tool) {
         return Err(WorkbenchError::invalid(
             "Dynamic tool is not enabled by this conversation's immutable harness",
         ));

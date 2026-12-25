@@ -11,7 +11,7 @@
 //! switch does. The first model's next turn therefore starts from the app's
 //! own history, which includes what the second model said.
 
-use super::research::{resolve_harness_as, EffectiveHarness};
+use super::research::{resolve_access, EffectiveHarness, ToolAccess};
 use super::runtime::{kind::chosen_connection, RuntimeKind, SecondKind, SecondTurn};
 use super::store::{Store, TranscriptCursor, WorkbenchError, WorkbenchResult};
 use super::transcript_text::transcript_text;
@@ -88,19 +88,26 @@ pub(crate) fn marked(harness: &EffectiveHarness) -> bool {
     harness.value_sources.get(TURN_MARK).is_some()
 }
 
-/// The harness a second model's turn would be given now, from the
-/// conversation's current settings. The turn's tools are checked against this,
-/// not the conversation's own access: the turn stays read-only where the
-/// conversation allows edits, and still stops when the conversation's access
-/// narrows.
-pub(crate) fn turn_harness(store: &Store, session_id: &str) -> WorkbenchResult<EffectiveHarness> {
+/// What a turn's tools may do now, from the conversation's current settings.
+/// `second` is a second model's turn, whose tools are checked against what such
+/// a turn would be given, not the conversation's own access: it stays read-only
+/// where the conversation allows edits, and still stops when the conversation's
+/// access narrows.
+pub(crate) fn access_now(
+    store: &Store,
+    session_id: &str,
+    second: bool,
+) -> WorkbenchResult<ToolAccess> {
+    if !second {
+        return resolve_access(store, session_id, None);
+    }
     let saved = store.session_snapshot(session_id)?.session.overrides;
     let Ok(overrides) = turn_overrides(saved) else {
         // The second model was removed, or is now the conversation's own
         // connection, so this turn has no settings left to run with.
         return Err(invalid("The second model changed; send a new message"));
     };
-    resolve_harness_as(store, session_id, &overrides)
+    resolve_access(store, session_id, Some(&overrides))
 }
 
 /// Fills in what the second model's turn runs with. Nothing is written.

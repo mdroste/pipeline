@@ -59,12 +59,7 @@ pub(super) enum Change {
 
 impl Change {
     /// What it would do, or none when the file already says exactly this.
-    fn preview(
-        &self,
-        store: &Store,
-        context: &Context,
-        turn: &EffectiveHarness,
-    ) -> WorkbenchResult<Option<Preview>> {
+    fn preview(&self, store: &Store, context: &Context) -> WorkbenchResult<Option<Preview>> {
         let argument = |args: &Value, name: &str| {
             args[name]
                 .as_str()
@@ -88,24 +83,19 @@ impl Change {
         assistant_files::preview(
             store,
             &context.session,
-            turn,
+            &context.access,
             &path,
             expected.as_deref(),
             &bytes,
         )
     }
 
-    fn save(
-        &self,
-        store: &Store,
-        context: &Context,
-        turn: &EffectiveHarness,
-    ) -> WorkbenchResult<Value> {
+    fn save(&self, store: &Store, context: &Context) -> WorkbenchResult<Value> {
         let write = |tool: &str, args: &Value| {
             assistant_files::call_as(
                 store,
                 &context.session,
-                Some(turn),
+                Some(&context.access),
                 tool,
                 args,
                 &context.receipt,
@@ -161,7 +151,7 @@ fn asking(context: &Context) -> WorkbenchResult<Option<u64>> {
         .ok_or_else(|| WorkbenchError::invalid("Conversation stopped or its access changed"))?;
     // A review copy is the researcher's to accept or discard afterwards. A
     // queued message is theirs too, and they are there while it runs.
-    let direct = context.access["workingCopy"].is_null();
+    let direct = context.access.project_checkpoint_id.is_none();
     let answered = turn
         .owner
         .as_ref()
@@ -208,11 +198,11 @@ pub(super) async fn write(
     loop {
         let (context, change) = (context.clone(), change.clone());
         let saved = run_store(move |store| {
-            let turn = active(&store, &context)?;
+            active(&store, &context)?;
             if asked && !asks_now(&store, &context)? {
                 return Err(WorkbenchError::invalid(ACCESS_CHANGED));
             }
-            change.save(&store, &context, &turn)
+            change.save(&store, &context)
         })
         .await;
         match saved {
@@ -238,12 +228,12 @@ async fn ask(
     let saved = settings().subscribe();
     let (checked, proposed) = (context.clone(), change.clone());
     let shown = run_store(move |store| {
-        let turn = active(&store, &checked)?;
+        active(&store, &checked)?;
         if !asks_now(&store, &checked)? {
             return Ok(None);
         }
         Ok(proposed
-            .preview(&store, &checked, &turn)?
+            .preview(&store, &checked)?
             .map(|preview| proposed.shown(preview)))
     })
     .await?;

@@ -218,6 +218,7 @@ Each module's header comment has the details.
 | `workbench/host_requests.rs`, `conversation_tools/file_changes.rs` | Requests Pipeline raises itself while a turn waits, and the file changes it asks about |
 | `workbench/shell.rs`, `shell/`, `shell_policy.rs` | Native API commands and proxy; separate stateless sandbox policy for Claude Code |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
+| `workbench/research/harness.rs`, `harness/` | What each turn is given: the conversation's settings, instructions, and access. A tool call is checked against the settings and access as they are now, without writing the instructions again |
 | `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
 | `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
 | `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |

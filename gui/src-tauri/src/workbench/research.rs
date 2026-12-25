@@ -47,7 +47,9 @@ mod tool_catalog;
 pub(crate) use config::inherited_mode;
 pub use config::{clone_preset, harness_catalog, load_config, save_config, update_preset};
 pub use harness::{fingerprint_without_result, resolve_harness};
-pub(crate) use harness::{resolve_automation_harness, resolve_harness_as};
+pub(crate) use harness::{
+    offered, resolve_access, resolve_automation_harness, resolve_harness_as, Access, ToolAccess,
+};
 #[cfg(test)]
 pub(crate) use snapshots::prepare_turn;
 pub(crate) use snapshots::prepare_turn_as;
