@@ -1,6 +1,7 @@
 /** Editing a schedule in place, with the parts setup has: its name and steps,
  * when it runs, and its limits. The conversation stays, because its
  * permissions are what the schedule was approved with. */
+import useAction from "../../hooks/useAction";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import type { Schedule, SessionChoice } from "../../lib/taskTypes";
@@ -37,8 +38,7 @@ export default function ScheduleEditor({
   );
   const [profiles, setProfiles] = useState<ProfileChoice[]>([]);
   const [session, setSession] = useState<SessionChoice | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useAction();
   useEffect(() => {
     let live = true;
     void Promise.all([workflowProfileClient.profiles(), taskClient.sessions()])
@@ -55,7 +55,7 @@ export default function ScheduleEditor({
     return () => {
       live = false;
     };
-  }, [schedule.scope.sessionId]);
+  }, [schedule.scope.sessionId, setError]);
   const stepsChanged =
     JSON.stringify(chain) !==
     JSON.stringify({ ...schedule.chain, name: schedule.name });
@@ -69,10 +69,8 @@ export default function ScheduleEditor({
   });
   useEffect(() => report.current?.(dirty), [dirty]);
   useEffect(() => () => report.current?.(false), []);
-  async function save() {
-    setBusy(true);
-    setError("");
-    try {
+  const save = () =>
+    run(async () => {
       await taskClient.updateSchedule(
         schedule,
         schedule.enabled,
@@ -81,11 +79,7 @@ export default function ScheduleEditor({
         { ...(stepsChanged ? { chain } : {}), afterFailure },
       );
       onSaved();
-    } catch (cause) {
-      setError(workbenchErrorMessage(cause));
-      setBusy(false);
-    }
-  }
+    });
   return (
     <form
       className="automation-shell task-schedule-editor"

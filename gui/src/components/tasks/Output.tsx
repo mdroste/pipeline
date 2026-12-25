@@ -1,6 +1,7 @@
 /** One step's output in Activity: its text, the file it saved, and the review
  * it ran. Identifiers and the raw record are in the pane's Technical
  * details; the final files are also listed under Results. */
+import useAction from "../../hooks/useAction";
 import { useState } from "react";
 import type { Json, Receipt } from "../../lib/taskTypes";
 import { taskClient } from "../../lib/taskClient";
@@ -52,7 +53,7 @@ export default function Output({
   onError: (error: string) => void;
 }) {
   const [full, setFull] = useState<{ value: Json } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useAction(onError);
   // The receipt holds a preview; Full output loads the whole value once.
   const { result, filename, text, saved, reviewRunId } = outputParts(
     receipt.output,
@@ -60,20 +61,15 @@ export default function Output({
   const whole = full ? outputParts(full.value) : null;
   async function load() {
     if (full || loading) return;
-    setLoading(true);
-    try {
+    await run(async () =>
       setFull({
         value: await taskClient.stepOutput(
           runId,
           receipt.address,
           receipt.operation,
         ),
-      });
-    } catch (e) {
-      onError(workbenchErrorMessage(e));
-    } finally {
-      setLoading(false);
-    }
+      }),
+    );
   }
   return (
     <>

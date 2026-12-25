@@ -1,3 +1,4 @@
+import useLoaded from "../../hooks/useLoaded";
 import { useEffect, useId, useMemo, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import {
@@ -21,7 +22,6 @@ import { NumberField } from "./NumberField";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
 import { EventTiming, eventNote, startingEvent } from "./EventTiming";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 /** The one choice under When. Repeat covers both saved forms of a repeating
  * trigger, a fixed interval and a calendar. */
@@ -50,9 +50,6 @@ export function Timing({
   /** Setup's When section already names the fieldset on screen. */
   legendHidden?: boolean;
 }) {
-  const [times, setTimes] = useState<number[]>([]);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [unit, setUnit] = useState(
     value.kind === "interval" ? intervalUnit(value.seconds) : 86400,
   );
@@ -80,34 +77,15 @@ export function Timing({
     if (value.kind === "interval" && value.seconds % unit !== 0)
       setUnit(intervalUnit(value.seconds));
   }, [value, unit]);
-  useEffect(() => {
-    let current = true;
-    setError("");
-    setTimes([]);
+  const {
+    value: times,
+    error,
+    loading,
+  } = useLoaded(
     // Event timing has no times to show.
-    if (value.kind === "event") {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    void taskClient
-      .times(value)
-      .then((v) => {
-        if (current) {
-          setTimes(v);
-          setLoading(false);
-        }
-      })
-      .catch((e) => {
-        if (current) {
-          setError(workbenchErrorMessage(e));
-          setLoading(false);
-        }
-      });
-    return () => {
-      current = false;
-    };
-  }, [value]);
+    value.kind === "event" ? null : JSON.stringify(value),
+    () => taskClient.times(value),
+  );
   const start = startOf(value);
   const repeat = (preset: SchedulePreset) => {
     const next = schedulePreset(
@@ -317,6 +295,7 @@ export function Timing({
           Checking upcoming times…
         </p>
       ) : (
+        times &&
         times.length > 0 && (
           <p className="task-muted">
             {(value.kind === "interval" || value.kind === "calendar") && (

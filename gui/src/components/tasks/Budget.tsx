@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { taskClient, type AutomationUsage } from "../../lib/taskClient";
-import { formatUsd, type UsageEstimate } from "../../lib/usageEstimate";
+import useLoaded from "../../hooks/useLoaded";
+import { useState } from "react";
+import { taskClient } from "../../lib/taskClient";
+import { formatUsd } from "../../lib/usageEstimate";
 import type { Chain, Step } from "../../lib/taskTypes";
-import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function AllowanceField({
   cents,
@@ -45,25 +45,10 @@ export function ReviewEstimate({
   profile?: string | null;
   taskId?: string;
 }) {
-  const [result, setResult] = useState<UsageEstimate | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    setResult(null);
-    setError("");
-    if (profile)
-      void taskClient
-        .reviewEstimate(profile, taskId ?? null)
-        .then((r) => {
-          if (live) setResult(r);
-        })
-        .catch((e) => {
-          if (live) setError(workbenchErrorMessage(e));
-        });
-    return () => {
-      live = false;
-    };
-  }, [profile, taskId]);
+  const { value: result, error } = useLoaded(
+    profile ? JSON.stringify([profile, taskId]) : null,
+    () => taskClient.reviewEstimate(profile!, taskId ?? null),
+  );
   if (!profile) return null;
   return (
     <div className="space-y-1">
@@ -111,26 +96,11 @@ export function RecordedUsage({
   id: string;
   revision: number;
 }) {
-  const [open, setOpen] = useState(false),
-    [usage, setUsage] = useState<AutomationUsage | null>(null),
-    [error, setError] = useState("");
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    setError("");
-    setUsage(null);
-    void taskClient
-      .usage(id)
-      .then((v) => {
-        if (live) setUsage(v);
-      })
-      .catch((e) => {
-        if (live) setError(workbenchErrorMessage(e));
-      });
-    return () => {
-      live = false;
-    };
-  }, [open, id, revision]);
+  const [open, setOpen] = useState(false);
+  const { value: usage, error } = useLoaded(
+    open ? `${id}:${revision}` : null,
+    () => taskClient.usage(id),
+  );
   return (
     <details
       className="task-disclosure"

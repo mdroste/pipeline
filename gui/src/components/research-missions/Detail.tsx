@@ -1,6 +1,7 @@
 /** An investigation's detail pane, in the order every automation type
  * shares: status, name and reason; Results; Start, Pause, Resume, Stop, Open
  * conversation and Delete; the investigation's views; Technical details. */
+import useAction from "../../hooks/useAction";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
 import Button from "../../ui/Button";
@@ -47,19 +48,23 @@ function Answer({
   onError: (error: string) => void;
 }) {
   const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useAction(onError);
   const op = useRef(crypto.randomUUID());
   return (
     <form
       className="mission-question"
       onSubmit={(e) => {
         e.preventDefault();
-        setBusy(true);
-        void missionClient
-          .answer(missionId, question.id, answer, op.current)
-          .then(onUpdated)
-          .catch((e) => onError(workbenchErrorMessage(e)))
-          .finally(() => setBusy(false));
+        void run(async () =>
+          onUpdated(
+            await missionClient.answer(
+              missionId,
+              question.id,
+              answer,
+              op.current,
+            ),
+          ),
+        );
       }}
     >
       <label className="task-field" htmlFor={`mission-answer-${question.id}`}>
@@ -112,8 +117,7 @@ export default function MissionDetail({
   onTask?: (id: string) => void | Promise<void>;
 }) {
   const [tab, setTab] = useState<MissionTab>("agenda");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useAction();
   const activity = useMissionActivity(
     m.id,
     m.revision,
@@ -144,27 +148,10 @@ export default function MissionDetail({
   }, [evidence]);
   async function control(action: string) {
     if (action === "stop" && !(await confirmStop(m.definition.name))) return;
-    setBusy(true);
-    setError("");
-    try {
-      onUpdated(await missionClient.control(m, action));
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => onUpdated(await missionClient.control(m, action)));
   }
   async function remove() {
-    if (!onDelete) return;
-    setBusy(true);
-    setError("");
-    try {
-      await onDelete();
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    if (onDelete) await run(onDelete);
   }
   async function openEvidence(id: string, opener: HTMLElement) {
     evidenceOpener.current = opener;
@@ -203,18 +190,9 @@ export default function MissionDetail({
   const assessedRound = [...m.rounds].reverse().find((r) => r.challenge);
   const latest = assessedRound?.challenge;
   async function acceptAssessment() {
-    if (!assessedRound?.claimRecord) return;
-    setBusy(true);
-    setError("");
-    try {
-      onUpdated(
-        await missionClient.accept(m, assessedRound.claimRecord.subjectVersion),
-      );
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    const subject = assessedRound?.claimRecord?.subjectVersion;
+    if (subject === undefined) return;
+    await run(async () => onUpdated(await missionClient.accept(m, subject)));
   }
   const navigate = (
     callback: ((id: string) => void | Promise<void>) | undefined,
@@ -644,14 +622,17 @@ export default function MissionDetail({
                       <Button
                         size="sm"
                         disabled={busy}
-                        onClick={() => {
-                          setBusy(true);
-                          void missionClient
-                            .retainMethod(m, method.id, !method.retained)
-                            .then(onUpdated)
-                            .catch((e) => setError(workbenchErrorMessage(e)))
-                            .finally(() => setBusy(false));
-                        }}
+                        onClick={() =>
+                          void run(async () =>
+                            onUpdated(
+                              await missionClient.retainMethod(
+                                m,
+                                method.id,
+                                !method.retained,
+                              ),
+                            ),
+                          )
+                        }
                       >
                         {method.retained
                           ? "Remove from retained methods"

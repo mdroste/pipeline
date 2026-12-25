@@ -1,3 +1,4 @@
+import useAction from "../../hooks/useAction";
 import {
   automationDraftKey,
   readAutomationDraft,
@@ -101,8 +102,7 @@ export default function Builder({
       ? recovered.operation
       : crypto.randomUUID(),
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useAction();
   const draftError = useAutomationDraft(
     draftKey,
     { definition, session, projectRoot, operation },
@@ -142,7 +142,7 @@ export default function Builder({
       live = false;
       mounted.current = false;
     };
-  }, []);
+  }, [setError]);
   function patch(update: Partial<DiscoveryDefinition>) {
     setEdited(true);
     setDefinition((d) => ({ ...d, ...update }));
@@ -168,9 +168,7 @@ export default function Builder({
       setError(invalid);
       return;
     }
-    setBusy(true);
-    setError("");
-    try {
+    await run(async () => {
       const result = await discoveryClient.start(
         {
           ...definition,
@@ -185,11 +183,7 @@ export default function Builder({
       clearAutomationDraft(draftKey);
       onDirtyChange?.(false);
       if (mounted.current) onStarted(result);
-    } catch (e) {
-      if (mounted.current) setError(workbenchErrorMessage(e));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
+    });
   }
   const project = session
     ? (sessions.find((item) => item.id === session)?.workspaceName ?? session)

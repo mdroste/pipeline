@@ -1,15 +1,10 @@
+import useLoaded from "../../hooks/useLoaded";
+import { Fragment } from "react";
 import { ChainPreview, ReviewEstimate } from "./Budget";
-import { Fragment, useEffect, useState } from "react";
 import { taskClient } from "../../lib/taskClient";
 import { connections } from "../../lib/connections";
 import { reviewConnectionLabel } from "../../lib/connections";
-import type {
-  EventMatch,
-  Json,
-  SessionChoice,
-  TaskRun,
-  Trigger,
-} from "../../lib/taskTypes";
+import type { EventMatch, Json, TaskRun, Trigger } from "../../lib/taskTypes";
 import Button from "../../ui/Button";
 import { flattenSteps } from "./language";
 import {
@@ -37,24 +32,13 @@ export default function ScopePreview({
   /** Off on the review screen, which has its own heading. */
   heading?: boolean;
 }) {
-  const [session, setSession] = useState<SessionChoice | null>(null);
-  useEffect(() => {
-    let current = true;
-    setSession(null);
-    if (run.scope.sessionId && !run.scope.conversationTitle)
-      void taskClient
-        .sessions()
-        .then((items) => {
-          if (current)
-            setSession(
-              items.find((item) => item.id === run.scope.sessionId) ?? null,
-            );
-        })
-        .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [run.scope.sessionId, run.scope.conversationTitle]);
+  const { sessionId, conversationTitle } = run.scope;
+  // The names are only read for a run saved without them.
+  const { value: sessions } = useLoaded(
+    sessionId && !conversationTitle ? sessionId : null,
+    () => taskClient.sessions(),
+  );
+  const session = sessions?.find((item) => item.id === sessionId);
   const steps = flattenSteps(run.chain.steps);
   const files = steps.flatMap((step) =>
     step.kind === "snapshot" &&

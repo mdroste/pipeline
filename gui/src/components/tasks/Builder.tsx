@@ -2,6 +2,7 @@
  * Where, What (template fields and the step outline), When, Limits, and an
  * Advanced disclosure for templates and the definition. "Review automation"
  * prepares a draft; the review screen starts it. */
+import useAction from "../../hooks/useAction";
 import { router } from "../../lib/router";
 import {
   automationDraftKey,
@@ -25,7 +26,7 @@ import AfterFailureField from "./AfterFailure";
 import LimitFields from "./LimitFields";
 import { NumberField } from "./NumberField";
 import OutlineEditor from "./OutlineEditor";
-import { namedInputs } from "./language";
+import { namedInputs, namedInputsValid } from "./language";
 import { discardDraft } from "../../lib/automationClient";
 import { Timing } from "./Timing";
 import PaperInput from "./PaperInput";
@@ -33,6 +34,7 @@ import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import ScopePreview from "./ScopePreview";
 import SelectField from "./SelectField";
+import TemplateTools, { type SavedTemplate } from "./TemplateTools";
 import {
   BuilderError,
   BuilderFooter,
@@ -71,16 +73,6 @@ type Draft = {
 };
 const repeats = (trigger: Trigger) =>
   trigger.kind !== "now" && trigger.kind !== "once";
-
-/** Named inputs are a JSON object of values the steps refer to by name. */
-function namedInputsValid(text: string) {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return !!parsed && typeof parsed === "object" && !Array.isArray(parsed);
-  } catch {
-    return false;
-  }
-}
 
 /** A draft an earlier version saved on open, before any edit. */
 function untouchedDraft(value: Draft & { selectedTemplate: string }) {
@@ -169,10 +161,9 @@ export default function Builder({
   const [afterFailure, setAfterFailure] = useState<AfterFailure>(
     recovered?.afterFailure ?? "wait",
   );
-  const [saved, setSaved] = useState<{ id: string; chain: Chain }[]>([]);
+  const [saved, setSaved] = useState<SavedTemplate[]>([]);
   const [inputs, setInputs] = useState(recovered?.inputs ?? "{}");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, setError, run } = useAction();
   const [importProblem, setImportProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [name, setName] = useState(
@@ -189,8 +180,7 @@ export default function Builder({
     run: TaskRun;
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState("");
+  const starting = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -232,7 +222,7 @@ export default function Builder({
   );
   // A saved draft survives leaving. Only an unsaved draft or a preparation in
   // flight would be lost.
-  const dirty = Boolean(draftError) || busy || starting;
+  const dirty = Boolean(draftError) || busy || starting.busy;
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
@@ -354,7 +344,7 @@ export default function Builder({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [setError]);
   const blocked = !name.trim()
     ? {
         message: "Name the automation.",
@@ -437,15 +427,13 @@ export default function Builder({
       }
       operation.current = crypto.randomUUID();
     }
-    setBusy(true);
-    setError("");
-    try {
+    await run(async () => {
       const validated = await taskClient.validate(JSON.stringify(chain));
       const parsed: unknown = JSON.parse(inputs);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
         throw new Error("Inputs must be a JSON object");
       const preparedFor = operation.current;
-      const run = await taskClient.prepare(
+      const next = await taskClient.prepare(
         validated,
         session || null,
         parsed as Record<string, Json>,
@@ -455,46 +443,30 @@ export default function Builder({
       );
       // The prepared draft now holds the setup, as Ready to start.
       clearAutomationDraft(draftKey);
-      if (prepared && prepared.run.id !== run.id)
+      if (prepared && prepared.run.id !== next.id)
         void discardDraft("task", prepared.run.id);
-      setPrepared({ operation: preparedFor, setup, run });
-      setStartError("");
+      setPrepared({ operation: preparedFor, setup, run: next });
+      starting.setError("");
       setReviewing(true);
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   async function start() {
     if (!prepared) return;
-    setStarting(true);
-    setStartError("");
-    try {
-      const run = await taskClient.control(prepared.run, "start");
+    await starting.run(async () => {
+      const started = await taskClient.control(prepared.run, "start");
       onDirtyChange?.(false);
-      onStarted(run);
-    } catch (e) {
-      setStartError(workbenchErrorMessage(e));
-    } finally {
-      setStarting(false);
-    }
+      onStarted(started);
+    });
   }
   async function saveAsTemplate() {
     if (busy || !name.trim()) return;
-    setBusy(true);
-    setError("");
     setNotice("");
-    try {
+    await run(async () => {
       const validated = await taskClient.validate(JSON.stringify(chain));
       await taskClient.saveChain(validated);
       setSaved(await taskClient.chains());
       setNotice(`Saved “${chain.name}” to My templates.`);
-    } catch (e) {
-      setError(workbenchErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   const title = selectedTemplate.startsWith("saved:")
     ? TEMPLATE_TITLES.blank
@@ -506,8 +478,8 @@ export default function Builder({
       <ReviewScreen
         type={title}
         headingRef={reviewHeading}
-        error={startError}
-        busy={starting}
+        error={starting.error}
+        busy={starting.busy}
         note="Starting may begin model calls. Results stay in the project."
         onEdit={() => setReviewing(false)}
         onStart={() => void start()}
@@ -753,78 +725,22 @@ export default function Builder({
               ? "Advanced: templates, definition, and named inputs"
               : "Advanced: templates and definition"}
           </summary>
-          <div className="automation-step-row">
-            <SelectField
-              label="My templates"
-              placeholder={
-                saved.length ? "Choose a template" : "No saved templates yet"
-              }
-              disabled={!saved.length}
-              value={
-                selectedTemplate.startsWith("saved:")
-                  ? selectedTemplate.slice(6)
-                  : ""
-              }
-              onChange={(id) => {
-                const item = saved.find((v) => v.id === id);
-                if (item) selectTemplate(`saved:${item.id}`, item.chain);
-              }}
-              options={saved.map((item) => ({
-                value: item.id,
-                label: item.chain.name,
-              }))}
-            />
-            <div className="self-end">
-              <Button
-                size="sm"
-                disabled={busy || !name.trim() || !chain.steps.length}
-                onClick={() => void saveAsTemplate()}
-              >
-                Save as template
-              </Button>
-            </div>
-          </div>
-          <pre className="task-code" aria-label="Automation definition">
-            {JSON.stringify(chain, null, 2)}
-          </pre>
-          <div className="task-actions">
-            <Button
-              size="sm"
-              onClick={() =>
-                void navigator.clipboard
-                  ?.writeText(JSON.stringify(chain, null, 2))
-                  .then(() => setNotice("Definition copied."))
-                  .catch(() => setError("Couldn't copy the definition."))
-              }
-            >
-              Copy definition
-            </Button>
-            <label className="ui-button ui-button--sm task-import">
-              Import automation…
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setImportProblem("");
-                  if (file.size > 262144) {
-                    setImportProblem(
-                      "This automation file is larger than 256 KB.",
-                    );
-                    e.target.value = "";
-                    return;
-                  }
-                  void file
-                    .text()
-                    .then(taskClient.validate)
-                    .then((c) => setChain(c))
-                    .catch((err) => setError(workbenchErrorMessage(err)));
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </div>
+          <TemplateTools
+            chain={chain}
+            saved={saved}
+            chosen={
+              selectedTemplate.startsWith("saved:")
+                ? selectedTemplate.slice(6)
+                : ""
+            }
+            onChoose={(item) => selectTemplate(`saved:${item.id}`, item.chain)}
+            saveDisabled={busy || !name.trim() || !chain.steps.length}
+            onSave={() => void saveAsTemplate()}
+            onImport={setChain}
+            onImportProblem={setImportProblem}
+            onNotice={setNotice}
+            onError={setError}
+          />
           {showInputs && (
             <label className="task-field">
               Named inputs
