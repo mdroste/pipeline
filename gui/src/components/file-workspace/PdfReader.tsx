@@ -5,11 +5,11 @@ import type { PageAnchor, MappedPassage } from "../../lib/passageReview";
 import type { WorkspaceFileScope } from "../../lib/fileWorkspaceClient";
 import type { BuildReceipt } from "../../lib/studioClient";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { Icon } from "../../ui/icons";
-import IconButton from "../../ui/IconButton";
 import { Button, Notice, Spinner } from "../../ui";
 import PdfSidebar, { type OutlineEntry } from "./PdfSidebar";
 import PdfToolbar from "./PdfToolbar";
+import PdfFindBar from "./PdfFindBar";
+import { clientToPdfPoint, pagePoint } from "./pdfGeometry";
 import PdfThumbnails from "./PdfThumbnails";
 import { PdfContextMenu, type PdfMenuTarget } from "./PdfMenuItems";
 import { useContextMenu, isContextMenuKey } from "../../ui/ContextMenu";
@@ -28,7 +28,7 @@ import {
   PDFFindController,
 } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
-import { open as openExternal } from "@tauri-apps/plugin-shell";
+import { openExternal } from "../../lib/externalLinks";
 import { safeExternalHref } from "../SafeMarkdownLink";
 import useDraftText from "../../hooks/useDraftText";
 import {
@@ -536,12 +536,11 @@ export default function PdfReader(props: Props) {
     const viewport = instance.current?.viewer.getPageView?.(page - 1)?.viewport;
     if (!viewport) return { kind: "page", page };
     const bounds = element.getBoundingClientRect();
-    const [x, y] = viewport.convertToPdfPoint(
-      ((coords.clientX - bounds.left) * viewport.width) / bounds.width,
-      ((coords.clientY - bounds.top) * viewport.height) / bounds.height,
-    );
     const [x0, y0, x1, y1] = viewport.viewBox;
-    const point = { x: x - x0, y: y1 - y };
+    const point = pagePoint(
+      viewport,
+      clientToPdfPoint(viewport, bounds, coords.clientX, coords.clientY),
+    );
     const active =
       reviewSelection?.key === documentKey &&
       reviewSelection.anchor.page === page
@@ -566,9 +565,12 @@ export default function PdfReader(props: Props) {
     };
   };
   const openHref = (safe: string) =>
-    void openExternal(safe).catch((e) =>
-      setError(`Couldn't open the link. ${workbenchErrorMessage(e)}`),
-    );
+    void openExternal(safe).then((failed) => {
+      if (failed)
+        setError(
+          `Couldn't open the link. ${workbenchErrorMessage(failed.cause)}`,
+        );
+    });
   const selection = (
     element: HTMLElement,
     rect: { left: number; top: number; right: number; bottom: number },
@@ -583,12 +585,7 @@ export default function PdfReader(props: Props) {
     const corners = [
       [rect.left, rect.top],
       [rect.right, rect.bottom],
-    ].map(([x, y]) =>
-      viewport.convertToPdfPoint(
-        ((x - bounds.left) * viewport.width) / bounds.width,
-        ((y - bounds.top) * viewport.height) / bounds.height,
-      ),
-    );
+    ].map(([x, y]) => clientToPdfPoint(viewport, bounds, x, y));
     const [x0, y0, x1, y1] = viewport.viewBox;
     const left = Math.max(
       0,
@@ -613,13 +610,11 @@ export default function PdfReader(props: Props) {
         : null,
     );
     const anchorPoint = firstRect
-      ? viewport.convertToPdfPoint(
-          ((firstRect.left + firstRect.width / 2 - bounds.left) *
-            viewport.width) /
-            bounds.width,
-          ((firstRect.top + firstRect.height / 2 - bounds.top) *
-            viewport.height) /
-            bounds.height,
+      ? clientToPdfPoint(
+          viewport,
+          bounds,
+          firstRect.left + firstRect.width / 2,
+          firstRect.top + firstRect.height / 2,
         )
       : null;
     const anchor: PageAnchor = {
@@ -627,7 +622,7 @@ export default function PdfReader(props: Props) {
       region: [left, top, width, height],
       quote: quote.slice(0, 16000),
       point: anchorPoint
-        ? { x: anchorPoint[0] - x0, y: y1 - anchorPoint[1] }
+        ? pagePoint(viewport, anchorPoint)
         : {
             x: (left + width / 2) * (x1 - x0),
             y: (top + height / 2) * (y1 - y0),
@@ -798,69 +793,15 @@ export default function PdfReader(props: Props) {
           onFallback={fallback ? () => setFallbackMode(true) : undefined}
         />
         {finding && (
-          <form
-            className="pdf-findbar"
-            aria-label="Search PDF"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                closeFind();
-              } else if (event.key === "Enter" && event.shiftKey) {
-                event.preventDefault();
-                search(true, true);
-              }
-            }}
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (query.trim() && pdf) search(false, true);
-            }}
-          >
-            <Icon name="search" className="h-4 w-4 shrink-0" />
-            <input
-              ref={searchInput}
-              aria-label="Find in PDF"
-              value={query}
-              placeholder="Find text in PDF"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <button
-              className="pdf-find-submit"
-              disabled={!query.trim() || !pdf}
-            >
-              Find
-            </button>
-            <span
-              className="pdf-find-count"
-              role="status"
-              aria-label="Search matches"
-            >
-              {query ? `${matches.current} / ${matches.total}` : ""}
-            </span>
-            <IconButton
-              label="Previous match"
-              tooltip="Previous match (Shift+Enter)"
-              disabled={!query.trim() || !pdf}
-              onClick={() => search(true, true)}
-            >
-              <Icon name="chevron-left" />
-            </IconButton>
-            <IconButton
-              label="Next match"
-              tooltip="Next match (Enter)"
-              disabled={!query.trim() || !pdf}
-              onClick={() => search(false, true)}
-            >
-              <Icon name="chevron-right" />
-            </IconButton>
-            <IconButton
-              label="Close search"
-              tooltip="Close search (Esc)"
-              onClick={closeFind}
-            >
-              <Icon name="close" />
-            </IconButton>
-          </form>
+          <PdfFindBar
+            query={query}
+            onQueryChange={setQuery}
+            matches={matches}
+            ready={!!pdf}
+            inputRef={searchInput}
+            onSearch={(previous) => search(previous, true)}
+            onClose={closeFind}
+          />
         )}
       </div>
       {regionMode && (
@@ -979,14 +920,12 @@ export default function PdfReader(props: Props) {
               const v = instance.current?.viewer.getPageView(n - 1)?.viewport;
               if (!v) return;
               const bounds = element.getBoundingClientRect();
-              const [x, y] = v.convertToPdfPoint(
-                ((event.clientX - bounds.left) * v.width) / bounds.width,
-                ((event.clientY - bounds.top) * v.height) / bounds.height,
-              );
               props.onSource({
                 page: n,
-                x: x - v.viewBox[0],
-                y: v.viewBox[3] - y,
+                ...pagePoint(
+                  v,
+                  clientToPdfPoint(v, bounds, event.clientX, event.clientY),
+                ),
               });
             }}
             onPointerDown={(event) => {
