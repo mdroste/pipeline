@@ -80,7 +80,7 @@ pub fn recorded_model_label(provider: &str, transport: &str, model: &str, basis:
         );
     }
     let model = match provider {
-        "local" => crate::connections::local_apps::display(model),
+        "local" => crate::local_models::app_routes::display(model),
         _ => model.to_string(),
     };
     if basis == "expected" {

@@ -164,7 +164,7 @@ async fn keeps_format(connection: &ApiConnection) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connections::local_server::tests::serve;
+    use crate::local_models::server::tests::serve;
 
     /// A server whose model does well, or answers everything with chatter.
     async fn checked(good: bool) -> Checked {

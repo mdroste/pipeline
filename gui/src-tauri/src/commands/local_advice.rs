@@ -1,7 +1,8 @@
 //! What a researcher should know before a local model starts a review: that the
 //! document won't fit, or that it will take hours.
 
-use crate::connections::{local_apps, local_server::LocalServer};
+use crate::local_models::app_routes;
+use crate::local_models::server::LocalServer;
 use crate::pipeline::executor::estimate::UsageEstimate;
 use crate::pipeline_config::{Phase, PipelineConfig};
 use crate::settings::{ModelSelection, Settings};
@@ -23,7 +24,7 @@ pub async fn notices(
     let mut said = Vec::new();
     for model in models(settings, config) {
         // A server that isn't running is reported by the readiness check.
-        let Ok((server, name)) = local_apps::route(settings, &model).await else {
+        let Ok((server, name)) = app_routes::route(settings, &model).await else {
             continue;
         };
         let window = LocalServer::inspect(&server, name).await.window;
@@ -70,7 +71,7 @@ fn too_small(model: &str, window: Option<u64>, document: u64) -> Option<String> 
     (document > 0 && needed > window).then(|| {
         format!(
             "{} reads about {} tokens at once, and this document needs about {}. Steps that are given all of it will stop. Raise Context size in Settings → Models, or choose a model that reads more.",
-            local_apps::display(model),
+            app_routes::display(model),
             rounded(window),
             rounded(needed)
         )

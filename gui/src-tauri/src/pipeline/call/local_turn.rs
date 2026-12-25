@@ -19,7 +19,8 @@ pub(super) async fn wait(
     provider: &str,
     model: Option<&str>,
 ) -> Result<Option<LocalTurn>, String> {
-    use crate::connections::{local_apps, local_server};
+    use crate::local_models::app_routes;
+    use crate::local_models::server;
     use crate::model_calls::Place;
     if provider != "local" {
         return Ok(None);
@@ -28,10 +29,10 @@ pub(super) async fn wait(
     let model = model.filter(|model| !model.trim().is_empty());
     let model = model.unwrap_or(&settings.local_model).trim();
     // An app that isn't running is the call's own error to report.
-    let Ok((server, _)) = local_apps::route(settings, model).await else {
+    let Ok((server, _)) = app_routes::route(settings, model).await else {
         return Ok(None);
     };
-    let Some(at_once) = local_server::at_once(&server).await else {
+    let Some(at_once) = server::at_once(&server).await else {
         return Ok(None);
     };
     let shared = request.shared_context.as_ref();
@@ -42,7 +43,7 @@ pub(super) async fn wait(
         request.effort,
         request.tools
     );
-    let root = local_server::root(&server.local_base_url);
+    let root = server::root(&server.local_base_url);
     let turn = match crate::model_calls::line(root, at_once, &kind) {
         Place::Now(turn) => turn,
         Place::Waiting(told) => {
@@ -66,7 +67,7 @@ pub(super) async fn wait(
             .then(crate::local_models::keep_awake::hold),
         timeout_secs: crate::local_models::speed::time_limit(
             request.timeout_secs,
-            &local_apps::measured_as(settings, model),
+            &app_routes::measured_as(settings, model),
             bytes as u64 / 3,
         ),
     }))

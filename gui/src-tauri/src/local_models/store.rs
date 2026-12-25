@@ -7,8 +7,8 @@
 //! loaded, because another app may have changed or removed them.
 
 use super::discover::{self, Found};
-use crate::connections::local_apps::LocalApp;
 use crate::connections::local_models::Facts;
+use crate::local_models::app_routes::LocalApp;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]

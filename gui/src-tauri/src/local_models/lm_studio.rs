@@ -250,7 +250,7 @@ async fn ask(
     })?;
     let good = response.status().is_success();
     let status = response.status().as_u16();
-    let answer = crate::connections::local_server::json_within(response)
+    let answer = crate::local_models::server::json_within(response)
         .await
         .unwrap_or_default();
     // LM Studio also reports a refusal inside a normal answer.

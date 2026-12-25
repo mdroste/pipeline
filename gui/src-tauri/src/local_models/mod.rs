@@ -3,9 +3,9 @@
 //!
 //! Other apps' files are read, never changed. A running app is asked for its
 //! list; a stopped one's folder is read instead ([`discover`]). Names and
-//! routing belong to `connections/local_apps.rs`, and each runtime makes its
-//! own calls. [`lm_studio`] loads a model there with the chosen context size.
+//! routing belong to [`app_routes`], and each runtime makes its own calls. [`lm_studio`] loads a model there with the chosen context size.
 
+pub mod app_routes;
 pub mod apps;
 pub mod check;
 pub mod commands;
@@ -18,11 +18,12 @@ pub mod keep_awake;
 pub mod library;
 pub mod lm_studio;
 pub mod memory;
+pub mod server;
 pub mod speed;
 pub mod store;
 
-use crate::connections::local_apps::{same_server, LocalApp, Status};
 use crate::connections::local_models::{installed, Facts};
+use app_routes::{same_server, LocalApp, Status};
 use discover::Found;
 use serde::Serialize;
 
@@ -260,7 +261,7 @@ mod call_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connections::local_apps::tests::{serve_studio, ADDRESSES};
+    use app_routes::tests::{serve_studio, ADDRESSES};
     use std::collections::HashMap;
 
     fn on_disk(name: &str) -> Vec<Found> {
@@ -320,10 +321,7 @@ mod tests {
                 let length = stream.read(&mut asked).unwrap_or(0);
                 let asked = String::from_utf8_lossy(&asked[..length]).to_ascii_lowercase();
                 let (status, body) = if asked.contains("authorization: bearer secret") {
-                    (
-                        "200 OK",
-                        crate::connections::local_apps::tests::studio().to_string(),
-                    )
+                    ("200 OK", app_routes::tests::studio().to_string())
                 } else {
                     ("401 Unauthorized", "{}".to_owned())
                 };

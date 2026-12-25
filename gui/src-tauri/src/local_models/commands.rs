@@ -3,7 +3,7 @@
 //! file or an address to fetch.
 
 use super::{apps, check, engine, hub, library, list, memory, store, Source};
-use crate::connections::local_apps::{same_server, LocalApp};
+use crate::local_models::app_routes::{same_server, LocalApp};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]

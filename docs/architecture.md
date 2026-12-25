@@ -105,7 +105,7 @@ settings at the start of a turn. The shared code does not read run state.
 
 A model that Ollama or LM Studio runs on this computer is saved as `ollama::name`
 or `lmstudio::name`, and a plain name belongs to the typed-in server.
-`connections/local_apps.rs` turns the name into an address for both runtimes, and
+`local_models/app_routes.rs` turns the name into an address for both runtimes, and
 the saved key goes only to the typed-in server. `local_models/` reads other apps'
 folders without changing them. The model Pipeline has LM Studio load is held by the
 calls using it, from either runtime, and unloaded when none are.
@@ -167,7 +167,7 @@ Each module's header comment has the details.
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
-| `local_models/`, `connections/local_apps.rs` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
+| `local_models/` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
 | `agent_runtime/api/` | API request and response formats, streaming, and tool-result encoding |
 | `http_client.rs`, `http_client/api.rs` | Where every HTTP client starts, and the ones that carry keys to a model API |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |

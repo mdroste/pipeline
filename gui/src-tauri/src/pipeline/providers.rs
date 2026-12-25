@@ -321,7 +321,7 @@ pub async fn call_llm(
             shared_context_chars,
         );
         let local_endpoint = match provider {
-            "local" => Some(crate::connections::local_apps::endpoint(&settings, &model).await),
+            "local" => Some(crate::local_models::app_routes::endpoint(&settings, &model).await),
             _ => None,
         };
         crate::pipeline::logging::emit_request(

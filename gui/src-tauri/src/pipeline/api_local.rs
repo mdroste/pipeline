@@ -119,8 +119,8 @@ pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Resu
         );
     }
 
-    let measured_as = crate::connections::local_apps::measured_as(settings, &model);
-    let (settings, name) = crate::connections::local_apps::route(settings, &model).await?;
+    let measured_as = crate::local_models::app_routes::measured_as(settings, &model);
+    let (settings, name) = crate::local_models::app_routes::route(settings, &model).await?;
     let (settings, model) = (settings.as_ref(), name.to_owned());
     let base_url = settings.local_base_url.trim();
     log(
@@ -146,7 +146,7 @@ pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Resu
 
     let key = ApiProvider::Local.key(settings)?;
     let mut server =
-        crate::connections::local_server::LocalServer::inspect(settings, &request.model).await;
+        crate::local_models::server::LocalServer::inspect(settings, &request.model).await;
     server.make_ready(key).await?;
     server.measured_as = measured_as;
     // Pipeline's own engine has an address once the model is loaded.

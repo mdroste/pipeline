@@ -1,7 +1,7 @@
 //! Whether LM Studio and Ollama are installed, and starting one when the
 //! researcher asks. Starting an app loads no model.
 
-use crate::connections::local_apps::{LocalApp, Status};
+use crate::local_models::app_routes::{LocalApp, Status};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;

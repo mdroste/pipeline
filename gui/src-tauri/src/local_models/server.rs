@@ -271,7 +271,7 @@ fn parameter_window(about: &Value) -> Option<u64> {
 }
 
 /// Asks a server about itself.
-pub(super) struct Server<'a> {
+pub(crate) struct Server<'a> {
     base: &'a str,
     root: &'a str,
     key: &'a str,
@@ -280,7 +280,7 @@ pub(super) struct Server<'a> {
 impl<'a> Server<'a> {
     /// A server found on this computer. Its key is empty unless it is also the
     /// typed-in one.
-    pub(super) fn at(base: &'a str, key: &'a str) -> Self {
+    pub(crate) fn at(base: &'a str, key: &'a str) -> Self {
         Self {
             base,
             root: root(base),
@@ -288,7 +288,7 @@ impl<'a> Server<'a> {
         }
     }
 
-    pub(super) fn of(settings: &'a Settings) -> Self {
+    pub(crate) fn of(settings: &'a Settings) -> Self {
         Self {
             base: settings.local_base_url.trim().trim_end_matches('/'),
             root: root(&settings.local_base_url),
@@ -298,7 +298,7 @@ impl<'a> Server<'a> {
 
     /// Only Ollama answers here with a version. Another program's refusal is an
     /// answer too, and both are remembered; no answer at all is not.
-    pub(super) async fn is_ollama(&self) -> bool {
+    pub(crate) async fn is_ollama(&self) -> bool {
         static KNOWN: LazyLock<Mutex<HashMap<String, (Instant, bool)>>> =
             LazyLock::new(Default::default);
         let remembered = KNOWN
@@ -329,19 +329,19 @@ impl<'a> Server<'a> {
         ollama
     }
 
-    pub(super) async fn ask(&self, path: &str, body: Option<Value>) -> Option<Value> {
+    pub(crate) async fn ask(&self, path: &str, body: Option<Value>) -> Option<Value> {
         self.answer(&format!("{}{path}", self.root), body).await
     }
 
     /// The status and any JSON at a path, for telling a refusal from silence.
-    pub(super) async fn status(&self, path: &str) -> Option<(u16, Option<Value>)> {
+    pub(crate) async fn status(&self, path: &str) -> Option<(u16, Option<Value>)> {
         let request = self.request(&format!("{}{path}", self.root), None);
         let response = request.send().await.ok()?;
         Some((response.status().as_u16(), json_within(response).await))
     }
 
     /// The answer to each question, in order, asked together.
-    pub(super) async fn ask_each(&self, path: &str, bodies: Vec<Value>) -> Vec<Option<Value>> {
+    pub(crate) async fn ask_each(&self, path: &str, bodies: Vec<Value>) -> Vec<Option<Value>> {
         let url = format!("{}{path}", self.root);
         let mut answers = vec![None; bodies.len()];
         let mut asked = tokio::task::JoinSet::new();

@@ -181,7 +181,7 @@ fn probe_local_models(
     settings: &crate::settings::Settings,
     config: Option<&crate::pipeline_config::PipelineConfig>,
 ) -> (bool, String) {
-    use crate::connections::local_apps::{split, LocalApp, Status};
+    use crate::local_models::app_routes::{split, LocalApp, Status};
     let own = split(&settings.local_model).0;
     let typed_in = || probe_local_server(&settings.local_base_url, &settings.local_api_key);
     let answers = |app: LocalApp| {
@@ -834,7 +834,7 @@ fn check_all_for(
         };
 
         let (local_reachable, local_desc) = local_h.join().unwrap_or((false, String::new()));
-        let local_app = crate::connections::local_apps::split(&settings.local_model).0;
+        let local_app = crate::local_models::app_routes::split(&settings.local_model).0;
         let local = DepStatus {
             plan_notice_needed: false,
             name: "Local LLM server".into(),
@@ -848,7 +848,7 @@ fn check_all_for(
             required: required_providers.contains("local"),
             hint: if local_reachable {
                 "The local model is ready.".into()
-            } else if local_app == Some(crate::connections::local_apps::LocalApp::Pipeline) {
+            } else if local_app == Some(crate::local_models::app_routes::LocalApp::Pipeline) {
                 "Pipeline can’t find this model, or its engine isn’t set up. Choose a model in Settings → Models.".into()
             } else if let Some(app) = local_app {
                 format!(

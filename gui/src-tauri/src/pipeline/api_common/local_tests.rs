@@ -2,7 +2,7 @@
 //! tools or its required format. The refusals are the servers' own words.
 use super::web_tests::server;
 use super::*;
-use crate::connections::local_server::{tests::serve, LocalServer};
+use crate::local_models::server::{tests::serve, LocalServer};
 use serde_json::{json, Value};
 
 const LLAMA_FORMAT_REFUSAL: &str = "Cannot use response_format or json_schema with tools.";

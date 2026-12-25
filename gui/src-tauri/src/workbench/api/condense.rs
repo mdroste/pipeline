@@ -227,7 +227,7 @@ fn exact(messages: &[Value]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connections::local_server::tests::serve;
+    use crate::local_models::server::tests::serve;
 
     fn history(messages: usize) -> String {
         let past: Vec<Value> = (0..messages)

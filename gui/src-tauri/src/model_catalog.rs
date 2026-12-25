@@ -640,7 +640,8 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             }
         }
         "local" if settings.local_base_url == crate::local_models::engine::ADDRESS => {
-            use crate::connections::{local_apps::LocalApp, local_models};
+            use crate::connections::local_models;
+            use crate::local_models::app_routes::LocalApp;
             let models = local_models::installed(LocalApp::Pipeline, "", "").await;
             catalog.models = models
                 .into_iter()

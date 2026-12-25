@@ -9,7 +9,7 @@ import { uses } from "./rust-modules.mjs";
 const PAIRS = 42;
 
 /** Imports from a lower layer into a higher one today. Lower it when you remove one. */
-const UPWARD = 24;
+const UPWARD = 17;
 
 /** The top-level modules, lowest layer first. One may use its own layer and those below. */
 const LAYERS = [

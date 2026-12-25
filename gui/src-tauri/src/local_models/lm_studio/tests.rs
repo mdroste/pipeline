@@ -1,5 +1,5 @@
 use super::*;
-use crate::connections::local_server::tests::{serve, Requests};
+use crate::local_models::server::tests::{serve, Requests};
 
 /// A stand-in LM Studio that loads and unloads as its guide describes.
 /// `already` are copies loaded by someone else.

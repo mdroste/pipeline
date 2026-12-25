@@ -152,7 +152,7 @@ fn provider_pricing(provider: &str, settings: &Settings, model: String) -> Provi
     };
     let cached_input_price = price.and_then(|_| crate::output::cached_input_price(&model));
     let local = (provider == "local")
-        .then(|| crate::connections::local_apps::measured_as(settings, &model))
+        .then(|| crate::local_models::app_routes::measured_as(settings, &model))
         .and_then(|model| {
             Some(LocalPace {
                 speed: speed::of(&model)?,

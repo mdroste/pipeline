@@ -494,7 +494,7 @@ async fn a_reply_that_trickles_in_cannot_outlast_the_discovery_limit() {
 /// `ollama pull qwen3.6` installs what Ollama then lists as `qwen3.6:latest`.
 #[tokio::test]
 async fn a_local_model_is_found_without_its_latest_tag() {
-    let (url, _) = crate::connections::local_server::tests::serve(|path, _| match path {
+    let (url, _) = crate::local_models::server::tests::serve(|path, _| match path {
         "/v1/models" => (
             200,
             "application/json",

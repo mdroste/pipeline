@@ -24,7 +24,8 @@ use crate::agent_runtime::api::{
     authorize, context_budget, ollama, repair,
     repeats::{Repeats, Seen},
 };
-use crate::connections::{local_server::LocalServer, ApiProvider};
+use crate::connections::ApiProvider;
+use crate::local_models::server::LocalServer;
 use crate::pipeline::provider_error::{API_CAPABILITY_MARKER, API_REFUSAL_MARKER};
 
 mod anthropic;

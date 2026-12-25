@@ -6,7 +6,7 @@
 //! happened. Its own route can be told not to. It also takes a window size and
 //! keeps the model's recommended sampling.
 use super::wire::{MAX_BODY, MAX_TOOL_RESULT};
-use crate::connections::local_server::LocalServer;
+use crate::local_models::server::LocalServer;
 use serde_json::{json, Map, Value};
 
 const ENDED: &str = "The model stream ended before completion; the request was not retried";

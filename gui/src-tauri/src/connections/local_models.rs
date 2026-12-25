@@ -2,8 +2,8 @@
 //! words. A fact it doesn't give stays unknown and is left out of the
 //! description, never guessed from the model's name.
 
-use super::local_apps::LocalApp;
-use super::local_server::Server;
+use crate::local_models::app_routes::LocalApp;
+use crate::local_models::server::Server;
 use crate::model_catalog::ModelCatalogEntry;
 use crate::settings::Settings;
 use serde_json::{json, Value};
@@ -323,9 +323,9 @@ fn grouped(number: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::local_server::tests::serve;
     use super::*;
     use crate::connections::capabilities::{feature, Support};
+    use crate::local_models::server::tests::serve;
     use serde_json::json;
 
     async fn described(

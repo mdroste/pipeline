@@ -9,8 +9,8 @@ mod lm_studio;
 mod ollama;
 
 use super::gguf::{self, Header};
-use crate::connections::local_apps::LocalApp;
 use crate::connections::local_models::Facts;
+use crate::local_models::app_routes::LocalApp;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;

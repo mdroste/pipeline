@@ -6,8 +6,8 @@
 //! holds up work on another.
 
 use super::{ModelCatalog, ModelCatalogEntry};
-use crate::connections::local_apps::{same_server, split, LocalApp, Status};
 use crate::connections::{local_models, ConnectionId};
+use crate::local_models::app_routes::{same_server, split, LocalApp, Status};
 use crate::settings::Settings;
 
 pub async fn choices(
@@ -85,9 +85,9 @@ fn add(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connections::local_apps::tests::{serve_studio, ADDRESSES};
-    use crate::connections::local_server::tests::serve;
+    use crate::local_models::app_routes::tests::{serve_studio, ADDRESSES};
     use crate::local_models::engine::tests::Bench;
+    use crate::local_models::server::tests::serve;
     use crate::model_catalog::resolve;
     use crate::settings::ModelSelection;
     use serde_json::json;

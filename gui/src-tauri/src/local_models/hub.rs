@@ -348,7 +348,7 @@ pub fn file_address(id: &str, revision: &str, file: &str) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::connections::local_server::tests::serve;
+    use crate::local_models::server::tests::serve;
     use serde_json::json;
 
     tokio::task_local! {

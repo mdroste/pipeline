@@ -361,8 +361,8 @@ pub async fn resolve(
         ModelSelection::Pinned { model } if provider == "local" => model.as_str(),
         _ => "",
     };
-    let (app, _) = crate::connections::local_apps::split(saved);
-    let (settings, _) = crate::connections::local_apps::route(settings, saved).await?;
+    let (app, _) = crate::local_models::app_routes::split(saved);
+    let (settings, _) = crate::local_models::app_routes::route(settings, saved).await?;
     let settings = settings.as_ref();
     let catalog = discover(provider, settings, false).await?;
     let command_model = match &selection {
@@ -386,7 +386,7 @@ pub async fn resolve(
         }
         ModelSelection::Pinned { model } => {
             let model = match provider {
-                "local" => crate::connections::local_apps::split(model).1,
+                "local" => crate::local_models::app_routes::split(model).1,
                 _ => model,
             };
             // Ollama lists `qwen3.6` as `qwen3.6:latest` and takes either.

@@ -2,7 +2,7 @@
 //! one that is sent a message while it works, and one that slips in a call.
 use super::tests::{connection, read_tool, scripted_turn, turn_on};
 use super::*;
-use crate::connections::local_server::tests::serve;
+use crate::local_models::server::tests::serve;
 use crate::workbench::runtime::tool_calls::tests::{assert_told, unreadable_run};
 use tokio::sync::watch;
 

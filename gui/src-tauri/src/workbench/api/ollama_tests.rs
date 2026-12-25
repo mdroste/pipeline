@@ -2,7 +2,7 @@
 //! doesn't fit the way Ollama does when it is told not to cut it.
 use super::tests::{connection, read_tool, scripted_turn};
 use super::*;
-use crate::connections::local_server::{tests::serve, LocalServer};
+use crate::local_models::server::{tests::serve, LocalServer};
 use tokio::sync::watch;
 
 /// A refusal in Ollama's own words, for a prompt of so many tokens.

@@ -2,8 +2,8 @@
 //! conversation and in a review.
 
 use super::lm_studio::tests::studio;
-use crate::connections::local_apps::{tests::ADDRESSES, LocalApp};
 use crate::connections::{ApiConnection, ApiProvider};
+use crate::local_models::app_routes::{tests::ADDRESSES, LocalApp};
 use crate::pipeline::{call::OwnedRequest, context_cache::PreparedContext};
 use crate::settings::Settings;
 use serde_json::Value;
@@ -212,7 +212,7 @@ async fn reviewers_take_turns_and_begin_with_the_same_paper() {
     }
     assert_eq!(tasks.len(), 4);
     // The replies said how fast the model is.
-    let name = crate::connections::local_apps::measured_as(
+    let name = crate::local_models::app_routes::measured_as(
         &Settings {
             local_base_url: url,
             ..Default::default()

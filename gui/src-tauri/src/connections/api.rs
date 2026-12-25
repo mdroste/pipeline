@@ -37,14 +37,14 @@ pub struct ApiConnection {
     pub effort: Option<String>,
     pub thinking: Option<Value>,
     /// What answers at a local or custom address. Empty for other providers.
-    pub local: super::local_server::LocalServer,
+    pub local: crate::local_models::server::LocalServer,
 }
 
 impl ApiConnection {
     /// The model's name in a request.
     pub fn sent_model(&self) -> &str {
         match self.provider {
-            ApiProvider::Local => super::local_apps::split(&self.model).1,
+            ApiProvider::Local => crate::local_models::app_routes::split(&self.model).1,
             _ => &self.model,
         }
     }
@@ -117,9 +117,10 @@ impl ApiConnection {
             }
         }
         let (endpoint, key, local) = if provider == ApiProvider::Local {
-            let measured_as = super::local_apps::measured_as(settings, &model);
-            let (settings, name) = super::local_apps::route(settings, &model).await?;
-            let mut local = super::local_server::LocalServer::inspect(&settings, name).await;
+            let measured_as = crate::local_models::app_routes::measured_as(settings, &model);
+            let (settings, name) = crate::local_models::app_routes::route(settings, &model).await?;
+            let mut local =
+                crate::local_models::server::LocalServer::inspect(&settings, name).await;
             local.measured_as = measured_as;
             let endpoint = local.chat_url(&settings.local_base_url);
             (endpoint, settings.local_api_key.clone(), local)

@@ -10,7 +10,7 @@
 //! LM Studio is used only through what it publishes: its REST API and the
 //! `lms` command.
 
-use super::local_server::{root, Server};
+use super::server::{root, Server};
 use crate::local_models::engine;
 use crate::settings::Settings;
 use serde_json::Value;
@@ -278,7 +278,7 @@ fn ollama_address(host: Option<&str>) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::super::local_server::tests::serve;
+    use super::super::server::tests::serve;
     use super::*;
     use serde_json::json;
     use std::collections::HashMap;
