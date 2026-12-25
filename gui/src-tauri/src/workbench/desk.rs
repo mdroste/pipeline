@@ -38,7 +38,7 @@ pub(crate) fn write_blob_atomic(
     Ok(())
 }
 pub(crate) fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::workbench::ids::now_offset()
 }
 pub(crate) fn check_text(s: &str, max: usize) -> WorkbenchResult<()> {
     if s.trim().is_empty() || s.len() > max || s.contains('\0') {

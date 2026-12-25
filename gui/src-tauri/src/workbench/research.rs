@@ -57,31 +57,16 @@ fn open_connection(store: &Store) -> WorkbenchResult<super::store::PooledConnect
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::workbench::ids::now_millis()
 }
 
 fn new_id(prefix: &str) -> WorkbenchResult<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| WorkbenchError::storage("Failed to generate research object id", error))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    Ok(format!(
-        "{prefix}_{}",
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    ))
+    crate::workbench::ids::random_uuid(prefix)
+        .map_err(|error| WorkbenchError::storage("Failed to generate research object id", error))
 }
 
 fn validate_id(label: &str, value: &str) -> WorkbenchResult<()> {
-    if value.is_empty()
-        || value.len() > 200
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
-    {
+    if !crate::workbench::ids::is_object_id(value) {
         return Err(WorkbenchError::invalid(format!("{label} is invalid")));
     }
     Ok(())

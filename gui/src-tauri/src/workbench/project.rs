@@ -160,23 +160,13 @@ fn err(e: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Project operation failed", e)
 }
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::workbench::ids::now_offset()
 }
 fn id(prefix: &str) -> WorkbenchResult<String> {
-    let mut bytes = [0; 16];
-    getrandom::fill(&mut bytes).map_err(err)?;
-    Ok(format!(
-        "{prefix}_{}",
-        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-    ))
+    crate::workbench::ids::random(prefix).map_err(err)
 }
 fn valid_id(value: &str) -> WorkbenchResult<()> {
-    if value.is_empty()
-        || value.len() > 200
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_- .".contains(&b) && b != b' ')
-    {
+    if !crate::workbench::ids::is_object_id(value) {
         return Err(WorkbenchError::invalid("Invalid project object ID"));
     }
     Ok(())

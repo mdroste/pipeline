@@ -6,6 +6,7 @@
 //! its conversation and file so the researcher can have it renamed.
 use super::format::{BlobManifest, LeftOut, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, safe_archive_name};
+use crate::workbench::ids::is_store_id;
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::Connection;
 use std::collections::HashSet;
@@ -26,13 +27,7 @@ fn directory(path: &Path) -> WorkbenchResult<bool> {
         Err(e) => Err(io(e)),
     }
 }
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
+
 /// What one export copied, and how many items it left out.
 pub(super) struct Staged {
     pub(super) files: Vec<BlobManifest>,
@@ -158,7 +153,7 @@ pub(super) fn stage(
     for row in ids {
         let (id, title) =
             row.map_err(|e| WorkbenchError::storage("Decode archived conversation", e))?;
-        if !valid_id(&id) {
+        if !is_store_id(&id) {
             return Err(WorkbenchError::invalid(
                 "Invalid archived conversation identity",
             ));
@@ -246,7 +241,7 @@ pub(super) fn validate(
         let Some((session, name)) = file.original_reference.split_once('/') else {
             return Err(WorkbenchError::invalid("Missing conversation file owner"));
         };
-        if !valid_id(session)
+        if !is_store_id(session)
             || !sessions.iter().any(|id| id == session)
             || name.is_empty()
             || !safe_archive_name(&file.original_reference)

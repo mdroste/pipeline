@@ -15,12 +15,7 @@ pub(super) fn checked_paths(
     original: &Path,
     recorded_trash: &Path,
 ) -> WorkbenchResult<(PathBuf, PathBuf)> {
-    if id.is_empty()
-        || id.len() > 128
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    {
+    if !crate::workbench::ids::is_store_id(id) {
         return Err(WorkbenchError::invalid("Invalid trash identifier"));
     }
     let relative = original

@@ -108,20 +108,12 @@ pub(crate) fn connection_opens() -> usize {
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::workbench::ids::now_offset()
 }
 
 fn new_id(prefix: &str) -> WorkbenchResult<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)
-        .map_err(|error| WorkbenchError::storage("Failed to generate object id", error))?;
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let body = bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    Ok(format!("{prefix}_{body}"))
+    crate::workbench::ids::random_uuid(prefix)
+        .map_err(|error| WorkbenchError::storage("Failed to generate object id", error))
 }
 
 /// A fresh random suffix for host-originated operation ids.
@@ -130,12 +122,7 @@ pub(crate) fn operation_suffix() -> WorkbenchResult<String> {
 }
 
 fn validate_id(label: &str, value: &str) -> WorkbenchResult<()> {
-    if value.is_empty()
-        || value.len() > 128
-        || !value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
-    {
+    if !crate::workbench::ids::is_store_id(value) {
         return Err(WorkbenchError::invalid(format!("Invalid {label}")));
     }
     Ok(())

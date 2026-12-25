@@ -17,6 +17,7 @@
 //! instead of a path. It names no location, so it never counts as outside.
 
 use super::{now, Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
+use crate::workbench::ids::is_store_id;
 use rusqlite::{params, Connection, OptionalExtension as _, TransactionBehavior};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -282,14 +283,7 @@ fn plan_copies(connection: &Connection, root: &Path, plan: &mut Plan) -> Workben
     for row in rows {
         let (rowid, workspace, checkpoint, old, identity) =
             row.map_err(|e| WorkbenchError::storage("Decode private copy location", e))?;
-        let private_id = |id: &str| {
-            !id.is_empty()
-                && id.len() <= 128
-                && id
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-        };
-        if !private_id(&workspace) || !private_id(&checkpoint) {
+        if !is_store_id(&workspace) || !is_store_id(&checkpoint) {
             continue;
         }
         let relative = Path::new("project-copies").join(workspace).join(checkpoint);

@@ -9,6 +9,7 @@
 //! the copy holds: a file written after the last capture.
 use super::format::{MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_ENTRY_BYTES};
 use super::{hash_reader, PortablePaths};
+use crate::workbench::ids::is_store_id;
 use crate::workbench::project::is_settled;
 use crate::workbench::store::{root_identity, Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection};
@@ -54,13 +55,7 @@ impl CopyManifest {
 fn err(error: impl std::fmt::Display) -> WorkbenchError {
     WorkbenchError::storage("Could not back up or restore a private project copy", error)
 }
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
+
 fn directory(path: &Path) -> WorkbenchResult<()> {
     let meta = fs::symlink_metadata(path).map_err(err)?;
     if !meta.is_dir() || meta.file_type().is_symlink() {
@@ -242,7 +237,7 @@ pub(super) fn stage(store: &Store, db: &Connection, staging: &Path) -> Workbench
             continue;
         }
         let git_worktree = body["backend"] == "git";
-        if !valid_id(&workspace_id) || !valid_id(&checkpoint_id) {
+        if !is_store_id(&workspace_id) || !is_store_id(&checkpoint_id) {
             return Err(err("Invalid copy identity"));
         }
         let mut copy = CopyManifest {
@@ -378,8 +373,8 @@ pub(super) fn validate(
     for copy in copies {
         entries += 1 + copy.directories.len() + copy.files.len();
         if entries > MAX_ARCHIVE_ENTRIES
-            || !valid_id(&copy.workspace_id)
-            || !valid_id(&copy.checkpoint_id)
+            || !is_store_id(&copy.workspace_id)
+            || !is_store_id(&copy.checkpoint_id)
             || !owners.insert((&copy.workspace_id, &copy.checkpoint_id))
         {
             return Err(err("Invalid or duplicate private copy identity"));
