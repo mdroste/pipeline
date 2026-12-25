@@ -26,9 +26,14 @@ import { rememberBatch } from "../../lib/reviewBatch";
 import { confirmationReasons } from "../../components/review-setup/estimateSummary";
 import {
   BatchReadinessError,
+  batchRequest,
+  carriedOptions,
   draftSignature,
   estimableDraft,
+  launchPlans,
   prepareReviewPlan,
+  runRequest,
+  sameLaunchTarget,
   snapshotSignature,
 } from "./reviewLaunchPlan";
 
@@ -173,6 +178,21 @@ export function useReviewLaunch(
     null,
   );
   const noteEditPreview = useRef<PreparedLaunch | null>(null);
+  /** Says what a review still needs before it can start. */
+  const showReadiness = (report: DepsReport) => {
+    setDepsReport(report);
+    setDepsScope("review");
+    setShowDeps(true);
+  };
+  /** Forgets the last start and the run options and note entered for it. */
+  const resetDraft = () => {
+    startedRef.current = null;
+    noteEditPreview.current = null;
+    optionDraft.current = null;
+    setSetupInputs({});
+    setAuthorNote("");
+    setAuthorNoteFocusKey(0);
+  };
   const openRun = useCallback(async (runKey: string) => {
     await router.navigate({ page: "main", runKey });
   }, []);
@@ -225,47 +245,12 @@ export function useReviewLaunch(
       });
       return;
     }
-    // A key can be reused by a different control or lose its secret flag.
-    // Never put the old secret in the new form, even if it is still masked.
-    const declared = (values: Record<string, string>, keys: string[]) =>
-      Object.fromEntries(
-        Object.entries(values).filter(([key]) => keys.includes(key)),
-      );
     setLaunchError({
       message:
         "The review changed while you were entering run options. Check them against the updated version, then continue.",
       submitted: {
         snapshot: pending,
-        values: declared(
-          submitted.values,
-          latest.variables
-            .filter((next) => {
-              const old = snapshot.variables.find((v) => v.key === next.key);
-              return (
-                old &&
-                !old.secret &&
-                !next.secret &&
-                (old.kind || "text") === (next.kind || "text") &&
-                (next.kind !== "choice" ||
-                  next.choices?.includes(submitted.values[next.key]))
-              );
-            })
-            .map((variable) => variable.key),
-        ),
-        inputs: declared(
-          submitted.inputs,
-          latest.inputSlots
-            .filter((next) =>
-              snapshot.inputSlots.some(
-                (old) =>
-                  old.key === next.key &&
-                  (old.mode || "document") === (next.mode || "document") &&
-                  old.sensitivity === next.sensitivity &&
-                  old.sensitivity !== "secret",
-              ),
-            )
-            .map((slot) => slot.key),
-        ),
+        ...carriedOptions(submitted, snapshot, latest),
       },
     });
     setPendingRun(pending);
@@ -298,9 +283,7 @@ export function useReviewLaunch(
         extraInputs,
       );
       if (result.kind === "blocked") {
-        setDepsReport(result.readiness);
-        setDepsScope("review");
-        setShowDeps(true);
+        showReadiness(result.readiness);
         return;
       }
       // The researcher has not seen this estimate yet: Review details opens
@@ -310,9 +293,7 @@ export function useReviewLaunch(
       setDetails({ open: true, confirm: true });
     } catch (error) {
       if (error instanceof BatchReadinessError) {
-        setDepsReport(error.readiness);
-        setShowDeps(true);
-        setDepsScope("review");
+        showReadiness(error.readiness);
         setLaunchError({
           message: `Couldn't prepare the reviews. ${error.message}`,
         });
@@ -382,41 +363,11 @@ export function useReviewLaunch(
     // Keep the details visible in their starting state until the run has a key.
     setPreparingRun(true);
     try {
-      const overrides = preparedLaunch.parallelOverrides
-        ? { runParallelOverrides: preparedLaunch.parallelOverrides }
-        : {};
       // Every document becomes its own queued review; they start as slots
       // free up and each stays reachable from the sidebar.
       const queued = preparedLaunch.batchDocuments
-        ? await enqueueBatch({
-            authorNote: preparedLaunch.snapshot.authorNote ?? null,
-            matchWriting: preparedLaunch.snapshot.matchWriting === true,
-            paths: preparedLaunch.batchDocuments.map((doc) => doc.path),
-            expectedProfileSnapshotId: preparedLaunch.plan.profileSnapshotId,
-            variables: preparedLaunch.variables ?? null,
-            extraInputs: preparedLaunch.extraInputs ?? null,
-            expectedProfileConfigSnapshotId:
-              preparedLaunch.plan.profileConfigSnapshotId,
-            reviewHandoffId:
-              preparedLaunch.snapshot.inputSelection?.reviewHandoffId,
-            ...overrides,
-          })
-        : [
-            await enqueue({
-              authorNote: preparedLaunch.snapshot.authorNote ?? null,
-              matchWriting: preparedLaunch.snapshot.matchWriting === true,
-              paperPath: preparedLaunch.snapshot.paperPath,
-              inputInterpretation:
-                preparedLaunch.snapshot.inputSelection?.interpretation ?? null,
-              diff: false,
-              variables: preparedLaunch.variables ?? null,
-              extraInputs: preparedLaunch.extraInputs ?? null,
-              expectedProfileSnapshotId: preparedLaunch.plan.profileSnapshotId,
-              reviewHandoffId:
-                preparedLaunch.snapshot.inputSelection?.reviewHandoffId,
-              ...overrides,
-            }),
-          ];
+        ? await enqueueBatch(batchRequest(preparedLaunch))
+        : [await enqueue(runRequest(preparedLaunch))];
       startedRef.current = filledRef.current;
       noteEditPreview.current = null;
       optionDraft.current = null;
@@ -456,11 +407,7 @@ export function useReviewLaunch(
   const handleStart = async () => {
     const current = prepared?.key === signature ? prepared.launch : null;
     if (current && !launchActive.current) {
-      const reasons = confirmationReasons(
-        current.batchDocuments?.map((document) => document.plan) ?? [
-          current.plan,
-        ],
-      );
+      const reasons = confirmationReasons(launchPlans(current));
       if (reasons.length > 0 && !(details.open && details.confirm)) {
         setDetails({ open: true, confirm: true });
         return;
@@ -513,15 +460,7 @@ export function useReviewLaunch(
         matchWriting: matchWriting && snapshot.matchWritingAvailable === true,
       };
       const edited = noteEditPreview.current;
-      if (
-        edited &&
-        edited.snapshot.profileId === pending.profileId &&
-        edited.snapshot.profileConfigSnapshotId ===
-          pending.profileConfigSnapshotId &&
-        edited.snapshot.paperPath === pending.paperPath &&
-        JSON.stringify(edited.snapshot.inputSelection) ===
-          JSON.stringify(pending.inputSelection)
-      ) {
+      if (edited && sameLaunchTarget(edited.snapshot, pending)) {
         await launch(
           pending,
           edited.variables,
@@ -560,12 +499,7 @@ export function useReviewLaunch(
       selectionKind:
         handoff.inputInterpretation === "document" ? "file" : "folder",
     };
-    startedRef.current = null;
-    noteEditPreview.current = null;
-    optionDraft.current = null;
-    setSetupInputs({});
-    setAuthorNote("");
-    setAuthorNoteFocusKey(0);
+    resetDraft();
     setSelectionKey((key) => key + 1);
     setPaperPath(handoff.stagedPath);
     setInputSelection(selection);
@@ -602,12 +536,7 @@ export function useReviewLaunch(
   /** Opens an empty New review; false if the open page refused to close. */
   const handleNewRun = async () => {
     if (!(await router.navigate({ page: "main" }))) return false;
-    startedRef.current = null;
-    noteEditPreview.current = null;
-    optionDraft.current = null;
-    setSetupInputs({});
-    setAuthorNote("");
-    setAuthorNoteFocusKey(0);
+    resetDraft();
     setPaperPath(null);
     setInputSelection(null);
     estimateRequest.current += 1;
@@ -706,14 +635,7 @@ export function useReviewLaunch(
   // reopened after that launch failed.
   const draft = optionDraft.current;
   const matchingDraft =
-    pendingRun &&
-    draft &&
-    pendingRun.profileId === draft.snapshot.profileId &&
-    pendingRun.profileConfigSnapshotId ===
-      draft.snapshot.profileConfigSnapshotId &&
-    pendingRun.paperPath === draft.snapshot.paperPath &&
-    JSON.stringify(pendingRun.inputSelection) ===
-      JSON.stringify(draft.snapshot.inputSelection)
+    pendingRun && draft && sameLaunchTarget(pendingRun, draft.snapshot)
       ? draft
       : null;
   const launchRetry =
@@ -730,20 +652,11 @@ export function useReviewLaunch(
     estimateKey,
     onEstimate: () => void prepareEstimate(),
     onShowReadiness: () => {
-      if (estimate?.status !== "blocked") return;
-      setDepsReport(estimate.readiness);
-      setDepsScope("review");
-      setShowDeps(true);
+      if (estimate?.status === "blocked") showReadiness(estimate.readiness);
     },
     detailsOpen: details.open,
     confirming: details.open && details.confirm,
-    confirmReasons: current
-      ? confirmationReasons(
-          current.batchDocuments?.map((document) => document.plan) ?? [
-            current.plan,
-          ],
-        )
-      : [],
+    confirmReasons: current ? confirmationReasons(launchPlans(current)) : [],
     onDetails: () => {
       setDetails({ open: true, confirm: false });
       if (

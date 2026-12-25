@@ -9,7 +9,11 @@ import {
   prepareBatchDocuments,
 } from "../../lib/batchReview";
 import { workflowProfileClient } from "../../lib/workflowProfileClient";
-import { appClient } from "../../lib/appClient";
+import {
+  appClient,
+  type EnqueueRunRequest,
+  type StartBatchRequest,
+} from "../../lib/appClient";
 import { settingsClient } from "../../lib/settingsClient";
 import {
   needsReviewTeam,
@@ -18,6 +22,7 @@ import {
 } from "../../lib/reviewTeam";
 import {
   configForRunPreview,
+  type ExecutionPlanEnvelope,
   type PendingRun,
   type PreparedLaunch,
   type RunProfileSnapshot,
@@ -224,4 +229,115 @@ export function estimableDraft(draft: ReviewDraft): boolean {
     !!draft.inputSelection &&
     draft.inputSelection.interpretation !== "batch"
   );
+}
+
+type LaunchTarget = Pick<
+  PendingRun,
+  "profileId" | "profileConfigSnapshotId" | "paperPath" | "inputSelection"
+>;
+
+/** Same workflow version, document and selection. The selection is compared as
+ *  JSON text. */
+export function sameLaunchTarget(a: LaunchTarget, b: LaunchTarget): boolean {
+  return (
+    a.profileId === b.profileId &&
+    a.profileConfigSnapshotId === b.profileConfigSnapshotId &&
+    a.paperPath === b.paperPath &&
+    JSON.stringify(a.inputSelection) === JSON.stringify(b.inputSelection)
+  );
+}
+
+/** The plan of each review a prepared launch starts. */
+export function launchPlans(launch: PreparedLaunch): ExecutionPlanEnvelope[] {
+  return (
+    launch.batchDocuments?.map((document) => document.plan) ?? [launch.plan]
+  );
+}
+
+interface RunOptions {
+  values: Record<string, string>;
+  inputs: Record<string, string>;
+}
+type Declared = Pick<RunProfileSnapshot, "variables" | "inputSlots">;
+
+/** The submitted options that still fit the reloaded workflow. A key can be
+ *  reused by a different control or lose its secret flag, so an old secret
+ *  never goes into the new form, even if it is still masked. */
+export function carriedOptions(
+  submitted: RunOptions,
+  old: Declared,
+  latest: Declared,
+): RunOptions {
+  const declared = (values: Record<string, string>, keys: string[]) =>
+    Object.fromEntries(
+      Object.entries(values).filter(([key]) => keys.includes(key)),
+    );
+  return {
+    values: declared(
+      submitted.values,
+      latest.variables
+        .filter((next) => {
+          const before = old.variables.find((v) => v.key === next.key);
+          return (
+            before &&
+            !before.secret &&
+            !next.secret &&
+            (before.kind || "text") === (next.kind || "text") &&
+            (next.kind !== "choice" ||
+              next.choices?.includes(submitted.values[next.key]))
+          );
+        })
+        .map((variable) => variable.key),
+    ),
+    inputs: declared(
+      submitted.inputs,
+      latest.inputSlots
+        .filter((next) =>
+          old.inputSlots.some(
+            (before) =>
+              before.key === next.key &&
+              (before.mode || "document") === (next.mode || "document") &&
+              before.sensitivity === next.sensitivity &&
+              before.sensitivity !== "secret",
+          ),
+        )
+        .map((slot) => slot.key),
+    ),
+  };
+}
+
+const parallelRequest = (launch: PreparedLaunch) =>
+  launch.parallelOverrides
+    ? { runParallelOverrides: launch.parallelOverrides }
+    : {};
+
+/** What starts every document of a prepared batch as its own review. */
+export function batchRequest(launch: PreparedLaunch): StartBatchRequest {
+  return {
+    authorNote: launch.snapshot.authorNote ?? null,
+    matchWriting: launch.snapshot.matchWriting === true,
+    paths: (launch.batchDocuments ?? []).map((doc) => doc.path),
+    expectedProfileSnapshotId: launch.plan.profileSnapshotId,
+    variables: launch.variables ?? null,
+    extraInputs: launch.extraInputs ?? null,
+    expectedProfileConfigSnapshotId: launch.plan.profileConfigSnapshotId,
+    reviewHandoffId: launch.snapshot.inputSelection?.reviewHandoffId,
+    ...parallelRequest(launch),
+  };
+}
+
+/** What starts a prepared launch of one review. */
+export function runRequest(launch: PreparedLaunch): EnqueueRunRequest {
+  return {
+    authorNote: launch.snapshot.authorNote ?? null,
+    matchWriting: launch.snapshot.matchWriting === true,
+    paperPath: launch.snapshot.paperPath,
+    inputInterpretation: launch.snapshot.inputSelection?.interpretation ?? null,
+    diff: false,
+    variables: launch.variables ?? null,
+    extraInputs: launch.extraInputs ?? null,
+    expectedProfileSnapshotId: launch.plan.profileSnapshotId,
+    reviewHandoffId: launch.snapshot.inputSelection?.reviewHandoffId,
+    ...parallelRequest(launch),
+  };
 }
