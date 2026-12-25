@@ -260,24 +260,36 @@ const whole = (text: string) => {
   return html;
 };
 
-it.each(Object.keys(FIXTURES))(
-  "shows a streamed answer as one parse would: %s",
-  (name) => {
-    for (let seed = 1; seed <= 12; seed += 1) {
+/** The most characters an update adds, and the seeds of its runs. One at a
+ * time cuts the text alike in every run, so one run compares more often. */
+const STEPS = [
+  { most: 1, seeds: [4], share: 0.3 },
+  { most: 6, seeds: [1, 5, 9], share: 0.1 },
+  { most: 40, seeds: [2, 6, 10], share: 0.1 },
+  { most: 200, seeds: [3, 7, 11], share: 0.1 },
+];
+
+it.each(
+  Object.keys(FIXTURES).flatMap((name) =>
+    STEPS.map((step) => ({ name, ...step })),
+  ),
+)(
+  "shows a streamed answer as one parse would: $name, by $most",
+  ({ name, most, seeds, share }) => {
+    for (const seed of seeds) {
       // KaTeX keeps a shared macro, so each run needs one of its own.
       const text = FIXTURES[name].replaceAll(
         "\\foo",
         `\\foo${"abcdefghijklm"[seed]}`,
       );
       const next = random(seed);
-      const most = [1, 6, 40, 200][seed % 4];
       const page = render(<TranscriptMarkdown text="" />);
       for (let at = 0; at < text.length;) {
         at += 1 + Math.floor(next() * most);
         const shown = text.slice(0, at);
         page.rerender(<TranscriptMarkdown text={shown} />);
         // A formula above a macro shows it from the update after the macro.
-        const compare = name !== "shared macros" && next() < 0.1;
+        const compare = name !== "shared macros" && next() < share;
         if (compare || at >= text.length)
           expect(markup(page.container), `seed ${seed}, ${at}`).toBe(
             whole(shown),
