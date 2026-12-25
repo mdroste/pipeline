@@ -8,37 +8,20 @@
 // menu, and empty space has one for the top folder. With `onFileDrag`, a file
 // row can also be dragged out (fileDrag), for a conversation to pick it up.
 import useAgentFileLocks from "../../hooks/useAgentFileLocks";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { memo, useMemo, useRef, useState, type RefObject } from "react";
 import type {
   FileAdapter,
   FileListEntry,
   FileSearchResult,
 } from "../../lib/fileWorkspaceClient";
 import { formatBytes } from "../../lib/format";
-import { onFileDrop } from "../../lib/fileDrop";
-import {
-  baseName,
-  invalidEntryName,
-  joinPath,
-  movedPath,
-  parentFolder,
-} from "../../lib/fileTree";
-import { unsavedDraftPaths } from "./useFileBuffers";
+import { baseName, parentFolder } from "../../lib/fileTree";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { isMac, SYSTEM_TRASH } from "../../lib/platform";
+import { isMac } from "../../lib/platform";
 import { keepsNativeMenu } from "../../lib/nativeContextMenu";
 import { scriptAdapter } from "../../lib/analysisSetup";
 import { copyText } from "../../lib/clipboard";
 import type { ProjectFileDrag } from "../../lib/appEvents";
-import { confirmDialog, notify, promptDialog } from "../DialogService";
 import type { FileLocation } from "../../lib/fileLinks";
 import {
   ContextMenu,
@@ -54,6 +37,7 @@ import {
 } from "../../ui";
 import { Icon } from "../../ui/icons";
 import useFileSelection from "./useFileSelection";
+import { useFileBrowserActions } from "./useFileBrowserActions";
 import SelectionLockMenu from "./SelectionLockMenu";
 import FileIcon from "./FileIcon";
 import FileMenuItems from "./FileMenuItems";
@@ -63,15 +47,6 @@ import useFileTree from "./useFileTree";
 import { dragFileOut } from "./fileDrag";
 import Tooltip from "../../ui/Tooltip";
 
-/** Names the unsaved drafts a trash would leave without their files. */
-function unsavedNote(drafts: string[]) {
-  if (!drafts.length) return "";
-  const named = drafts.slice(0, 3).join(", ");
-  const more = drafts.length > 3 ? ` and ${drafts.length - 3} more` : "";
-  return drafts.length === 1
-    ? ` ${named} has unsaved changes. Its draft stays open, but the file goes to the ${SYSTEM_TRASH}.`
-    : ` ${named}${more} have unsaved changes. Their drafts stay open, but the files go to the ${SYSTEM_TRASH}.`;
-}
 const MAX_FILTERED = 200;
 const MORE_ITEMS =
   "This folder has more than 5,000 items, so only the first 5,000 are listed, folders first. Open the folder on your computer to see the rest.";
@@ -120,7 +95,6 @@ export default memo(function FileBrowser({
   const [error, setError] = useState("");
   const { listings, latest, expanded, setExpanded, rows, read, refresh } =
     useFileTree(adapter, paths, root, setError);
-  const [dropping, setDropping] = useState(false);
   const [addMenu, setAddMenu] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
   /** The row menu's path; "" is the empty space, for the top folder. */
@@ -186,191 +160,30 @@ export default memo(function FileBrowser({
     selectedEntry?.kind === "folder"
       ? selectedEntry.path
       : parentFolder(selected);
-  /** Runs one change; a failure reads "Couldn't <what>. <reason>". */
-  const run = async (
-    action: () => Promise<void>,
-    folders: string[],
-    what: string,
-  ) => {
-    setError("");
-    try {
-      await action();
-      await refresh([...new Set(folders)]);
-      onChanged?.();
-      return true;
-    } catch (e) {
-      setError(`Couldn't ${what}. ${workbenchErrorMessage(e)}`);
-      return false;
-    }
-  };
-  const named = async (message: string, initial = "") => {
-    const value = await promptDialog(message, {
-      defaultValue: initial,
-    });
-    if (value === null) return null;
-    const problem = invalidEntryName(value);
-    if (problem) {
-      setError(problem);
-      return null;
-    }
-    setError("");
-    return value.trim();
-  };
-  const reveal = (path: string) => {
-    const folder = parentFolder(path);
-    setExpanded((old) => {
-      const next = new Set(old);
-      for (let parent = folder; parent; parent = parentFolder(parent))
-        next.add(parent);
-      return next;
-    });
-    setSelected(path);
-  };
-  const createFile = async () => {
-    const folder = targetFolder();
-    const name = await named(
-      folder ? `New file in ${folder}` : "New file in this project",
-    );
-    if (!name) return;
-    const path = joinPath(folder, name);
-    if (
-      await run(() => adapter.createFile!(path), [folder], "create the file")
-    ) {
-      reveal(path);
-      onOpen({ path });
-    }
-  };
-  const createFolder = async () => {
-    const folder = targetFolder();
-    const name = await named(
-      folder ? `New folder in ${folder}` : "New folder in this project",
-    );
-    if (!name) return;
-    const path = joinPath(folder, name);
-    if (
-      await run(
-        () => adapter.createFolder!(path),
-        [folder],
-        "create the folder",
-      )
-    )
-      reveal(path);
-  };
-  const move = async (from: string, to: string) => {
-    const moved = await run(
-      () => adapter.move!(from, to),
-      [parentFolder(from), parentFolder(to)],
-      `move ${baseName(from)}`,
-    );
-    if (!moved) return;
-    onMoved?.(from, to);
-    reveal(to);
-    notify(`Moved to ${to}`, "info", {
-      label: "Undo",
-      run: () => {
-        void run(
-          () => adapter.move!(to, from),
-          [parentFolder(from), parentFolder(to)],
-          "undo the move",
-        ).then((undone) => {
-          if (undone) {
-            onMoved?.(to, from);
-            reveal(from);
-          }
-        });
-      },
-    });
-  };
-  const rename = async (path = selected) => {
-    const name = await named(`Rename ${path}`, baseName(path));
-    if (name && name !== baseName(path))
-      await move(path, joinPath(parentFolder(path), name));
-  };
-  const moveTo = async (path = selected) => {
-    const target = await promptDialog(
-      `Move ${baseName(path)} to folder (blank for the project's top folder)`,
-      { defaultValue: parentFolder(path) },
-    );
-    if (target === null) return;
-    const folder = target.trim().replace(/^\/+|\/+$/g, "");
-    const to = joinPath(folder, baseName(path));
-    if (to !== path) await move(path, to);
-  };
-  const trash = async (path = selected) => {
-    const folder = entryFor(path)?.kind === "folder";
-    const drafts = unsavedDraftPaths(adapter.id).filter(
-      (draft) => movedPath(draft, path, "") !== null,
-    );
-    const confirmed = await confirmDialog(
-      `Move ${path} to the ${SYSTEM_TRASH}?${folder ? " Everything inside it goes too." : ""}${unsavedNote(drafts)}`,
-      {
-        title: `Move “${baseName(path)}” to the ${SYSTEM_TRASH}?`,
-        confirmLabel: `Move to ${SYSTEM_TRASH}`,
-        destructive: true,
-      },
-    );
-    if (!confirmed) return;
-    if (
-      await run(
-        () => adapter.trash!(path),
-        [parentFolder(path)],
-        `move ${baseName(path)} to the ${SYSTEM_TRASH}`,
-      )
-    ) {
-      setSelected("");
-      onTrashed?.(path);
-    }
-  };
-  const importInto = useCallback(
-    async (folder: string, sources: string[]) => {
-      if (!adapter.importFiles || !sources.length) return;
-      setError("");
-      try {
-        await adapter.importFiles(folder, sources);
-        await refresh([folder]);
-        onChanged?.();
-      } catch (e) {
-        setError(`Couldn't add the files. ${workbenchErrorMessage(e)}`);
-      }
-    },
-    [adapter, refresh, onChanged],
-  );
-  const addFiles = async () => {
-    const { open } = await import("@tauri-apps/plugin-dialog");
-    const chosen = await open({ multiple: true, directory: false });
-    if (!chosen) return;
-    await importInto(targetFolder(), Array.isArray(chosen) ? chosen : [chosen]);
-  };
-  const importRef = useRef(importInto);
-  importRef.current = importInto;
-  const folderRef = useRef(targetFolder);
-  folderRef.current = targetFolder;
-  useEffect(() => {
-    if (!adapter.importFiles) return;
-    let disposed = false;
-    let stop: (() => void) | null = null;
-    const inside = (x: number, y: number) => {
-      const element = root.current;
-      const hit = document.elementFromPoint?.(x, y);
-      return Boolean(element && hit && element.contains(hit));
-    };
-    void onFileDrop((event) => {
-      if (event.type === "leave") setDropping(false);
-      else if (event.type === "over") setDropping(inside(event.x, event.y));
-      else {
-        setDropping(false);
-        if (inside(event.x, event.y))
-          void importRef.current(folderRef.current(), event.paths);
-      }
-    }).then((unsubscribe) => {
-      if (disposed) unsubscribe();
-      else stop = unsubscribe;
-    });
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, [adapter.importFiles]);
+  const {
+    dropping,
+    reveal,
+    createFile,
+    createFolder,
+    rename,
+    moveTo,
+    trash,
+    addFiles,
+  } = useFileBrowserActions({
+    adapter,
+    root,
+    selected,
+    setSelected,
+    setExpanded,
+    targetFolder,
+    entryFor,
+    refresh,
+    setError,
+    onOpen,
+    onChanged,
+    onMoved,
+    onTrashed,
+  });
   // Only the newest search may show its results: editing the box starts over.
   const searchRun = useRef(0);
   const searchContents = async () => {
