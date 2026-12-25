@@ -1,4 +1,6 @@
+use super::task::failed_merge_records;
 use super::*;
+use crate::pipeline::provenance::call_record;
 
 fn output(id: &str, merge_group: &str) -> StepOutput {
     StepOutput {

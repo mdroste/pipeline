@@ -159,5 +159,45 @@ pub(super) fn call_records_for_output(output: &StepOutput) -> Vec<StepCallRecord
     }]
 }
 
+/// What a list of calls spent together.
+pub(super) struct CallTotals {
+    pub duration_secs: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cached_input_tokens: u64,
+    pub cache_write_input_tokens: u64,
+    pub model_round_trips: u64,
+    pub tool_calls: crate::models::ToolCallCounts,
+    pub attempt_count: u32,
+}
+
+impl CallTotals {
+    pub(super) fn of(calls: &[StepCallRecord]) -> Self {
+        let sum = |value: fn(&StepCallRecord) -> u64| {
+            calls
+                .iter()
+                .fold(0u64, |total, call| total.saturating_add(value(call)))
+        };
+        Self {
+            duration_secs: sum(|call| call.duration_secs),
+            input_tokens: sum(|call| call.input_tokens),
+            output_tokens: sum(|call| call.output_tokens),
+            cached_input_tokens: sum(|call| call.cached_input_tokens),
+            cache_write_input_tokens: sum(|call| call.cache_write_input_tokens),
+            model_round_trips: sum(|call| call.model_round_trips),
+            tool_calls: calls.iter().fold(
+                crate::models::ToolCallCounts::default(),
+                |mut total, call| {
+                    total.add_counts(call.tool_calls);
+                    total
+                },
+            ),
+            attempt_count: calls
+                .iter()
+                .fold(0u32, |total, call| total.saturating_add(call.attempt_count)),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

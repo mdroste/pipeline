@@ -1,14 +1,25 @@
-use super::provenance::{call_record, call_records_for_output, fallback_record};
+//! Merges the reports several models wrote for one step into one report.
+//!
+//! This file groups the outputs, starts one task per group and collects them.
+//! `task` runs a group's call, and `unmerged` keeps the separate reports when
+//! that fails.
+
+use super::provenance::{call_records_for_output, CallTotals};
 use super::response_journal::{AttemptStatus, CapturedAttempt};
 use crate::models::{StepCallRecord, StepOutput};
-use crate::output::{
-    capitalize, normalize_math_delimiters, structured_output_format, text_artifact_output_format,
-};
+use crate::output::{structured_output_format, text_artifact_output_format};
 use crate::pipeline_config::MergeConfig;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
+
+mod task;
+mod unmerged;
+
+use task::{MergeFailure, MergeJob, MergeSuccess};
+pub(super) use unmerged::kept_apart_note;
+use unmerged::{push_reports, use_unmerged_outputs};
 
 /// A valid merge response whose journal entry stays open until the caller
 /// knows whether its report is kept: the lineage check or the run output
@@ -53,29 +64,6 @@ pub async fn close_merge_responses(
         }
     }
 }
-
-/// Call records for a merge that failed: the primary call and, after a
-/// usage-limit fallback, the fallback call too, so both calls' tokens and time
-/// reach the step output that replaces the merge.
-fn failed_merge_records(
-    primary: StepCallRecord,
-    fallback: Option<&super::call::UsageLimitFallback>,
-) -> Vec<StepCallRecord> {
-    let mut failed = primary;
-    failed.role = "failed_merge".to_string();
-    let mut records = vec![failed];
-    records.extend(fallback.map(|fallback| fallback_record("failed_fallback_merge", fallback)));
-    records
-}
-
-/// A failed merge: its group, why, and the usage and calls it spent.
-type MergeError = (
-    usize,
-    String,
-    crate::models::CallUsage,
-    u64,
-    Vec<StepCallRecord>,
-);
 
 fn group_outputs(outputs: Vec<StepOutput>) -> Vec<(String, Vec<StepOutput>)> {
     let mut groups: Vec<(String, Vec<StepOutput>)> = Vec::new();
@@ -138,11 +126,11 @@ pub async fn merge_step_outputs(
     let groups = group_outputs(outputs);
 
     let total = groups.len();
+    let shared_settings = Arc::new(settings.clone());
     let mut results: Vec<Option<StepOutput>> = vec![None; total];
     // Save original multi-agent outputs for fallback on merge failure
     let mut originals: Vec<Option<Vec<StepOutput>>> = vec![None; total];
-    type MergeSuccess = (usize, StepOutput, Option<OpenMergeResponse>);
-    let mut tasks: JoinSet<Result<MergeSuccess, MergeError>> = JoinSet::new();
+    let mut tasks: JoinSet<Result<MergeSuccess, MergeFailure>> = JoinSet::new();
     // A task that panics returns no error of its own, so its group and pass
     // are found from its task id.
     let mut task_groups = std::collections::HashMap::<tokio::task::Id, (usize, String)>::new();
@@ -162,30 +150,7 @@ pub async fn merge_step_outputs(
 
         let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES;
         let mut agent_reports_text = String::new();
-        for (report_index, output) in group.iter().enumerate() {
-            if report_index > 0 {
-                crate::safety::push_str_limited(
-                    &mut agent_reports_text,
-                    "\n\n---\n\n",
-                    limit,
-                    "Merge context",
-                )?;
-            }
-            let capitalized_agent = capitalize(&output.agent);
-            for value in [
-                "### Analysis by ",
-                capitalized_agent.as_str(),
-                "\n\n",
-                output.raw_text.as_str(),
-            ] {
-                crate::safety::push_str_limited(
-                    &mut agent_reports_text,
-                    value,
-                    limit,
-                    "Merge context",
-                )?;
-            }
-        }
+        push_reports(&mut agent_reports_text, &group, limit, "Merge context")?;
 
         let prompt = crate::safety::replace_all_limited(
             &merge_config.prompt,
@@ -228,35 +193,6 @@ pub async fn merge_step_outputs(
         )?;
         let original_calls: Vec<StepCallRecord> =
             group.iter().flat_map(call_records_for_output).collect();
-        let original_duration = original_calls
-            .iter()
-            .fold(0u64, |total, call| total.saturating_add(call.duration_secs));
-        let original_input = original_calls
-            .iter()
-            .fold(0u64, |total, call| total.saturating_add(call.input_tokens));
-        let original_output = original_calls
-            .iter()
-            .fold(0u64, |total, call| total.saturating_add(call.output_tokens));
-        let original_cached = original_calls.iter().fold(0u64, |total, call| {
-            total.saturating_add(call.cached_input_tokens)
-        });
-        let original_cache_write = original_calls.iter().fold(0u64, |total, call| {
-            total.saturating_add(call.cache_write_input_tokens)
-        });
-        let original_model_round_trips = original_calls.iter().fold(0u64, |total, call| {
-            total.saturating_add(call.model_round_trips)
-        });
-        let original_tool_calls = original_calls.iter().fold(
-            crate::models::ToolCallCounts::default(),
-            |mut total, call| {
-                total.add_counts(call.tool_calls);
-                total
-            },
-        );
-        let original_attempts = original_calls
-            .iter()
-            .fold(0u32, |total, call| total.saturating_add(call.attempt_count));
-
         let (provider, selection, effort) = merge_config.call_policy(settings);
         let agents_joined = group
             .iter()
@@ -267,340 +203,28 @@ pub async fn merge_step_outputs(
         let fan_out_item = group[0].fan_out_item.clone();
         let merge_key = format!("merge/{}", base_id);
 
-        let app_handle = app.clone();
-        let merge_key_done = merge_key.clone();
-        let response_root = run_artifact_dir.map(str::to_string);
-        let sem = semaphore.clone();
-        let timeout = settings.step_timeout_secs.max(60);
-        let run_settings = settings.clone();
-        let author_note = author_note.map(str::to_string);
-
-        let task = crate::run_scope::spawn_in(&mut tasks, async move {
-            let early_error = |error: String| {
-                (
-                    idx,
-                    error,
-                    crate::models::CallUsage::default(),
-                    0,
-                    Vec::new(),
-                )
-            };
-            let cancellation_error = || {
-                if crate::cancellation::is_cancelled() {
-                    Some("Pipeline cancelled".to_string())
-                } else if crate::cancellation::is_pass_cancelled(&merge_key_done) {
-                    Some("Cancelled by user".to_string())
-                } else {
-                    None
-                }
-            };
-            if let Some(error) = cancellation_error() {
-                return Err(early_error(error));
-            }
-            let _permit =
-                crate::cancellation::await_or_cancel(sem.acquire(), Some(&merge_key_done))
-                    .await
-                    .map_err(early_error)?
-                    .map_err(|_| {
-                        early_error(format!("Semaphore closed during merge for {base_id}"))
-                    })?;
-            if let Some(error) = cancellation_error() {
-                return Err(early_error(error));
-            }
-            let _ = app_handle.emit_event(
-                "pipeline:pass",
-                serde_json::json!({ "name": merge_key_done, "status": "running" }),
-            );
-            let log_label = format!("Merge: {}", topic);
-            let resolution = crate::cancellation::await_or_cancel(
-                crate::model_catalog::resolve(&provider, &run_settings, Some(&selection)),
-                Some(&merge_key_done),
-            )
-            .await
-            .map_err(early_error)?
-            .map_err(|error| {
-                early_error(format!(
-                    "Model resolution failed for merge {base_id}: {error}"
-                ))
-            })?;
-            if let Some(error) = cancellation_error() {
-                return Err(early_error(error));
-            }
-            let model_policy = resolution.selection.label();
-            let effort = super::request::thinking_for(&app_handle, &log_label, &resolution, effort);
-            let mut attempt = 0;
-            let mut attempt_prompt = std::borrow::Cow::Borrowed(prompt.as_str());
-            // What tries that brought no usable report spent.
-            let mut spent = crate::models::CallUsage::default();
-            let mut spent_secs = 0u64;
-            let mut spent_calls = Vec::new();
-            loop {
-                let call = super::call::execute(super::call::Request {
-                    author_note: author_note.as_deref(),
-                    app: &app_handle,
-                    pass_key: &merge_key_done,
-                    log_label: &log_label,
-                    prompt: &attempt_prompt,
-                    system_prompt: None,
-                    tools: &[],
-                    output_schema: Some(&terminal_schema),
-                    timeout_secs: timeout,
-                    agent: Some(&provider),
-                    cwd: None,
-                    read_dirs: &[],
-                    write_dir: None,
-                    command_model: resolution.command_model.as_deref(),
-                    display_model: &resolution.resolved_model,
-                    model_policy: &model_policy,
-                    effort: &effort,
-                    settings: &run_settings,
-                    shared_context: None,
-                    correction: None,
-                })
-                .await;
-                let fallback = call.usage_limit_fallback.as_ref();
-                let primary_usage = fallback.map_or(call.usage, |value| value.primary_usage);
-                let primary_duration =
-                    fallback.map_or(call.duration_secs, |value| value.primary_duration_secs);
-                let mut response_capture = match call.output.as_ref() {
-                    Ok(raw_text) => match super::response_journal::capture(
-                        response_root.as_deref(),
-                        &merge_key_done,
-                        attempt + 1,
-                        "terminal",
-                        raw_text,
-                    )
-                    .await
-                    {
-                        Ok(capture) => capture,
-                        Err(error) => {
-                            crate::pipeline::logging::emit(
-                                &app_handle,
-                                format!(
-                                "WARNING: could not preserve merge response for {base_id}: {error}"
-                            ),
-                            );
-                            None
-                        }
-                    },
-                    Err(_) => None,
-                };
-                let merge_call = call_record(
-                    if fallback.is_some() {
-                        "usage_limit_primary_merge"
-                    } else {
-                        "merge"
-                    },
-                    &provider,
-                    &provider,
-                    &resolution,
-                    call.reported_model.as_deref(),
-                    &effort,
-                    primary_duration,
-                    primary_usage,
-                );
-                let fallback_merge_call = fallback
-                    .map(|fallback| fallback_record("usage_limit_fallback_merge", fallback));
-                if let Some(error) = cancellation_error() {
-                    if let Some(capture) = response_capture.take() {
-                        if let Err(journal_error) = capture
-                            .finish(super::response_journal::AttemptStatus::Ignored, &error)
-                            .await
-                        {
-                            crate::pipeline::logging::emit(
-                                &app_handle,
-                                format!(
-                                    "WARNING: could not classify cancelled merge response for {base_id}: {journal_error}"
-                                ),
-                            );
-                        }
-                    }
-                    let _ = app_handle.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": merge_key_done, "status": "error" }),
-                    );
-                    spent.add_usage(call.usage);
-                    spent_calls.extend(failed_merge_records(merge_call, fallback));
-                    let secs = spent_secs.saturating_add(call.duration_secs);
-                    return Err((idx, error, spent, secs, spent_calls));
-                }
-                let (failure, rejection) = 'outcome: {
-                    match call.output {
-                        Ok(raw_text) => {
-                            let report = match crate::pipeline::structured::canonicalize(
-                                &terminal_schema,
-                                &raw_text,
-                            ) {
-                                Err(error) => Err((
-                                    super::response_journal::AttemptStatus::RejectedSchema,
-                                    error,
-                                )),
-                                Ok(canonical) if output_schema.is_some() => Ok(canonical),
-                                Ok(canonical) => crate::output::extract_text_artifact(&canonical)
-                                    .map(|report| normalize_math_delimiters(&report))
-                                    .map_err(|error| {
-                                        (
-                                            super::response_journal::AttemptStatus::RejectedContent,
-                                            error,
-                                        )
-                                    }),
-                            };
-                            let report = match report {
-                                Ok(report) => report,
-                                Err((rejection_status, error)) => {
-                                    let rejection_reason = error.clone();
-                                    if let Some(capture) = response_capture.take() {
-                                        if let Err(journal_error) = capture
-                                            .finish(rejection_status, &rejection_reason)
-                                            .await
-                                        {
-                                            crate::pipeline::logging::emit(
-                                                &app_handle,
-                                                format!(
-                                                    "WARNING: could not classify rejected merge response for {base_id}: {journal_error}"
-                                                ),
-                                            );
-                                        }
-                                    }
-                                    break 'outcome (
-                                        format!(
-                                    "Merge for {base_id} returned an invalid artifact: {error}"
-                                ),
-                                        Some(rejection_reason),
-                                    );
-                                }
-                            };
-                            // The caller closes this entry once it knows whether the
-                            // merged report is kept.
-                            let response =
-                                response_capture.take().map(|capture| OpenMergeResponse {
-                                    merge_group: base_id.clone(),
-                                    capture,
-                                    accepted: if output_schema.is_some() {
-                                        "Validated and canonicalized native structured output."
-                                    } else {
-                                        "Validated and extracted a schema-backed text artifact."
-                                    },
-                                });
-                            let _ = app_handle.emit_event(
-                                "pipeline:pass",
-                                serde_json::json!({ "name": merge_key_done, "status": "done" }),
-                            );
-                            let mut calls = original_calls;
-                            calls.extend(spent_calls);
-                            calls.push(merge_call);
-                            calls.extend(fallback_merge_call);
-                            spent.add_usage(call.usage);
-                            let merge_secs = spent_secs.saturating_add(call.duration_secs);
-                            let effective_provider = fallback
-                                .map(|value| value.provider.clone())
-                                .unwrap_or_else(|| provider.clone());
-                            let effective_resolution = fallback
-                                .map(|value| value.resolution.clone())
-                                .unwrap_or_else(|| resolution.clone());
-                            let (effective_model, _) = super::provenance::recorded_model(
-                                &effective_provider,
-                                &effective_resolution,
-                                fallback.map_or(call.reported_model.as_deref(), |value| {
-                                    value.reported_model.as_deref()
-                                }),
-                            );
-                            return Ok((
-                                idx,
-                                StepOutput {
-                                    step_id: base_id,
-                                    step_label: topic,
-                                    fan_out_item,
-                                    phase: "parallel".to_string(),
-                                    provider: effective_provider,
-                                    agent: agents_joined,
-                                    raw_text: report,
-                                    structured_json: output_schema.is_some(),
-                                    duration_secs: original_duration.saturating_add(merge_secs),
-                                    input_tokens: original_input.saturating_add(spent.input_tokens),
-                                    output_tokens: original_output
-                                        .saturating_add(spent.output_tokens),
-                                    cached_input_tokens: original_cached
-                                        .saturating_add(spent.cached_input_tokens),
-                                    cache_write_input_tokens: original_cache_write
-                                        .saturating_add(spent.cache_write_input_tokens),
-                                    model_round_trips: original_model_round_trips
-                                        .saturating_add(spent.model_round_trips),
-                                    tool_calls: {
-                                        let mut total = original_tool_calls;
-                                        total.add_counts(spent.tool_calls);
-                                        total
-                                    },
-                                    attempt_count: original_attempts.saturating_add(attempt + 1),
-                                    model: effective_model,
-                                    model_transport: effective_resolution.transport,
-                                    model_policy: effective_resolution.selection.label(),
-                                    model_source: effective_resolution.source,
-                                    model_catalog_updated_at: effective_resolution
-                                        .catalog_updated_at,
-                                    calls,
-                                    ..Default::default()
-                                },
-                                response,
-                            ));
-                        }
-                        Err(e) => (format!("Merge for {base_id} failed: {e}"), None),
-                    }
-                };
-                spent.add_usage(call.usage);
-                spent_secs = spent_secs.saturating_add(call.duration_secs);
-                spent_calls.extend(failed_merge_records(merge_call, fallback));
-                let stops = rejection.is_none()
-                    && (super::provider_error::Failure::from_legacy(&failure).stops_retries()
-                        || super::budget::review::stopped(&failure));
-                if stops || attempt >= run_settings.max_retries {
-                    let _ = app_handle.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": merge_key_done, "status": "error" }),
-                    );
-                    return Err((idx, failure, spent, spent_secs, spent_calls));
-                }
-                crate::pipeline::logging::emit(
-                    &app_handle,
-                    format!(
-                        "{log_label}: retry {}/{} after failure: {failure}",
-                        attempt + 1,
-                        run_settings.max_retries
-                    ),
-                );
-                let ready = match rejection {
-                    Some(reason) => {
-                        let mut corrected = prompt.clone();
-                        crate::safety::push_str_limited(
-                            &mut corrected,
-                            &format!("\n\nRETRY NOTICE:\nThe previous response was rejected: {reason}\nReturn the complete merged report again and satisfy the supplied response schema."),
-                            crate::safety::MAX_EXPANDED_PROMPT_BYTES,
-                            "Merge retry prompt",
-                        )
-                        .map(|()| attempt_prompt = corrected.into())
-                    }
-                    None => {
-                        super::provider_error::wait_out_throttling(
-                            &app_handle,
-                            &log_label,
-                            Some(&merge_key_done),
-                            &failure,
-                            attempt,
-                            run_settings.max_retries,
-                        )
-                        .await
-                    }
-                };
-                if let Err(error) = ready {
-                    let _ = app_handle.emit_event(
-                        "pipeline:pass",
-                        serde_json::json!({ "name": merge_key_done, "status": "error" }),
-                    );
-                    return Err((idx, error, spent, spent_secs, spent_calls));
-                }
-                attempt += 1;
-            }
-        });
+        let job = MergeJob {
+            index: idx,
+            app: app.clone(),
+            base_id,
+            topic,
+            prompt,
+            output_schema,
+            terminal_schema,
+            original_calls,
+            provider,
+            selection,
+            effort,
+            agents_joined,
+            fan_out_item,
+            merge_key: merge_key.clone(),
+            run_artifact_dir: run_artifact_dir.map(str::to_string),
+            semaphore: semaphore.clone(),
+            timeout: settings.step_timeout_secs.max(60),
+            settings: shared_settings.clone(),
+            author_note: author_note.map(str::to_string),
+        };
+        let task = crate::run_scope::spawn_in(&mut tasks, task::merge_group(job));
         task_groups.insert(task.id(), (idx, merge_key));
     }
 
@@ -637,13 +261,11 @@ pub async fn merge_step_outputs(
                     "pipeline:pass",
                     serde_json::json!({ "name": merge_key, "status": "error" }),
                 );
-                errors.push((
-                    idx,
-                    format!("Merge task panicked: {e}"),
-                    Default::default(),
-                    0,
-                    Vec::new(),
-                ));
+                errors.push(MergeFailure {
+                    index: idx,
+                    error: format!("Merge task panicked: {e}"),
+                    ..Default::default()
+                });
             }
         }
     }
@@ -652,10 +274,11 @@ pub async fn merge_step_outputs(
         let failure = if crate::cancellation::is_cancelled() {
             Err(errors
                 .iter()
-                .find(|(_, error, _, _, _)| {
-                    crate::cancellation::is_pipeline_cancellation_error(error)
-                })
-                .map_or_else(|| "Pipeline cancelled".to_string(), |error| error.1.clone()))
+                .find(|failure| crate::cancellation::is_pipeline_cancellation_error(&failure.error))
+                .map_or_else(
+                    || "Pipeline cancelled".to_string(),
+                    |failure| failure.error.clone(),
+                ))
         } else {
             use_unmerged_outputs(app, &errors, &mut results, &mut originals)
         };
@@ -669,166 +292,6 @@ pub async fn merge_step_outputs(
         outputs: results.into_iter().flatten().collect(),
         responses,
     })
-}
-
-/// The report's note about reports that could not be combined.
-pub(super) fn kept_apart_note(label: &str) -> String {
-    format!(
-        "The models' separate reports for '{label}' could not be combined, so each one was used as it was."
-    )
-}
-
-/// Replaces each failed merge with its group's concatenated agent outputs,
-/// so no step's analyses are lost. Fails only when every merge failed.
-fn use_unmerged_outputs(
-    app: &crate::emit::EventBus,
-    errors: &[MergeError],
-    results: &mut [Option<StepOutput>],
-    originals: &mut [Option<Vec<StepOutput>>],
-) -> Result<(), String> {
-    let total = results.len();
-    for (idx, err, merge_usage, merge_duration_secs, merge_calls) in errors {
-        crate::pipeline::logging::emit(app, format!("WARNING: merge failed: {err}"));
-        // Fall back to concatenated original outputs instead of losing data
-        if *idx < total {
-            if let Some(original_outputs) = originals[*idx].take() {
-                let base_id = original_outputs[0].merge_group.clone();
-                let topic = original_outputs[0].step_label.clone();
-                let fan_out_item = original_outputs[0].fan_out_item.clone();
-                let agents_joined = original_outputs
-                    .iter()
-                    .map(|o| o.agent.clone())
-                    .collect::<Vec<_>>()
-                    .join("+");
-                let mut combined_text = String::new();
-                crate::safety::push_str_limited(
-                    &mut combined_text,
-                    "> **Note**: Multi-agent merge failed. Showing individual agent outputs.\n\n",
-                    crate::safety::MAX_RUN_OUTPUT_BYTES,
-                    "Merged fallback output",
-                )?;
-                for (report_index, output) in original_outputs.iter().enumerate() {
-                    if report_index > 0 {
-                        crate::safety::push_str_limited(
-                            &mut combined_text,
-                            "\n\n---\n\n",
-                            crate::safety::MAX_RUN_OUTPUT_BYTES,
-                            "Merged fallback output",
-                        )?;
-                    }
-                    let capitalized_agent = capitalize(&output.agent);
-                    for value in [
-                        "### Analysis by ",
-                        capitalized_agent.as_str(),
-                        "\n\n",
-                        output.raw_text.as_str(),
-                    ] {
-                        crate::safety::push_str_limited(
-                            &mut combined_text,
-                            value,
-                            crate::safety::MAX_RUN_OUTPUT_BYTES,
-                            "Merged fallback output",
-                        )?;
-                    }
-                }
-                let mut calls: Vec<StepCallRecord> = original_outputs
-                    .iter()
-                    .flat_map(call_records_for_output)
-                    .collect();
-                if !merge_calls.is_empty() {
-                    calls.extend(merge_calls.iter().cloned());
-                } else if merge_usage.input_tokens > 0
-                    || merge_usage.output_tokens > 0
-                    || merge_usage.model_round_trips > 0
-                    || !merge_usage.tool_calls.is_empty()
-                    || *merge_duration_secs > 0
-                {
-                    calls.push(StepCallRecord {
-                        role: "failed_merge".to_string(),
-                        duration_secs: *merge_duration_secs,
-                        input_tokens: merge_usage.input_tokens,
-                        output_tokens: merge_usage.output_tokens,
-                        cached_input_tokens: merge_usage.cached_input_tokens,
-                        cache_write_input_tokens: merge_usage.cache_write_input_tokens,
-                        model_round_trips: merge_usage.model_round_trips,
-                        tool_calls: merge_usage.tool_calls,
-                        attempt_count: 1,
-                        ..Default::default()
-                    });
-                }
-                let duration_secs = calls
-                    .iter()
-                    .fold(0u64, |total, call| total.saturating_add(call.duration_secs));
-                let input_tokens = calls
-                    .iter()
-                    .fold(0u64, |total, call| total.saturating_add(call.input_tokens));
-                let output_tokens = calls
-                    .iter()
-                    .fold(0u64, |total, call| total.saturating_add(call.output_tokens));
-                let cached_input_tokens = calls.iter().fold(0u64, |total, call| {
-                    total.saturating_add(call.cached_input_tokens)
-                });
-                let cache_write_input_tokens = calls.iter().fold(0u64, |total, call| {
-                    total.saturating_add(call.cache_write_input_tokens)
-                });
-                let model_round_trips = calls.iter().fold(0u64, |total, call| {
-                    total.saturating_add(call.model_round_trips)
-                });
-                let tool_calls = calls.iter().fold(
-                    crate::models::ToolCallCounts::default(),
-                    |mut total, call| {
-                        total.add_counts(call.tool_calls);
-                        total
-                    },
-                );
-                let attempt_count = calls
-                    .iter()
-                    .fold(0u32, |total, call| total.saturating_add(call.attempt_count));
-                results[*idx] = Some(StepOutput {
-                    step_id: base_id,
-                    step_label: topic,
-                    fan_out_item,
-                    coverage_note: Some(match err.find(super::budget::BUDGET_STOP_PREFIX) {
-                        Some(start) => err[start..].to_string(),
-                        None => kept_apart_note(&original_outputs[0].step_label),
-                    }),
-                    phase: "parallel".to_string(),
-                    agent: agents_joined,
-                    raw_text: combined_text,
-                    duration_secs,
-                    input_tokens,
-                    output_tokens,
-                    cached_input_tokens,
-                    cache_write_input_tokens,
-                    model_round_trips,
-                    tool_calls,
-                    attempt_count,
-                    calls,
-                    ..Default::default()
-                });
-                crate::pipeline::logging::emit(
-                    app,
-                    format!(
-                        "INFO: Using unmerged agent outputs for step '{}'",
-                        results[*idx].as_ref().unwrap().step_label
-                    ),
-                );
-            }
-        }
-    }
-
-    let missing = results.iter().filter(|r| r.is_none()).count();
-    if missing == total {
-        return Err(format!(
-            "All merges failed: {}",
-            errors
-                .iter()
-                .map(|(_, e, _, _, _)| e.as_str())
-                .collect::<Vec<_>>()
-                .join("; ")
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

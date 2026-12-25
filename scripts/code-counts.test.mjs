@@ -7,7 +7,7 @@ import { blank, isTest, sourceFiles } from "./rust-modules.mjs";
 /** App files that open with `use super::*;`, which hides where names come from. */
 const GLOBS = 0;
 /** App files that don't start by saying, in a `//!` line, what they own. */
-const NO_HEADER = 98;
+const NO_HEADER = 97;
 /** Functions of 300 lines or more. */
 const LONG_FUNCTIONS = [
   "commands/rerun.rs rerun_review",
@@ -24,7 +24,6 @@ const LONG_FUNCTIONS = [
   "pipeline/executor/artifact_context.rs resolve_artifact_context",
   "pipeline/executor/parallel.rs run_parallel_wave",
   "pipeline/extract/paddle_full.rs parse",
-  "pipeline/merge.rs merge_step_outputs",
   "pipeline/providers.rs call_llm",
   "pipeline_config/migrations/catalog.rs migrate_builtin_catalog",
   "workbench/codex/probe.rs run_qualification_probe",
