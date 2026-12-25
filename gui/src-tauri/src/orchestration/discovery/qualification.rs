@@ -14,7 +14,7 @@ pub(crate) fn scripted(s: &store::Store, child: &store::TaskRun) -> store::Resul
     {
         return Err("Discovery qualification requires disposable stores".into());
     }
-    let Some(id) = storage::owner(s, &child.id)? else {
+    let Some(id) = s.discovery_of(&child.id)? else {
         return Ok(None);
     };
     let p = storage::load(s, &id)?;

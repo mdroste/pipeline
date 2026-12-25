@@ -3,6 +3,7 @@
 //! transport with fixture models, never credentials or paid model calls.
 use super::*;
 use crate::connections::ApiProvider;
+use crate::review_run::ReviewRun as _;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -424,7 +425,7 @@ async fn an_openai_step_searches_through_openai_and_accounts_for_it() {
     .await;
     let ledger = std::sync::Arc::new(Ledger::default());
     let scope = crate::run_scope::ActiveScope::begin("openai-search");
-    let _ = scope.scope().allowance.set(ledger.clone());
+    let _ = scope.scope().review().allowance.set(ledger.clone());
     let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
     let (text, usage) = crate::run_scope::scoped(
         scope.scope().clone(),
@@ -651,7 +652,7 @@ async fn local_server_is_charged_to_the_local_counter() {
     let (url, task) = server(vec![(200, answer(ApiProvider::Local))]).await;
     let m = std::sync::Arc::new(RecordingMeter::default());
     let scope = crate::run_scope::ActiveScope::begin("local-counter");
-    let _ = scope.scope().allowance.set(m.clone());
+    let _ = scope.scope().review().allowance.set(m.clone());
     let settings = crate::settings::Settings {
         local_model: "fixture-local".into(),
         local_base_url: url,
@@ -697,7 +698,7 @@ async fn incomplete_receipts_keep_the_cost_reservation() {
             let (url, task) = server(vec![(200, payload)]).await;
             let m = std::sync::Arc::new(RecordingMeter::default());
             let scope = crate::run_scope::ActiveScope::begin("usage-receipt");
-            let _ = scope.scope().allowance.set(m.clone());
+            let _ = scope.scope().review().allowance.set(m.clone());
             let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
             crate::run_scope::scoped(scope.scope().clone(), ask(&url, provider, vec![], &app))
                 .await
@@ -717,7 +718,7 @@ async fn an_uncapped_request_reserves_the_step_output_ceiling() {
         let (url, task) = server(vec![(200, answer(provider))]).await;
         let m = std::sync::Arc::new(RecordingMeter::default());
         let scope = crate::run_scope::ActiveScope::begin("uncapped-reservation");
-        let _ = scope.scope().allowance.set(m.clone());
+        let _ = scope.scope().review().allowance.set(m.clone());
         let app: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
         crate::run_scope::scoped(scope.scope().clone(), ask(&url, provider, vec![], &app))
             .await

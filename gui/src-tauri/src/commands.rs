@@ -44,7 +44,6 @@ pub use run_entry::{
 };
 
 use guard::*;
-pub use guard::{pipeline_is_running, try_enter_maintenance};
 use lifecycle::*;
 use profile_import::*;
 use run::*;
@@ -118,7 +117,8 @@ pub(crate) async fn choose_save_path(
 #[cfg(test)]
 mod tests;
 
-use crate::cancellation::{begin_run_state, is_cancelled, is_pipeline_cancellation_error};
+use crate::cancellation::{is_cancelled, is_pipeline_cancellation_error};
+use crate::review_run::begin_run_state;
 
 #[cfg(test)]
 use crate::process_tree::{

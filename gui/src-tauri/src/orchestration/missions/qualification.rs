@@ -15,7 +15,7 @@ pub(crate) fn scripted(s: &store::Store, run: &store::TaskRun) -> store::Result<
             "Scripted mission qualification requires disposable Workspace and task stores".into(),
         );
     }
-    let Some(id) = storage::owner(s, &run.id)? else {
+    let Some(id) = s.mission_of(&run.id)? else {
         return Ok(None);
     };
     let m = storage::get(s, &id)?;

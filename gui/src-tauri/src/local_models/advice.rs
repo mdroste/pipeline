@@ -2,7 +2,7 @@
 //! document won't fit, or that it will take hours.
 
 use crate::connections::{local_apps, local_server::LocalServer};
-use crate::pipeline::executor::budget::UsageEstimate;
+use crate::pipeline::executor::estimate::UsageEstimate;
 use crate::pipeline_config::{Phase, PipelineConfig};
 use crate::settings::{ModelSelection, Settings};
 use std::collections::BTreeSet;

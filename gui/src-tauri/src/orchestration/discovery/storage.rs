@@ -291,18 +291,8 @@ pub fn idea_team(s: &Store, child: &str) -> Result<Option<u8>> {
         None => Ok(None),
     }
 }
-pub fn owner(s: &Store, child: &str) -> Result<Option<String>> {
-    s.connection()?
-        .query_row(
-            "SELECT run_id FROM discovery_children WHERE task_id=?1",
-            [child],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(err)
-}
 pub fn wake_owner(s: &Store, child: &str) -> Result<bool> {
-    let Some(id) = owner(s, child)? else {
+    let Some(id) = s.discovery_of(child)? else {
         return Ok(false);
     };
     let mut r = get(s, &id)?;

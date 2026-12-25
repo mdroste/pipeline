@@ -4,6 +4,7 @@
 
 use super::argv::{refuse_secret_roots, review_args, ClaudeSessionMode, ReviewArgs};
 use super::*;
+use crate::review_run::ReviewRun as _;
 
 pub(super) fn is_cli_session_capability_error(error: &str) -> bool {
     let error = error.to_ascii_lowercase();
@@ -401,7 +402,7 @@ async fn call_claude_inner(
         .stderr(Stdio::piped());
 
     validate_cli_command_length(cmd.as_std(), cfg!(windows))?;
-    crate::pipeline::executor::budget_dispatch::reserve(
+    crate::pipeline::budget::dispatch::reserve(
         (overrides.claude_auth == crate::agent_runtime::claude::AuthMode::Api).then_some((
             crate::usage_allowance::CLAUDE_CODE_API_BILLING,
             0,

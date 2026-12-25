@@ -54,7 +54,7 @@ pub async fn prepare_with(
         scope.reach = binding.reach;
     }
     let mut all = Vec::new();
-    flatten(&chain.steps, &mut all);
+    crate::orchestration::definition::flatten(&chain.steps, &mut all);
     for step in all {
         match &step.action {
             Action::LiteratureLookup { .. } => {
@@ -189,7 +189,7 @@ pub const CHECK_MISSES_EDITS: &str = "This automation has an assistant step and 
 /// its first step, for one saved earlier or whose conversation has changed.
 pub async fn check_misses_edits(chain: &Chain, session: Option<&str>) -> Result<bool> {
     let mut steps = Vec::new();
-    flatten(&chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&chain.steps, &mut steps);
     let assistant = |s: &&Step| matches!(s.action, Action::Workspace { .. });
     let check = |s: &&Step| {
         matches!(
@@ -218,7 +218,7 @@ pub async fn check_misses_edits(chain: &Chain, session: Option<&str>) -> Result<
 /// have changed it. A check can write files itself.
 pub fn revises_file(chain: &Chain) -> bool {
     let mut steps = Vec::new();
-    flatten(&chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&chain.steps, &mut steps);
     let checks = steps.iter().any(|s| {
         matches!(
             s.action,
@@ -335,32 +335,6 @@ pub async fn working_folder(
     working.root_identity = Some(identity);
     input["path"] = Value::String(path);
     Ok((working, input))
-}
-
-pub(crate) fn flatten<'a>(steps: &'a [Step], out: &mut Vec<&'a Step>) {
-    for step in steps {
-        out.push(step);
-        match &step.action {
-            Action::If {
-                then_steps,
-                else_steps,
-                ..
-            } => {
-                flatten(then_steps, out);
-                flatten(else_steps, out);
-            }
-            Action::Repeat { steps, .. }
-            | Action::While { steps, .. }
-            | Action::ForEach { steps, .. } => flatten(steps, out),
-            Action::Parallel { branches } => {
-                for branch in branches {
-                    flatten(branch, out);
-                }
-            }
-            Action::Chain { chain } => flatten(&chain.steps, out),
-            _ => {}
-        }
-    }
 }
 
 pub fn task_binding(scope: &Scope) -> Result<tasks::TaskBinding> {

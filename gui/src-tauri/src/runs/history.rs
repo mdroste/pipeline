@@ -22,7 +22,7 @@ pub fn list_runs() -> Result<Vec<RunSummary>, String> {
 /// process holds the lock, History lists without recovering.
 pub(super) fn list_with_recovery() -> Result<Vec<RunSummary>, String> {
     let root = runs_dir()?;
-    let maintenance = crate::commands::try_enter_maintenance();
+    let maintenance = super::run_lock::try_enter_maintenance();
     list_runs_impl(&root, listing_walk(), maintenance.is_some())
 }
 

@@ -4,6 +4,7 @@ use super::{
     MAX_IMAGE_SIZE, MAX_PDF_SIZE, MAX_READ_SIZE, MAX_TOOL_PDF_SIZE, MAX_WRITES_PER_RUN,
     MAX_WRITE_BYTES_PER_RUN, MAX_WRITE_SIZE,
 };
+use crate::review_run::ReviewRun as _;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ impl WriteReservation {
     fn reserve(bytes: usize) -> Result<Self, String> {
         let scope = crate::run_scope::current();
         scope
+            .review()
             .write_count
             .fetch_update(
                 std::sync::atomic::Ordering::SeqCst,
@@ -28,6 +30,7 @@ impl WriteReservation {
             )
             .map_err(|_| format!("Write limit reached ({MAX_WRITES_PER_RUN} files per run)"))?;
         if scope
+            .review()
             .write_bytes
             .fetch_update(
                 std::sync::atomic::Ordering::SeqCst,
@@ -39,7 +42,7 @@ impl WriteReservation {
             )
             .is_err()
         {
-            let _ = scope.write_count.fetch_update(
+            let _ = scope.review().write_count.fetch_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(1)),
@@ -64,12 +67,12 @@ impl WriteReservation {
 impl Drop for WriteReservation {
     fn drop(&mut self) {
         if !self.committed {
-            let _ = self.scope.write_count.fetch_update(
+            let _ = self.scope.review().write_count.fetch_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(1)),
             );
-            let _ = self.scope.write_bytes.fetch_update(
+            let _ = self.scope.review().write_bytes.fetch_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |used| Some(used.saturating_sub(self.bytes)),

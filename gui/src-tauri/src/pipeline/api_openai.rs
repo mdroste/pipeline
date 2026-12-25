@@ -2,7 +2,7 @@
 //! Chat Completions instead; see `api_local`.
 
 use super::api_common::*;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use crate::agent_runtime::api::responses;
 use crate::connections::{openai, ApiProvider};
 use crate::settings::Settings;

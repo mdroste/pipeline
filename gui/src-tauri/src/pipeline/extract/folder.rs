@@ -10,23 +10,6 @@ use super::*;
 /// Inventory size cap — beyond this the listing notes the truncation.
 pub(super) const MAX_INVENTORY_FILES: usize = 2000;
 
-/// Resolve the effective input mode from the profile setting and the path.
-/// A directory path implies folder mode even if the profile says document,
-/// so picking a folder in the UI "just works" with any profile.
-pub fn effective_input_mode(configured: &str, input_path: &str) -> &'static str {
-    match configured {
-        "none" => "none",
-        "folder" => "folder",
-        _ => {
-            if !input_path.is_empty() && Path::new(input_path).is_dir() {
-                "folder"
-            } else {
-                "document"
-            }
-        }
-    }
-}
-
 /// A file name as one Markdown table cell. A `|` or a line break in a name
 /// would otherwise split the row or add lines to the inventory every step
 /// reads, so pipes are escaped and control characters shown as escapes.
@@ -260,15 +243,21 @@ mod ingest_tests {
 
     #[test]
     fn effective_mode_resolution() {
-        assert_eq!(effective_input_mode("none", ""), "none");
-        assert_eq!(effective_input_mode("folder", "/x"), "folder");
         assert_eq!(
-            effective_input_mode("", "/definitely/not/a/dir.pdf"),
+            crate::pipeline_config::effective_input_mode("none", ""),
+            "none"
+        );
+        assert_eq!(
+            crate::pipeline_config::effective_input_mode("folder", "/x"),
+            "folder"
+        );
+        assert_eq!(
+            crate::pipeline_config::effective_input_mode("", "/definitely/not/a/dir.pdf"),
             "document"
         );
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(
-            effective_input_mode("", dir.path().to_str().unwrap()),
+            crate::pipeline_config::effective_input_mode("", dir.path().to_str().unwrap()),
             "folder"
         );
     }

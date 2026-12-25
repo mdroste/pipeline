@@ -174,9 +174,9 @@ pub struct HeadlessCheckReport {
     pub stages: Vec<crate::pipeline::executor::ExecutionPlanStage>,
     pub parallel_agents: Vec<String>,
     pub merge_agent: Option<String>,
-    pub budget: crate::safety::RunBudgetEstimate,
+    pub budget: crate::pipeline_config::run_limits::RunBudgetEstimate,
     /// Rough calls, tokens, and API list-price range with the limits in force.
-    pub usage_estimate: crate::pipeline::executor::budget::UsageEstimate,
+    pub usage_estimate: crate::pipeline::executor::estimate::UsageEstimate,
     /// Files in the selected folders that won't fit in the Review's copy.
     pub input_notices: Vec<String>,
     /// Flatten the historical dependency report so existing `ready`/`deps`
@@ -268,9 +268,10 @@ pub async fn check_headless_plan(
     let (snapshot, readiness) = prepare_headless_run(options).await?;
     let mut config = snapshot.config.clone();
     pipeline_config::apply_agent_defaults(&mut config, &snapshot.settings);
-    let budget = crate::safety::estimate_run_budget(&config, &snapshot.settings)?;
-    crate::safety::validate_run_budget(&config, &snapshot.settings)?;
-    let usage_estimate = crate::pipeline::executor::budget::preview_estimate(
+    let budget =
+        crate::pipeline_config::run_limits::estimate_run_budget(&config, &snapshot.settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&config, &snapshot.settings)?;
+    let usage_estimate = crate::pipeline::executor::estimate::preview_estimate(
         &config,
         &snapshot.settings,
         Some(options.input_path.as_str()),

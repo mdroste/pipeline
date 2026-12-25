@@ -411,7 +411,7 @@ pub(crate) fn parse_saved_workflow_document(json: &str) -> Result<WorkflowDocume
     let mut budget_config = document.config.clone();
     let default_settings = crate::settings::Settings::default();
     apply_agent_defaults(&mut budget_config, &default_settings);
-    crate::safety::validate_run_budget(&budget_config, &default_settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&budget_config, &default_settings)?;
     Ok(document)
 }
 

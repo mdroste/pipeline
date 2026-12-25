@@ -7,12 +7,12 @@ use std::path::{Component, Path};
 #[cfg(windows)]
 mod windows;
 
-pub(crate) struct ReadRoot {
+pub struct ReadRoot {
     directory: File,
 }
 
 impl ReadRoot {
-    pub(crate) fn open(root: &Path) -> io::Result<Self> {
+    pub fn open(root: &Path) -> io::Result<Self> {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt as _;
@@ -36,7 +36,7 @@ impl ReadRoot {
         }
     }
 
-    pub(crate) fn open_regular(&self, relative: &Path) -> io::Result<File> {
+    pub fn open_regular(&self, relative: &Path) -> io::Result<File> {
         self.open_regular_with(relative, || {})
     }
 

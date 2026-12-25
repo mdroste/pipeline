@@ -1,6 +1,7 @@
 //! Admission, retained-input, and reuse contracts without live providers.
 
 use super::*;
+use crate::review_run::ReviewRun as _;
 
 #[derive(Default)]
 struct RecordedRunEvents(std::sync::Mutex<Vec<(String, serde_json::Value)>>);

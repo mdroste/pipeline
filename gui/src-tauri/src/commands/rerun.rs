@@ -352,7 +352,7 @@ async fn rerun_review(
     crate::safety::validate_runtime_context(&parent.extra_inputs, "Re-run captured input paths")?;
     validate_runtime_bindings(&config, &variables, &extra_input_sources, true)?;
     let durable_variables = durable_variables(&config, &variables);
-    crate::safety::validate_run_budget(&config, &settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&config, &settings)?;
 
     // Keep all reconstructed model-readable inputs in one private root.
     // If the original selection has since disappeared, captured text can still

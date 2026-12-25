@@ -25,7 +25,7 @@ use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
 use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
 use crate::pipeline::correction::CorrectionSlot;
-use crate::pipeline::{logging, providers::LlmOverrides};
+use crate::pipeline::{logging, request::LlmOverrides};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -350,7 +350,7 @@ impl Call<'_> {
         // material isn't an attempt at this step, though, and a copy the
         // server refuses was never one, so neither may read as a retry.
         if !matches!(origin, Origin::Fork(_)) {
-            crate::pipeline::executor::budget_dispatch::reserve(None, !loads)?;
+            crate::pipeline::budget::dispatch::reserve(None, !loads)?;
         }
         let mut attempt = Attempt {
             connection: c.clone(),
@@ -401,7 +401,7 @@ impl Call<'_> {
                 let forked = fork_thread(c, &mut attempt, &loaded, model, bytes)
                     .await
                     .map_err(|error| format!("{NOT_CONTINUED} {error}"))?;
-                crate::pipeline::executor::budget_dispatch::reserve(None, true)?;
+                crate::pipeline::budget::dispatch::reserve(None, true)?;
                 spent = loaded.spent();
                 parent = Some(loaded);
                 forked

@@ -14,7 +14,7 @@ impl Coordinator {
             return;
         };
         let mut steps = Vec::new();
-        adapters::flatten(&run.chain.steps, &mut steps);
+        crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
         let operations = run
             .progress
             .receipts
@@ -101,7 +101,7 @@ impl Coordinator {
     pub(crate) async fn recover_results(&self, run: &mut TaskRun) -> Result<bool> {
         let mut running = false;
         let mut steps = Vec::new();
-        adapters::flatten(&run.chain.steps, &mut steps);
+        crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
         for receipt in run
             .progress
             .receipts

@@ -85,7 +85,7 @@ pub async fn automation_review_estimate(
     app: tauri::AppHandle,
     profile_id: String,
     task_id: Option<String>,
-) -> Result<crate::pipeline::executor::budget::UsageEstimate> {
+) -> Result<crate::pipeline::executor::estimate::UsageEstimate> {
     let pinned = if let Some(id) = task_id {
         manager(app)
             .await?
@@ -103,7 +103,7 @@ pub async fn automation_review_estimate(
             .map_err(err)??
     };
     let doc = crate::pipeline_config::parse_workflow_document_strict(&pinned.workflow_json)?;
-    Ok(crate::pipeline::executor::budget::preview_estimate(
+    Ok(crate::pipeline::executor::estimate::preview_estimate(
         &doc.config,
         &pinned.settings,
         None,
@@ -213,11 +213,11 @@ async fn control_request(
     };
     let child_id = id.clone();
     if m.db(move |s| {
-        let mission = super::missions::storage::owner(&s, &child_id)?;
+        let mission = s.mission_of(&child_id)?;
         if mission.is_some() {
             Ok(mission)
         } else {
-            super::discovery::storage::owner(&s, &child_id)
+            s.discovery_of(&child_id)
         }
     })
     .await?
@@ -547,7 +547,7 @@ pub async fn task_update_schedule(
 /// in the conversation's folder is read again instead, with whatever changed.
 fn unchanged_replies(run: &TaskRun) -> Vec<state::Receipt> {
     let mut steps = Vec::new();
-    adapters::flatten(&run.chain.steps, &mut steps);
+    definition::flatten(&run.chain.steps, &mut steps);
     run.progress
         .receipts
         .values()
@@ -571,7 +571,7 @@ pub(super) fn prepare_corrections(
     papers: &std::collections::BTreeMap<String, String>,
 ) -> Result<()> {
     let mut steps = Vec::new();
-    adapters::flatten(&run.chain.steps, &mut steps);
+    definition::flatten(&run.chain.steps, &mut steps);
     let affected = unchanged_replies(run);
     if affected.len() != papers.len() || affected.is_empty() {
         return Err("Supply a corrected paper for each unchanged revision.".into());

@@ -241,10 +241,7 @@ fn aggregate_admission_is_atomic_and_long_prompts_use_bounded_bindings() {
         child.inputs["discoveryPrompt"].as_str().unwrap().len(),
         90000
     );
-    assert_eq!(
-        storage::owner(&s, &child.id).unwrap(),
-        Some(p.run.id.clone())
-    );
+    assert_eq!(s.discovery_of(&child.id).unwrap(), Some(p.run.id.clone()));
     assert!(s.list("active", None, 0).unwrap().is_empty());
     assert!(storage::admit(&s, &mut p, chain, store::Scope::default()).is_err());
     p.run.active_child = None;

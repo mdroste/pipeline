@@ -16,7 +16,7 @@ pub use storage::sanitize_step_id;
 use validation::validate_workflow_semantics;
 
 pub const MAX_PROFILE_STEPS: usize = 100;
-pub const MAX_STEP_PROMPT_BYTES: usize = 1024 * 1024;
+pub use crate::prompts::MAX_STEP_PROMPT_BYTES;
 pub const MAX_FAN_OUT_ITEMS: u32 = 100;
 const MAX_PROFILE_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_STEP_LABEL_CHARS: usize = 200;
@@ -39,6 +39,7 @@ mod migrations;
 mod persistence;
 mod profile;
 mod profiles;
+pub mod run_limits;
 mod settings_restore;
 mod step;
 mod storage;
@@ -46,7 +47,7 @@ mod validation;
 mod workflow;
 
 pub use builtins::{adaptive_orientation_defaults, default_parallel_template};
-pub use inputs::{ExtractionConfig, InputSlot, OutputConfig, VarSpec};
+pub use inputs::{effective_input_mode, ExtractionConfig, InputSlot, OutputConfig, VarSpec};
 pub use profile::{
     ContextCacheConfig, ExportEnvelope, MergeConfig, PipelineConfig, ProfileData, ProfileExport,
     ProfileSummary, CURRENT_SCHEMA_VERSION,

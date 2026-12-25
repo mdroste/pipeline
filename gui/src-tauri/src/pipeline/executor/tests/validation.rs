@@ -105,7 +105,7 @@ fn only_a_terminal_tool_limit_defers_the_batch() {
     for error in [
         "Pipeline cancelled",
         "[codex-outcome-unknown]",
-        super::super::budget::BUDGET_STOP_PREFIX,
+        crate::pipeline::budget::BUDGET_STOP_PREFIX,
         "invalid schema",
     ] {
         assert!(fail(error).is_err());

@@ -1,10 +1,10 @@
 //! Combines the reports several models wrote for one step of a wave.
-use super::budget::BUDGET_STOP_PREFIX;
 use super::checkpoints::checkpoint_failures;
 use super::contracts::RunInputs;
 use super::outputs::{effective_output_schema, enforce_merge_output_schemas, note_kept_apart};
 use super::step_call::is_cancellation_error;
 use crate::models::{StepFailure, StepOutput};
+use crate::pipeline::budget::BUDGET_STOP_PREFIX;
 use crate::pipeline::merge;
 use crate::pipeline_config::{MergeConfig, StepConfig};
 

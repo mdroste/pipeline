@@ -1,7 +1,7 @@
 //! Direct Google Gemini API client.
 
 use super::api_common::*;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use crate::settings::Settings;
 use std::time::Instant;
 

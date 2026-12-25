@@ -168,3 +168,20 @@ pub struct NamedProductSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<serde_json::Value>,
 }
+
+/// Resolve the effective input mode from the profile setting and the path.
+/// A directory path implies folder mode even if the profile says document,
+/// so picking a folder in the UI "just works" with any profile.
+pub fn effective_input_mode(configured: &str, input_path: &str) -> &'static str {
+    match configured {
+        "none" => "none",
+        "folder" => "folder",
+        _ => {
+            if !input_path.is_empty() && std::path::Path::new(input_path).is_dir() {
+                "folder"
+            } else {
+                "document"
+            }
+        }
+    }
+}

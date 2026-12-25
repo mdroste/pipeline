@@ -94,7 +94,7 @@ async fn run_new_review(
     let durable_variables = durable_variables(&config, &variables);
     crate::safety::validate_runtime_context(&variables, "Run variables")?;
     crate::safety::validate_runtime_context(&provided_inputs, "Named input paths")?;
-    crate::safety::validate_run_budget(&config, &settings)?;
+    crate::pipeline_config::run_limits::validate_run_budget(&config, &settings)?;
     // A design runs as bound here: refuse an invalid one after the input checks
     // but before extraction or orientation spend anything. Adaptive reviews are
     // checked once orientation has assembled their steps.

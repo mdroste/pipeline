@@ -2,6 +2,7 @@
 
 use super::recovery::load_with_warnings;
 use super::types::Settings;
+use crate::review_run::ReviewRun as _;
 
 /// Releases a run's frozen settings snapshot when the run ends.
 pub struct RunSettingsGuard {

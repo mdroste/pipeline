@@ -122,7 +122,7 @@ fn declared_input_encoding(source: &str) -> Option<String> {
     let declaration = crate::regex_cache::regex(
         r"\\usepackage\s*\[([^\]]*)\]\s*\{inputenc\}|\\inputencoding\s*\{([^}]*)\}",
     );
-    let visible = super::latex::latex_without_comments(source);
+    let visible = crate::latex_text::latex_without_comments(source);
     let declared = declaration
         .captures_iter(&visible)
         .filter_map(|capture| capture.get(1).or(capture.get(2)))

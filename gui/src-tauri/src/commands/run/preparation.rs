@@ -3,6 +3,7 @@
 //! the calls of the stage the limit stopped, so it shows where the limit went.
 use super::super::{complete_run, RunCompletion};
 use crate::models::{ExtractionResult, PipelineReport, ReportQuality, StageUsage, StepFailure};
+use crate::review_run::ReviewRun as _;
 
 /// The stages measured before a limit stopped preparation, plus the model
 /// calls still held for the stage that stopped. Calls for a stage already

@@ -7,6 +7,74 @@ pub const VERSION: u32 = 1;
 pub const MAX_STEPS: usize = 128;
 pub const MAX_INSTANCES: usize = 2048;
 
+/// What a step does, as its receipt records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kind {
+    Workspace,
+    Review,
+    Snapshot,
+    Check,
+    CapturedCheck,
+    LiteratureLookup,
+    PaperSearch,
+    Digest,
+    Deliver,
+    Control,
+}
+
+impl Kind {
+    pub fn of(action: &Action) -> Self {
+        match action {
+            Action::Workspace { .. } => Self::Workspace,
+            Action::Review { .. } => Self::Review,
+            Action::Snapshot { .. } => Self::Snapshot,
+            Action::Check { .. } => Self::Check,
+            Action::CapturedCheck { .. } => Self::CapturedCheck,
+            Action::LiteratureLookup { .. } => Self::LiteratureLookup,
+            Action::PaperSearch { .. } => Self::PaperSearch,
+            Action::Digest { .. } => Self::Digest,
+            Action::Deliver { .. } => Self::Deliver,
+            Action::Delay { .. }
+            | Action::Input { .. }
+            | Action::Until { .. }
+            | Action::If { .. }
+            | Action::Repeat { .. }
+            | Action::While { .. }
+            | Action::ForEach { .. }
+            | Action::Parallel { .. }
+            | Action::Chain { .. } => Self::Control,
+        }
+    }
+}
+
+/// Every step of a chain, with the steps inside a step after it.
+pub(crate) fn flatten<'a>(steps: &'a [Step], out: &mut Vec<&'a Step>) {
+    for step in steps {
+        out.push(step);
+        match &step.action {
+            Action::If {
+                then_steps,
+                else_steps,
+                ..
+            } => {
+                flatten(then_steps, out);
+                flatten(else_steps, out);
+            }
+            Action::Repeat { steps, .. }
+            | Action::While { steps, .. }
+            | Action::ForEach { steps, .. } => flatten(steps, out),
+            Action::Parallel { branches } => {
+                for branch in branches {
+                    flatten(branch, out);
+                }
+            }
+            Action::Chain { chain } => flatten(&chain.steps, out),
+            _ => {}
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Chain {
@@ -466,7 +534,7 @@ pub(super) fn required_inputs(chain: &Chain) -> Result<BTreeSet<String>, String>
     }
     let reference = regex::Regex::new(PROMPT_REFERENCE).map_err(|e| e.to_string())?;
     let mut steps = Vec::new();
-    super::adapters::flatten(&chain.steps, &mut steps);
+    flatten(&chain.steps, &mut steps);
     let mut found = Found::default();
     for step in steps {
         match &step.action {

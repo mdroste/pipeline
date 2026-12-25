@@ -53,7 +53,7 @@ pub(crate) fn action_files(
         }
     }
     let mut steps = Vec::new();
-    super::flatten(&run.chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
     let mut grants = artifacts(&run.inputs);
     literal_artifacts(binding, &mut grants);
     for step in &steps {
@@ -143,7 +143,7 @@ fn legacy_files(
         .delivery_producer(session, op)?
         .ok_or("The original delivery record is unavailable")?;
     let mut steps = Vec::new();
-    super::flatten(&run.chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
     let input = steps
         .iter()
         .find(|s| s.id == step_id)

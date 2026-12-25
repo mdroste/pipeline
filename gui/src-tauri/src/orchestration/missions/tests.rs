@@ -261,7 +261,7 @@ fn admission_and_budget_reservation_are_atomic_under_stale_revisions() {
     let scope = m.planner_scope.clone();
     let child = storage::admit(&s, &mut m, chain.clone(), scope.clone()).unwrap();
     assert_eq!(m.actions_reserved, 1);
-    assert_eq!(storage::owner(&s, &child.id).unwrap(), Some(m.id.clone()));
+    assert_eq!(s.mission_of(&child.id).unwrap(), Some(m.id.clone()));
     assert!(storage::admit(&s, &mut stale, chain, scope).is_err());
     let n: i64 = s
         .connection()

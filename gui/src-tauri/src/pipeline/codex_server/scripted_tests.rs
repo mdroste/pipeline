@@ -4,7 +4,7 @@ use super::{connection::Connection, connection::PROFILE, invocation::run_connect
 use crate::agent_runtime::codex::AppServerClient;
 use crate::pipeline::context_cache::PreparedContext;
 use crate::pipeline::correction::Correction;
-use crate::pipeline::providers::LlmOverrides;
+use crate::pipeline::request::LlmOverrides;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

@@ -32,11 +32,6 @@ pub(super) type ParallelTaskResult = Result<((usize, String), StepOutput), UnitF
 /// Announced units by task: their pass key and display label.
 pub(super) type Announced = std::collections::HashMap<tokio::task::Id, (String, String)>;
 
-/// How long units get to stop after the run is cancelled. A provider call
-/// keeps five seconds to reap its children and the unit then journals what it
-/// received, so a unit still running after this is ignoring cancellation.
-pub(crate) const UNIT_STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// What one parallel wave produced. `failed_calls` are the provider calls of
 /// failed units, which no output records, for the cost ledger; each failure
 /// also keeps its own calls for the report. `coverage_notes` pairs a step id
@@ -390,7 +385,7 @@ pub(super) async fn run_parallel_wave(
         let res = match crate::run_scope::join_next_until_stopped(
             &mut tasks,
             &mut stop_by,
-            UNIT_STOP_GRACE,
+            crate::cancellation::UNIT_STOP_GRACE,
         )
         .await
         {

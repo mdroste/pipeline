@@ -429,9 +429,9 @@ pub(crate) fn pause_child(s: &Store, id: &str) -> Result<()> {
 /// Whether the investigation or discovery that manages this action is paused.
 pub(crate) fn owner_paused(s: &Store, child: &str) -> Result<bool> {
     use super::discovery::storage as discoveries;
-    Ok(if let Some(id) = storage::owner(s, child)? {
+    Ok(if let Some(id) = s.mission_of(child)? {
         storage::get(s, &id)?.state == "paused"
-    } else if let Some(id) = discoveries::owner(s, child)? {
+    } else if let Some(id) = s.discovery_of(child)? {
         discoveries::get(s, &id)?.state == "paused"
     } else {
         false

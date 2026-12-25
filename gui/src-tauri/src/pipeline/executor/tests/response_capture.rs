@@ -9,7 +9,7 @@ async fn a_terminal_failure_is_never_retried() {
         "[codex-auth] rejected",
         "[claude-auth] rejected",
         crate::pipeline::provider_error::ARTIFACT_LIMIT_PREFIX,
-        crate::pipeline::executor::budget::BUDGET_STOP_PREFIX,
+        crate::pipeline::budget::BUDGET_STOP_PREFIX,
     ] {
         let t = tempfile::tempdir().unwrap();
         // Match the production layout so host-owned checkpoint markers stay

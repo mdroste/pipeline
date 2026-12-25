@@ -76,7 +76,7 @@ fn visible_beamer(source: &str) -> Option<String> {
     // author's exact source (including comments and verbatim examples).
     let mut visible = String::with_capacity(source.len());
     for line in source.split_inclusive('\n') {
-        let uncommented = crate::pipeline::extract::latex_without_comments(line);
+        let uncommented = crate::latex_text::latex_without_comments(line);
         let prefix = uncommented.trim_end_matches('\n');
         visible.push_str(prefix);
         let newline = usize::from(line.ends_with('\n'));

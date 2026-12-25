@@ -1,12 +1,13 @@
 //! Per-run execution scope.
 //!
-//! A run owns its cancellation state, the child processes it spawned, its
-//! console transcript sink, its token totals, the model calls it made outside
-//! workflow steps until it assigns them a stage, its frozen settings snapshot, and
-//! its API write quota. These used to be process globals, which limited
-//! Pipeline to one run at a time. Each run now executes inside a [`RunScope`]
-//! carried as a tokio task-local, and as a thread-local inside blocking work
-//! started with [`spawn_blocking`], so several runs can share the process.
+//! A run owns its cancellation state, the child processes it spawned, and its
+//! console transcript sink. What only a review keeps, such as its token totals
+//! and its frozen settings, the app attaches to the same scope (see
+//! `review_run.rs` and [`RunScope::attached`]). These used to be process
+//! globals, which limited Pipeline to one run at a time. Each run now executes
+//! inside a [`RunScope`] carried as a tokio task-local, and as a thread-local
+//! inside blocking work started with [`spawn_blocking`], so several runs can
+//! share the process.
 //!
 //! Task-locals do not propagate across `tokio::spawn`, `JoinSet::spawn`, or onto
 //! blocking threads. Run code therefore spawns through [`spawn`], [`spawn_in`],
@@ -15,20 +16,18 @@
 //! guard) resolves to one shared fallback scope that behaves like the former
 //! globals.
 
-pub(crate) mod paddle;
+pub mod paddle;
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
-
-use crate::pipeline::logging::CallUsage;
-use crate::settings::Settings;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 pub struct RunScope {
     key: String,
     cancelled: AtomicBool,
-    pub(crate) paddle: paddle::PaddlePause,
+    pub paddle: paddle::PaddlePause,
     /// Advances on every run or pass cancellation, so waiters never miss a
     /// wakeup that races with their subscription.
     epoch: AtomicU64,
@@ -39,26 +38,19 @@ pub struct RunScope {
     /// Pass keys the user cancelled in this run. The executor's retry loop
     /// checks them so a cancelled pass fails instead of retrying.
     cancelled_passes: Mutex<Vec<String>>,
-    pub(crate) allowance: std::sync::OnceLock<crate::usage_allowance::Allowance>,
-    pub(crate) dispatch_budget: Mutex<crate::pipeline::executor::budget_dispatch::DispatchBudget>,
-    usage: Mutex<CallUsage>,
-    /// Model calls made outside workflow steps (reading the document with a
-    /// model, planning the review) that the run has not yet given a stage.
-    stage_calls: Mutex<Vec<crate::models::StepCallRecord>>,
-    pub(crate) review_budget: Mutex<Option<Arc<Mutex<crate::pipeline::review_budget::State>>>>,
     log_sink: Mutex<Option<std::fs::File>>,
     /// The saved run this scope writes, once its folder exists.
     run_id: Mutex<Option<String>>,
-    settings: Mutex<Option<(u64, Settings)>>,
-    pub(crate) write_count: AtomicUsize,
-    pub(crate) write_bytes: AtomicUsize,
-    /// The Claude Code executable whose subscription sign-in this run verified
-    /// on its first Claude call. Later calls in the run reuse it.
-    claude_command: tokio::sync::OnceCell<crate::deps::ResolvedCommand>,
+    /// State the app keeps with this run. Tools never read it.
+    attached: OnceLock<Box<dyn Any + Send + Sync>>,
 }
 
 tokio::task_local! {
     static SCOPE: Arc<RunScope>;
+    // The pipeline pass (step key, e.g. "technical/claude") currently running on
+    // this task. `register_child_pid` reads it so a specific pass's subprocess
+    // can be cancelled by name. Set by the executor around each `call_llm`.
+    static PASS_KEY: String;
 }
 
 thread_local! {
@@ -67,11 +59,6 @@ thread_local! {
 
 static FALLBACK: LazyLock<Arc<RunScope>> = LazyLock::new(|| Arc::new(RunScope::new("shared")));
 static ACTIVE: Mutex<Vec<Arc<RunScope>>> = Mutex::new(Vec::new());
-static SETTINGS_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-/// Upper bound on held stage calls. Planning makes at most five calls, and
-/// model extraction one per page range plus repairs.
-const MAX_STAGE_CALLS: usize = 256;
-
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -84,6 +71,17 @@ pub fn current() -> Arc<RunScope> {
         .ok()
         .or_else(|| BLOCKING_SCOPE.with(|cell| cell.borrow().clone()))
         .unwrap_or_else(|| FALLBACK.clone())
+}
+
+/// Run `fut` tagged with a pass key so child processes it spawns can be
+/// attributed to (and cancelled by) that pass.
+pub async fn with_pass<F: Future>(key: String, fut: F) -> F::Output {
+    PASS_KEY.scope(key, fut).await
+}
+
+/// The pass key active on the current task, if any.
+pub fn current_pass() -> Option<String> {
+    PASS_KEY.try_with(|k| k.clone()).ok()
 }
 
 /// Every registered run scope plus the shared fallback.
@@ -222,17 +220,9 @@ impl RunScope {
             signal: tokio::sync::watch::channel(0).0,
             children: Mutex::new(Vec::new()),
             cancelled_passes: Mutex::new(Vec::new()),
-            allowance: Default::default(),
-            dispatch_budget: Mutex::default(),
-            usage: Mutex::new(CallUsage::default()),
-            stage_calls: Mutex::new(Vec::new()),
-            review_budget: Mutex::new(None),
             log_sink: Mutex::new(None),
             run_id: Mutex::new(None),
-            settings: Mutex::new(None),
-            write_count: AtomicUsize::new(0),
-            write_bytes: AtomicUsize::new(0),
-            claude_command: tokio::sync::OnceCell::new(),
+            attached: OnceLock::new(),
         }
     }
 
@@ -243,6 +233,15 @@ impl RunScope {
 
     pub fn is_fallback(&self) -> bool {
         std::ptr::eq(self, Arc::as_ptr(&FALLBACK))
+    }
+
+    /// The app's own state for this run, created empty when first asked for.
+    /// It lives as long as the scope. A scope carries one type of it.
+    pub fn attached<T: Any + Send + Sync + Default>(&self) -> &T {
+        self.attached
+            .get_or_init(|| Box::new(T::default()))
+            .downcast_ref()
+            .expect("a run scope carries one type of attached state")
     }
 
     pub fn run_id(&self) -> Option<String> {
@@ -385,43 +384,7 @@ impl RunScope {
         }
     }
 
-    // --- Usage and transcript ---
-
-    pub fn reset_usage(&self) {
-        *lock(&self.usage) = CallUsage::default();
-    }
-
-    pub fn add_usage(&self, usage: CallUsage) {
-        lock(&self.usage).add_usage(usage);
-    }
-
-    pub fn usage(&self) -> CallUsage {
-        *lock(&self.usage)
-    }
-
-    /// Hold one model call made outside a workflow step until the run assigns
-    /// it to a stage. Calls outside any run are not kept, and the list is
-    /// bounded; the run's usage total still counts every call.
-    pub fn record_stage_call(&self, record: crate::models::StepCallRecord) {
-        if self.is_fallback() {
-            return;
-        }
-        let mut calls = lock(&self.stage_calls);
-        if calls.len() < MAX_STAGE_CALLS {
-            calls.push(record);
-        }
-    }
-
-    /// The held stage calls in the order they finished, leaving none behind.
-    pub fn take_stage_calls(&self) -> Vec<crate::models::StepCallRecord> {
-        std::mem::take(&mut *lock(&self.stage_calls))
-    }
-
-    /// Drops held stage calls. A batch runs several jobs in one scope, and a
-    /// job that failed during preparation must not charge them to the next.
-    pub fn reset_stage_calls(&self) {
-        lock(&self.stage_calls).clear();
-    }
+    // --- Transcript ---
 
     pub fn set_log_sink(&self, file: Option<std::fs::File>) {
         *lock(&self.log_sink) = file;
@@ -432,64 +395,17 @@ impl RunScope {
             write(file);
         }
     }
-
-    // --- Settings snapshot and write quota ---
-
-    /// Freeze `settings` as this run's snapshot; returns the token that
-    /// releases exactly this snapshot.
-    pub fn freeze_settings(&self, settings: Settings) -> u64 {
-        let token = SETTINGS_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let started = paddle::Clock::of(std::time::Instant::now(), self);
-        *lock(&self.dispatch_budget) =
-            crate::pipeline::executor::budget_dispatch::DispatchBudget::new(
-                crate::pipeline::executor::budget::RunBudget::from_settings(&settings),
-                token,
-                started,
-            );
-        *lock(&self.settings) = Some((token, settings));
-        token
-    }
-
-    pub fn release_settings(&self, token: u64) {
-        let mut snapshot = lock(&self.settings);
-        if snapshot.as_ref().map(|(t, _)| *t) == Some(token) {
-            *snapshot = None;
-            *lock(&self.dispatch_budget) = Default::default();
-        }
-    }
-
-    pub fn frozen_settings(&self) -> Option<Settings> {
-        lock(&self.settings).as_ref().map(|(_, s)| s.clone())
-    }
-
-    /// One value read from the frozen settings, without cloning them all.
-    pub fn read_frozen_settings<T>(&self, read: impl FnOnce(&Settings) -> T) -> Option<T> {
-        lock(&self.settings).as_ref().map(|(_, s)| read(s))
-    }
-
-    pub fn reset_write_budget(&self) {
-        self.write_count.store(0, Ordering::SeqCst);
-        self.write_bytes.store(0, Ordering::SeqCst);
-    }
-
-    // --- Provider executable ---
-
-    /// Only caches the executable for a run. Authentication must be checked
-    /// before every process; the shared fallback does not cache even the path.
-    pub(crate) fn claude_command(&self) -> &tokio::sync::OnceCell<crate::deps::ResolvedCommand> {
-        &self.claude_command
-    }
 }
 
 #[cfg(test)]
-pub(crate) mod fixtures {
+pub mod fixtures {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     /// A local OpenAI-compatible server that lists one model, then accepts
     /// every model call and never answers it. Returns its URL and the number
     /// of model calls received.
-    pub(crate) fn hanging_provider() -> (String, Arc<AtomicUsize>) {
+    pub fn hanging_provider() -> (String, Arc<AtomicUsize>) {
         use std::io::{BufRead, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -528,7 +444,7 @@ pub(crate) mod fixtures {
     }
 
     /// Waits until `calls` reaches `count` on the given provider.
-    pub(crate) async fn until_called(calls: &AtomicUsize, count: usize) {
+    pub async fn until_called(calls: &AtomicUsize, count: usize) {
         let started = std::time::Instant::now();
         while calls.load(Ordering::SeqCst) < count {
             assert!(
@@ -553,22 +469,16 @@ mod tests {
     }
 
     #[test]
-    fn scopes_isolate_cancellation_children_and_usage() {
+    fn scopes_isolate_cancellation_and_children() {
         let a = ActiveScope::begin("scope-test-a");
         let b = ActiveScope::begin("scope-test-b");
         // PIDs above i32::MAX are never signalled.
         let pid = u32::MAX - 7;
         block_on(scoped(a.scope().clone(), async {
             current().register_child(pid, Some("technical/claude".into()));
-            current().add_usage(CallUsage {
-                input_tokens: 5,
-                ..Default::default()
-            });
         }));
         assert!(a.scope().has_child(pid));
         assert!(!b.scope().has_child(pid));
-        assert_eq!(a.scope().usage().input_tokens, 5);
-        assert_eq!(b.scope().usage().input_tokens, 0);
 
         a.scope().cancel_pass("technical/claude");
         assert!(a.scope().is_pass_cancelled("technical/claude"));
@@ -638,79 +548,6 @@ mod tests {
         }));
     }
 
-    /// Every spawn site under these folders either re-enters the run scope or
-    /// is named here with the reason it owns no run state. Reviews lost Stop,
-    /// usage, and process ownership to a raw `JoinSet::spawn` once already.
-    #[test]
-    fn review_runtime_spawns_keep_the_run_scope() {
-        const RAW_SPAWNS: &[&str] = &[
-            "tokio::spawn(",
-            "tokio::task::spawn(",
-            "tokio::task::spawn_blocking(",
-            "tauri::async_runtime::spawn(",
-            "tauri::async_runtime::spawn_blocking(",
-            "tasks.spawn(",
-            "tasks.spawn_blocking(",
-            ".spawn(async",
-        ];
-        // Each entry is one Review-reachable site outside any single run.
-        const OWNED_OUTSIDE_A_RUN: &[(&str, usize)] = &[
-            // The launch preview runs before a run exists.
-            ("pipeline/executor/budget_estimate.rs", 1),
-            // The shared ChatGPT connection outlives every run that uses it:
-            // its launch, its startup thread cleanup and that cleanup's journal
-            // write, the Settings status read, a recovery action's journal
-            // write, and showing a saved receipt in its folder all run outside
-            // any Review and read no run state.
-            ("pipeline/codex_server/connection.rs", 6),
-            // Interrupting a dropped turn, or deleting the thread of a settled
-            // call that was cut short or left open for a correction that never
-            // came, outlives its run; none of them reads a scope.
-            ("pipeline/codex_server/attempt.rs", 3),
-            // Shared History scans outlive callers and read no per-run state.
-            ("runs/history_reads.rs", 2),
-        ];
-        fn visit(dir: &std::path::Path, found: &mut Vec<(String, usize)>, root: &std::path::Path) {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    if path.file_name().is_some_and(|name| name != "tests") {
-                        visit(&path, found, root);
-                    }
-                    continue;
-                }
-                let name = path.file_name().unwrap().to_string_lossy();
-                if !name.ends_with(".rs") || name.ends_with("tests.rs") {
-                    continue;
-                }
-                let source = std::fs::read_to_string(&path).unwrap();
-                // Test modules sit at the end of each file and may spawn freely.
-                let production = source.split("#[cfg(test)]\nmod ").next().unwrap();
-                let raw = production
-                    .lines()
-                    .filter(|line| !line.trim_start().starts_with("//"))
-                    .filter(|line| RAW_SPAWNS.iter().any(|spawn| line.contains(spawn)))
-                    .count();
-                if raw > 0 {
-                    let relative = path.strip_prefix(root).unwrap();
-                    found.push((relative.to_string_lossy().replace('\\', "/"), raw));
-                }
-            }
-        }
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut found = Vec::new();
-        for module in ["pipeline", "commands/run", "runs", "document_bundle"] {
-            visit(&root.join(module), &mut found, &root);
-        }
-        found.sort();
-        let mut expected: Vec<(String, usize)> = OWNED_OUTSIDE_A_RUN
-            .iter()
-            .map(|(path, count)| (path.to_string(), *count))
-            .collect();
-        expected.sort();
-        assert_eq!(found, expected);
-    }
-
     #[test]
     fn registry_tracks_active_scopes() {
         let run = ActiveScope::begin("scope-test-registry");
@@ -720,35 +557,18 @@ mod tests {
     }
 
     #[test]
-    fn stage_calls_stay_with_their_run_and_are_taken_once() {
-        let call = |model: &str| crate::models::StepCallRecord {
-            model: model.into(),
-            ..Default::default()
-        };
-        let run = ActiveScope::begin("scope-test-stage-calls");
-        let other = ActiveScope::begin("scope-test-stage-calls-other");
-        FALLBACK.record_stage_call(call("outside a run"));
-        block_on(scoped(run.scope().clone(), async move {
-            current().record_stage_call(call("planning"));
-            // Range calls run in spawned tasks that keep the run's scope.
-            spawn(async move { current().record_stage_call(call("extraction")) })
+    fn attached_state_stays_with_its_scope() {
+        let a = ActiveScope::begin("scope-test-attached-a");
+        let b = ActiveScope::begin("scope-test-attached-b");
+        let count = |scope: &RunScope| scope.attached::<Mutex<u32>>() as *const Mutex<u32>;
+        block_on(scoped(a.scope().clone(), async {
+            *lock(current().attached::<Mutex<u32>>()) += 1;
+            spawn(async { *lock(current().attached::<Mutex<u32>>()) += 1 })
                 .await
                 .unwrap();
         }));
-        let held: Vec<String> = run
-            .scope()
-            .take_stage_calls()
-            .into_iter()
-            .map(|call| call.model)
-            .collect();
-        assert_eq!(held, ["planning", "extraction"]);
-        assert!(run.scope().take_stage_calls().is_empty());
-        assert!(other.scope().take_stage_calls().is_empty());
-        assert!(FALLBACK.take_stage_calls().is_empty());
-
-        for _ in 0..MAX_STAGE_CALLS + 3 {
-            run.scope().record_stage_call(call("repair"));
-        }
-        assert_eq!(run.scope().take_stage_calls().len(), MAX_STAGE_CALLS);
+        assert_eq!(*lock(a.scope().attached::<Mutex<u32>>()), 2);
+        assert_eq!(*lock(b.scope().attached::<Mutex<u32>>()), 0);
+        assert_eq!(count(a.scope()), count(a.scope()));
     }
 }

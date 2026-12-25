@@ -135,18 +135,8 @@ pub fn due(s: &Store, at: i64) -> Result<Vec<String>> {
         .map_err(err)?;
     Ok(rows)
 }
-pub fn owner(s: &Store, task: &str) -> Result<Option<String>> {
-    s.connection()?
-        .query_row(
-            "SELECT mission_id FROM mission_children WHERE task_id=?1",
-            [task],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(err)
-}
 pub fn wake_owner(s: &Store, task: &str) -> Result<bool> {
-    let Some(id) = owner(s, task)? else {
+    let Some(id) = s.mission_of(task)? else {
         return Ok(false);
     };
     let mut m = get(s, &id)?;

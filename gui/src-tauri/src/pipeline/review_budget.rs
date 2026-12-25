@@ -1,7 +1,8 @@
 //! One budget for preparation, review steps, and revision comparison.
 //! The run scope carries it across provider tasks and blocking work.
-use super::executor::budget::{RunBudget, BUDGET_STOP_PREFIX};
+use super::budget::{RunBudget, BUDGET_STOP_PREFIX};
 use super::logging::CallUsage;
+use crate::review_run::ReviewRun as _;
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,12 +22,7 @@ impl State {
         // passing the same call-count check before their providers start.
         let calls = (self.completed_calls + self.in_flight)
             .max(crate::pipeline::logging::run_usage().provider_attempts);
-        super::executor::budget::limit_reason(
-            self.limits,
-            self.started.adjusted_start(),
-            self.cost,
-            calls,
-        )
+        super::budget::limit_reason(self.limits, self.started.adjusted_start(), self.cost, calls)
     }
 }
 
@@ -36,6 +32,7 @@ fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
 
 fn current() -> Option<Arc<Mutex<State>>> {
     crate::run_scope::current()
+        .review()
         .review_budget
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -51,6 +48,7 @@ impl Drop for Guard {
     fn drop(&mut self) {
         *self
             .scope
+            .review()
             .review_budget
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = self.previous.take();
@@ -60,6 +58,7 @@ impl Drop for Guard {
 pub(crate) fn begin(settings: &Settings, started: Instant) -> Guard {
     let scope = crate::run_scope::current();
     let previous = scope
+        .review()
         .review_budget
         .lock()
         .unwrap_or_else(|e| e.into_inner())

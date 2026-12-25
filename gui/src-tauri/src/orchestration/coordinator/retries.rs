@@ -11,8 +11,9 @@
 //! The scheduler then moves it to the retry journal, which frees the address,
 //! and the step is dispatched as a new action. It did nothing, so it doesn't
 //! count against an action limit.
-use super::adapters::{self, contract::Kind};
-use super::scheduler::TIME_LIMIT_REACHED;
+use super::adapters;
+use super::definition::Kind;
+use super::state::TIME_LIMIT_REACHED;
 use super::state::{self, Progress, Ready, Receipt};
 use super::store::{now, Result, Store, TaskRun};
 use crate::connections::ConnectionId;

@@ -7,6 +7,7 @@ use super::persistence::{
 use super::quarantine::quarantine_corrupt_file;
 use super::recovery::discard_undecryptable_secret_at;
 use super::*;
+use crate::review_run::ReviewRun as _;
 use std::fs;
 
 #[test]

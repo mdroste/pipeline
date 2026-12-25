@@ -2,6 +2,7 @@
 //! hang at a local server.
 
 use super::*;
+use crate::review_run::ReviewRun as _;
 use crate::run_scope::fixtures::{hanging_provider, until_called};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -80,7 +81,7 @@ async fn stopping_a_review_stops_its_parallel_wave_and_keeps_its_usage() {
             .expect("a stopped wave must return");
 
     assert!(
-        stopped_at.elapsed() < super::super::UNIT_STOP_GRACE,
+        stopped_at.elapsed() < crate::cancellation::UNIT_STOP_GRACE,
         "the wave took {:?} to stop",
         stopped_at.elapsed()
     );

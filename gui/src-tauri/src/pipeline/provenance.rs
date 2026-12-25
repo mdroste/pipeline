@@ -3,6 +3,7 @@
 use super::{call::UsageLimitFallback, logging::CallUsage};
 use crate::model_catalog::ResolvedModel;
 use crate::models::{StepCallRecord, StepOutput};
+use crate::review_run::ReviewRun as _;
 
 /// The model to record for a call and how Pipeline knows it (see
 /// `StepCallRecord::model_basis`). A provider's own report outranks the

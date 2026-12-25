@@ -1,10 +1,70 @@
-//! Figures and tables in LaTeX source. Sources and the document overview that
-//! reviews are planned from both read them here.
+//! LaTeX source as text: its comments, file names, figures and tables. Which
+//! files a document is made of belongs to `pipeline::extract`.
 
-use super::exhibits::ExhibitKind;
+use crate::models::ExhibitKind;
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// `\includegraphics` in every form TeX accepts. Staging and the bundle must
+/// agree, or a figure is copied but never attached to its node.
+pub(crate) const TEX_GRAPHICS_PATTERN: &str =
+    r"\\includegraphics\*?(?:\s*(?:<[^>]*>|\[[^\]]*\]))*\s*\{([^}]+)\}";
+
+/// An include or graphics target as TeX reads it. pdflatex and xelatex accept
+/// `\input{"chapters/Chapter 1"}`, and the quotes are not part of the name.
+/// Staging, expansion and the bundle all key the capture map with this.
+pub(crate) fn tex_file_name(raw: &str) -> String {
+    raw.trim().replace('"', "")
+}
+
+pub(crate) fn latex_without_comments(content: &str) -> String {
+    let mut visible = String::with_capacity(content.len());
+    for line in content.split_inclusive('\n') {
+        let mut slash_count = 0usize;
+        let mut comment_at = None;
+        for (index, character) in line.char_indices() {
+            if character == '%' && slash_count & 1 == 0 {
+                comment_at = Some(index);
+                break;
+            }
+            if character == '\\' {
+                slash_count += 1;
+            } else {
+                slash_count = 0;
+            }
+        }
+        if let Some(index) = comment_at {
+            visible.push_str(&line[..index]);
+            if line.ends_with('\n') {
+                visible.push('\n');
+            }
+        } else {
+            visible.push_str(line);
+        }
+    }
+    visible
+}
+
+/// Bibliographies in uncommented source. Both staging and the reference
+/// check need the same names, even when a declared file cannot be read.
+pub(crate) fn bibliography_targets(visible: &str) -> Vec<String> {
+    let declarations = crate::regex_cache::regex(
+        r"\\(?:bibliography\s*\{([^}]+)\}|addbibresource(?:\s*\[[^\]]*\])?\s*\{([^}]+)\})",
+    );
+    let mut names = Vec::new();
+    for declaration in declarations.captures_iter(visible) {
+        if let Some(list) = declaration.get(1) {
+            names.extend(list.as_str().split(',').map(tex_file_name));
+        } else {
+            names.push(tex_file_name(&declaration[2]));
+        }
+    }
+    names.retain(|name| !name.is_empty() && !name.contains('#'));
+    names
+}
+
+/// A figure or table. Sources and the document overview that reviews are
+/// planned from both read them here.
 pub(crate) struct LatexFloat<'a> {
     pub kind: ExhibitKind,
     /// TeX numbers floats in order, so the number is known until the source

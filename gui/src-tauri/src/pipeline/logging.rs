@@ -13,6 +13,7 @@
 //! (extraction, orchestration) emit with `session: null` and land in the
 //! frontend's shared "General" bucket / master view.
 
+use crate::review_run::ReviewRun as _;
 use std::future::Future;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -93,22 +94,9 @@ tokio::task_local! {
     // (or be the only record of it when the CLI chose the model itself).
     static REPORTED_MODEL: Arc<Mutex<Option<String>>>;
     static RESOLVED_MODEL: Arc<Mutex<Option<String>>>;
-    // The pipeline pass (step key, e.g. "technical/claude") currently running on
-    // this task. `register_child_pid` reads it so a specific pass's subprocess
-    // can be cancelled by name. Set by the executor around each `call_llm`.
-    static PASS_KEY: String;
 }
 
-/// Run `fut` tagged with a pass key so child processes it spawns can be
-/// attributed to (and cancelled by) that pass.
-pub async fn with_pass<F: Future>(key: String, fut: F) -> F::Output {
-    PASS_KEY.scope(key, fut).await
-}
-
-/// The pass key active on the current task, if any.
-pub fn current_pass() -> Option<String> {
-    PASS_KEY.try_with(|k| k.clone()).ok()
-}
+pub use crate::run_scope::{current_pass, with_pass};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 

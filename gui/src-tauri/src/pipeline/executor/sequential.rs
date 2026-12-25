@@ -164,7 +164,7 @@ pub(super) async fn run_sequential_step(
             let joined = match crate::run_scope::join_next_until_stopped(
                 &mut tasks,
                 &mut stop_by,
-                super::UNIT_STOP_GRACE,
+                crate::cancellation::UNIT_STOP_GRACE,
             )
             .await
             {
@@ -197,7 +197,9 @@ pub(super) async fn run_sequential_step(
                         if !is_cancellation_error(&e.error) {
                             crate::run_scope::current().cancel_pass(&step.id);
                         }
-                        stop_by.get_or_insert(tokio::time::Instant::now() + super::UNIT_STOP_GRACE);
+                        stop_by.get_or_insert(
+                            tokio::time::Instant::now() + crate::cancellation::UNIT_STOP_GRACE,
+                        );
                         failure = Some(e.error);
                     }
                 }

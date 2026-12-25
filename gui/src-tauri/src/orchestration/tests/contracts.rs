@@ -3,7 +3,8 @@
 use super::coordinator::{coordinator_fixture, drive};
 use super::*;
 use crate::workbench::tasks;
-use adapters::contract::{lookup, Kind, Outcome};
+use adapters::contract::{lookup, Outcome};
+use definition::Kind;
 use state::Advance;
 
 #[tokio::test]
@@ -487,7 +488,7 @@ async fn a_late_journal_is_inspectable_but_needs_an_explicit_decision_to_advance
         &run.id,
         "snapshot",
         &op,
-        Err(scheduler::TIME_LIMIT_REACHED.into()),
+        Err(state::TIME_LIMIT_REACHED.into()),
         None,
     )
     .await;

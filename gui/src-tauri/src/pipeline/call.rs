@@ -10,7 +10,7 @@ mod local_turn;
 
 use super::cli_process::{mark_call_deadline, with_call_deadline};
 use super::providers::call_llm;
-use super::providers::LlmOverrides;
+use super::request::LlmOverrides;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::AtomicU64;

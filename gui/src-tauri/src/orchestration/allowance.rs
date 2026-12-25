@@ -2,9 +2,7 @@
 //! remaining allowance and every enclosing group's cap. Ambiguous sends keep
 //! their reservation, including after restart or a Retry with a new operation.
 use super::{
-    adapters,
     definition::Action,
-    discovery,
     state::Ready,
     store::{err, Result, Store, TaskRun},
 };
@@ -30,10 +28,12 @@ pub(super) fn meter(
 ) -> Result<Allowance> {
     let owner = match &run.mission_id {
         Some(id) => id.clone(),
-        None => discovery::storage::owner(store, &run.id)?.unwrap_or_else(|| run.id.clone()),
+        None => store
+            .discovery_of(&run.id)?
+            .unwrap_or_else(|| run.id.clone()),
     };
     let mut steps = Vec::new();
-    adapters::flatten(&run.chain.steps, &mut steps);
+    crate::orchestration::definition::flatten(&run.chain.steps, &mut steps);
     let groups = ready
         .groups
         .iter()
@@ -129,13 +129,14 @@ pub(crate) fn summary(store: &Store, owner: &str) -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review_run::ReviewRun as _;
     use crate::{
         orchestration::{
             definition::{Binding, Chain, Limits, Step},
             state::{advance, Advance},
             store::Scope,
         },
-        pipeline::executor::budget_dispatch,
+        pipeline::budget::dispatch,
         run_scope, usage_allowance,
     };
     use serde_json::json;
@@ -238,11 +239,11 @@ mod tests {
         };
         let meter1 = meter(&store, &first, &a[0], "original").unwrap();
         let scope = run_scope::ActiveScope::begin("first-review");
-        scope.scope().allowance.set(meter1).ok().unwrap();
+        scope.scope().review().allowance.set(meter1).ok().unwrap();
         run_scope::scoped(scope.scope().clone(), async {
             // A lost reply: no settlement. An independent child, a new Review
             // scope, and a fresh SQLite connection cannot spend its estimate.
-            budget_dispatch::reserve(Some(("claude-sonnet", 1000, 1000)), true).unwrap();
+            dispatch::reserve(Some(("claude-sonnet", 1000, 1000)), true).unwrap();
         })
         .await;
         drop(scope);
@@ -252,20 +253,20 @@ mod tests {
         };
         let meter2 = meter(&reopened, &retry, &b[0], "replacement").unwrap();
         let scope = run_scope::ActiveScope::begin("retried-review");
-        scope.scope().allowance.set(meter2).ok().unwrap();
+        scope.scope().review().allowance.set(meter2).ok().unwrap();
         run_scope::scoped(scope.scope().clone(), async {
-            assert!(budget_dispatch::reserve(Some(("claude-sonnet", 1000, 1000)), true).is_err());
-            assert!(budget_dispatch::reserve(Some(("unknown-price", 1, 1)), true).is_err());
-            budget_dispatch::reserve_as(
+            assert!(dispatch::reserve(Some(("claude-sonnet", 1000, 1000)), true).is_err());
+            assert!(dispatch::reserve(Some(("unknown-price", 1, 1)), true).is_err());
+            dispatch::reserve_as(
                 Some(("unknown-local", 10000, 10000)),
                 true,
                 usage_allowance::Class::Local,
             )
             .unwrap();
-            budget_dispatch::reserve(None, true).unwrap();
+            dispatch::reserve(None, true).unwrap();
             // Known usage releases only its own reservation; repeated
             // reconciliation cannot subtract the first child's held spend.
-            let r = budget_dispatch::reserve(Some(("claude-sonnet", 20, 20)), true).unwrap();
+            let r = dispatch::reserve(Some(("claude-sonnet", 20, 20)), true).unwrap();
             r.settle("claude-sonnet", 10, 5, 0, 0);
         })
         .await;

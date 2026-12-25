@@ -3,7 +3,7 @@
 //! kill-on-close job before the process runs its first instruction.
 use std::sync::{Arc, Mutex};
 
-pub(crate) struct ScopedChild {
+pub struct ScopedChild {
     pub(crate) pid: u32,
     // Taking this state consumes termination ownership exactly once.
     live: Mutex<Option<OwnedProcess>>,
@@ -94,23 +94,23 @@ impl Drop for ScopedChild {
 
 /// Kept in the provider future so aborting/dropping it releases its registration
 /// even when normal wait/pipe cleanup never runs.
-pub(crate) struct ChildRegistration {
+pub struct ChildRegistration {
     scope: Arc<crate::run_scope::RunScope>,
     child: Arc<ScopedChild>,
 }
 impl ChildRegistration {
     pub(crate) fn new(pid: u32) -> Self {
         let scope = crate::run_scope::current();
-        let child = scope.register_child(pid, crate::pipeline::logging::current_pass());
+        let child = scope.register_child(pid, crate::run_scope::current_pass());
         Self { scope, child }
     }
-    pub(crate) fn pid(&self) -> u32 {
+    pub fn pid(&self) -> u32 {
         self.child.pid
     }
-    pub(crate) fn terminate(&self) {
+    pub fn terminate(&self) {
         self.scope.release_child(&self.child, true);
     }
-    pub(crate) fn finish(&self) {
+    pub fn finish(&self) {
         self.scope.release_child(&self.child, false);
     }
     /// Let a process created suspended run, now that it is registered. A
@@ -136,7 +136,7 @@ impl ChildRegistration {
 /// `.cmd` shim starting Node) cannot escape cancellation. Without a job the
 /// process is stopped rather than resumed. Elsewhere this is a plain spawn
 /// followed by registration of the new process group.
-pub(crate) fn spawn_scoped(
+pub fn spawn_scoped(
     command: &mut tokio::process::Command,
 ) -> std::io::Result<(tokio::process::Child, ChildRegistration)> {
     #[cfg(windows)]
