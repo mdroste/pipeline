@@ -32,13 +32,15 @@ pub(crate) async fn papers(
         .map_err(|error| explain(error, key.is_some()))?;
     let page = serde_json::from_slice(&response.bytes)
         .map_err(|_| invalid("OpenAlex returned an invalid response"))?;
-    let found = openalex::matches(&page).into_iter().map(|paper| {
-        let mut result = json!({"title":paper.title,"url":paper.url,"snippet":paper.summary});
-        if let Some(copy) = paper.open_copy {
-            result["openCopy"] = json!(copy);
-        }
-        result
-    });
+    let found = openalex::matches(&page, |url| super::url(url).is_ok())
+        .into_iter()
+        .map(|paper| {
+            let mut result = json!({"title":paper.title,"url":paper.url,"snippet":paper.summary});
+            if let Some(copy) = paper.open_copy {
+                result["openCopy"] = json!(copy);
+            }
+            result
+        });
     let mut results = results(query, "OpenAlex", found);
     if results["results"].as_array().is_some_and(Vec::is_empty) {
         results["note"] = json!("No papers matched. Try fewer or broader words.");

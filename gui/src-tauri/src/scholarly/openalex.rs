@@ -210,7 +210,8 @@ pub(crate) struct Match {
     /// Who wrote it, where and when it appeared, and its abstract.
     pub summary: String,
 }
-pub(crate) fn matches(json: &Value) -> Vec<Match> {
+/// `allowed` says which landing pages the caller may open.
+pub(crate) fn matches(json: &Value, allowed: impl Fn(&str) -> bool) -> Vec<Match> {
     json["results"]
         .as_array()
         .into_iter()
@@ -221,7 +222,7 @@ pub(crate) fn matches(json: &Value) -> Vec<Match> {
             let page = |place: &str| {
                 row[place]["landing_page_url"]
                     .as_str()
-                    .filter(|url| crate::public_web::url(url).is_ok())
+                    .filter(|url| allowed(url))
                     .map(str::to_string)
             };
             let url = paper
@@ -412,7 +413,7 @@ mod tests {
             {"id":"https://openalex.org/W2","display_name":"No link","best_oa_location":{"landing_page_url":"javascript:alert(1)"}},
             {"display_name":"No identity"}
         ]});
-        let found = matches(&page);
+        let found = matches(&page, |url| crate::public_web::url(url).is_ok());
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].title, "The China Syndrome");
         assert_eq!(found[0].url, "https://doi.org/10.1257/aer.103.6.2121");
