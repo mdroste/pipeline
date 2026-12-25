@@ -32,25 +32,60 @@ mod run_storage;
 pub(crate) mod settings;
 mod task;
 
-pub use artifacts::*;
-pub use batch::*;
-pub use export::*;
+pub use artifacts::{cancel_pipeline, get_run_report};
+pub(crate) use artifacts::{reviewed_edits, reviewed_findings, ReviewedFinding};
+use batch::prepare_batch_launch;
+pub use batch::scan_input_files;
+pub use export::run_pdf_helper_if_requested;
+#[cfg(test)]
+use export::{
+    build_print_report_html, copy_export_tree, create_export_stage, enumerate_export_files,
+    finalize_export_metadata, finish_export_stage, record_export_path, render_print_markdown,
+    validated_recent_export, write_custom_payload, write_shareable_package,
+};
+pub(crate) use export::{cleanup_print_export, cleanup_stale_print_exports};
+#[cfg(test)]
+use export::{save_all_artifacts, ExportMode, ExportSelection};
 
-pub use rerun::*;
+#[cfg(test)]
+use rerun::read_run_file_in;
+#[cfg(test)]
+use rerun::{
+    collect_preloaded_outputs, failed_base_ids, incompatible_reuse_ids, resume_seed_ids,
+    select_reusable_outputs,
+};
+use rerun::{load_run_report, read_run_file, rerun_run_inner};
 pub use run_context::{ReviewLimitOverrides, ReviewModelChoice, RunModelOverrides};
 pub use run_entry::{
     check_headless_plan, run_headless_batch_item, validate_headless_input, HeadlessBatchSnapshot,
     HeadlessRunOptions, HeadlessWorkflow,
 };
 
-use guard::*;
-use lifecycle::*;
-use profile_import::*;
-use run::*;
-use run_context::*;
-use run_entry::*;
-use run_storage::*;
-use task::*;
+use guard::{
+    acquire_pipeline_guard, acquire_run_slot, run_exclusive, wait_for_run_slot, PipelineGuard,
+};
+use lifecycle::{basename, extra_input_artifact_path};
+use profile_import::MAX_RUN_CONTEXT_SIZE;
+use run::run_pipeline_inner_with_snapshot;
+use run_context::{
+    bind_author_note, bind_foreground_launch, bind_model_overrides, bind_review_limits,
+    bind_runtime_snapshot, bind_style_examples, check_snapshot_dependencies, durable_variables,
+    load_run_snapshot, load_run_snapshot_for_profile, load_run_snapshot_for_workflow,
+    require_snapshot_dependencies, rerun_extra_input_sources, rerun_variables,
+    resolved_input_interpretation, secrets_to_reenter, settings_for_snapshot_fingerprint,
+    stable_content_fingerprint, stable_snapshot_fingerprint, validate_named_input_paths,
+    validate_primary_input_selection, validate_runtime_bindings, RunSnapshot,
+};
+#[cfg(test)]
+use run_context::{bind_style_examples_from, validate_primary_input_path};
+#[cfg(test)]
+use run_entry::{check_headless_dependencies, run_headless, run_headless_with_options};
+use run_entry::{complete_run, prepare_foreground_launch, RunCompletion};
+use run_storage::{
+    create_run_workspace, enforce_retention, finalize_run, preflight_run_storage,
+    start_preprocessing_log, write_run_input_file,
+};
+use task::{PipelineRequest, PipelineTask};
 
 /// Open a native "Save file" dialog and write `bytes` to the path the user
 /// chooses, returning that path (or `None` if the user cancelled).

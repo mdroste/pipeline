@@ -1,7 +1,10 @@
 //! Review calls to local and custom servers, in the Chat Completions format
 //! they implement. OpenAI's own API has `api_openai`.
 
-use super::api_common::*;
+use super::api_common::{
+    finish_call, log, openai_tool_loop, LoopContext, OpenAIMessage, OpenAIRequest, StepClock,
+    ToolAccess,
+};
 use super::api_openai::{build_tools, output_schema};
 use super::request::ProviderCall;
 use crate::connections::ApiProvider;

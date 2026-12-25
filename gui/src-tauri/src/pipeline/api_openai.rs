@@ -1,7 +1,13 @@
 //! OpenAI review calls, in its Responses format. Local and custom servers use
 //! Chat Completions instead; see `api_local`.
 
-use super::api_common::*;
+#[cfg(test)]
+use super::api_common::custom_endpoint_client;
+use super::api_common::{
+    finish_call, log, pdf_attachment_base64, reading_tools, responses_tool_loop, write_tool,
+    LoopContext, ResponsesRequest, StepClock, ToolAccess, Usage, WarmUp, MAX_ATTACH_PDF,
+    WARM_UP_OUTPUT_TOKENS, WARM_UP_PROMPT,
+};
 use super::request::ProviderCall;
 use crate::agent_runtime::api::responses;
 use crate::connections::{openai, ApiProvider};
