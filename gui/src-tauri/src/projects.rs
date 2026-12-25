@@ -1,4 +1,5 @@
-//! Local project records group immutable Pipeline runs without changing their
+//! Collections of finished reviews, not the projects of the sidebar, which are
+//! `workbench/project.rs`. Local project records group immutable Pipeline runs without changing their
 //! manifests. Projects are intentionally small metadata files: deleting one
 //! never deletes a run or any source artifact.
 //!

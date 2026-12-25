@@ -87,7 +87,7 @@ mod tests {
         // Saved fingerprints hold these values, so the two must never diverge.
         assert_eq!(
             hash_regular_file(&small).unwrap(),
-            crate::workbench::research::papers::hash_file(&small).unwrap()
+            crate::workbench::research::blobs::hash_file(&small).unwrap()
         );
         let large = temporary.path().join("large.dta");
         let file = fs::File::create(&large).unwrap();

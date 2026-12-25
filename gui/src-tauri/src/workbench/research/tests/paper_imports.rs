@@ -289,7 +289,7 @@ fn a_failed_capture_leaves_no_staged_copy_behind() {
         operation_id: operation.into(),
     };
     for (path, operation) in [(tree.clone(), "tree"), (tree.join("main.tex"), "file")] {
-        super::super::papers::FAIL_NEXT_COPY.with(|fail| fail.set(true));
+        super::super::blobs::FAIL_NEXT_COPY.with(|fail| fail.set(true));
         assert!(import_paper(&fixture.store, request(&path, operation)).is_err());
         assert_eq!(staged(), Vec::<String>::new(), "{operation}");
     }

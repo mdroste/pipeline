@@ -2,6 +2,8 @@
 
 use super::read_stored_text;
 use super::*;
+use std::fs;
+use std::path::Path;
 
 /// The window a whole-text read returned before span reads.
 fn whole_text_window(

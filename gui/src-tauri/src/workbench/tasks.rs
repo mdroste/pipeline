@@ -1,4 +1,7 @@
-//! Workspace-owned task binding and turn inspection. Database calls use crate::workbench::store::run_store.
+//! What an automation may do in a conversation: which one it is bound to, how its
+//! turn ended, and what the two hand each other. The coordinator of automations is
+//! `orchestration/`, and review copies are `project/tasks.rs`. Database calls use
+//! `crate::workbench::store::run_store`.
 use super::project::conversation_copy;
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};

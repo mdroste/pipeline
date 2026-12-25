@@ -1,9 +1,9 @@
 //! Captured execution plans. Fresh copies provide input identity, not host containment.
+use super::blobs::Staged;
 use super::execution::{
     hash_regular_file, input_manifest, launch_manifest, safe_relative_path, ExecutionProfile,
     HostExecutionPreview,
 };
-use super::papers::Staged;
 use super::{open_connection, Store, WorkbenchError, WorkbenchResult};
 use crate::workbench::desk::{self, DeskRecord};
 use rusqlite::{params, OptionalExtension};
@@ -199,6 +199,6 @@ pub(super) fn stage(
 }
 
 #[cfg(all(test, unix))]
-mod older_capture;
+mod older_capture_test_support;
 #[cfg(all(test, unix))]
-pub(crate) use older_capture::capture;
+pub(crate) use older_capture_test_support::capture;

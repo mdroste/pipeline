@@ -1,5 +1,7 @@
 //! A LaTeX paper's structure: sections, floats, labels and words. The
-//! `Document` defined here is what every format's reader fills.
+//! `Document` defined here is what every format's reader fills. The map also
+//! chooses the main file here. Reviews choose theirs by other rules, on purpose:
+//! see `pipeline/extract/main_tex.rs`.
 
 use super::flat::{self, Flat};
 use super::floats;

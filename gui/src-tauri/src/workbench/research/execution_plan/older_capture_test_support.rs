@@ -1,7 +1,7 @@
 //! A captured plan as earlier versions saved one. The app still runs plans
 //! that were captured, and no longer captures new ones.
+use super::super::blobs::copy_immutable_within;
 use super::super::execution::{input_manifest, launch_manifest, SNAPSHOT_BUDGET};
-use super::super::papers::copy_immutable_within;
 use super::super::*;
 use super::{CapturedFile, ExecutionPlan};
 use crate::workbench::desk::{self, DeskRecord};

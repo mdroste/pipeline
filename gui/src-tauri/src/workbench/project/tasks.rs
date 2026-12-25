@@ -1,4 +1,4 @@
-//! Research task records, isolated copies, direct saves into them, and the
+//! Review copies: research task records, isolated copies, direct saves into them, and the
 //! application journal.
 
 mod application;

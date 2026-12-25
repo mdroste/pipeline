@@ -13,7 +13,7 @@ mod dictionary;
 mod dta;
 mod file_table;
 #[cfg(test)]
-mod older;
+mod older_test_support;
 mod parquet;
 mod profile;
 #[cfg(test)]
@@ -27,7 +27,7 @@ pub use dictionary::DataVariable;
 pub use dictionary::{codebook_text, data_dictionary, data_rows, is_data_file, DataDictionary};
 pub use file_table::{file_table, FileTable};
 #[cfg(test)]
-pub(crate) use older::{import_bytes, save_policy};
+pub(crate) use older_test_support::{import_bytes, save_policy};
 pub use profile::MissingCell;
 #[cfg(test)]
 pub(crate) use tests::{parquet::sample as parquet_fixture, stata::sample as stata_fixture};

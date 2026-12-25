@@ -640,7 +640,7 @@ fn launch_manifest_hashes_symlinked_zsh_startup_files() {
         revision: 1,
     };
     let launch = execution::launch_manifest(&profile).unwrap();
-    let (expected, _) = papers::hash_file(&real).unwrap();
+    let (expected, _) = blobs::hash_file(&real).unwrap();
     let startup = launch["shellStartupFiles"].as_array().unwrap();
     let zshrc = startup
         .iter()

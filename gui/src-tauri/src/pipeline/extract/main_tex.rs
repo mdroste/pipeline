@@ -1,5 +1,8 @@
 //! Choose the main file of a LaTeX project folder.
 //!
+//! The project map chooses its paper by other rules, on purpose: see
+//! `workbench/project/map/paper.rs`.
+//!
 //! Preflight, staging, extraction, the document bundle and Workspace handoffs
 //! all call [`select_main_tex`], so they agree on which document a folder
 //! means. The rules, in order:

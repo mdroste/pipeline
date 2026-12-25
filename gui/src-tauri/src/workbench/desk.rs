@@ -1,4 +1,5 @@
-//! Exact research-object references and immutable desk records. Layout is not model context.
+//! Saved research records and the sources a conversation has selected: exact
+//! references to research objects, and immutable records. Layout is not model context.
 use super::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};

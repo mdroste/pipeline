@@ -2,7 +2,7 @@
 
 use super::file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
 use super::types::ExecutionProfile;
-use crate::workbench::research::papers::copy_immutable_within;
+use crate::workbench::research::blobs::copy_immutable_within;
 use crate::workbench::research::{new_id, now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;

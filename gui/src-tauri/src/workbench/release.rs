@@ -1,4 +1,5 @@
-//! Optional Review handoffs, research recipes, evaluation budgets, and portable archives.
+//! What leaves or outlasts a conversation, not releases of the app: backups,
+//! project packages, retention, recipes, evaluation budgets, and Review handoffs.
 //!
 //! This module is intentionally downstream of the core conversation runtime.  It never
 //! reads Review storage or configuration and imported archives never execute tools.

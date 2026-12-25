@@ -25,6 +25,7 @@ const MAX_IMPORT_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_SEARCH_RESULTS: usize = 100;
 
+mod blobs;
 mod types;
 pub use types::{
     BasePromptUpdate, ClonePresetRequest, EffectiveHarness, HarnessCatalog, HarnessModule,
@@ -150,11 +151,11 @@ pub use sources::SourceRecord;
 pub use tools::handle_dynamic_tool_call;
 pub(crate) use tools::without_page_images;
 
+use blobs::{copy_immutable, hash_file};
 #[cfg(test)]
 pub(crate) use page_images::TOOL_PAGE_IMAGE_BYTES;
 pub(super) use page_images::{paper_page_image, paper_page_tool_image};
 pub(crate) use papers::revision_from_row;
-use papers::{copy_immutable, hash_file};
 pub(crate) use sources::source_by_id;
 use tools::{provider_identifier, tool_response};
 
@@ -191,9 +192,9 @@ mod tests;
 #[cfg(test)]
 mod evidence_tests;
 #[cfg(test)]
-mod older_records;
+mod older_records_test_support;
 #[cfg(test)]
-pub use older_records::{
+pub use older_records_test_support::{
     confirm_evidence, import_source, list_notes, propose_claim, propose_evidence, research_ledger,
     set_claim_state, ConfirmEvidenceRequest, ImportSourceRequest, ProposeClaimRequest,
     ProposeEvidenceRequest, SetClaimStateRequest,
