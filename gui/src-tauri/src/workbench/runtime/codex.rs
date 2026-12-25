@@ -479,8 +479,6 @@ pub(crate) fn ensure_event_bridge(
                         if method == "item/tool/call" {
                             let request_id = request_id.clone();
                             let params = params.clone();
-                            let is_execution = params.get("tool").and_then(Value::as_str)
-                                == Some("workbench_research_run");
                             let tool_supervisor = supervisor.clone();
                             let tool_app = app.clone();
                             let turn_events = turn_events::CodexTurn {
@@ -488,71 +486,8 @@ pub(crate) fn ensure_event_bridge(
                                 supervisor: supervisor.clone(),
                             };
                             tokio::spawn(async move {
-                                let response = if crate::workbench::conversation_tools::owns(
-                                    params["tool"].as_str().unwrap_or_default(),
-                                ) {
-                                    // Boxed because this future is too large for a thread's stack unoptimized.
-                                    Box::pin(crate::workbench::conversation_tools::handle(
-                                        params,
-                                        &turn_events,
-                                    ))
-                                    .await
-                                } else {
-                                    // The research tools run only for a recorded
-                                    // turn, so wait for setup first, outside any
-                                    // store worker: setup needs one to record it.
-                                    let thread =
-                                        params["threadId"].as_str().unwrap_or_default().to_owned();
-                                    match super::wait_for_thread_setup(&thread).await {
-                                        Ok(()) => run_store(move |store| {
-                                            crate::workbench::research::handle_dynamic_tool_call(
-                                                &store, &params,
-                                            )
-                                        })
-                                        .await,
-                                        Err(error) => Err(error),
-                                    }
-                                };
-                                let mut response = match response {
-                                    Ok(value) => value,
-                                    Err(error) => json!({
-                                        "success": false,
-                                        "contentItems": [{
-                                            "type": "inputText",
-                                            "text": serde_json::to_string(&json!({
-                                                "code": error.code,
-                                                "message": error.message,
-                                                "retryable": error.retryable
-                                            })).unwrap_or_else(|_| "{\"error\":\"Research tool failed\"}".to_string())
-                                        }]
-                                    }),
-                                };
-                                if is_execution && response["success"] == true {
-                                    let execution_id = response["contentItems"][0]["text"]
-                                        .as_str()
-                                        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                                        .and_then(|v| v["id"].as_str().map(str::to_owned));
-                                    if let Some(execution_id) = execution_id {
-                                        while crate::workbench::research::jobs::execution_active(
-                                            &execution_id,
-                                        ) {
-                                            tokio::time::sleep(std::time::Duration::from_millis(
-                                                75,
-                                            ))
-                                            .await;
-                                        }
-                                        if let Ok(finished) = run_store(move |store| {
-                                            crate::workbench::research::jobs::complete_tool_result(
-                                                &store,
-                                                &execution_id,
-                                            )
-                                        })
-                                        .await
-                                        {
-                                            response = finished;
-                                        }
-                                    }
-                                }
+                                let response =
+                                    turn_events::answer_tool_call(params, &turn_events).await;
                                 let succeeded = response
                                     .get("success")
                                     .and_then(Value::as_bool)

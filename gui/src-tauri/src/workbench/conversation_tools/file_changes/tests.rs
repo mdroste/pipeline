@@ -123,7 +123,7 @@ impl Conversation {
         arguments: Value,
     ) -> Running {
         let params = json!({"threadId":self.thread,"turnId":"turn","callId":id,"tool":tool,"arguments":arguments});
-        tokio::spawn(async move { Box::pin(handle(params, events.as_ref())).await })
+        tokio::spawn(async move { Box::pin(handle(params, None, events.as_ref())).await })
     }
 
     /// The turn as another kind of message started it.

@@ -1,5 +1,6 @@
 //! API turn loop with Workspace-owned tools and durable events. Each response
 //! is processed once, and call IDs are host-assigned from the accepted turn.
+use super::super::tool_calls::{self, failed};
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::*;
 use crate::agent_runtime::api::context_budget::Overflow;
@@ -167,8 +168,7 @@ pub(super) async fn run(
                 }
                 calls += 1;
                 if calls > TOOL_CALLS {
-                    let refused = json!({"success":false,"contentItems":[{"type":"inputText","text":TOOL_LIMIT}]});
-                    results.push((call, refused));
+                    results.push((call, failed(TOOL_LIMIT)));
                     continue;
                 }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
@@ -182,7 +182,7 @@ pub(super) async fn run(
                 stuck |= again == Seen::Stuck;
                 let result = match again {
                     Seen::New => result,
-                    Seen::Again | Seen::Stuck => said(Repeats::note()),
+                    Seen::Again | Seen::Stuck => failed(Repeats::note()),
                 };
                 results.push((call, result));
             }
@@ -315,7 +315,7 @@ pub(super) fn bounded_result(response: Value) -> Value {
     if response.to_string().len() <= wire::MAX_TOOL_RESULT {
         return response;
     }
-    json!({"success":false,"contentItems":[{"type":"inputText","text":"This tool ran, but its result is over the 4 MB limit and was left out. Do not repeat the same call. Ask for a smaller part, or use the extracted text of a page too large to view as an image."}]})
+    failed("This tool ran, but its result is over the 4 MB limit and was left out. Do not repeat the same call. Ask for a smaller part, or use the extracted text of a page too large to view as an image.")
 }
 
 /// Adds the messages the researcher sent meanwhile, as one. Some local models'
@@ -332,10 +332,6 @@ fn add_waiting(provider: Provider, messages: &mut Vec<Value>, waiting: Vec<Strin
             .into_iter()
             .filter(|message| message["role"] == "user"),
     );
-}
-
-fn said(text: &str) -> Value {
-    json!({"success":false,"contentItems":[{"type":"inputText","text":text}]})
 }
 
 /// The share of a local model's window that one result may take, in bytes for
@@ -431,38 +427,14 @@ async fn execute(
     .await?;
     let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":id,"tool":call.name,"arguments":call.arguments});
     let response = if let Some(message) = refused {
-        Err(WorkbenchError::invalid(message))
+        failed(&message)
     } else if !approval::allowed(app, turn, call).await? {
-        Err(WorkbenchError::invalid(approval::DECLINED))
-    } else if super::super::conversation_tools::owns(&call.name) {
-        // Boxed because this future is too large for a thread's stack unoptimized.
-        Box::pin(super::super::conversation_tools::handle_on(
-            params, connection, app,
-        ))
-        .await
+        failed(approval::DECLINED)
     } else {
-        run_store(move |store| super::super::research::handle_dynamic_tool_call(&store, &params))
+        tool_calls::answer(params, Some(connection), app)
             .await
+            .unwrap_or_else(|error| failed(&error.message))
     };
-    let mut response = response.unwrap_or_else(
-        |e| json!({"success":false,"contentItems":[{"type":"inputText","text":e.message}]}),
-    );
-    if call.name == "workbench_research_run" && response["success"] == true {
-        if let Some(id) = response["contentItems"][0]["text"]
-            .as_str()
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-            .and_then(|v| v["id"].as_str().map(str::to_owned))
-        {
-            while super::super::research::jobs::execution_active(&id) {
-                tokio::time::sleep(Duration::from_millis(75)).await;
-            }
-            response = run_store(move |store| {
-                super::super::research::jobs::complete_tool_result(&store, &id)
-            })
-            .await
-            .map_err(|e| e.message)?;
-        }
-    }
     let response = bounded_result(response);
     let encoded = response.to_string();
     let mut completed = item;

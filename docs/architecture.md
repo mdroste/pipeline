@@ -201,6 +201,7 @@ Each module's header comment has the details.
 | `workbench/runtime/storage.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
 | `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/runtime/kind.rs` | Which runtime a conversation uses, and which one made a saved binding or thread name |
+| `workbench/tool_calls.rs` | The one path a model's tool call takes in every runtime, including the wait for a research command it started |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
 | `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |

@@ -327,23 +327,10 @@ fn active(store: &Store, context: &Context) -> WorkbenchResult<EffectiveHarness>
     Ok(current)
 }
 
-/// A call from ChatGPT or Claude Code. `events` shows the researcher a change
-/// that waits for them.
-pub(crate) async fn handle(input: Value, events: &dyn TurnEvents) -> WorkbenchResult<Value> {
-    run(input, None, events).await
-}
-
-/// `connection` is the API connection that runs the turn, whose provider and
-/// key a search uses.
-pub(crate) async fn handle_on(
-    input: Value,
-    connection: &ApiConnection,
-    events: &dyn TurnEvents,
-) -> WorkbenchResult<Value> {
-    run(input, Some(connection), events).await
-}
-
-async fn run(
+/// Runs one of these tools for `tool_calls`. `connection` is the API connection
+/// that runs the turn, if one does, whose provider and key a search uses.
+/// `events` shows the researcher a change that waits for them.
+pub(super) async fn handle(
     input: Value,
     connection: Option<&ApiConnection>,
     events: &dyn TurnEvents,

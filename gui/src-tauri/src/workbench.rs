@@ -27,6 +27,7 @@ pub(crate) mod submission;
 pub(crate) mod sync;
 pub(crate) mod tasks;
 pub mod titles;
+mod tool_calls;
 mod transcript_text;
 mod turn_loop;
 #[cfg(target_os = "macos")]

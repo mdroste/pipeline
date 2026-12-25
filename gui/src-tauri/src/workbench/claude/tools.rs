@@ -1,5 +1,9 @@
 //! MCP bridge to existing Workspace services; callers cannot choose their scope.
+use super::super::tool_calls;
 use super::*;
+
+#[cfg(test)]
+mod tests;
 
 pub(super) fn catalog(effective: &super::super::research::EffectiveHarness) -> Vec<Value> {
     effective.dynamic_tools.iter().map(|v| json!({"name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})).collect()
@@ -40,45 +44,13 @@ pub(super) async fn message(
                     "Tool arguments must be an object of at most 256 KiB",
                 ));
             }
-            let name = name.to_owned();
-            let thread = turn.thread.clone();
-            let turn_id = turn.id.clone();
             // MCP request IDs are untrusted and not suitable database IDs.
             use sha2::{Digest, Sha256};
-            let call_id = format!("claude-{:x}", Sha256::digest(format!("{turn_id}:{}", id)));
-            let params = json!({"threadId":thread,"turnId":turn_id,"callId":call_id,"tool":name,"arguments":input});
-            let response = if super::super::conversation_tools::owns(&name) {
-                // Boxed because this future is too large for a thread's stack unoptimized.
-                Box::pin(super::super::conversation_tools::handle(params, events)).await
-            } else {
-                run_store(move |store| {
-                    super::super::research::handle_dynamic_tool_call(&store, &params)
-                })
+            let call_id = format!("claude-{:x}", Sha256::digest(format!("{}:{id}", turn.id)));
+            let params = json!({"threadId":turn.thread,"turnId":turn.id,"callId":call_id,"tool":name,"arguments":input});
+            let response = tool_calls::answer(params, None, events)
                 .await
-            };
-            let mut response = match response {
-                Ok(value) => value,
-                Err(error) => {
-                    json!({"success":false,"contentItems":[{"type":"inputText","text":error.message}]})
-                }
-            };
-            if message["params"]["name"] == "workbench_research_run" && response["success"] == true
-            {
-                let execution = response["contentItems"][0]["text"]
-                    .as_str()
-                    .and_then(|s| serde_json::from_str::<Value>(s).ok())
-                    .and_then(|v| v["id"].as_str().map(str::to_owned));
-                if let Some(id) = execution {
-                    while super::super::research::jobs::execution_active(&id) {
-                        tokio::time::sleep(std::time::Duration::from_millis(75)).await;
-                    }
-                    response = run_store(move |store| {
-                        super::super::research::jobs::complete_tool_result(&store, &id)
-                    })
-                    .await
-                    .map_err(|e| e.message)?;
-                }
-            }
+                .unwrap_or_else(|error| tool_calls::failed(&error.message));
             let content = response["contentItems"]
                 .as_array()
                 .into_iter()

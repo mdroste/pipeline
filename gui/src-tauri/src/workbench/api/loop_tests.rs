@@ -3,6 +3,7 @@
 use super::tests::{connection, read_tool, scripted_turn};
 use super::*;
 use crate::connections::local_server::tests::serve;
+use crate::workbench::tool_calls::tests::{assert_told, unreadable_run};
 
 type Reply = (u16, &'static str, String);
 
@@ -25,6 +26,10 @@ fn calls(id: usize, name: &str, arguments: &str) -> Reply {
 }
 
 async fn run(url: &str, turn: &Turn) -> Result<(), String> {
+    run_with(url, turn, &[read_tool()]).await
+}
+
+async fn run_with(url: &str, turn: &Turn, specs: &[Value]) -> Result<(), String> {
     let mut conn = connection(Provider::Local);
     conn.endpoint = format!("{url}/v1/chat/completions");
     let (_cancel, receiver) = watch::channel(false);
@@ -36,7 +41,7 @@ async fn run(url: &str, turn: &Turn) -> Result<(), String> {
         turn,
         "instructions",
         "question",
-        &[read_tool()],
+        specs,
         drive::turn_clock(),
         receiver,
     ))
@@ -222,4 +227,29 @@ async fn a_real_small_model_remembers_a_long_conversation_and_reads_a_file() {
         let said = answers(&f.store, &f.session).join(" ");
         assert!(said.contains(expected), "{said}");
     }
+}
+
+#[tokio::test]
+async fn an_api_model_is_told_that_a_finished_run_cannot_be_read() {
+    let (thread, id) = ("api-thread-lost-run", "api-turn-lost-run");
+    let lost = unreadable_run("api", API_NAMESPACE, thread, id, &format!("{id}-tool-0-0"));
+    let turn = Turn {
+        id: id.into(),
+        binding: lost.binding.clone(),
+        ..super::tests::turn(thread)
+    };
+    let (url, requests) = serve(|_, body| {
+        if body["messages"].as_array().unwrap().len() > 2 {
+            return says("The run ended, but I can't read it.");
+        }
+        calls(1, "workbench_research_run", r#"{"command":"Analysis"}"#)
+    });
+    run_with(&url, &turn, &lost.specs).await.unwrap();
+    let requests = requests.lock().unwrap();
+    let told = requests[1].1["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap();
+    assert_told(told["content"].as_str().unwrap(), &lost);
 }
