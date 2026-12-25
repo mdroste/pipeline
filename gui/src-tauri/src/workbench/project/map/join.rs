@@ -9,7 +9,7 @@ use super::{
     Context, Exhibit, ExhibitFile, Folder, FolderRole, Freshness, Grid, Link, Producer, ProjectMap,
     Script, SourceFile,
 };
-use crate::pipeline::analyzers::replication::MAIN_SCRIPTS;
+use crate::replication::MAIN_SCRIPTS;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const EXHIBIT_EXTENSIONS: &[&str] = &["tex", "pdf", "png", "jpg", "jpeg", "eps", "svg"];

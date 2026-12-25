@@ -6,7 +6,7 @@ import test from "node:test";
 import { appCode, expand, isTest, modules, sourceFiles } from "./rust-modules.mjs";
 
 /** Pairs that use each other today. Lower it when you remove one. */
-const PAIRS = 54;
+const PAIRS = 53;
 
 /** Imports from a lower layer into a higher one today. Lower it when you remove one. */
 const UPWARD = 36;
@@ -22,8 +22,8 @@ const LAYERS = [
   ["model_catalog"],
   [
     "auto_review", "commands", "dashboard", "deps", "document_bundle", "file_stream", "file_viewer", "findings", "latex_text",
-    "models", "orientation_contract", "output", "pangram", "pipeline", "pipeline_config", "projects", "prompts", "researcher",
-    "review_run", "runs", "workbench",
+    "models", "orientation_contract", "output", "pangram", "pipeline", "pipeline_config", "projects", "prompts", "replication",
+    "researcher", "review_run", "runs", "workbench",
   ],
   ["orchestration"],
   ["app_close", "app_menu", "cli", "cli_tools", "main_window", "updates"],

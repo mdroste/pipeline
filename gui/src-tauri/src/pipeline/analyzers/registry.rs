@@ -26,7 +26,7 @@ pub struct AnalyzerInfo {
 }
 
 pub const REFERENCE_AUDIT: &str = "reference_audit";
-pub const REPLICATION_STATIC: &str = "replication_static";
+pub const REPLICATION_STATIC: &str = crate::replication::ID;
 pub const PAPER_CODE_MAP: &str = super::paper_code::MAP;
 pub const PAPER_CODE_PLAN: &str = super::paper_code::PLAN;
 pub const PAPER_CODE_REPORT: &str = super::paper_code::REPORT;

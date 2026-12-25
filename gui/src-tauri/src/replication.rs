@@ -13,6 +13,9 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+/// The name a workflow gives this check.
+pub(crate) const ID: &str = "replication_static";
+
 const DEFAULT_MAX_FILES: usize = 5_000;
 const MAX_TOTAL_SCANNED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_CODE_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -981,7 +984,7 @@ pub fn run(root: &Path, options: &Value) -> Result<Value, String> {
         *summary.entry(check.status).or_default() += 1;
     }
     Ok(json!({
-        "analyzer": super::registry::REPLICATION_STATIC,
+        "analyzer": ID,
         "version": 1,
         "files": inventory.files.len(),
         "code_files": code.len(),
@@ -996,5 +999,4 @@ pub fn run(root: &Path, options: &Value) -> Result<Value, String> {
 }
 
 #[cfg(test)]
-#[path = "replication_tests.rs"]
 mod tests;

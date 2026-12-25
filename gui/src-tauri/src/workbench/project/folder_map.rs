@@ -234,7 +234,7 @@ pub fn checks(root: &Path, reading: &FolderReading) -> FolderChecks {
     }
     if !map.scripts.is_empty() {
         let options = serde_json::json!({ "main_script": map.roles.main_script });
-        match crate::pipeline::analyzers::replication::run(root, &options) {
+        match crate::replication::run(root, &options) {
             Ok(report) => found.extend(checks::from_replication(&report)),
             Err(message) => found.push(checks::unread("replication", message)),
         }

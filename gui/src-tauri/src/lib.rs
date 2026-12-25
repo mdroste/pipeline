@@ -38,6 +38,7 @@ mod projects;
 mod prompts;
 mod public_web;
 mod regex_cache;
+mod replication;
 mod researcher;
 mod review_run;
 mod run_scope;

@@ -601,7 +601,7 @@ impl Prepared {
         let mut found = checks::from_map(&view.map);
         if !view.map.scripts.is_empty() {
             let options = serde_json::json!({ "main_script": view.map.roles.main_script });
-            match crate::pipeline::analyzers::replication::run(&folder, &options) {
+            match crate::replication::run(&folder, &options) {
                 Ok(report) => found.extend(checks::from_replication(&report)),
                 Err(message) => found.push(checks::unread("replication", message)),
             }
