@@ -237,7 +237,7 @@ pub fn register_child_pid(pid: u32) {
     if pid == 0 {
         return;
     }
-    crate::run_scope::current().register_child(pid, crate::pipeline::logging::current_pass());
+    crate::run_scope::current().register_child(pid, crate::run_scope::current_pass());
 }
 
 /// Unregister a child process PID after it exits.

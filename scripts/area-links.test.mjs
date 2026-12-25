@@ -9,7 +9,7 @@ import { appCode, expand, isTest, modules, sourceFiles } from "./rust-modules.mj
 const PAIRS = 65;
 
 /** Imports from a lower layer into a higher one today. Lower it when you remove one. */
-const UPWARD = 45;
+const UPWARD = 44;
 
 /** The top-level modules, lowest layer first. One may use its own layer and those below. */
 const LAYERS = [
