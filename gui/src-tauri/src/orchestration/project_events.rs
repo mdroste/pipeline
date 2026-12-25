@@ -7,23 +7,17 @@
 //! and against the investigations that maintain the project.
 //! Publishing never waits and reads nothing back: with no coordinator, or a
 //! full queue, the notice is dropped, and none is kept across a restart.
-//!
-//! Nothing else would notice a file saved outside Pipeline while its project is
-//! not on screen, so the coordinator also asks for the folder check of each
-//! project that either of them follows.
+//! `folder_watch` asks for the folder checks.
 use super::store::{now, Result, Scope};
 use super::triggers::{EventMatch, ProjectNotice, Trigger};
 use super::Coordinator;
-use crate::workbench::project::InventoryScan;
-use crate::workbench::store::run_store_phased;
 use serde_json::Value;
 use std::sync::{atomic::Ordering, Arc, OnceLock};
 use tokio::sync::mpsc;
 
 /// Notices waiting for the coordinator. A burst past this is dropped.
 const QUEUE: usize = 256;
-/// How often those folders are checked.
-const FOLDER_CHECK: std::time::Duration = std::time::Duration::from_secs(30);
+
 static NOTICES: OnceLock<mpsc::Sender<ProjectNotice>> = OnceLock::new();
 
 /// Hands a copy of what happened in a project to automations.
@@ -44,8 +38,14 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Starts listening, then the folder check that publishes some of the notices.
+pub(super) fn start(coordinator: Arc<Coordinator>) {
+    listen(coordinator.clone());
+    super::folder_watch::watch_folders(coordinator);
+}
+
 /// Takes notices for the app's one coordinator until it stops.
-pub(super) fn listen(coordinator: Arc<Coordinator>) {
+fn listen(coordinator: Arc<Coordinator>) {
     let (sender, mut receiver) = mpsc::channel(QUEUE);
     if NOTICES.set(sender).is_err() {
         return;
@@ -60,43 +60,7 @@ pub(super) fn listen(coordinator: Arc<Coordinator>) {
     });
 }
 
-/// Checks the watched folders until the coordinator stops.
-pub(super) fn watch_folders(coordinator: Arc<Coordinator>) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(FOLDER_CHECK).await;
-            if coordinator.stopping.load(Ordering::Acquire) {
-                break;
-            }
-            coordinator.check_watched_folders().await;
-        }
-    });
-}
-
 impl Coordinator {
-    /// One check of each watched folder, one after another. A project that is
-    /// busy, archived, or on a disk that isn't connected waits for the next one.
-    async fn check_watched_folders(&self) {
-        let projects = match self.db(|s| s.watched_projects()).await {
-            Ok(projects) => projects,
-            Err(error) => {
-                eprintln!("The schedules that wait for files could not be read: {error}");
-                return;
-            }
-        };
-        for project in projects {
-            if self.stopping.load(Ordering::Acquire) {
-                return;
-            }
-            let _ = run_store_phased(
-                move |store| InventoryScan::watch(store, &project),
-                |scan| scan.scan(),
-                |store, scan| scan.commit_changes(store),
-            )
-            .await;
-        }
-    }
-
     pub(super) async fn take_project_event(&self, notice: ProjectNotice) {
         let _gate = self.gate.lock().await;
         let time = now();

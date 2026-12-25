@@ -20,6 +20,7 @@ pub mod definition;
 pub mod deletion;
 pub mod discovery;
 pub(crate) mod durable;
+mod folder_watch;
 pub mod input_files;
 pub mod missions;
 pub mod project_events;
@@ -146,8 +147,7 @@ pub(crate) async fn manager(app: tauri::AppHandle) -> Result<Arc<Coordinator>> {
         Store::hold_idle_connection(idle);
     }
     let _ = INSTANCE.set(manager.clone());
-    project_events::listen(manager.clone());
-    project_events::watch_folders(manager.clone());
+    project_events::start(manager.clone());
     let runner = manager.clone();
     tokio::spawn(async move {
         runner.run().await;
