@@ -13,8 +13,6 @@ mod types;
 mod validation;
 
 pub(crate) use crypto::{atomic_write, decrypt_string, encrypt_string, load_or_create_key};
-pub(crate) use extraction::resolve_pdf_extractor;
-#[cfg(test)]
 pub(crate) use extraction::resolve_pdf_extractor_for_parser;
 pub use extraction::{
     resolved_paddle_cpu_threads, resolved_paddle_mtmd_batch_tokens,

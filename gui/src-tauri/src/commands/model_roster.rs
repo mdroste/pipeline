@@ -129,7 +129,7 @@ pub fn model_roster(
         } else {
             method
         };
-        crate::settings::resolve_pdf_extractor(configured)
+        crate::engines::resolve_pdf_extractor(configured)
     };
     let input_mode = config.extraction.input_mode.trim();
     if extractor == "llm" && !matches!(input_mode, "none" | "folder") {

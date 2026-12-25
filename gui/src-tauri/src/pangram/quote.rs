@@ -143,7 +143,7 @@ async fn read(path: &str) -> Result<(String, String), String> {
 /// Refuses a document the review couldn't read in order either. With the Full
 /// Parser installed it can, and the words counted here are the same.
 fn in_order(source: &str, method: &str) -> Result<(), String> {
-    let parser = crate::settings::resolve_pdf_extractor("local") != layout::METHOD;
+    let parser = crate::engines::resolve_pdf_extractor("local") != layout::METHOD;
     if !parser && super::mixes_columns(source, method) {
         return Err(super::two_columns());
     }

@@ -337,7 +337,7 @@ mod tests {
         crate::pipeline_config::validate_runtime_config(&config).unwrap();
         assert!(!config.calls_model());
         // Neither answer is a model, whatever is installed.
-        let method = crate::settings::resolve_pdf_extractor(&config.extraction.method).to_string();
+        let method = crate::engines::resolve_pdf_extractor(&config.extraction.method).to_string();
         assert!(["paddleocr-vl-full", "pdftotext"].contains(&method.as_str()));
         assert!(require_approval(&config).is_err());
     }

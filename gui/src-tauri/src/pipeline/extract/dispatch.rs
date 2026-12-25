@@ -24,7 +24,7 @@ pub async fn extract(
     } else {
         cfg_method
     };
-    let effective_method = crate::settings::resolve_pdf_extractor(configured_method).to_string();
+    let effective_method = crate::engines::resolve_pdf_extractor(configured_method).to_string();
     // Find the main LaTeX file once, off the async workers: a captured
     // project's search reads and parses its whole source map.
     // A folder that could mean several documents fails rather than falling

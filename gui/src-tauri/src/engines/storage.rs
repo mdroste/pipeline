@@ -213,6 +213,22 @@ pub(crate) fn full_parser_was_installed() -> bool {
     pipeline_home().is_ok_and(|home| parser_was_installed_at(&home.join("native")))
 }
 
+/// Resolve the global automatic PDF policy without introducing a fallback
+/// between extractors. The chosen method remains authoritative for the run.
+/// "local" is the same policy for a workflow that must not send the PDF to a
+/// model: the Full Parser if it is installed, otherwise the text layer.
+///
+/// A parser that was installed and no longer works is still the method. The
+/// review then stops and asks for a repair, instead of sending the PDF to a
+/// model because a file went missing.
+pub(crate) fn resolve_pdf_extractor(configured: &str) -> &str {
+    if matches!(configured, "auto" | "local") {
+        crate::settings::resolve_pdf_extractor_for_parser(configured, full_parser_was_installed())
+    } else {
+        configured
+    }
+}
+
 /// Clean only installer-owned disposable paths. The caller must hold the
 /// engine lock, which makes every staging and backup name here stale.
 pub(super) fn cleanup_managed_engine_storage_at(

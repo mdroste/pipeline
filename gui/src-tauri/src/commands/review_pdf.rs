@@ -12,7 +12,7 @@ fn effective_method(
     settings: &crate::settings::Settings,
 ) -> String {
     let method = config.extraction.method.trim();
-    crate::settings::resolve_pdf_extractor(if method.is_empty() || method == "auto" {
+    crate::engines::resolve_pdf_extractor(if method.is_empty() || method == "auto" {
         &settings.pdf_extractor
     } else {
         method

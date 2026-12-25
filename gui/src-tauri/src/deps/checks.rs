@@ -278,7 +278,7 @@ fn effective_pdf_extractor<'a>(
     } else {
         method
     };
-    crate::settings::resolve_pdf_extractor(configured)
+    crate::engines::resolve_pdf_extractor(configured)
 }
 
 fn document_path_may_need_pdf(path: &str) -> bool {
