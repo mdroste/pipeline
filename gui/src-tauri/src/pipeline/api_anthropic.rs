@@ -343,14 +343,16 @@ pub async fn call_anthropic_api(
                 let access = &access;
                 async move {
                     anthropic_tool_loop(
-                        app,
-                        client,
-                        api_key,
+                        LoopContext {
+                            app,
+                            client,
+                            api_key,
+                            clock,
+                            label: &label,
+                            access,
+                            accept_output_cap: true,
+                        },
                         warm_request,
-                        clock,
-                        &label,
-                        true,
-                        access,
                     )
                     .await
                 }
@@ -362,8 +364,19 @@ pub async fn call_anthropic_api(
 
     let mut fallback_request = request.clone();
     let hosted_search_enabled = has_hosted_search(&request);
-    let result =
-        anthropic_tool_loop(app, client, api_key, request, clock, label, false, &access).await;
+    let result = anthropic_tool_loop(
+        LoopContext {
+            app,
+            client,
+            api_key,
+            clock,
+            label,
+            access: &access,
+            accept_output_cap: false,
+        },
+        request,
+    )
+    .await;
     let (text, mut usage) = match result {
         // The step asked for search; a review must never read as searched
         // when it was not.
@@ -386,14 +399,16 @@ pub async fn call_anthropic_api(
             );
             remove_structured_format(&mut fallback_request.output_config);
             anthropic_tool_loop(
-                app,
-                client,
-                api_key,
+                LoopContext {
+                    app,
+                    client,
+                    api_key,
+                    clock,
+                    label,
+                    access: &access,
+                    accept_output_cap: false,
+                },
                 fallback_request,
-                clock,
-                label,
-                false,
-                &access,
             )
             .await?
         }
@@ -413,14 +428,16 @@ pub async fn call_anthropic_api(
             );
             fallback_request.max_tokens = FALLBACK_MAX_OUTPUT_TOKENS;
             anthropic_tool_loop(
-                app,
-                client,
-                api_key,
+                LoopContext {
+                    app,
+                    client,
+                    api_key,
+                    clock,
+                    label,
+                    access: &access,
+                    accept_output_cap: false,
+                },
                 fallback_request,
-                clock,
-                label,
-                false,
-                &access,
             )
             .await?
         }

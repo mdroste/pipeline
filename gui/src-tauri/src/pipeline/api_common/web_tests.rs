@@ -203,15 +203,17 @@ async fn ask(
         };
         let url = format!("{url}/responses");
         return responses_tool_loop(
-            app,
-            &LOCAL_HTTP_CLIENT,
+            LoopContext {
+                app,
+                client: &LOCAL_HTTP_CLIENT,
+                api_key: "",
+                clock,
+                label: "web fixture",
+                access: &access,
+                accept_output_cap: false,
+            },
             &url,
-            "",
             request,
-            clock,
-            "web fixture",
-            false,
-            &access,
             "gpt-6-luna",
         )
         .await;
@@ -231,16 +233,19 @@ async fn ask(
         response_format: None,
     };
     openai_tool_loop(
-        app,
-        &LOCAL_HTTP_CLIENT,
+        LoopContext {
+            app,
+            client: &LOCAL_HTTP_CLIENT,
+            api_key: "",
+            clock,
+            label: "web fixture",
+            access: &access,
+            accept_output_cap: false,
+        },
         url,
         &Default::default(),
-        "",
         request,
         None,
-        clock,
-        "web fixture",
-        &access,
     )
     .await
 }
@@ -324,15 +329,17 @@ async fn an_openai_thinking_level_the_model_refuses_is_dropped_once() {
         let (url, access) = (format!("{url}/responses"), ToolAccess::default());
         let clock = StepClock::starting_now(60);
         responses_tool_loop(
-            &app,
-            &LOCAL_HTTP_CLIENT,
+            LoopContext {
+                app: &app,
+                client: &LOCAL_HTTP_CLIENT,
+                api_key: "",
+                clock,
+                label: "effort",
+                access: &access,
+                accept_output_cap: false,
+            },
             &url,
-            "",
             request,
-            clock,
-            "effort",
-            false,
-            &access,
             "",
         )
         .await

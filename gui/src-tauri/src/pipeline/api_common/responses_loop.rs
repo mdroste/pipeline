@@ -6,13 +6,12 @@ use super::finalize::{
     kept_calling_tools, log_finalizing, must_finalize, reserve_turn, responses_append_final_note,
     responses_final_body, TOOL_BUDGET_EXHAUSTED,
 };
-use super::loops::{run_function, FunctionScope, UsageReceipt};
+use super::loops::{before_request, run_function, FunctionScope, LoopContext, UsageReceipt};
 use super::retry::api_error_detail;
 use super::{
     direct_tool_kind, format_api_error, log, response_bytes_limited, responses_tool_output,
-    send_with_status_retry, validate_tool_history, verbose_log, web, ResponsesRequest, StepClock,
-    ToolAccess, ToolBudget, ToolResult, Usage, DEFAULT_STEP_MAX_OUTPUT_TOKENS, MAX_API_ERROR_BYTES,
-    MAX_API_RESPONSE_BYTES,
+    send_with_status_retry, verbose_log, web, ResponsesRequest, ToolBudget, ToolResult, Usage,
+    DEFAULT_STEP_MAX_OUTPUT_TOKENS, MAX_API_ERROR_BYTES, MAX_API_RESPONSE_BYTES,
 };
 use crate::agent_runtime::api::responses::{self, Stop};
 use crate::pipeline::provider_error::API_REFUSAL_MARKER;
@@ -62,19 +61,21 @@ fn stop_error(
 
 /// Run the tool-use loop for OpenAI. Returns (text, usage). `search_model` runs
 /// the web searches of a step that may search.
-#[allow(clippy::too_many_arguments)]
 pub async fn responses_tool_loop(
-    app: &crate::emit::EventBus,
-    client: &reqwest::Client,
+    context: LoopContext<'_>,
     url: &str,
-    api_key: &str,
     mut request: ResponsesRequest,
-    clock: StepClock,
-    label: &str,
-    accept_output_cap: bool,
-    access: &ToolAccess,
     search_model: &str,
 ) -> Result<(String, Usage), String> {
+    let LoopContext {
+        app,
+        client,
+        api_key,
+        clock,
+        label,
+        access,
+        accept_output_cap,
+    } = context;
     let mut usage = UsageReceipt {
         app,
         usage: Usage::default(),
@@ -88,16 +89,7 @@ pub async fn responses_tool_loop(
     let mut finalizing = false;
 
     loop {
-        if crate::cancellation::is_cancelled() {
-            return Err("Pipeline cancelled".into());
-        }
-        validate_tool_history(&request.input, PROVIDER)?;
-        if !clock.has_time_for_request() {
-            return Err(format!(
-                "Step timeout ({}s) exceeded after {requests_sent} API requests",
-                clock.timeout_secs()
-            ));
-        }
+        before_request(&clock, &request.input, PROVIDER, requests_sent)?;
 
         let mut req = client.post(url).timeout(clock.remaining());
         req = if finalizing {

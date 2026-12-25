@@ -18,7 +18,6 @@ const LONG_FUNCTIONS = [
   "orchestration/adapters/execute.rs execute_inner",
   "orchestration/coordinator/scheduler.rs tick_run",
   "orchestration/discovery/engine.rs consume",
-  "pipeline/api_common/loops.rs openai_tool_loop",
   "pipeline/codex.rs call_codex_inner",
   "pipeline/codex_server/invocation.rs run_turn",
   "pipeline/executor/artifact_context.rs resolve_artifact_context",
@@ -39,7 +38,6 @@ const LONG_FUNCTIONS = [
 const LONG_FILES = [
   "agent_runtime/api/wire.rs",
   "engines/installer_io.rs",
-  "pipeline/api_common/loops.rs",
   "pipeline/extract/latex.rs",
   "pipeline/structured.rs",
   "projects/ledger.rs",

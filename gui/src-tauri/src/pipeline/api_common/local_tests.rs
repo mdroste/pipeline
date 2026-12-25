@@ -96,16 +96,19 @@ async fn ask(
     crate::run_scope::scoped(
         scope.scope().clone(),
         openai_tool_loop(
-            &app,
-            &LOCAL_HTTP_CLIENT,
+            LoopContext {
+                app: &app,
+                client: &LOCAL_HTTP_CLIENT,
+                api_key: "",
+                clock: StepClock::starting_now(60),
+                label: "local fixture",
+                access: &access,
+                accept_output_cap: false,
+            },
             url,
             server,
-            "",
             request,
             Some(&schema),
-            StepClock::starting_now(60),
-            "local fixture",
-            &access,
         ),
     )
     .await

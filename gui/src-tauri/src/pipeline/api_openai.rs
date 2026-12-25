@@ -236,15 +236,17 @@ async fn warm_shared_context(
         },
         |warm_request, clock, label| async move {
             responses_tool_loop(
-                app,
-                client,
+                LoopContext {
+                    app,
+                    client,
+                    api_key,
+                    clock,
+                    label: &label,
+                    access,
+                    accept_output_cap: true,
+                },
                 url,
-                api_key,
                 warm_request,
-                clock,
-                &label,
-                true,
-                access,
                 "",
             )
             .await
@@ -372,15 +374,17 @@ pub async fn call_openai_api(
         String::new()
     };
     let (text, mut usage) = responses_tool_loop(
-        app,
-        client,
+        LoopContext {
+            app,
+            client,
+            api_key,
+            clock,
+            label,
+            access: &access,
+            accept_output_cap: false,
+        },
         &url,
-        api_key,
         request,
-        clock,
-        label,
-        false,
-        &access,
         &search_model,
     )
     .await?;
@@ -664,7 +668,18 @@ pub(crate) mod tests {
                 "the warm-up was refused"
             );
             responses_tool_loop(
-                &app, client, &url, &key, request, clock, "live", false, &access, "",
+                LoopContext {
+                    app: &app,
+                    client,
+                    api_key: &key,
+                    clock,
+                    label: "live",
+                    access: &access,
+                    accept_output_cap: false,
+                },
+                &url,
+                request,
+                "",
             )
             .await
             .unwrap()

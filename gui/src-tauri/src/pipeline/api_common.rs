@@ -258,7 +258,7 @@ use retry::transient_api_status;
 pub use crate::agent_runtime::api::tool_output::{ToolImage, ToolResult};
 pub use clock::StepClock;
 pub(crate) use execution::{execute_native_tool, ToolBudget};
-pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, GoogleToolLoopContext};
+pub use loops::{anthropic_tool_loop, google_tool_loop, openai_tool_loop, LoopContext};
 pub use responses_loop::responses_tool_loop;
 pub use tool_access::ToolAccess;
 pub use tool_files::{

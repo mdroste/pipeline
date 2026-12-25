@@ -279,16 +279,16 @@ pub async fn call_google_api(
                 let (model, access) = (&model, &access);
                 async move {
                     google_tool_loop(
-                        GoogleToolLoopContext {
+                        LoopContext {
                             app,
                             client,
                             api_key,
-                            model,
                             clock,
                             label: &label,
                             access,
                             accept_output_cap: true,
                         },
+                        model,
                         warm_request,
                     )
                     .await
@@ -301,16 +301,16 @@ pub async fn call_google_api(
 
     let hosted_search_enabled = has_hosted_search(&request);
     let result = google_tool_loop(
-        GoogleToolLoopContext {
+        LoopContext {
             app,
             client,
             api_key,
-            model: &model,
             clock,
             label,
             access: &access,
             accept_output_cap: false,
         },
+        &model,
         request,
     )
     .await;

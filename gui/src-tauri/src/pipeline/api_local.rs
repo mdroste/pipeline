@@ -153,16 +153,19 @@ pub async fn call_local_api(call: ProviderCall<'_>, settings: &Settings) -> Resu
         None => (base_url, key),
     };
     let (text, usage) = openai_tool_loop(
-        app,
-        client,
+        LoopContext {
+            app,
+            client,
+            api_key: key,
+            clock: StepClock::new(start, timeout_secs),
+            label,
+            access: &access,
+            accept_output_cap: false,
+        },
         base_url,
         &server,
-        key,
         request,
         overrides.output_schema,
-        StepClock::new(start, timeout_secs),
-        label,
-        &access,
     )
     .await
     .map_err(|error| match &own {
