@@ -287,7 +287,7 @@ async fn rerun_review(
     // without changing the persisted active profile.
     settings.active_profile = workflow.profile_id.clone();
     let _settings_snapshot = crate::settings::freeze_for_run(settings.clone());
-    let _budget = crate::pipeline::review_budget::begin(&settings, start);
+    let _budget = crate::pipeline::budget::review::begin(&settings, start);
 
     preflight_run_storage(std::path::Path::new(&parent.input_path))?;
     let parent_dir = crate::runs::runs_dir()?.join(parent_run_id);
@@ -527,7 +527,7 @@ async fn rerun_review(
         .await
         {
             Ok(prepared) => prepared,
-            Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+            Err(error) if crate::pipeline::budget::review::stopped(&error) => {
                 let usage = super::run::preparation::stopped_stage_usage(
                     Vec::new(),
                     "orienting",
@@ -746,7 +746,7 @@ mod plan_tests {
         assert_eq!(child.usage.provider_attempts, 1);
         assert_eq!(child.status, "partial");
         let report = load_run_report(child_id).unwrap();
-        assert!(crate::pipeline::review_budget::stopped(
+        assert!(crate::pipeline::budget::review::stopped(
             &report.failed_steps[0].error
         ));
         assert_eq!(

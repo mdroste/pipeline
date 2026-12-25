@@ -5,7 +5,7 @@ pub(crate) fn client(
     no_proxy: bool,
     silence: Option<std::time::Duration>,
 ) -> Result<reqwest::Client, String> {
-    let builder = crate::http_client::builder()
+    let builder = super::builder()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .connect_timeout(std::time::Duration::from_secs(15));

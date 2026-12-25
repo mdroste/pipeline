@@ -77,7 +77,7 @@ async fn run_new_review(
     } = snapshot;
     pipeline_config::apply_agent_defaults(&mut config, &settings);
     let _settings_snapshot = crate::settings::freeze_for_run(settings.clone());
-    let _budget = crate::pipeline::review_budget::begin(&settings, pipeline_start);
+    let _budget = crate::pipeline::budget::review::begin(&settings, pipeline_start);
 
     let paper = std::path::Path::new(paper_path);
 
@@ -188,7 +188,7 @@ async fn run_new_review(
     let mut preparation_stop = None;
     let mut extraction = match extraction_result {
         Ok(value) => value,
-        Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+        Err(error) if crate::pipeline::budget::review::stopped(&error) => {
             preparation_stop = Some(error.clone());
             crate::models::ExtractionResult {
                 text: String::new(),
@@ -240,7 +240,7 @@ async fn run_new_review(
                 visuals::apply_slide_render_note(&mut extraction, &rendered);
                 Some(rendered)
             }
-            Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+            Err(error) if crate::pipeline::budget::review::stopped(&error) => {
                 preparation_stop = Some(error);
                 None
             }
@@ -439,7 +439,7 @@ async fn run_new_review(
     .await
     {
         Ok(inputs) => inputs,
-        Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+        Err(error) if crate::pipeline::budget::review::stopped(&error) => {
             // Reading supporting files is part of reading the document.
             let usage = preparation::stopped_stage_usage(
                 extraction_usage.into_iter().collect(),
@@ -494,7 +494,7 @@ async fn run_new_review(
     .await
     {
         Ok(oriented) => oriented,
-        Err(error) if crate::pipeline::review_budget::stopped(&error) => {
+        Err(error) if crate::pipeline::budget::review::stopped(&error) => {
             let usage = preparation::stopped_stage_usage(
                 extraction_usage.into_iter().collect(),
                 "orienting",

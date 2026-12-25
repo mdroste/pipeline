@@ -506,8 +506,8 @@ mod tests {
                 ..Default::default()
             };
             let _review =
-                crate::pipeline::review_budget::begin(&settings, std::time::Instant::now());
-            let permit = crate::pipeline::review_budget::admit().unwrap();
+                crate::pipeline::budget::review::begin(&settings, std::time::Instant::now());
+            let permit = crate::pipeline::budget::review::admit().unwrap();
             permit
                 .scope(async {
                     let api = Some(("claude-sonnet", 1_000, 1_000));

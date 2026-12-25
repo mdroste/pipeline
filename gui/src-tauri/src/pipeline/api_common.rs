@@ -1,8 +1,8 @@
 //! Shared types and the tool-use loop for direct API calls.
 
-#[cfg(test)]
-pub use crate::agent_runtime::api::http::CUSTOM_HTTPS_HTTP_CLIENT;
 use crate::cancellation::await_or_cancel;
+#[cfg(test)]
+pub use crate::http_client::api::CUSTOM_HTTPS_HTTP_CLIENT;
 use serde::Serialize;
 #[cfg(test)]
 pub use wire::OpenAIFunctionCall;
@@ -36,7 +36,7 @@ const MAX_TOOL_HISTORY_MESSAGES: usize = 2
     + 8;
 const MAX_TOOL_HISTORY_BYTES: usize = 64 * 1024 * 1024;
 
-pub use crate::agent_runtime::api::http::{custom_endpoint_client, HTTP_CLIENT, LOCAL_HTTP_CLIENT};
+pub use crate::http_client::api::{custom_endpoint_client, HTTP_CLIENT, LOCAL_HTTP_CLIENT};
 
 /// Maximum text file size for Read tool calls (5 MB).
 const MAX_READ_SIZE: usize = 5 * 1024 * 1024;

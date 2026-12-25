@@ -1,6 +1,6 @@
 //! Per-Review spending and effort limits.
 //!
-//! Normal runs use `review_budget` to admit every provider invocation, from
+//! Normal runs use `review` to admit every provider invocation, from
 //! extraction through revision comparison. The scheduler also checks before
 //! each wave and records unstarted steps in a labeled partial report. Calls
 //! already in flight finish. Direct-API usage is charged at known list prices;
@@ -13,6 +13,7 @@ use crate::settings::Settings;
 use std::time::Instant;
 
 pub(crate) mod dispatch;
+pub(crate) mod review;
 
 /// Prefix of every failure recorded for a step the limit prevented.
 pub const BUDGET_STOP_PREFIX: &str = "Not started: this Review reached its";

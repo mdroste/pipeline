@@ -11,10 +11,10 @@ async fn warmups_and_internal_retries_reserve_additional_calls() {
         let _budget = begin(&settings, Instant::now());
         let permit = admit().unwrap();
         let (result, usage) = permit
-            .scope(super::super::logging::measure_usage(async {
-                super::super::logging::record_provider_attempt()?;
-                super::super::logging::record_provider_attempt()?;
-                super::super::logging::record_provider_attempt()
+            .scope(crate::pipeline::logging::measure_usage(async {
+                crate::pipeline::logging::record_provider_attempt()?;
+                crate::pipeline::logging::record_provider_attempt()?;
+                crate::pipeline::logging::record_provider_attempt()
             }))
             .await;
         assert!(stopped(&result.unwrap_err()));
@@ -44,8 +44,8 @@ async fn dropping_an_invocation_releases_all_of_its_internal_reservations() {
         let permit = admit().unwrap();
         permit
             .scope(async {
-                super::super::logging::record_provider_attempt().unwrap();
-                super::super::logging::record_provider_attempt().unwrap();
+                crate::pipeline::logging::record_provider_attempt().unwrap();
+                crate::pipeline::logging::record_provider_attempt().unwrap();
             })
             .await;
         drop(permit);
@@ -58,7 +58,7 @@ async fn dropping_an_invocation_releases_all_of_its_internal_reservations() {
         );
         final_call
             .scope(async {
-                super::super::logging::record_provider_attempt().unwrap();
+                crate::pipeline::logging::record_provider_attempt().unwrap();
             })
             .await;
         assert!(admit().is_err());
@@ -136,10 +136,12 @@ async fn extraction_cost_and_preparation_time_stop_orientation_and_comparison() 
             let bus: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
             for stage in ["orientation", "reconciliation", "extraction-pages-3-4"] {
                 let mut request =
-                    super::super::call::OwnedRequest::new(&bus, stage, stage, "fixture", 30);
+                    crate::pipeline::call::OwnedRequest::new(&bus, stage, stage, "fixture", 30);
                 request.settings = Arc::new(settings.clone());
                 assert!(stopped(
-                    &super::super::call::execute_text(request).await.unwrap_err()
+                    &crate::pipeline::call::execute_text(request)
+                        .await
+                        .unwrap_err()
                 ));
             }
         }

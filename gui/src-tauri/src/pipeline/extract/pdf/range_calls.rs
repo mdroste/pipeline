@@ -67,7 +67,7 @@ where
             && next < ranges.len()
             && tasks.len() < LLM_EXTRACTION_CONCURRENCY
         {
-            if let Err(error) = crate::pipeline::review_budget::check() {
+            if let Err(error) = crate::pipeline::budget::review::check() {
                 budget_stop = Some(error);
                 break;
             }
@@ -88,7 +88,7 @@ where
         };
         match result {
             Ok(Ok(found)) => sections.extend(found),
-            Ok(Err(error)) if crate::pipeline::review_budget::stopped(&error) => {
+            Ok(Err(error)) if crate::pipeline::budget::review::stopped(&error) => {
                 budget_stop = Some(error)
             }
             Ok(Err(error))

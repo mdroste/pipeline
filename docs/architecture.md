@@ -164,13 +164,16 @@ Each module's header comment has the details.
 | `commands/run_context/`, `commands/review_setup.rs` | Immutable launch snapshots, input checks, and execution previews |
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |
+| `pipeline/budget.rs`, `budget/` | A review's limits on cost, calls, and time |
+| `run_scope.rs`, `review_run.rs` | What belongs to one running job: stopping it, its child processes, and its log; and what only a review adds, such as its usage and frozen settings |
 | `pipeline/call.rs` | The supervised model-call boundary |
 | `model_calls.rs` | The app-wide limit on review calls and Automation turns |
 | `pipeline/providers.rs` | Review provider dispatch |
 | `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
 | `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
 | `local_models/`, `connections/local_apps.rs` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
-| `agent_runtime/api/` | API request and response formats, streaming, HTTP clients, and tool-result encoding |
+| `agent_runtime/api/` | API request and response formats, streaming, and tool-result encoding |
+| `http_client.rs`, `http_client/api.rs` | Where every HTTP client starts, and the ones that carry keys to a model API |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |
 | `gui/connections.json` | Connection names and saved IDs shared by Rust and TypeScript |
@@ -179,6 +182,7 @@ Each module's header comment has the details.
 | `pangram.rs`, `pangram/` | Pangram Check: the researcher's encrypted API key, the text a check sends and its price, one receipt for each approved check, and Pangram's labels placed on the document. The module header has the rules on approval and on who may see a result |
 | `scholarly.rs`, `scholarly/` | OpenAlex and arXiv request addresses and parsers for Dashboard, Automations, and paper search, plus the shared arXiv request pacing; callers fetch through their own clients |
 | `pipeline/codex_server/` | Review connection to the Codex app server |
+| `latex_text.rs` | LaTeX as text: comments, file names, figures, and tables |
 | `pipeline/extract/`, `document_bundle.rs` | Extraction and the `DocumentBundle` format |
 | `pipeline/extract/exhibits.rs` | Figures and tables: captions, panels, and the page region that shows each whole |
 | `runs/exhibits.rs` | The list of figures and tables in **Sources**, worked out from the saved document on each read |

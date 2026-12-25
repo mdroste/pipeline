@@ -667,7 +667,7 @@ mod tests {
             let bus: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
             let result = crate::run_scope::scoped(run.scope().clone(), async {
                 let _budget =
-                    crate::pipeline::review_budget::begin(&settings, std::time::Instant::now());
+                    crate::pipeline::budget::review::begin(&settings, std::time::Instant::now());
                 run_llm_ranges(
                     &bus,
                     Path::new("paper.pdf"),
@@ -685,7 +685,7 @@ mod tests {
             .await;
             server.abort();
             let _ = server.await;
-            assert!(crate::pipeline::review_budget::stopped(
+            assert!(crate::pipeline::budget::review::stopped(
                 &result.unwrap_err()
             ));
             assert_eq!(calls.load(Ordering::SeqCst), cap as usize);

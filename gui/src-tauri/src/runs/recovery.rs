@@ -347,7 +347,7 @@ pub(super) fn recover_resumable_run_dir(
     register_recovered_artifact(
         manifest,
         dir,
-        crate::pipeline::orient::ORIENTATION_INDEX_PATH,
+        super::ORIENTATION_INDEX_PATH,
         "Orientation document index",
         "context",
     );

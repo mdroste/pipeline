@@ -3,6 +3,8 @@
 //! already requires; this installs it before the first client is configured.
 //! A client built any other way panics on its first use of TLS.
 
+pub(crate) mod api;
+
 /// A reqwest client builder with the process-wide crypto provider installed.
 #[allow(clippy::disallowed_methods)]
 pub(crate) fn builder() -> reqwest::ClientBuilder {

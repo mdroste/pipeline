@@ -374,7 +374,7 @@ pub(super) async fn build(
             Err(failure) => {
                 if crate::cancellation::is_cancelled()
                     || crate::cancellation::is_pass_cancelled("orientation")
-                    || super::super::review_budget::stopped(&failure)
+                    || super::super::budget::review::stopped(&failure)
                     || super::super::provider_error::Failure::from_legacy(&failure).stops_retries()
                 {
                     return Err(failure);

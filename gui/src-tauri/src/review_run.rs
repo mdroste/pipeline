@@ -25,7 +25,7 @@ pub(crate) struct ReviewState {
     /// Model calls made outside workflow steps (reading the document with a
     /// model, planning the review) that the run has not yet given a stage.
     stage_calls: Mutex<Vec<StepCallRecord>>,
-    pub(crate) review_budget: Mutex<Option<Arc<Mutex<crate::pipeline::review_budget::State>>>>,
+    pub(crate) review_budget: Mutex<Option<Arc<Mutex<crate::pipeline::budget::review::State>>>>,
     settings: Mutex<Option<(u64, Settings)>>,
     pub(crate) write_count: AtomicUsize,
     pub(crate) write_bytes: AtomicUsize,
@@ -216,7 +216,7 @@ mod tests {
                 ..Default::default()
             };
             let started = Instant::now() - Duration::from_secs(70);
-            let _budget = crate::pipeline::review_budget::begin(&settings, started);
+            let _budget = crate::pipeline::budget::review::begin(&settings, started);
             scope.freeze_settings(settings.clone());
             lock(&scope.review().dispatch_budget).started = Some(Clock::from_start(started));
             let first_call = || crate::pipeline::budget::dispatch::reserve(None, true).map(|_| ());
@@ -225,11 +225,11 @@ mod tests {
             scope.set_paddle_paused(true).unwrap();
             scope.paddle.began(started + Duration::from_secs(5));
             assert!(clock.elapsed() < Duration::from_secs(10));
-            crate::pipeline::review_budget::check().unwrap();
+            crate::pipeline::budget::review::check().unwrap();
             scope.set_paddle_paused(false).unwrap();
             session.finish(Ok(())).await.unwrap();
             assert!(clock.elapsed() < Duration::from_secs(10));
-            crate::pipeline::review_budget::check().unwrap();
+            crate::pipeline::budget::review::check().unwrap();
             first_call().unwrap();
             // Time that was not paused still counts.
             lock(&scope.review().dispatch_budget).started =

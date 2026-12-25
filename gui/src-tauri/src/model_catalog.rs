@@ -565,7 +565,7 @@ async fn api_catalog_within(
 }
 
 async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<ModelCatalog, String> {
-    let client = crate::agent_runtime::api::http::client(false, Some(API_DISCOVERY_LIMIT))?;
+    let client = crate::http_client::api::client(false, Some(API_DISCOVERY_LIMIT))?;
     let mut catalog = base_catalog(provider, "api", "provider_api");
     match provider {
         "claude" => {
@@ -655,7 +655,7 @@ async fn request_api_catalog(provider: &str, settings: &Settings) -> Result<Mode
             // also passes validation for.
             let url = format!("{}/models", local_models_base(&settings.local_base_url));
             let mut request =
-                crate::agent_runtime::api::http::custom_endpoint_client(&settings.local_base_url)
+                crate::http_client::api::custom_endpoint_client(&settings.local_base_url)
                     .get(url)
                     .timeout(Duration::from_secs(15));
             if !settings.local_api_key.trim().is_empty() {

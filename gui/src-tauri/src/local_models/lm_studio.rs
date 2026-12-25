@@ -8,7 +8,7 @@
 //! when Pipeline quits. Reviews and Conversations each hold their own claim, so
 //! neither can unload a model under the other.
 
-use crate::agent_runtime::api::http::custom_endpoint_client;
+use crate::http_client::api::custom_endpoint_client;
 use serde_json::{json, Value};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};

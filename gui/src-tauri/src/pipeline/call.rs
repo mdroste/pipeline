@@ -326,7 +326,7 @@ async fn execute_provider_once(
     label: &str,
     timeout_secs: u64,
 ) -> ProviderCallResult {
-    let permit = match super::review_budget::admit() {
+    let permit = match super::budget::review::admit() {
         Ok(permit) => permit,
         Err(error) => {
             return ProviderCallResult {
