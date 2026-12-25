@@ -1,10 +1,13 @@
 //! Immutable Review results, abandoned pins and recovery conversion.
-use super::atomic_json;
+use super::execute::{resolve, starting, ActionCx};
+use super::{atomic_json, review_input, save_version, working_folder};
+use crate::orchestration::definition::Binding;
 use crate::orchestration::store::{err, Result, Store};
 use serde_json::{json, Value};
-use std::{io::Read, path::Path};
+use std::{collections::BTreeMap, io::Read, path::Path};
+use tokio::sync::watch;
 
-pub(crate) fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
+fn normalize_review(value: Value, artifact: Value) -> Result<Value> {
     let report: crate::models::PipelineReport =
         serde_json::from_value(value["report"].clone()).map_err(err)?;
     let findings = report.products.findings.as_ref();
@@ -149,6 +152,74 @@ pub fn recover_review(store: &Store, operation: &str) -> Result<Option<Value>> {
     } else {
         Ok(None)
     }
+}
+
+/// Runs a saved Review of one captured file.
+pub(super) async fn review(
+    cx: &ActionCx<'_>,
+    stop: &mut watch::Receiver<bool>,
+    profile_id: &str,
+    input: &Binding,
+    interpretation: &str,
+    variables: &BTreeMap<String, String>,
+) -> Result<Value> {
+    let ActionCx {
+        app,
+        store,
+        run,
+        ready,
+        operation,
+        journal,
+    } = *cx;
+
+    let mut chosen = resolve(input, run, ready)?;
+    let mut scope = run.scope.clone();
+    if chosen.get("hash").is_none() {
+        (scope, chosen) = working_folder(&scope, chosen, starting(run)).await?;
+    }
+    let (local, wanted) = (store.clone(), interpretation.to_string());
+    let (artifact, path, interpretation) = tokio::task::spawn_blocking(move || {
+        // A file or folder named in the step itself is saved first, so
+        // the Review reads a version that can't change under it.
+        let artifact = match chosen["path"].as_str() {
+            Some(path) if chosen.get("hash").is_none() => {
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .map_or_else(|| "paper".into(), |name| name.to_string_lossy());
+                save_version(&local, &scope, chosen.clone(), &name)?
+            }
+            _ => chosen,
+        };
+        let (path, read_as) = review_input(&local, &artifact, &wanted)?;
+        Ok::<_, String>((artifact, path, read_as))
+    })
+    .await
+    .map_err(err)??;
+    atomic_json(&journal.review_input(), &artifact)?;
+    let pinned = run
+        .scope
+        .profiles
+        .get(profile_id)
+        .cloned()
+        .ok_or("Review profile was not prepared")?;
+    cx.mark()?;
+    let future = crate::commands::orchestration::execute(
+        operation.to_string(),
+        pinned,
+        path,
+        interpretation,
+        variables.clone(),
+        run.schedule_id.is_some() && run.scope.session_id.is_some(),
+        crate::emit::background(&crate::emit::from_app(
+            app.clone()
+                .ok_or("Review execution requires the desktop runtime")?,
+        )),
+        stop.clone(),
+    );
+    tokio::pin!(future);
+    let value = tokio::select! {v=&mut future=>v?,_=stop.changed()=>{crate::commands::orchestration::cancel(operation);let _=future.await;return Err("Task review stopped".into());}};
+    atomic_json(&journal.review_raw(), &value)?;
+    normalize_review(value, artifact)
 }
 
 #[cfg(test)]

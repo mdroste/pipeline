@@ -1,12 +1,15 @@
 //! Materialize coordinator-owned artifacts for Workspace, without giving it a
 //! path into the producer's store. Existing receipts are upgraded before GC.
-use super::export_file;
+use super::execute::{opens_conversation, resolve, ActionCx};
+use super::{export_file, task_binding};
+use crate::orchestration::definition::Binding;
 use crate::orchestration::store::Store;
 use crate::orchestration::store::{err, Result};
 use crate::workbench::store::run_store;
 use crate::workbench::tasks::delivery::{self, DeliveryFile};
 use serde_json::Value;
 use std::collections::HashSet;
+use tokio::sync::watch;
 
 fn artifacts(value: &Value) -> Vec<&Value> {
     let mut artifacts = Vec::new();
@@ -208,4 +211,36 @@ pub(crate) async fn backfill(store: Option<&Store>, session: Option<String>) -> 
         }
     }
     Ok(outcome)
+}
+
+/// Hands a result and its files to the conversation.
+pub(super) async fn deliver(
+    cx: &ActionCx<'_>,
+    stop: &mut watch::Receiver<bool>,
+    input: &Binding,
+) -> Result<Value> {
+    let ActionCx {
+        store,
+        run,
+        ready,
+        operation,
+        ..
+    } = *cx;
+
+    let value = resolve(input, run, ready)?;
+    let source = store.clone();
+    let owner = run.clone();
+    let mut binding = task_binding(&run.scope)?;
+    binding.follows = opens_conversation(store, run, &ready.address)?;
+    let input = input.clone();
+    let (value, files) = tokio::task::spawn_blocking(move || {
+        action_files(&source, &owner, &input, &value).map(|files| (value, files))
+    })
+    .await
+    .map_err(err)??;
+    if *stop.borrow() {
+        return Err("Task stopped before delivery".into());
+    }
+    cx.mark()?;
+    crate::workbench::commands::deliver_task(binding, operation.to_string(), value, files).await
 }

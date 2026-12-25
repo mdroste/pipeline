@@ -1,6 +1,7 @@
 //! Product adapters retain distinct runtimes behind one durable action envelope.
 use crate::orchestration::store::{err, Result};
 
+mod check;
 pub(crate) mod contract;
 pub(crate) mod delivery;
 mod execute;
@@ -10,11 +11,9 @@ mod preview;
 mod review;
 mod search;
 mod snapshots;
+mod workspace_turn;
 
-#[cfg(test)]
-pub(super) use execute::await_turn;
 pub use execute::execute;
-pub(super) use execute::settle_turn;
 use execute::{bounded_output, MAX_ACTION_OUTPUT};
 pub use prepare::{
     available, check_misses_edits, prepare, prepare_with, refuse_repeated_edits, repin_checks,
@@ -22,13 +21,17 @@ pub use prepare::{
 };
 pub use preview::output_preview;
 pub(super) use preview::{failure_message, oversized_reply, terminal_failure};
+pub(crate) use review::journaled_review;
 #[cfg(test)]
 pub(crate) use review::release_adopted;
-pub(crate) use review::{journaled_review, normalize_review};
 pub use review::{reconcile_abandoned_reviews, reconcile_adopted_reviews, recover_review};
 pub(super) use snapshots::export_file;
 pub use snapshots::{
     artifact_path, capture, review_input, save_version, snapshot, SnapshotFailure,
 };
+
+#[cfg(test)]
+pub(super) use workspace_turn::await_turn;
+pub(super) use workspace_turn::settle_turn;
 
 use super::durable::atomic_json;

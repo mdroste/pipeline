@@ -1,4 +1,7 @@
 //! Immutable bounded input snapshots and verified artifact paths.
+use super::execute::{resolve, starting, ActionCx};
+use super::{atomic_json, working_folder};
+use crate::orchestration::definition::Binding;
 use crate::orchestration::store::{err, hash, Result, Scope, Store};
 use crate::workbench::tasks::delivery::DeliveryFile;
 use serde_json::{json, Value};
@@ -320,6 +323,55 @@ fn snapshot_tree(store: &Store, files: Vec<(String, Vec<u8>)>) -> Result<Value> 
     // A racing publisher or a previous capture owns the destination.
     verified(store, &result)?;
     crate::orchestration::durable::sync_directory(&root)?;
+    Ok(result)
+}
+
+/// Saves a version of a file or value, or the researcher's corrected one.
+pub(super) async fn save(
+    cx: &ActionCx<'_>,
+    input: &Binding,
+    filename: &str,
+    require_change: bool,
+) -> Result<Value> {
+    let ActionCx {
+        store,
+        run,
+        ready,
+        journal,
+        ..
+    } = *cx;
+
+    let replacement = run
+        .progress
+        .corrected_snapshots
+        .get(&ready.address)
+        .cloned();
+    let value = resolve(input, run, ready)?;
+    let local = store.clone();
+    let filename = filename.to_string();
+    cx.mark()?;
+    let (scope, value) = working_folder(&run.scope, value, starting(run)).await?;
+    let result = tokio::task::spawn_blocking(move || {
+        if let Some(corrected) = replacement {
+            artifact_path(&local, &corrected)?;
+            Ok(corrected)
+        } else {
+            save_version(&local, &scope, value, &filename)
+        }
+    })
+    .await
+    .map_err(err)??;
+    if require_change
+        && run.progress.outputs.as_object().is_some_and(|o| {
+            o.values()
+                .any(|v| v.get("hash").is_some() && v["hash"] == result["hash"])
+        })
+    {
+        return Err(
+            "The revised artifact is unchanged. Inspect the revision before retrying.".into(),
+        );
+    }
+    atomic_json(&journal.snapshot(), &result)?;
     Ok(result)
 }
 
