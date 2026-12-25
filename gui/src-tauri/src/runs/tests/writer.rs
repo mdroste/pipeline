@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 
 #[test]
 fn cited_source_files_become_bounded_run_artifacts() {

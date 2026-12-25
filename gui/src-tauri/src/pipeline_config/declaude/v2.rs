@@ -6,7 +6,11 @@
 //! three editors, one for each part, propose edits in parallel, and a checker
 //! accepts or rejects each change. An editor whose part the scan didn't find is
 //! skipped.
-use super::*;
+use super::super::{
+    ArtifactSelector, MergeConfig, Phase, PrimaryArtifactPart, ProfileData, RunCondition,
+    StepConfig, StepContext,
+};
+use super::{schemas, v1};
 use crate::pipeline::analyzers::prose::PARTS;
 use crate::pipeline::editorial::v2::EDITOR_PREFIX;
 

@@ -15,9 +15,6 @@
 //! derived page images. No viewer uses file:// URLs, keeping behavior
 //! consistent across WKWebView / WebView2 / WebKitGTK.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 /// Text artifacts larger than this are truncated when read for display.
 const MAX_TEXT_BYTES: usize = 1_000_000;
 const MAX_DOCUMENT_BUNDLE_BYTES: usize = 16 * 1024 * 1024;

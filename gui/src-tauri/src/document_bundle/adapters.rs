@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    docx_text, node, stable_suffix, DocumentBundle, DocumentRepresentation, ExtractionResult,
+    MAX_DOCX_ARCHIVE_ENTRIES, MAX_DOCX_MEDIA_BYTES, MAX_DOCX_MEDIA_FILES,
+    MAX_DOCX_TOTAL_MEDIA_BYTES, MAX_DOCX_XML_BYTES, MAX_REPRESENTATION_BYTES,
+};
+use regex::Regex;
+use std::collections::HashSet;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 pub(super) fn is_markdown_separator(line: &str) -> bool {

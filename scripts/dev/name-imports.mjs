@@ -107,6 +107,7 @@ const local = (use) => / as (\w+)$/.exec(use)?.[1] ?? use.split("::").at(-1);
 
 /** What each rewritten file imports in place of its glob. */
 const state = new Map();
+const moduleNames = new Set([...paths.values()].map((names) => names.at(-1)));
 const words = (text) => new Set(blank(text).match(/\b[A-Za-z_]\w*\b/g));
 
 if (!target.length)
@@ -115,7 +116,9 @@ if (!target.length)
     if (!chosen.some((name) => file === name || file === `${name}.rs` || file.startsWith(`${name}/`))) continue;
     const module = paths.get(file).join("::");
     const own = scope(module);
-    const uses = [...words(text)].filter((name) => !own.has(name)).map((name) => origin(module, name)).filter(Boolean);
+    // A module's name is often a variable's too, and then nothing follows it.
+    const wanted = (name) => !own.has(name) && (!moduleNames.has(name) || new RegExp(`\\b${name}::`).test(text));
+    const uses = [...words(text)].filter(wanted).map((name) => origin(module, name)).filter(Boolean);
     state.set(file, new Set(uses));
     write(file, text.replace(GLOB, () => lines(uses)));
     state.get(file).text = lines(uses);

@@ -4,7 +4,11 @@
 //!
 //! After a planning call, one reader took each part of about 2,500 words and
 //! looked for all nine patterns at once. A writer and a checker followed.
-use super::*;
+use super::super::ProfileData;
+use super::{
+    each, prose, publishing, schemas, screen, LIST, MARKS, MAX_BATCHES, MEANING, PARTS, REWRITE,
+    VERSIONS,
+};
 
 /// The patterns a mark could name, as its prompt lists them.
 pub(super) const PATTERNS: [&str; 9] = [

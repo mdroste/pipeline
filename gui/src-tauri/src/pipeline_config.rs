@@ -5,9 +5,6 @@
 use crate::prompts;
 #[cfg(test)]
 pub use inputs::NamedProductSpec;
-use serde::Serialize;
-use std::fs;
-use std::path::{Path, PathBuf};
 #[cfg(test)]
 pub use step::DependencyPolicy;
 #[cfg(test)]

@@ -1,8 +1,15 @@
 //! Native PowerPoint ingestion. Presentation relationships define slide order;
 //! numeric ZIP filenames do not. XML and media are read with cumulative limits,
 //! and relationship targets never authorize filesystem or network reads.
-use super::*;
+use super::{
+    adapters, asset_from_file, stable_suffix, DocumentBundle, DocumentQualityNote,
+    MAX_DOCX_ARCHIVE_ENTRIES, MAX_DOCX_MEDIA_BYTES, MAX_DOCX_MEDIA_FILES,
+    MAX_DOCX_TOTAL_MEDIA_BYTES,
+};
 use quick_xml::{events::Event, Reader};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::Path;
 
 /// All XML parts of one deck together. Parts are read and parsed one at a
 /// time, so this bounds work rather than memory, and it leaves room for

@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    add_markdown_nodes, add_paddle_structured_nodes, add_tex_nodes, asset_from_file, beamer,
+    capitalize, closest_assets, companion_pdf, copy_docx_media, copy_tex_assets, node,
+    page_sections, parse_docx, pptx, safe_relative_path, scan_asset_dir, source_kind, xml_text,
+    BundleBuild, DocumentAsset, DocumentBundle, DocumentExtraction, DocumentNode, DocumentOrigin,
+    DocumentPage, DocumentQualityNote, DocumentRepresentation, ExtractionResult,
+    ModelDocumentIndex, ModelDocumentNode, OrientationMap, DOCUMENT_BUNDLE_SCHEMA_VERSION,
+    MAX_DOCUMENT_BUNDLE_BYTES,
+};
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 /// Hash of the file itself, in the paper-hash style.
 pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
@@ -554,7 +564,7 @@ impl DocumentBundle {
     }
 
     #[cfg(test)]
-    pub fn asset_map(&self) -> HashMap<&str, &DocumentAsset> {
+    pub fn asset_map(&self) -> std::collections::HashMap<&str, &DocumentAsset> {
         self.assets
             .iter()
             .map(|asset| (asset.id.as_str(), asset))

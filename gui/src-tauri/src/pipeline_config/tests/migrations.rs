@@ -1,6 +1,8 @@
 //! Migrations regression coverage.
 
 use super::*;
+use std::fs;
+use std::path::Path;
 
 #[test]
 fn legacy_disabled_orientation_is_normalized_and_new_disabled_configs_are_rejected() {

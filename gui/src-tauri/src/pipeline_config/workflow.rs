@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    apply_agent_defaults, validate_enabled_sequential_step, validation, wire_implicit_context,
+    ArtifactSelector, ContextCacheConfig, ExportEnvelope, ExtractionConfig, MergeConfig,
+    OutputConfig, Phase, PipelineConfig, PrimaryArtifactPart, ProfileData, StepArtifactPart,
+    StepConfig, StepContext, ALLOWED_AGENTS, ALLOWED_TOOLS, CURRENT_SCHEMA_VERSION,
+    MAX_EXTRA_INPUTS, MAX_FAN_OUT_ITEMS, MAX_PROFILE_NAME_CHARS, MAX_PROFILE_STEPS, MAX_VARIABLES,
+};
+use serde::Serialize;
 
 /// A validated, normalized, portable workflow. The canonical JSON is the
 /// immutable representation embedded in run artifacts and hashed for
@@ -666,6 +673,7 @@ pub fn workflow_json_schema() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    use super::super::auto_review_profile;
     use super::*;
 
     #[test]

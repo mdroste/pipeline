@@ -4,7 +4,11 @@
 //!
 //! Three slots edit by subject, chosen in orientation; a model combines their
 //! lists, and another verifies them.
-use super::*;
+use super::super::{
+    ArtifactSelector, MergeConfig, Phase, PrimaryArtifactPart, ProfileData, RunCondition,
+    StepArtifactPart, StepConfig, StepContext,
+};
+use super::schemas;
 
 pub(super) const GENERAL_TOPIC: &str = "general_topic";
 pub(super) const REFEREES: [&str; 3] = [

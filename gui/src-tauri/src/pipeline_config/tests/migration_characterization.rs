@@ -1,6 +1,8 @@
 //! Complete directory-byte contracts for isolated catalog migration stages.
 
 use super::*;
+use std::fs;
+use std::path::Path;
 
 fn migration_directory_bytes(root: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
     let mut output = std::collections::BTreeMap::new();

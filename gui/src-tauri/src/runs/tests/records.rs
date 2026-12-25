@@ -1,4 +1,5 @@
 use super::*;
+use std::fs;
 
 #[test]
 fn detect_kind_by_extension_and_sniff() {

@@ -1,6 +1,7 @@
 //! Profiles regression coverage.
 
 use super::*;
+use std::fs;
 
 #[test]
 fn profile_validation_preserves_first_failure_order() {

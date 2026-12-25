@@ -5,7 +5,6 @@ use crate::env::{
     PROBE_OUTPUT_LIMIT, PROBE_TIMEOUT,
 };
 use serde::Serialize;
-use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DepStatus {

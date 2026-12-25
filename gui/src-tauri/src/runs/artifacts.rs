@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    detect_kind, load_manifest, read_at_most, runs_dir, validate_run_id, ArtifactContent,
+    PdfArtifactPage, PrefetchedPdfArtifactPage, MAX_DOCUMENT_BUNDLE_BYTES, MAX_IMAGE_BYTES,
+    MAX_TEXT_BYTES,
+};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 fn resolve_artifact_path(run_id: &str, rel_path: &str) -> Result<PathBuf, String> {
     validate_run_id(run_id)?;
@@ -576,6 +582,7 @@ pub fn read_page_artifact(run_id: &str, page: u32) -> Result<ArtifactContent, St
 
 #[cfg(test)]
 mod viewer_tests {
+    use super::super::RunWriter;
     use super::*;
 
     #[test]

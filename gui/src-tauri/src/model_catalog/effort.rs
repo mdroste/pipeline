@@ -2,7 +2,7 @@
 //! advertise their own capabilities; Gemini's generation families use distinct
 //! wire controls. Unknown models keep provider defaults rather than guessed
 //! capabilities.
-use super::*;
+use super::{entry, ModelCatalogEntry};
 
 pub(super) fn anthropic(item: &serde_json::Value) -> ModelCatalogEntry {
     let id = item["id"].as_str().unwrap_or_default();

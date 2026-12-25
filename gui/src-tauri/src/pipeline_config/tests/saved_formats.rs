@@ -4,6 +4,8 @@
 use super::*;
 use crate::settings::{ModelSelection, Settings};
 use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Every setting a backup restores. A new `Settings` field fails the test
 /// below until it is added here or to `DEVICE_SETTINGS`.

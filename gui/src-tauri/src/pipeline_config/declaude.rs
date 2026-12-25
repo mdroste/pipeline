@@ -14,7 +14,10 @@
 //!
 //! `v1`, `v2`, and `v3` are the workflows it replaced.
 
-use super::*;
+use super::{
+    AnalyzerSpec, ArtifactSelector, ForEach, ForEachArtifact, InputSlot, MergeConfig, Phase,
+    PrimaryArtifactPart, ProfileData, StepConfig, StepContext, StepKind,
+};
 use crate::pipeline::editorial::v3 as prose;
 
 #[cfg(test)]

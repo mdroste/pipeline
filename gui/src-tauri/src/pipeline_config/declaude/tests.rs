@@ -1,3 +1,7 @@
+use super::super::{
+    matches_stock, parse_workflow_document_strict, profile_summary, resolve_dependencies,
+    save_profile_unlocked_at, validate_profile_data, PipelineConfig, WorkflowDocument,
+};
 use super::v1::{
     first_declaude_profile, orientation_prompt, CONTRACT as FIRST_CONTRACT, EDITOR as COMBINER,
     GENERAL_TOPIC, REFEREES, REPORT,
@@ -7,6 +11,7 @@ use super::*;
 use crate::pipeline::analyzers::prose::PARTS as DOCUMENT_PARTS;
 use crate::pipeline::structured;
 use serde_json::json;
+use std::fs;
 
 fn brief() -> serde_json::Value {
     json!({

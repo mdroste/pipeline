@@ -2,7 +2,8 @@
 //! through `add_text`: model-written output (bounded destructively) and
 //! captured input trees (never deleted).
 
-use super::*;
+use super::{agent_response_label, RunWriter};
+use std::fs;
 
 /// Limits for registering files that landed in a run directory without
 /// passing through `add_text`.

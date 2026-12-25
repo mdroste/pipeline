@@ -12,11 +12,9 @@
 //! New extractors produce or enrich this bundle, so consumers never branch on engine.
 
 use crate::models::{ExtractionResult, OrientationMap};
-use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 pub const DOCUMENT_BUNDLE_SCHEMA_VERSION: &str = "1.0";

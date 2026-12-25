@@ -1,6 +1,6 @@
 //! Source frame references deliberately remain separate from PDF page numbers:
 //! overlays, repeated frames, and frame breaks can produce multiple PDF pages.
-use super::*;
+use super::{node, DocumentBundle, DocumentRepresentation};
 use std::ops::Range;
 
 fn frame_ranges(source: &str) -> Vec<Range<usize>> {
@@ -134,7 +134,9 @@ pub(super) fn add_frames(bundle: &mut DocumentBundle, source: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::build;
     use super::*;
+    use std::fs;
 
     #[test]
     fn beamer_frames_preserve_math_and_do_not_claim_pdf_pages() {

@@ -1,4 +1,6 @@
 use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn history_recovers_and_lists_in_one_pass_without_touching_a_live_run() {

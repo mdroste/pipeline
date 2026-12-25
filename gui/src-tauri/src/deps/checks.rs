@@ -4,7 +4,12 @@
 //! call the Gemini API under the saved provider ID `antigravity`; that ID stays for
 //! settings compatibility and has no CLI behind it.
 
-use super::*;
+use super::{
+    cli_setup_recommendation, configure_probe_command, dependency_ready, env, find_on_path,
+    probe_resolved, resolve_command, CliAuthStatus, DepStatus, DepsReport, ResolvedCommand,
+    PROBE_OUTPUT_LIMIT, PROBE_TIMEOUT,
+};
+use std::path::PathBuf;
 
 struct ProbeResult {
     command: Option<ResolvedCommand>,

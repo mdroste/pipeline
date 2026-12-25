@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    base_catalog, build_provider_command, entry, infer_roles, ModelCatalog,
+    MAX_DISCOVERY_LINE_BYTES, MAX_DISCOVERY_VERSION_BYTES,
+};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub(super) async fn read_discovery_output<R: AsyncRead + Unpin>(
     mut reader: R,

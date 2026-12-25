@@ -1,6 +1,7 @@
 //! Exercise the actual graphs and supervised retry boundary against a local
 //! fixture provider: the current workflow, and the first one, which copies of
 //! it still run. No remote model, credentials, or user data are used.
+use super::super::PipelineConfig;
 use super::*;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};

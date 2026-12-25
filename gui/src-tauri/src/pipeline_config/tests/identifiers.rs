@@ -1,6 +1,7 @@
 //! Identifiers regression coverage.
 
 use super::*;
+use std::fs;
 
 #[test]
 fn slugify_normal() {

@@ -1,4 +1,7 @@
+use super::super::{build, ExtractionResult};
 use super::*;
+use std::io::Write;
+use std::path::PathBuf;
 use zip::write::SimpleFileOptions;
 
 fn deck(dir: &Path, target: &str) -> PathBuf {

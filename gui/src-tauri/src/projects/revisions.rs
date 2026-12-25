@@ -21,8 +21,14 @@
 //! Overview and Reviews can open concurrently, so all of this runs under the
 //! project lock.
 
-use super::*;
+use super::{
+    create_locked, ledger, list_projects_from, lock_projects, projects_dir,
+    validate_revision_list_key, validate_text, write_project_to, Project, RevisionListKey,
+    MAX_PROJECT_RUNS,
+};
 use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 
 const MAX_PROJECT_REVIEWS: usize = 20_000;
 const UNREADABLE: &str = "Some saved reviews could not be read. Retry before adding new findings.";
@@ -215,6 +221,10 @@ fn earlier_list(project: &Project, group: &HashSet<&str>, scope: &Scope) -> bool
 
 #[cfg(test)]
 mod tests {
+    use super::super::{
+        create_project_in, delete_project_in, load_project_from, set_project_run_in,
+        ProjectIssueLedger,
+    };
     use super::*;
 
     fn key(document: &str) -> RevisionListKey {

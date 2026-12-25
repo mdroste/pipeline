@@ -1,4 +1,6 @@
 use super::*;
+use std::fs;
+use std::path::Path;
 
 #[test]
 fn concurrent_decisions_merge_disjoint_changes_and_refuse_conflicts() {

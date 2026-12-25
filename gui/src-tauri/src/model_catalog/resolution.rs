@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    api_catalog, apply_policy, base_catalog, bundled_policy, bundled_policy_fingerprint,
+    cache_path, catalog_credential_fingerprint, cli_catalog, entry, now_epoch, policy_for,
+    read_cache, write_json_atomic, CacheEnvelope, DiscoveryFlight, DiscoveryKey, ModelCatalog,
+    ModelCatalogEntry, ModelSelection, Policy, ResolvedModel, Settings, CACHE_SCHEMA_VERSION,
+    CACHE_TTL, DISCOVERY_FLIGHTS, DISCOVERY_FLIGHT_TTL, MAX_DISCOVERY_FLIGHTS,
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 fn fingerprint_discovery_value(domain: &[u8], value: &str) -> String {
     let mut digest = crate::sha256::Hasher::new();

@@ -1,4 +1,5 @@
-use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub(super) fn profiles_dir() -> Result<PathBuf, String> {
     let dir = crate::storage::data_root()?.join("profiles");

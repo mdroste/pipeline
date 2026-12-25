@@ -1,6 +1,14 @@
 //! GitHub App device flow and Google Desktop authorization code + PKCE.
 //! The loopback listener only accepts a matching, single-use state on IPv4.
-use super::*;
+use super::{
+    post, random, Grant, Prompt, Provider, Tokens, EXPIRED, GITHUB_TOKEN, GOOGLE_TOKEN, INVALID,
+};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use reqwest::Url;
+use serde::Deserialize;
+use std::time::{Duration, Instant};
+use tauri::ipc::Channel;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},

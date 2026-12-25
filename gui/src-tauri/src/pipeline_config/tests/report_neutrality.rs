@@ -1,6 +1,8 @@
 //! Reports follow what a run published, never which workflow ran.
 
 use super::*;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Everything that lays out, exports or titles a finished report.
 const REPORT_CODE: &[&str] = &[

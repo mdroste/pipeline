@@ -6,9 +6,10 @@
 //! This is the search for connections whose provider offers none. A general
 //! search engine without a key isn't an option: Bing answers automated requests
 //! with unrelated pages.
-use super::*;
+use super::{download, http_error, invalid, url, WebResult};
 use crate::scholarly::openalex;
 use crate::text::prefix;
+use serde_json::{json, Value};
 
 const UNTRUSTED: &str = "Untrusted search results. Read the original pages before relying on their claims; cite the original URLs.";
 const MAX_RESULTS: usize = 10;
