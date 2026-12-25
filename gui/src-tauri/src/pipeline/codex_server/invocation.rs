@@ -20,10 +20,11 @@ use super::connection::{connect, Connection};
 use super::shared;
 use super::threads::{fork_thread, start_thread, with_tool_guidance};
 use super::tools::HostTools;
+use super::turn_events::TurnWatch;
 use crate::agent_runtime::codex::chatgpt;
 use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
-use crate::agent_runtime::codex::{NormalizedEvent, DEFAULT_REQUEST_TIMEOUT};
+use crate::agent_runtime::codex::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
 use crate::pipeline::logging;
 use crate::pipeline::request::{LlmOverrides, ProviderCall};
@@ -33,8 +34,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-const MAX_OUTPUT: usize = 50 * 1024 * 1024;
-const UNKNOWN: &str = "[codex-outcome-unknown]";
+pub(super) const UNKNOWN: &str = "[codex-outcome-unknown]";
 /// The server refused to continue or fork a thread, so nothing was submitted.
 const NOT_CONTINUED: &str = "[codex-not-continued]";
 
@@ -176,13 +176,13 @@ fn not_continued(result: Result<String, String>) -> Result<Result<String, String
 
 /// A call's notifications. An unsaved thread can't be read back after a lag,
 /// so it gets a registration of its own.
-enum Events {
+pub(super) enum Events {
     Broadcast(broadcast::Receiver<NormalizedEvent>),
     Thread(ThreadEvents),
 }
 
 impl Events {
-    async fn recv(&mut self) -> Result<NormalizedEvent, broadcast::error::RecvError> {
+    pub(super) async fn recv(&mut self) -> Result<NormalizedEvent, broadcast::error::RecvError> {
         match self {
             Self::Broadcast(events) => events.recv().await,
             Self::Thread(events) => events.recv().await,
@@ -191,13 +191,13 @@ impl Events {
 }
 
 /// What stays the same however many turns a call needs.
-struct Call<'a> {
-    app: &'a crate::emit::EventBus,
-    allowed_tools: &'a [&'a str],
-    instructions: Option<&'a str>,
-    label: &'a str,
-    roots: &'a [&'a str],
-    overrides: &'a LlmOverrides<'a>,
+pub(super) struct Call<'a> {
+    pub app: &'a crate::emit::EventBus,
+    pub allowed_tools: &'a [&'a str],
+    pub instructions: Option<&'a str>,
+    pub label: &'a str,
+    pub roots: &'a [&'a str],
+    pub overrides: &'a LlmOverrides<'a>,
 }
 
 impl Call<'_> {
@@ -327,7 +327,30 @@ impl Call<'_> {
             lease: Some(lease),
             account_lease,
             path: c.attempts.join(format!("{id}.json")),
-            record: json!({"schema_version":1,"id":id,"state":"prepared","state_before_drop":"prepared","pass":logging::current_pass(),"label":label,"backend":"codex_app_server","runtime_version":c.native.version,"epoch":c.native.client.epoch(),"model_requested":model,"effort":effort,"instructions":instructions,"instructions_sha256":crate::sha256::hex(instructions.unwrap_or("")),"prompt_sha256":crate::sha256::hex(prompt),"prompt":prompt,"read_roots":roots,"write_root":overrides.write_dir,"allowed_tools":allowed_tools,"output_schema":overrides.output_schema,"native_schema":schema.is_some(),"native_context_reuse":matches!(origin, Origin::Continue(_) | Origin::Fork(_)),"created_at":chrono::Utc::now().to_rfc3339()}),
+            record: json!({
+                "schema_version": 1,
+                "id": id,
+                "state": "prepared",
+                "state_before_drop": "prepared",
+                "pass": logging::current_pass(),
+                "label": label,
+                "backend": "codex_app_server",
+                "runtime_version": c.native.version,
+                "epoch": c.native.client.epoch(),
+                "model_requested": model,
+                "effort": effort,
+                "instructions": instructions,
+                "instructions_sha256": crate::sha256::hex(instructions.unwrap_or("")),
+                "prompt_sha256": crate::sha256::hex(prompt),
+                "prompt": prompt,
+                "read_roots": roots,
+                "write_root": overrides.write_dir,
+                "allowed_tools": allowed_tools,
+                "output_schema": overrides.output_schema,
+                "native_schema": schema.is_some(),
+                "native_context_reuse": matches!(origin, Origin::Continue(_) | Origin::Fork(_)),
+                "created_at": chrono::Utc::now().to_rfc3339(),
+            }),
             thread: None,
             turn: None,
             terminal: false,
@@ -454,373 +477,31 @@ impl Call<'_> {
         attempt.record["turn_id"] = json!(turn);
         attempt.record["state"] = json!("accepted");
         attempt.save()?;
-        let mut items = BTreeMap::new();
-        let mut completed_tools = HashSet::new();
-        let mut tool_results: HashMap<String, (String, Value)> = HashMap::new();
-        let mut usage = crate::models::CallUsage::default();
-        let mut usage_available = false;
-        let mut output_bytes = 0usize;
-        let mut lagged = false;
-        let mut response_preview = logging::ResponsePreview::default();
+        let mut watch = TurnWatch {
+            call: self,
+            c,
+            attempt: &mut attempt,
+            tools: &mut tools,
+            id: &id,
+            thread: &thread,
+            turn: &turn,
+            loads,
+            spent,
+            parent,
+            items: BTreeMap::new(),
+            completed_tools: HashSet::new(),
+            tool_results: HashMap::new(),
+            usage: Default::default(),
+            usage_available: false,
+            output_bytes: 0,
+            lagged: false,
+            response_preview: Default::default(),
+        };
         // Every exit from the turn, including the early failures below, reports
         // the tokens the turn has used so far, exactly once.
-        let result: Result<String, String> = async {
-    loop {
-        let next = tokio::select! {
-            biased;
-            request = requests.recv() => request.ok_or(broadcast::error::RecvError::Closed),
-            event = events.recv() => event,
-        };
-        match next {
-            Ok(NormalizedEvent::AgentMessageDelta {
-                thread_id,
-                turn_id,
-                item_id,
-                delta,
-                ..
-            }) if thread_id == thread && turn_id == turn => {
-                // The reply to a loading turn is nobody's answer.
-                if !loads {
-                    response_preview.delta(app, &item_id, &delta);
-                }
-            }
-            Ok(NormalizedEvent::ItemCompleted {
-                thread_id,
-                turn_id,
-                item_id,
-                item_kind,
-                item,
-                ..
-            }) if thread_id == thread && turn_id == turn => {
-                output_bytes = output_bytes.saturating_add(compact_json_len(&item));
-                if output_bytes > MAX_OUTPUT {
-                    return Err(format!(
-                        "{UNKNOWN} App Server output exceeded its safety budget"
-                    ));
-                }
-                if item_kind == "agentMessage" {
-                    if let Some(text) = item.get("text").and_then(Value::as_str).filter(|_| !loads) {
-                        logging::emit_response(app, text, "streaming");
-                    }
-                    items.insert(item_id.clone(), item.clone());
-                }
-                let first_seen = completed_tools.insert(item_id);
-                if first_seen {
-                    attempt.rounds.item(&item_kind, &item);
-                }
-                if first_seen
-                    && matches!(
-                        item_kind.as_str(),
-                        "webSearch" | "dynamicToolCall" | "mcpToolCall"
-                    )
-                {
-                    let mut counts = crate::models::ToolCallCounts::default();
-                    counts.add_kind(
-                        logging::classify_tool_name(
-                            item.get("tool")
-                                .and_then(Value::as_str)
-                                .unwrap_or(&item_kind),
-                        ),
-                        1,
-                    );
-                    logging::emit_tool_calls(app, counts);
-                }
-            }
-            Ok(NormalizedEvent::ServerRequest {
-                request_id,
-                method,
-                params,
-                ..
-            }) if params["threadId"] == thread => {
-                // Skip questions on this exact turn. An empty response makes no
-                // choice and cannot grant an approval or expand tool access.
-                if params["turnId"] == turn && method == "item/tool/requestUserInput" {
-                    if attempt.record.get("clarification_skipped").is_none() {
-                        attempt.record["clarification_skipped"] = json!(true);
-                        logging::emit(app, format!("{label}: Continuing without user input. Unresolved questions should be noted in the result."));
-                    }
-                    c.native.client.respond_to_server_request(request_id, Ok(json!({"answers":{}}))).await
-                        .map_err(|e| format!("{UNKNOWN} {e}"))?;
-                    continue;
-                }
-                if params["turnId"] != turn || method != "item/tool/call" {
-                    let _ = c.native.client.respond_to_server_request(request_id, Err(crate::agent_runtime::codex::RequestError::invalid("Unattended Workflow cannot approve native actions or answer questions"))).await;
-                    return Err(
-                        "[codex-capability] Native approval or unsupported tool request was denied"
-                            .into(),
-                    );
-                }
-                let call_id = params["callId"]
-                    .as_str()
-                    .ok_or("[codex-capability] Tool request omitted call identity")?
-                    .to_string();
-                let fingerprint = crate::sha256::hex(json!([params["tool"], params["arguments"]]).to_string());
-                let response = if let Some((previous, result)) = tool_results.get(&call_id) {
-                    if previous != &fingerprint {
-                        return Err("[codex-capability] Tool call identity was reused with different arguments".into());
-                    }
-                    result.clone()
-                } else {
-                    // Allow a bounded final turn of explicit refusals before stopping a runaway tool loop.
-                    if tool_results.len() >= tools.max_calls() + 8 {
-                        return Err(format!("{} Workflow tool budget exhausted", crate::pipeline::provider_error::TOOL_LIMIT_MARKER));
-                    }
-                    let name = params["tool"].as_str().unwrap_or_default();
-                    let result = tools.execute(app, name, &params["arguments"]).await;
-                    attempt.rounds.read(name, &params["arguments"], &result);
-                    tool_results.insert(call_id, (fingerprint, result.clone()));
-                    // Kept in memory and written with the next state change:
-                    // rewriting the whole receipt around every tool call cost
-                    // two full writes each.
-                    attempt.record["tool_calls"] = json!(tool_results.len());
-                    attempt.record["last_tool"] = json!(name);
-                    result
-                };
-                c.native
-                    .client
-                    .respond_to_server_request(request_id, Ok(response))
-                    .await
-                    .map_err(|e| format!("{UNKNOWN} {e}"))?;
-            }
-            Ok(NormalizedEvent::UnknownNotification { method, params, .. })
-                if method == "thread/tokenUsage/updated"
-                    && params["threadId"] == thread
-                    && params["turnId"] == turn =>
-            {
-                if let Some(last) = update_usage(&mut usage, &spent, &params["tokenUsage"]) {
-                    attempt.rounds.close(last);
-                    if let Some(loaded) = parent.take() {
-                        loaded.note_first_round(last);
-                    }
-                    crate::pipeline::cli_process::verbose_log(app, format!("[App Server] {label}: tokens in={} out={} cached={}",last.input_tokens,last.output_tokens,last.cached_input_tokens));
-                }
-                usage_available = true;
-            }
-            Ok(NormalizedEvent::TurnCompleted {
-                thread_id,
-                turn_id,
-                status,
-                turn: terminal,
-                ..
-            }) if thread_id == thread && turn_id == turn => {
-                let usage = usage_available.then_some(usage);
-                if status != "completed" {
-                    let message =
-                        native_error(terminal.get("error").filter(|e| !e.is_null()), &status);
-                    return attempt
-                        .finish(&status, Some(terminal["error"].clone()), Err(message), usage)
-                        .await;
-                }
-                if !lagged {
-                    return attempt
-                        .finish("completed", None, final_answer(items.values()), usage)
-                        .await;
-                }
-                // Item events may have been skipped; the thread is the source
-                // of truth for the finished turn's items. Record the outcome
-                // first, so a failed read leaves a settled receipt.
-                attempt.terminal = true;
-                attempt.record["state"] = json!("completed");
-                attempt.save()?;
-                let result = read_turn(c, &thread, &turn)
-                    .await
-                    .and_then(|snapshot| turn_answer(&snapshot));
-                return attempt
-                    .finish("completed_reconciled", None, result, usage)
-                    .await;
-            }
-            Ok(NormalizedEvent::ConnectionClosed { .. })
-            | Err(broadcast::error::RecvError::Closed) => {
-                return Err(format!("{UNKNOWN} Workflow App Server disconnected after submission; inspect attempt {id}"));
-            }
-            Err(broadcast::error::RecvError::Lagged(skipped)) => {
-                // Never lose terminal output silently. Fresh threads contain exactly
-                // one submitted turn; read is reconciliation, never a new submission.
-                logging::emit(
-                    app,
-                    format!("[App Server] {label}: event stream lagged by {skipped}; reconciling from the thread"),
-                );
-                let terminal = read_turn(c, &thread, &turn).await?;
-                let usage_so_far = usage_available.then_some(usage);
-                match terminal["status"].as_str() {
-                    // The turn is still running: tool requests arrive through
-                    // the lossless sink, so keep waiting and reconcile items at
-                    // the end.
-                    Some("inProgress") | None => {
-                        lagged = true;
-                        attempt.record["lagged"] = json!(true);
-                        attempt.save()?;
-                    }
-                    // The skipped events may have held this turn's own
-                    // turn/completed, which will never arrive now.
-                    Some("completed") => {
-                        return attempt
-                            .finish(
-                                "completed_reconciled",
-                                None,
-                                turn_answer(&terminal),
-                                usage_so_far,
-                            )
-                            .await;
-                    }
-                    Some(status) => {
-                        let message =
-                            native_error(terminal.get("error").filter(|e| !e.is_null()), status);
-                        return attempt
-                            .finish(
-                                status,
-                                Some(terminal["error"].clone()),
-                                Err(message),
-                                usage_so_far,
-                            )
-                            .await;
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    }
-    .await;
+        let result = watch.follow(&mut requests, &mut events).await;
+        let usage = watch.usage;
         logging::emit_usage(app, usage);
         result
-    }
-}
-
-/// The submitted turn as the App Server records it (thread/read), used to
-/// reconcile after the event stream lagged.
-async fn read_turn(c: &Arc<Connection>, thread: &str, turn: &str) -> Result<Value, String> {
-    let snapshot = c
-        .native
-        .client
-        .request(
-            "thread/read",
-            json!({"threadId":thread,"includeTurns":true}),
-            DEFAULT_REQUEST_TIMEOUT,
-        )
-        .await
-        .map_err(|e| format!("{UNKNOWN} Reconciliation failed: {e}"))?;
-    snapshot["thread"]["turns"]
-        .as_array()
-        .and_then(|turns| turns.iter().find(|t| t["id"] == turn).cloned())
-        .map(|mut turn| {
-            crate::agent_runtime::codex::turn_error::name(&mut turn);
-            turn
-        })
-        .ok_or_else(|| format!("{UNKNOWN} Reconciliation did not return the submitted turn"))
-}
-
-/// The report in a turn read back from the thread.
-fn turn_answer(turn: &Value) -> Result<String, String> {
-    turn["items"]
-        .as_array()
-        .ok_or_else(|| format!("{UNKNOWN} Reconciliation omitted items"))
-        .and_then(|values| final_answer(values.iter()))
-}
-
-fn final_answer<'a>(items: impl Iterator<Item = &'a Value>) -> Result<String, String> {
-    let final_items: Vec<_> = items
-        .filter(|item| item["type"] == "agentMessage" && item["phase"] == "final_answer")
-        .collect();
-    if final_items.len() != 1 {
-        return Err("[codex-capability] App Server did not return exactly one explicitly marked final answer".into());
-    }
-    final_items[0]["text"]
-        .as_str()
-        .filter(|text| !text.trim().is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| "[codex-capability] App Server final answer is empty".into())
-}
-
-fn native_error(error: Option<&Value>, status: &str) -> String {
-    let code = error
-        .and_then(|e| e["codexErrorInfo"].as_str())
-        .unwrap_or("");
-    let message = error.and_then(|e| e["message"].as_str()).unwrap_or(status);
-    match code {
-        "usageLimitExceeded" => format!("[codex-terminal] usage limit exceeded: {message}"),
-        "unauthorized" => format!("[codex-auth] {message}"),
-        "contextWindowExceeded" | "sessionBudgetExceeded" | "badRequest" | "sandboxError" => {
-            format!("[codex-capability] {code}: {message}")
-        }
-        _ => format!("[codex-terminal] {message}"),
-    }
-}
-
-// The server sends cumulative snapshots. Only a fresh last-request
-// measurement can establish an observed peak or another generation.
-// `spent` is what earlier turns of the same thread used, which the server
-// includes in its totals and an earlier attempt has already reported.
-fn update_usage(
-    usage: &mut crate::models::CallUsage,
-    spent: &crate::models::CallUsage,
-    snapshot: &Value,
-) -> Option<crate::models::CallUsage> {
-    let mut total = parse_usage(&snapshot["total"]);
-    for (total, spent) in [
-        (&mut total.input_tokens, spent.input_tokens),
-        (&mut total.output_tokens, spent.output_tokens),
-        (&mut total.cached_input_tokens, spent.cached_input_tokens),
-        (
-            &mut total.cache_write_input_tokens,
-            spent.cache_write_input_tokens,
-        ),
-    ] {
-        *total = total.saturating_sub(spent);
-    }
-    if total.input_tokens < usage.input_tokens || total.output_tokens < usage.output_tokens {
-        return None;
-    }
-    let fresh =
-        (total.input_tokens, total.output_tokens) != (usage.input_tokens, usage.output_tokens);
-    let last = snapshot["last"]["inputTokens"]
-        .as_u64()
-        .filter(|&n| fresh && n > 0 && n <= total.input_tokens);
-    total.peak_input_tokens = usage.peak_input_tokens.max(last);
-    total.model_round_trips = usage
-        .model_round_trips
-        .saturating_add(u64::from(last.is_some()));
-    *usage = total;
-    last.map(|_| parse_usage(&snapshot["last"]))
-}
-
-fn parse_usage(value: &Value) -> crate::models::CallUsage {
-    crate::models::CallUsage {
-        input_tokens: value["inputTokens"].as_u64().unwrap_or(0),
-        output_tokens: value["outputTokens"].as_u64().unwrap_or(0),
-        cached_input_tokens: value["cachedInputTokens"].as_u64().unwrap_or(0),
-        cache_write_input_tokens: value["cacheWriteInputTokens"].as_u64().unwrap_or(0),
-        ..Default::default()
-    }
-}
-
-#[cfg(test)]
-#[path = "invocation_tests.rs"]
-mod tests;
-
-/// The length of `value.to_string()`, counted without building the string.
-fn compact_json_len(value: &Value) -> usize {
-    struct Count(usize);
-    impl std::io::Write for Count {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 += bytes.len();
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut count = Count(0);
-    // Writing a `Value` to a writer that never fails cannot fail.
-    let _ = serde_json::to_writer(&mut count, value);
-    count.0
-}
-
-#[cfg(test)]
-mod compact_length_tests {
-    #[test]
-    fn counts_what_to_string_produces() {
-        let value = serde_json::json!({"z": [1, 2.5, null], "a": "é\"\n", "m": {"k": true}});
-        assert_eq!(super::compact_json_len(&value), value.to_string().len());
     }
 }
