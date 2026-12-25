@@ -452,6 +452,11 @@ pub(crate) fn fastest_openai<'a>(listed: impl Iterator<Item = &'a str>) -> Optio
     super::tiers::newest(pattern, &models)
 }
 
+/// `fastest_openai` for a caller that hands over the names it holds.
+pub(crate) fn fastest_openai_listed(listed: &[&str]) -> Option<String> {
+    fastest_openai(listed.iter().copied())
+}
+
 /// The model that runs small side work, such as a web search, on an OpenAI key:
 /// the newest fast one the key lists, or the one this app shipped with.
 pub(crate) async fn openai_side_model(settings: &Settings) -> String {

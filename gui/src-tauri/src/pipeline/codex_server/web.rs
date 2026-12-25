@@ -3,6 +3,7 @@
 //! has its own budgets, and an attempt that fails still uses one. The call's
 //! account lease is already held, and dropping the call drops the request.
 use crate::agent_runtime::codex::chatgpt::web;
+use crate::model_catalog::fastest_openai_listed;
 use serde_json::{json, Value};
 
 pub(super) const NAMES: [&str; 2] = ["WebSearch", "WebFetch"];
@@ -79,9 +80,9 @@ impl Budget {
             .as_str()
             .ok_or_else(|| format!("{name} requires a string {argument}"))?;
         let result = if name == "WebSearch" {
-            web::search(value).await?
+            web::search(value, fastest_openai_listed).await?
         } else {
-            web::page(value).await?
+            web::page(value, fastest_openai_listed).await?
         };
         // Citable addresses belong in the run log; page text doesn't.
         let sources = match result["results"].as_array() {

@@ -401,9 +401,12 @@ async fn execute(
                 .as_str()
                 .ok_or_else(|| WorkbenchError::invalid("A search query is required"))?;
             let found = if on_chatgpt(&context).await? {
-                crate::agent_runtime::codex::chatgpt::web::search(query)
-                    .await
-                    .map_err(WorkbenchError::invalid)?
+                crate::agent_runtime::codex::chatgpt::web::search(
+                    query,
+                    crate::model_catalog::fastest_openai_listed,
+                )
+                .await
+                .map_err(WorkbenchError::invalid)?
             } else {
                 super::web::search(connection, query).await?
             };
@@ -411,9 +414,12 @@ async fn execute(
         }
         "web_fetch" => {
             let page = if on_chatgpt(&context).await? {
-                crate::agent_runtime::codex::chatgpt::web::page(url()?)
-                    .await
-                    .map_err(WorkbenchError::invalid)?
+                crate::agent_runtime::codex::chatgpt::web::page(
+                    url()?,
+                    crate::model_catalog::fastest_openai_listed,
+                )
+                .await
+                .map_err(WorkbenchError::invalid)?
             } else {
                 super::web::fetch(url()?).await?
             };

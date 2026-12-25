@@ -721,7 +721,7 @@ use discovery::cli_catalog;
 pub(crate) use discovery::rpc_exchange;
 pub use local::choices;
 pub(crate) use pricing::{list_price, ListPrice};
-pub(crate) use resolution::{bundled_model, fastest_openai, openai_side_model};
+pub(crate) use resolution::{bundled_model, fastest_openai_listed, openai_side_model};
 pub use resolution::{discover_connection, resolve};
 
 #[cfg(test)]

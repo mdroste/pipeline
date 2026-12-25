@@ -16,13 +16,16 @@ const PAGE: &str =
 /// OpenAI's code when the plan, or the person's own limit for Pipeline, is used up.
 const LIMIT: &str = "subscription_sharing_usage_limit_exceeded";
 
-pub(crate) async fn search(query: &str) -> Result<Value, String> {
-    connect().await?.search_web(query).await
+/// Chooses the model that runs the request from the names the plan lists.
+type Pick = fn(&[&str]) -> Option<String>;
+
+pub(crate) async fn search(query: &str, pick: Pick) -> Result<Value, String> {
+    connect().await?.search_web(query, pick).await
 }
 
 /// This computer reads the page if the site lets it. Many journals don't, so
 /// OpenAI's own reader is the second try.
-pub(crate) async fn page(url: &str) -> Result<Value, String> {
+pub(crate) async fn page(url: &str, pick: Pick) -> Result<Value, String> {
     let refusal = match crate::public_web::fetch(url).await {
         Ok(page) => return Ok(page),
         Err(error) => error,
@@ -30,7 +33,11 @@ pub(crate) async fn page(url: &str) -> Result<Value, String> {
     if !named_site(url) {
         return Err(refusal);
     }
-    connect().await?.read_page(url).await.map_err(|_| refusal)
+    connect()
+        .await?
+        .read_page(url, pick)
+        .await
+        .map_err(|_| refusal)
 }
 
 /// A site with a public name. An address on this network is nobody else's
@@ -56,8 +63,8 @@ fn named_site(url: &str) -> bool {
 }
 
 impl ChatgptAccount {
-    async fn search_web(self: &Arc<Self>, query: &str) -> Result<Value, String> {
-        let (token, model) = self.searcher().await?;
+    async fn search_web(self: &Arc<Self>, query: &str, pick: Pick) -> Result<Value, String> {
+        let (token, model) = self.searcher(pick).await?;
         let found = hosted_search::search(&self.route(&token, &model), query)
             .await
             .map_err(explain)?;
@@ -70,8 +77,8 @@ impl ChatgptAccount {
         )
     }
 
-    async fn read_page(self: &Arc<Self>, url: &str) -> Result<Value, String> {
-        let (token, model) = self.searcher().await?;
+    async fn read_page(self: &Arc<Self>, url: &str, pick: Pick) -> Result<Value, String> {
+        let (token, model) = self.searcher(pick).await?;
         let text = hosted_search::open(&self.route(&token, &model), url)
             .await
             .map_err(explain)?;
@@ -91,11 +98,15 @@ impl ChatgptAccount {
     }
 
     /// A current token and the plan's lightest model.
-    async fn searcher(self: &Arc<Self>) -> Result<(String, String), String> {
+    async fn searcher(self: &Arc<Self>, pick: Pick) -> Result<(String, String), String> {
         let catalog = self.models().await?;
-        let listed = || catalog.models.iter().map(|model| model.model.as_str());
-        let model = crate::model_catalog::fastest_openai(listed())
-            .or_else(|| listed().next_back().map(str::to_owned))
+        let listed: Vec<_> = catalog
+            .models
+            .iter()
+            .map(|model| model.model.as_str())
+            .collect();
+        let model = pick(&listed)
+            .or_else(|| listed.last().map(|model| (*model).to_owned()))
             .ok_or("Your ChatGPT plan lists no models")?;
         let session = self.session().ok_or(SIGN_IN)?;
         Ok((session.access, model))
