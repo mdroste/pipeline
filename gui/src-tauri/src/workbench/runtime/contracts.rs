@@ -1,6 +1,7 @@
 //! Application-owned turn contracts. Wire names remain stable.
 use super::kind::chosen_connection;
 use crate::connections::ConnectionId;
+use crate::workbench::second::{SecondKind, SecondTurn};
 use crate::workbench::store::WorkbenchError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -71,60 +72,6 @@ pub struct PrimaryTurn {
     /// A generated request to respond to a second opinion has no composer draft.
     #[serde(default)]
     pub(crate) generated_reply: bool,
-}
-
-/// What the second model is asked for. The renderer reads the same kind from
-/// the submission ID, which starts with `second-<kind>-`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SecondKind {
-    /// An opinion on an answer already in the conversation.
-    Opinion,
-    /// An answer to a message the first model is answering separately.
-    Independent,
-    /// A message the researcher addressed to the second model.
-    Reply,
-}
-
-impl SecondKind {
-    pub(crate) fn name(self) -> &'static str {
-        match self {
-            Self::Opinion => "opinion",
-            Self::Independent => "independent",
-            Self::Reply => "reply",
-        }
-    }
-}
-
-/// One read-only turn by the conversation's second model. The renderer sends
-/// the kind and the subject; `workbench::second::prepare` fills in the rest.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SecondTurn {
-    pub(crate) kind: SecondKind,
-    /// The recipient shown when the action was taken. Never used as authority.
-    #[serde(default)]
-    pub(crate) expected: Value,
-    /// The answer an opinion is about. The latest answer when absent.
-    #[serde(default)]
-    pub(crate) subject_item_id: Option<String>,
-    /// Text the researcher selected in that answer, for an opinion on it
-    /// alone. As shown on screen, so it may differ from the saved Markdown.
-    #[serde(default)]
-    pub(crate) passage: Option<String>,
-    /// The conversation's settings as this turn sees them: the second model's
-    /// connection, model and thinking, with read-only access.
-    #[serde(skip)]
-    pub(crate) overrides: Value,
-    /// Sent with the history for this turn only; never saved as the message.
-    #[serde(skip)]
-    pub(crate) instructions: String,
-    /// First half of a message addressed to both models.
-    #[serde(default)]
-    pub(crate) first_submission_id: Option<String>,
-    /// Exclusive history boundary derived by the host for that submission.
-    #[serde(skip)]
-    pub(crate) history_before: Option<crate::workbench::store::TranscriptCursor>,
 }
 
 /// Refuses a queued message whose conversation has moved on from what it was

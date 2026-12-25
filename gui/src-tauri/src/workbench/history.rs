@@ -143,7 +143,7 @@ pub(crate) fn recent_context(store: &Store, session: &str) -> WorkbenchResult<St
 pub(crate) fn turn_context(
     store: &Store,
     session: &str,
-    second: Option<&super::runtime::SecondTurn>,
+    second: Option<&super::second::SecondTurn>,
 ) -> WorkbenchResult<String> {
     turn_context_within(store, session, second, MAX_HISTORY_BYTES)
 }
@@ -153,7 +153,7 @@ pub(crate) fn turn_context(
 pub(crate) fn long_turn_context(
     store: &Store,
     session: &str,
-    second: Option<&super::runtime::SecondTurn>,
+    second: Option<&super::second::SecondTurn>,
 ) -> WorkbenchResult<String> {
     turn_context_within(store, session, second, LONG_HISTORY_BYTES)
 }
@@ -161,7 +161,7 @@ pub(crate) fn long_turn_context(
 fn turn_context_within(
     store: &Store,
     session: &str,
-    second: Option<&super::runtime::SecondTurn>,
+    second: Option<&super::second::SecondTurn>,
     most: usize,
 ) -> WorkbenchResult<String> {
     let Some(second) = second else {

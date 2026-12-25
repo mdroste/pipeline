@@ -6,7 +6,7 @@ pub(super) fn prompt(
     store: &Store,
     session: &str,
     text: &str,
-    second: Option<&super::super::runtime::SecondTurn>,
+    second: Option<&super::super::second::SecondTurn>,
 ) -> WorkbenchResult<String> {
     if text.trim().is_empty() || text.len() > 1_000_000 || text.contains('\0') {
         return Err(WorkbenchError::invalid(

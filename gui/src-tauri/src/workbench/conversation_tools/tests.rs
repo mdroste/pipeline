@@ -418,7 +418,7 @@ fn edits_with_a_second_model() -> Value {
 /// Gives the turn under way the harness of a reply addressed to the second
 /// model.
 fn hand_turn_to_second_model(store: &Store, session: &str) {
-    use crate::workbench::{runtime::SecondTurn, second};
+    use crate::workbench::second::{self, SecondTurn};
     let mut turn: SecondTurn =
         serde_json::from_value(json!({"kind":"reply","expected":{"runtime":"claude"}})).unwrap();
     second::prepare(store, session, "second-reply-1", "Why?", &mut turn).unwrap();
