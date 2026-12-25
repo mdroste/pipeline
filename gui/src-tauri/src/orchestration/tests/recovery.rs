@@ -166,7 +166,7 @@ async fn late_success_cannot_automatically_advance_and_a_busy_slot_costs_nothing
 
 pub(super) fn pinned_review(m: &Coordinator, run: &TaskRun, reviews: &std::path::Path, id: &str) {
     let operation = &run.progress.receipts["step"].operation;
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &m.store
             .root
             .join("actions")
@@ -202,7 +202,7 @@ async fn a_pin_left_by_a_crash_after_a_completed_review_is_released_on_restart()
     // A Review this run took from and later deleted can't stop the others.
     let deleted = finished_run(&m, "deleted", false, 0, &"c".repeat(64));
     let operation = deleted.progress.receipts["step"].operation.clone();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &m.store
             .root
             .join("actions")

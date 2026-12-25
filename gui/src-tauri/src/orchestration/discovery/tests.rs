@@ -566,7 +566,7 @@ async fn recovered_failure_is_durable_before_discovery_classifies_it() {
         },
     );
     c.save(&mut child, "fixture", "fixture").await.unwrap();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &c.store
             .root
             .join("actions")

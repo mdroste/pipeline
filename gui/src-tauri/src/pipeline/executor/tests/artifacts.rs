@@ -441,7 +441,7 @@ fn every_unit_shares_one_document_index() {
 
 #[test]
 fn selected_reports_share_contiguous_storage_and_never_expose_siblings() {
-    use super::super::SelectedOutputs;
+    use crate::pipeline::step_outputs::SelectedOutputs;
     let all = std::sync::Arc::new(
         (0..5)
             .map(|i| crate::models::StepOutput {

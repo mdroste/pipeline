@@ -631,7 +631,7 @@ where
 {
     loop {
         let record =
-            match crate::pipeline::logging::next_bounded_line(&mut reader, frame_limit).await {
+            match crate::agent_runtime::io::next_bounded_line(&mut reader, frame_limit).await {
                 Ok(Some(record)) => record,
                 Ok(None) => {
                     shared.close(RequestError::transport(

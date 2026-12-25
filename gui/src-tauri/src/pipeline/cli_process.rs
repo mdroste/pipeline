@@ -74,9 +74,11 @@ pub fn capture_stderr(
         let mut tail = VecDeque::new();
         if let Some(stderr) = stderr {
             let mut reader = BufReader::new(stderr);
-            while let Ok(Some(record)) =
-                super::logging::next_bounded_line(&mut reader, super::logging::MAX_CLI_LINE_BYTES)
-                    .await
+            while let Ok(Some(record)) = crate::agent_runtime::io::next_bounded_line(
+                &mut reader,
+                super::logging::MAX_CLI_LINE_BYTES,
+            )
+            .await
             {
                 let line = if record.truncated {
                     format!("{}… [line truncated]", record.text)
@@ -107,9 +109,11 @@ pub fn capture_text_stdout(
         let mut captured_lines = 0usize;
         if let Some(stdout) = stdout {
             let mut reader = BufReader::new(stdout);
-            while let Ok(Some(record)) =
-                super::logging::next_bounded_line(&mut reader, super::logging::MAX_CLI_LINE_BYTES)
-                    .await
+            while let Ok(Some(record)) = crate::agent_runtime::io::next_bounded_line(
+                &mut reader,
+                super::logging::MAX_CLI_LINE_BYTES,
+            )
+            .await
             {
                 if record.truncated {
                     if !overflowed {

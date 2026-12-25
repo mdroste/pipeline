@@ -3,6 +3,7 @@ use super::paths::step_slug;
 use super::schedule::base_id;
 use crate::models::StepOutput;
 use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
+use crate::pipeline::step_outputs::SelectedOutputs;
 use crate::pipeline::unit_files;
 use crate::pipeline_config::{
     ArtifactSelector, NamedInputArtifactPart, Phase, PrimaryArtifactPart, StepArtifactPart,
@@ -12,58 +13,6 @@ use std::sync::Arc;
 
 /// Most files one step can select from one producer unit by glob.
 const MAX_SELECTED_FILES: usize = 500;
-
-/// Blocking workers need an owned handle, but the reports usually form a
-/// single producer group or an entire wave. Keep only that slice visible
-/// to prompts and editorial checks. Disjoint selections are compacted.
-#[derive(Default)]
-pub(crate) struct SelectedOutputs {
-    outputs: Arc<Vec<StepOutput>>,
-    range: std::ops::Range<usize>,
-}
-impl SelectedOutputs {
-    pub(super) fn select(
-        outputs: &Arc<Vec<StepOutput>>,
-        matches: impl Fn(&StepOutput) -> bool,
-    ) -> Self {
-        let mut selected = outputs
-            .iter()
-            .enumerate()
-            .filter(|(_, output)| matches(output))
-            .map(|(i, _)| i);
-        let Some(start) = selected.next() else {
-            return Self::default();
-        };
-        let mut end = start + 1;
-        while let Some(index) = selected.next() {
-            if index != end {
-                let mut grouped = outputs[start..end].to_vec();
-                grouped.push(outputs[index].clone());
-                grouped.extend(selected.map(|i| outputs[i].clone()));
-                return grouped.into();
-            }
-            end += 1;
-        }
-        Self {
-            outputs: Arc::clone(outputs),
-            range: start..end,
-        }
-    }
-}
-impl From<Vec<StepOutput>> for SelectedOutputs {
-    fn from(outputs: Vec<StepOutput>) -> Self {
-        Self {
-            range: 0..outputs.len(),
-            outputs: Arc::new(outputs),
-        }
-    }
-}
-impl std::ops::Deref for SelectedOutputs {
-    type Target = [StepOutput];
-    fn deref(&self) -> &Self::Target {
-        &self.outputs[self.range.clone()]
-    }
-}
 
 /// Runtime inventory from which a step's private, selector-filtered artifact
 /// view is constructed.

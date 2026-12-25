@@ -83,12 +83,12 @@ pub fn cancel(operation: &str) -> bool {
 pub(super) fn mark_run(dir: &std::path::Path) -> Result<(), String> {
     if let Ok(operation) = OPERATION.try_with(Clone::clone) {
         std::fs::write(dir.join(".task-pin"), &operation).map_err(|e| e.to_string())?;
-        crate::orchestration::adapters::atomic_json(
+        crate::orchestration::durable::atomic_json(
             &dir.join("task-operation.json"),
             &json!({"operation":operation}),
         )?;
         let root = crate::orchestration::store::Store::default_root()?;
-        crate::orchestration::adapters::atomic_json(
+        crate::orchestration::durable::atomic_json(
             &root
                 .join("actions")
                 .join(&operation)

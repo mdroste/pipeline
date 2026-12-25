@@ -1,7 +1,6 @@
 //! Product adapters retain distinct runtimes behind one durable action envelope.
 use crate::orchestration::store::{err, Result};
 use serde_json::Value;
-use std::path::Path;
 
 pub(crate) mod contract;
 pub(crate) mod delivery;
@@ -33,6 +32,4 @@ pub use snapshots::{
     artifact_path, capture, review_input, save_version, snapshot, SnapshotFailure,
 };
 
-pub fn atomic_json(path: &Path, value: &Value) -> Result<()> {
-    super::durable::publish(path, &serde_json::to_vec(value).map_err(err)?)
-}
+use super::durable::atomic_json;

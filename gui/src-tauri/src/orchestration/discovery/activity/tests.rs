@@ -132,7 +132,7 @@ fn progress_journals_survive_reopening_and_reject_oversized_or_invalid_paths() {
     let op = "a".repeat(32);
     let path = store.root.join("actions").join(&op).join("progress.json");
     let value = serde_json::to_value(Snapshot::default()).unwrap();
-    super::super::adapters::atomic_json(&path, &value).unwrap();
+    crate::orchestration::durable::atomic_json(&path, &value).unwrap();
     let reopened = store::Store::open(temp.path()).unwrap();
     assert!(super::super::adapters::idea_team::read(&reopened, &op)
         .unwrap()

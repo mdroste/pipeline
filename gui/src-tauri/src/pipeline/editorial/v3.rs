@@ -33,7 +33,7 @@ pub(super) use product::from_outputs;
 
 use crate::pipeline::analyzers::prose::passages::{self, Passage};
 use crate::pipeline::analyzers::UpstreamReport;
-use crate::pipeline::executor::ITEM_TEXT_KEY;
+use crate::pipeline::step_outputs::ITEM_TEXT_KEY;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

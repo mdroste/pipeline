@@ -58,6 +58,11 @@ pub(super) fn rename(source: &Path, target: &Path) -> Result<()> {
     sync_directory(target.parent().ok_or("Invalid artifact path")?)
 }
 
+/// Publish a record as JSON.
+pub(crate) fn atomic_json(path: &Path, value: &serde_json::Value) -> Result<()> {
+    publish(path, &serde_json::to_vec(value).map_err(err)?)
+}
+
 pub(super) fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
     publish_with_barrier(path, bytes, sync_directory)
 }

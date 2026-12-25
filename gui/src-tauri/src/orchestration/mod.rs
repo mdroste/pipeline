@@ -19,7 +19,7 @@ pub mod definition;
 #[path = "coordinator/deletion.rs"]
 pub mod deletion;
 pub mod discovery;
-mod durable;
+pub(crate) mod durable;
 pub mod input_files;
 pub mod missions;
 pub mod project_events;

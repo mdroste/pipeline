@@ -14,8 +14,10 @@ pub use artifact_contract::{
 };
 pub use markdown::{clean_export_markdown, normalize_math_delimiters, strip_to_report};
 pub(crate) use markdown::{fence_marker, report_body};
-pub(crate) use quality::describe_orientation;
+#[cfg(test)]
+pub(crate) use quality::is_informational_extraction_note;
 pub use quality::{build_report_quality, review_is_complete, status_label, status_notes};
+pub(crate) use quality::{describe_orientation, BLANK_PAGES_NOTE, WITHHELD_IMAGE_TEXT_NOTE};
 pub(crate) use render::capitalize;
 pub use render::render_markdown;
 pub(crate) use structured::render_structured;

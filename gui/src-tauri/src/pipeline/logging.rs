@@ -23,8 +23,6 @@ pub use response::{emit_finished, emit_response, ResponsePreview};
 
 pub const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
 
-pub use crate::agent_runtime::io::next_bounded_line;
-
 /// The active log session: a process-unique id plus the call's display label
 /// (e.g. "Orientation map", "Step: Technical (Claude)").
 #[derive(Clone)]
@@ -474,10 +472,16 @@ mod tests {
                     writer.write_all(b"\nnext\n").await.unwrap();
                 });
                 let mut reader = tokio::io::BufReader::new(reader);
-                let first = next_bounded_line(&mut reader, 16).await.unwrap().unwrap();
+                let first = crate::agent_runtime::io::next_bounded_line(&mut reader, 16)
+                    .await
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(first.text.len(), 16);
                 assert!(first.truncated);
-                let second = next_bounded_line(&mut reader, 16).await.unwrap().unwrap();
+                let second = crate::agent_runtime::io::next_bounded_line(&mut reader, 16)
+                    .await
+                    .unwrap()
+                    .unwrap();
                 assert_eq!(second.text, "next");
                 assert!(!second.truncated);
                 writer_task.await.unwrap();

@@ -96,7 +96,8 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                 );
                 let artifact =
                     adapters::snapshot(&m.store, &scope, json!("Revision"), "paper.md").unwrap();
-                adapters::atomic_json(&dir.join("snapshot.json"), &artifact).unwrap();
+                crate::orchestration::durable::atomic_json(&dir.join("snapshot.json"), &artifact)
+                    .unwrap();
             }
             Kind::Deliver => {
                 tasks::deliver(&w, &session, &op, json!("delivered")).unwrap();
@@ -140,7 +141,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                     lookup(&m.store, &scope, &action, &rec).await.unwrap(),
                     Outcome::Unknown
                 );
-                adapters::atomic_json(
+                crate::orchestration::durable::atomic_json(
                     &dir.join("team-result.json"),
                     &json!({"completedIdeaAgents":2}),
                 )
@@ -176,9 +177,12 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                 .unwrap();
             }
             Kind::Review => {
-                adapters::atomic_json(&dir.join("review-input.json"), &json!({"hash":"frozen"}))
-                    .unwrap();
-                adapters::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"Review"})).unwrap();
+                crate::orchestration::durable::atomic_json(
+                    &dir.join("review-input.json"),
+                    &json!({"hash":"frozen"}),
+                )
+                .unwrap();
+                crate::orchestration::durable::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"Review"})).unwrap();
             }
             Kind::Control | Kind::PaperSearch | Kind::Digest => unreachable!(),
         }
@@ -479,7 +483,7 @@ async fn a_late_journal_is_inspectable_but_needs_an_explicit_decision_to_advance
     run.state = "running".into();
     m.store.save(&mut run, "started", "Snapshot").unwrap();
     let file = adapters::snapshot(&m.store, &run.scope, json!("late"), "text.md").unwrap();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &m.store.root.join("actions").join(&op).join("result.json"),
         &file,
     )
@@ -539,12 +543,12 @@ async fn completion_lookup_refuses_a_result_over_the_step_output_limit() {
     m.store.save(&mut run, "stepStarted", "fixture").unwrap();
     // The reviewed artifact and the report excerpt together pass 3 MiB.
     let dir = m.store.root.join("actions").join(&op);
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &dir.join("review-input.json"),
         &json!({"hash":"frozen","note":"x".repeat(3_050_000)}),
     )
     .unwrap();
-    adapters::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"R".repeat(200_000)})).unwrap();
+    crate::orchestration::durable::atomic_json(&dir.join("review-raw.json"),&json!({"report":{"quality":crate::models::ReportQuality::default(),"products":crate::models::RunProducts::default(),"report_date":"2026-01-01","paper_hash":"abc","failed_steps":[]},"markdown":"R".repeat(200_000)})).unwrap();
 
     m.complete(&run.id, "review", Err("Action worker stopped".into()))
         .await

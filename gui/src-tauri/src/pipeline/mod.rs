@@ -28,6 +28,7 @@ pub mod reconcile;
 pub(crate) mod request;
 pub(crate) mod response_journal;
 mod review_context;
+pub(crate) mod step_outputs;
 pub mod structured;
 pub(crate) mod style_examples;
 pub(crate) mod unit_files;

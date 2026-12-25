@@ -1,7 +1,7 @@
 //! Existing durable-result search and reconciliation order.
-use super::adapters::atomic_json;
 use super::store::{now, Result, TaskRun};
 use super::{adapters, Coordinator};
+use crate::orchestration::durable::atomic_json;
 use serde_json::Value;
 
 impl Coordinator {

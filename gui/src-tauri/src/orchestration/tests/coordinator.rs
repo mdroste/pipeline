@@ -169,7 +169,7 @@ async fn recovery_adopts_the_committed_result_before_inspecting_child_artifacts(
     let receipt = run.progress.receipts.get_mut("step").unwrap();
     receipt.state = "unknown".into();
     let path = m.store.root.join("actions").join(&receipt.operation);
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &path.join("result.json"),
         &json!({"answer":"Recorded result"}),
     )
@@ -439,7 +439,7 @@ async fn terminal_workspace_failure_is_retryable_and_recoverable() {
     let mut recovered = run.clone();
     let receipt = recovered.progress.receipts.get_mut("step").unwrap();
     receipt.state = "unknown".into();
-    adapters::atomic_json(
+    crate::orchestration::durable::atomic_json(
         &m.store
             .root
             .join("actions")
@@ -525,7 +525,11 @@ pub(super) fn finished_run(
     run.state = "finished".into();
     m.store.save(&mut run, "finished", "Done").unwrap();
     let journal = m.store.root.join("actions").join(&operation);
-    adapters::atomic_json(&journal.join("result.json"), &json!({"hash":digest})).unwrap();
+    crate::orchestration::durable::atomic_json(
+        &journal.join("result.json"),
+        &json!({"hash":digest}),
+    )
+    .unwrap();
     if seen {
         m.store.mark_seen(&run.id).unwrap();
     }

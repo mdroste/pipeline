@@ -185,7 +185,7 @@ pub(crate) async fn capture_stderr(mut stderr: ChildStderr) -> Vec<String> {
     let mut reader = tokio::io::BufReader::new(&mut stderr);
     let mut total = 0usize;
     while let Ok(Some(record)) =
-        crate::pipeline::logging::next_bounded_line(&mut reader, 256 * 1024).await
+        crate::agent_runtime::io::next_bounded_line(&mut reader, 256 * 1024).await
     {
         total = total.saturating_add(record.text.len());
         if total > LIMIT {

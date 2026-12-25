@@ -206,7 +206,7 @@ impl Coordinator {
             if let Some(step) = steps.iter().find(|s| s.id == previous.step_id) {
                 match lookup(&self.store, &run.scope, &step.action, previous).await {
                     Ok(Outcome::Completed(v) | Outcome::Failed(v)) => {
-                        adapters::atomic_json(
+                        crate::orchestration::durable::atomic_json(
                             &self
                                 .store
                                 .root

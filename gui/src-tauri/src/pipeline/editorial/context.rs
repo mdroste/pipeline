@@ -9,7 +9,7 @@ use std::io::Read;
 pub(crate) struct Inputs {
     pub paper_path: String,
     pub orientation_path: String,
-    pub prior_outputs: crate::pipeline::executor::SelectedOutputs,
+    pub prior_outputs: crate::pipeline::step_outputs::SelectedOutputs,
     pub view_dir: std::path::PathBuf,
 }
 

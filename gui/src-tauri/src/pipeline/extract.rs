@@ -50,7 +50,7 @@ pub(crate) use folder_snapshot::{
 pub(crate) use latex::stage_selected_source;
 pub(crate) use latex_files::{latex_files, latex_reading_order};
 pub(crate) use main_tex::{find_main_tex, select_main_tex, MainTexSearch};
-pub(crate) use pdf::{extract_pdftotext, is_informational_extraction_note};
+pub(crate) use pdf::extract_pdftotext;
 pub use rendering::{
     pdf_page_count, render_pdf_page_span, render_pdf_pages, render_retained_pdf_page,
     render_retained_pdf_pages, PreviewSpan,
