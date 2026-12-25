@@ -1,13 +1,10 @@
 import {
-  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
-  type MouseEvent,
 } from "react";
 import { reportExportClient } from "../lib/reportExportClient";
 import { reviewCollectionClient } from "../lib/reviewCollectionClient";
@@ -15,31 +12,36 @@ import { confirmDialog } from "./DialogService";
 import type {
   Project,
   ProjectIssue,
-  ProjectIssueEvidence,
   ProjectIssueLedger,
-  ProjectIssueOccurrence,
   ProjectIssueStatus,
 } from "../lib/reviewCollectionTypes";
 import type { RunSummary } from "../lib/reviewTypes";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
-import { keepsNativeMenu } from "../lib/nativeContextMenu";
-import { dateLabel, dateTimeLabel } from "../lib/time";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import {
   Button,
   ContextMenu,
   EmptyState,
   Notice,
-  Select,
   Skeleton,
-  Tag,
   useContextMenu,
-  type TagTone,
 } from "../ui";
 import FindingMenuItems, { type FindingMenuActions } from "./FindingMenuItems";
 import ReportIssueLink from "./ReportIssueLink";
 import FindingFilter from "./FindingFilter";
-import { plainLabel } from "./research-panel/format";
+import { filterIssues } from "./issue-ledger/filterIssues";
+import { IssueCard } from "./issue-ledger/IssueCard";
+import {
+  evidenceTarget,
+  exportEvidence,
+  exportLedger,
+  issueMarkdown,
+  LIFECYCLE,
+  occurrenceLabel,
+  sourceLabel,
+  STATUS_LABELS,
+} from "./issue-ledger/presentation";
+import { severityRank } from "../lib/issues";
 
 interface Props {
   onNotesChange?: (state: "clean" | "dirty" | "saving") => void;
@@ -49,27 +51,6 @@ interface Props {
   onOpenRun: (runId: string, source?: ArtifactSelectionTarget) => void;
 }
 
-const STATUS_ORDER: Record<ProjectIssueStatus, number> = {
-  regressed: 0,
-  open: 1,
-  addressed: 2,
-  dismissed: 3,
-};
-
-const STATUS_TONES: Record<ProjectIssueStatus, TagTone> = {
-  open: "running",
-  addressed: "ok",
-  dismissed: "neutral",
-  regressed: "attention",
-};
-
-const STATUS_LABELS: Record<ProjectIssueStatus, string> = {
-  open: "Open",
-  addressed: "Addressed",
-  dismissed: "Dismissed",
-  regressed: "Regressed",
-};
-
 /** A failure in the ledger: what failed and the reason. */
 interface LedgerError {
   lead: string;
@@ -77,380 +58,6 @@ interface LedgerError {
   /** The ledger did not load, so Retry loads it again. */
   load?: boolean;
 }
-
-function severityRank(value: string): number {
-  switch (value.toLowerCase()) {
-    case "high":
-    case "critical":
-    case "major":
-      return 0;
-    case "medium":
-    case "moderate":
-      return 1;
-    case "low":
-    case "minor":
-      return 2;
-    default:
-      return 3;
-  }
-}
-
-function occurrenceLabel(
-  occurrence: ProjectIssueOccurrence,
-  run?: RunSummary,
-): string {
-  return (
-    run?.title || run?.input_name || occurrence.input_name || "Saved report"
-  );
-}
-
-function sourceLabel(evidence: ProjectIssueEvidence): string {
-  const lines = evidence.line_start
-    ? `:${evidence.line_start}${evidence.line_end && evidence.line_end !== evidence.line_start ? `–${evidence.line_end}` : ""}`
-    : "";
-  if (evidence.page) return `Page ${evidence.page}`;
-  if (evidence.artifact_path) return `${evidence.artifact_path}${lines}`;
-  if (evidence.source_path) return `${evidence.source_path}${lines}`;
-  if (evidence.source_hash) return `Source ${evidence.source_hash}`;
-  if (evidence.description) return `${evidence.description}${lines}`;
-  if (lines) return `Line ${lines.slice(1)}`;
-  if (evidence.asset_id) return `Asset ${evidence.asset_id}`;
-  if (evidence.node_id) return `Node ${evidence.node_id}`;
-  return "Evidence";
-}
-
-function evidenceTarget(
-  evidence: ProjectIssueEvidence,
-): ArtifactSelectionTarget | undefined {
-  if (!evidence.page && !evidence.artifact_path) return undefined;
-  return { page: evidence.page, relPath: evidence.artifact_path };
-}
-
-function issueFirstObserved(issue: ProjectIssue): string {
-  return issue.occurrences[0]?.observed_at || issue.created;
-}
-
-function issueLastObserved(issue: ProjectIssue): string {
-  return (
-    issue.occurrences[issue.occurrences.length - 1]?.observed_at ||
-    issue.updated
-  );
-}
-
-function exportEvidence(evidence: ProjectIssueEvidence): string {
-  const references = [
-    evidence.page ? `p. ${evidence.page}` : "",
-    evidence.line_start
-      ? `line ${evidence.line_start}${evidence.line_end && evidence.line_end !== evidence.line_start ? `–${evidence.line_end}` : ""}`
-      : "",
-    evidence.node_id ? `node ${evidence.node_id}` : "",
-    evidence.asset_id ? `asset ${evidence.asset_id}` : "",
-    evidence.artifact_path ? `artifact ${evidence.artifact_path}` : "",
-    evidence.source_path ? `source ${evidence.source_path}` : "",
-    evidence.source_hash ? `source hash ${evidence.source_hash}` : "",
-  ].filter(Boolean);
-  const location = references.join(", ") || evidence.description || "source";
-  const description =
-    evidence.description && evidence.description !== location
-      ? ` — ${evidence.description}`
-      : "";
-  return `${location}${description}${evidence.quote ? ` (“${evidence.quote}”)` : ""}`;
-}
-
-/** A finding as Markdown, for Copy: its latest observation and evidence. */
-function issueMarkdown(issue: ProjectIssue): string {
-  const latest = issue.occurrences[issue.occurrences.length - 1];
-  const evidence = latest?.evidence.length
-    ? `\n\n**Evidence:** ${latest.evidence.map(exportEvidence).join("; ")}`
-    : "";
-  return `## ${issue.title}${issue.severity ? ` _(${issue.severity})_` : ""}\n\n**Status:** ${issue.status}${latest?.body ? `\n\n${latest.body}` : ""}${evidence}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}`;
-}
-
-const LIFECYCLE = [
-  ["automatic", "Follow report annotations"],
-  ["open", "Open"],
-  ["addressed", "Addressed"],
-  ["dismissed", "Dismissed"],
-  ["regressed", "Regressed"],
-] as const;
-
-function exportLedger(project: Project, issues: ProjectIssue[]): string {
-  const body = issues
-    .map((issue, issueIndex) => {
-      const occurrences = issue.occurrences
-        .map((occurrence) => {
-          const evidence = occurrence.evidence.length
-            ? `\n  - Evidence: ${occurrence.evidence.map(exportEvidence).join("; ")}`
-            : "";
-          const section = occurrence.section ? ` · ${occurrence.section}` : "";
-          return `- ${dateLabel(occurrence.observed_at)} · ${occurrence.input_name} · ${occurrence.profile_name}${section}\n  - ${occurrence.body.replaceAll("\n", " ")}${evidence}`;
-        })
-        .join("\n");
-      return `## ${issueIndex + 1}. ${issue.title}\n\n- Status: ${issue.status}\n- Severity: ${issue.severity || "unspecified"}\n- First observed: ${dateLabel(issueFirstObserved(issue))}\n- Last observed: ${dateLabel(issueLastObserved(issue))}\n- Occurrences: ${issue.occurrences.length}${issue.section ? `\n- Current section/location: ${issue.section}` : ""}${issue.note ? `\n\n**Collection note:** ${issue.note}` : ""}\n\n### Observations\n\n${occurrences}`;
-    })
-    .join("\n\n");
-  return `# ${project.name} — Findings across reviews\n\nExported ${dateTimeLabel(new Date())}. Lifecycle decisions are collection-level; observations retain their original report provenance.\n\n${body || "No findings match the current filters."}\n`;
-}
-
-interface IssueCardProps {
-  issue: ProjectIssue;
-  isExpanded: boolean;
-  /** The unsaved note, when there is one. */
-  noteDraft: string | undefined;
-  noteReadOnly: boolean;
-  mergeTarget: string | undefined;
-  /** A lifecycle, note or merge request is in flight. */
-  pending: boolean;
-  /** Every finding in the ledger, for the Combine choices. */
-  allIssues: ProjectIssue[] | undefined;
-  runsById: Map<string, RunSummary>;
-  onOpenRun: Props["onOpenRun"];
-  onToggle: (issueId: string) => void;
-  onNoteChange: (issueId: string, note: string) => void;
-  onMergeTargetChange: (issueId: string, targetId: string) => void;
-  onUpdate: (issue: ProjectIssue, status: string, note: string) => void;
-  onMerge: (issue: ProjectIssue) => void;
-  onContextMenu: (
-    issue: ProjectIssue,
-  ) => (event: MouseEvent<HTMLElement>) => void;
-  onMenuKey: (
-    issue: ProjectIssue,
-    event: KeyboardEvent<HTMLElement>,
-  ) => boolean;
-}
-
-/** One finding card. Memoized so a note keystroke re-renders only its own
- *  card and Combine list: each prop is this card's data or a callback that
- *  keeps its identity. */
-const IssueCard = memo(function IssueCard({
-  issue,
-  isExpanded,
-  noteDraft,
-  noteReadOnly,
-  mergeTarget,
-  pending,
-  allIssues,
-  runsById,
-  onOpenRun,
-  onToggle,
-  onNoteChange,
-  onMergeTargetChange,
-  onUpdate,
-  onMerge,
-  onContextMenu,
-  onMenuKey,
-}: IssueCardProps) {
-  const latest = issue.occurrences[issue.occurrences.length - 1];
-  const decisionValue = issue.decision_updated ? issue.status : "automatic";
-  return (
-    <article
-      onContextMenu={onContextMenu(issue)}
-      onKeyDown={(event) => {
-        // The note field keeps the platform's own menu key.
-        if (!keepsNativeMenu(event.target, null)) onMenuKey(issue, event);
-      }}
-      className="overflow-hidden rounded-xl border border-line"
-    >
-      <button
-        type="button"
-        aria-label={`Review ${issue.title}`}
-        aria-expanded={isExpanded}
-        onClick={() => onToggle(issue.id)}
-        className="flex w-full items-start gap-4 px-4 py-3 text-left hover:bg-sunken"
-      >
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Tag tone={STATUS_TONES[issue.status]}>
-              {STATUS_LABELS[issue.status]}
-            </Tag>
-            {issue.severity && (
-              <span className="text-ui-meta font-medium uppercase text-ink-muted">
-                {issue.severity}
-              </span>
-            )}
-            {issue.section && (
-              <span className="truncate text-ui-meta text-ink-muted">
-                {issue.section}
-              </span>
-            )}
-          </div>
-          <h3 className="mt-1.5 text-sm font-medium text-ink">{issue.title}</h3>
-          <p className="mt-1 text-ui-meta text-ink-muted">
-            {issue.occurrences.length} observation
-            {issue.occurrences.length === 1 ? "" : "s"} · first{" "}
-            {dateLabel(issueFirstObserved(issue))} · last{" "}
-            {dateLabel(issueLastObserved(issue))}
-            {latest ? ` · ${latest.profile_name}` : ""}
-          </p>
-        </div>
-        <span className="mt-1 text-xs text-ink-muted">
-          {isExpanded ? "Hide" : "Review"}
-        </span>
-      </button>
-
-      {isExpanded && (
-        <div className="border-t border-line bg-sunken px-4 py-4">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_15rem]">
-            <div>
-              <label
-                htmlFor={`project-issue-note-${issue.id}`}
-                className="text-ui-label font-medium text-ink"
-              >
-                Collection note or decision rationale
-              </label>
-              <textarea
-                id={`project-issue-note-${issue.id}`}
-                readOnly={noteReadOnly}
-                value={noteDraft ?? issue.note}
-                onChange={(event) => onNoteChange(issue.id, event.target.value)}
-                rows={3}
-                className="mt-1 w-full resize-y rounded-lg border border-line-control bg-surface px-3 py-2 text-ui-label"
-                placeholder="This note persists across future reports."
-              />
-              <Button
-                size="sm"
-                className="mt-2"
-                disabled={pending || (noteDraft ?? issue.note) === issue.note}
-                onClick={() =>
-                  onUpdate(issue, decisionValue, noteDraft ?? issue.note)
-                }
-              >
-                Save note
-              </Button>
-            </div>
-            <div className="space-y-3">
-              <div>
-                <p className="text-ui-label font-medium text-ink">Lifecycle</p>
-                <Select
-                  label={`Lifecycle for ${issue.title}`}
-                  className="mt-1 w-full"
-                  value={decisionValue}
-                  disabled={pending}
-                  onChange={(value) =>
-                    onUpdate(issue, value, noteDraft ?? issue.note)
-                  }
-                  options={LIFECYCLE.map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                />
-              </div>
-              <p className="text-ui-meta leading-4 text-ink-muted">
-                {issue.decision_updated
-                  ? `Collection decision updated ${dateTimeLabel(issue.decision_updated)}.`
-                  : "Uses earlier report decisions when available."}
-              </p>
-              {allIssues && allIssues.length > 1 && (
-                <div>
-                  <p
-                    id={`merge-${issue.id}-label`}
-                    className="text-ui-label font-medium text-ink"
-                  >
-                    Combine duplicate into
-                  </p>
-                  <Select
-                    id={`merge-${issue.id}`}
-                    labelledBy={`merge-${issue.id}-label`}
-                    className="mt-1 w-full"
-                    placeholder="Choose a finding…"
-                    value={mergeTarget ?? ""}
-                    onChange={(value) => onMergeTargetChange(issue.id, value)}
-                    options={allIssues
-                      .filter((candidate) => candidate.id !== issue.id)
-                      .map((candidate) => ({
-                        value: candidate.id,
-                        label: candidate.title,
-                      }))}
-                  />
-                  <Button
-                    size="sm"
-                    className="mt-2"
-                    disabled={!mergeTarget || pending}
-                    onClick={() => onMerge(issue)}
-                  >
-                    Combine
-                  </Button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 space-y-3">
-            <h4 className="ui-section-label">Report observations</h4>
-            {[...issue.occurrences].reverse().map((occurrence) => {
-              const run = runsById.get(occurrence.run_id);
-              return (
-                <div
-                  key={occurrence.key}
-                  className="rounded-lg border border-line bg-surface p-3"
-                >
-                  <div className="flex flex-wrap items-start gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-ink">
-                        {occurrenceLabel(occurrence, run)}
-                      </p>
-                      <p className="mt-0.5 text-ui-meta text-ink-muted">
-                        {dateTimeLabel(occurrence.observed_at)} ·{" "}
-                        {occurrence.profile_name} · {occurrence.step_label}
-                        {occurrence.section ? ` · ${occurrence.section}` : ""}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      onClick={() => onOpenRun(occurrence.run_id)}
-                    >
-                      Open report
-                    </Button>
-                  </div>
-                  {occurrence.body && (
-                    <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-ink-muted">
-                      {occurrence.body}
-                    </p>
-                  )}
-                  {occurrence.annotation_status && (
-                    <p className="mt-2 text-ui-meta text-ink-muted">
-                      Report annotation:{" "}
-                      {plainLabel(occurrence.annotation_status)}
-                      {occurrence.annotation_note
-                        ? ` — ${occurrence.annotation_note}`
-                        : ""}
-                    </p>
-                  )}
-                  {occurrence.evidence.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {occurrence.evidence.map((evidence, index) => {
-                        const target = evidenceTarget(evidence);
-                        const label = sourceLabel(evidence);
-                        return target ? (
-                          <Button
-                            key={`${label}-${index}`}
-                            size="sm"
-                            aria-label={`Open ${label} from ${occurrenceLabel(occurrence, run)}`}
-                            onClick={() => onOpenRun(occurrence.run_id, target)}
-                          >
-                            {label}
-                          </Button>
-                        ) : (
-                          <span
-                            key={`${label}-${index}`}
-                            title={evidence.description || evidence.quote}
-                            className="rounded-md bg-sunken px-2 py-1 text-ui-meta text-ink-muted"
-                          >
-                            {label}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </article>
-  );
-});
 
 export default function ProjectIssueLedgerPanel({
   project,
@@ -597,57 +204,23 @@ export default function ProjectIssueLedgerPanel({
         ),
       ].sort(
         (left, right) =>
-          severityRank(left) - severityRank(right) || left.localeCompare(right),
+          severityRank(left.toLowerCase()) -
+            severityRank(right.toLowerCase()) || left.localeCompare(right),
       ),
     [ledger],
   );
 
-  const visibleIssues = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    return (ledger?.issues ?? [])
-      .filter(
-        (issue) => statusFilter === "all" || issue.status === statusFilter,
-      )
-      .filter(
-        (issue) =>
-          severityFilter === "all" || issue.severity === severityFilter,
-      )
-      .filter(
-        (issue) =>
-          workflowFilter === "all" ||
-          issue.occurrences.some(
-            (occurrence) => occurrence.profile_id === workflowFilter,
-          ),
-      )
-      .filter(
-        (issue) =>
-          runFilter === "all" ||
-          issue.occurrences.some(
-            (occurrence) => occurrence.run_id === runFilter,
-          ),
-      )
-      .filter(
-        (issue) =>
-          !query ||
-          [
-            issue.title,
-            issue.section,
-            issue.note,
-            ...issue.occurrences.flatMap((occurrence) => [
-              occurrence.body,
-              occurrence.step_label,
-              occurrence.profile_name,
-              occurrence.input_name,
-            ]),
-          ].some((value) => value.toLowerCase().includes(query)),
-      )
-      .sort(
-        (left, right) =>
-          STATUS_ORDER[left.status] - STATUS_ORDER[right.status] ||
-          severityRank(left.severity) - severityRank(right.severity) ||
-          issueLastObserved(right).localeCompare(issueLastObserved(left)),
-      );
-  }, [ledger, runFilter, search, severityFilter, statusFilter, workflowFilter]);
+  const visibleIssues = useMemo(
+    () =>
+      filterIssues(ledger?.issues ?? [], {
+        search,
+        status: statusFilter,
+        severity: severityFilter,
+        workflow: workflowFilter,
+        run: runFilter,
+      }),
+    [ledger, runFilter, search, severityFilter, statusFilter, workflowFilter],
+  );
 
   const counts = useMemo(() => {
     const values: Record<ProjectIssueStatus, number> = {
