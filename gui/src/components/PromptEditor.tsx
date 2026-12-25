@@ -5,11 +5,11 @@ import { useMemo, useRef } from "react";
 import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import Tooltip from "../ui/Tooltip";
+import { findUnknownPlaceholders } from "../lib/workflowLint";
 import {
-  findUnknownPlaceholders,
   placeholdersFor,
   type PromptContext,
-} from "../lib/pipelineHelpers";
+} from "../lib/workflowPlaceholders";
 
 interface Props {
   value: string;

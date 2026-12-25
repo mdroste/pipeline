@@ -6,7 +6,7 @@ import type {
   PrimaryInputSelection,
   VarSpec,
 } from "./workflowTypes";
-import type { ExecutionPlanStage } from "./pipelineHelpers";
+import type { ExecutionPlanStage } from "./reviewTypes";
 import type { UsageEstimate } from "./usageEstimate";
 import type { HostCheck } from "./analyzers";
 

@@ -7,7 +7,7 @@ import { workflowDraftKey } from "../../lib/workflowDraftRecovery";
 import { type WaveSelection } from "../WaveDiagram";
 import { selectedStepId } from "../../lib/workflowOverview";
 
-import { conditionUpstreamIds } from "./utils";
+import { conditionUpstreamIds } from "./stepContext";
 
 type EditingMode = WaveSelection | null;
 const RECOVERY_WARNING =

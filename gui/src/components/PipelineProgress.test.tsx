@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import PipelineProgress from "./PipelineProgress";
-import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
 import type { RuntimeStage } from "../lib/reviewRuntimeTypes";
 import {
   applyPass,
@@ -9,7 +8,11 @@ import {
   completeRun,
   emptyRunView,
 } from "../lib/runViews";
-import type { PipelineReport, PipelineResult } from "../lib/reviewTypes";
+import type {
+  PipelineReport,
+  PipelineResult,
+  ExecutionPlanStage,
+} from "../lib/reviewTypes";
 
 const autoReviewPlan: ExecutionPlanStage[] = [
   {

@@ -7,7 +7,7 @@ import AuthorNoteSummary from "./AuthorNoteSummary";
 import { useId, useMemo } from "react";
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { RosterEntry } from "../lib/reviewModelTypes";
-import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
+import type { ExecutionPlanStage } from "../lib/reviewTypes";
 import { buildProgressStages, numberedStages } from "../lib/progressStages";
 import { STAGE_LABELS } from "../lib/stageLabels";
 import {

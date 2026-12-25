@@ -7,7 +7,7 @@ import type { AutoReviewCatalog } from "../../lib/reviewCatalogTypes";
 import type { StepConfig } from "../../lib/workflowTypes";
 import { AUTO_REVIEW_CONTRACT } from "../../lib/autoReview";
 import { ISSUES_SCHEMA } from "./stepTemplates";
-import { exampleInstance, outputSchemaError } from "./utils";
+import { exampleInstance, outputSchemaError } from "./outputSchema";
 import SchemaTreeView from "./SchemaTreeView";
 import ReportIssueLink from "../ReportIssueLink";
 import Button from "../../ui/Button";

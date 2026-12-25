@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProgressStages, numberedStages } from "./progressStages";
-import type { ExecutionPlanStage } from "./pipelineHelpers";
+import type { ExecutionPlanStage } from "./reviewTypes";
 import type { RuntimeStage } from "./reviewRuntimeTypes";
 import { syncWithQueue } from "./runViews";
 import { queuedRun } from "../test/queuedRunFixture";

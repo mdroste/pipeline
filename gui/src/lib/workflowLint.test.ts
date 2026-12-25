@@ -1,96 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-  computeWaves,
   findUnknownPlaceholders,
-  inputSlotExtensions,
   lintCrossStepReferences,
-  placeholdersFor,
-  type PromptContext,
-} from "./pipelineHelpers";
+} from "./workflowLint";
+import type { PromptContext } from "./workflowPlaceholders";
 import type { StepConfig } from "./workflowTypes";
-
-function step(overrides: Partial<StepConfig> & { id: string }): StepConfig {
-  return {
-    label: overrides.id,
-    prompt: "",
-    enabled: true,
-    phase: "parallel",
-    tools: [],
-    agents: [],
-    context: { include: [] },
-    ...overrides,
-  } as StepConfig;
-}
-
-describe("computeWaves", () => {
-  it("groups adjacent parallel steps and isolates sequential steps", () => {
-    const waves = computeWaves([
-      step({ id: "a" }),
-      step({ id: "b" }),
-      step({
-        id: "c",
-        phase: "sequential",
-        context: {
-          include: [
-            { kind: "step", step: "a", parts: ["report"] },
-            { kind: "step", step: "b", parts: ["report"] },
-          ],
-        },
-      }),
-      step({
-        id: "d",
-        after: ["c"],
-      }),
-    ]);
-    expect(waves.map((w) => w.kind)).toEqual([
-      "parallel",
-      "sequential",
-      "parallel",
-    ]);
-    expect(
-      waves[0].kind === "parallel" && waves[0].steps.map((s) => s.id),
-    ).toEqual(["a", "b"]);
-  });
-
-  it("skips disabled steps unless includeDisabled is set", () => {
-    const steps = [step({ id: "a" }), step({ id: "b", enabled: false })];
-    expect(computeWaves(steps)[0]).toMatchObject({ steps: [{ id: "a" }] });
-    expect(computeWaves(steps, true)[0]).toMatchObject({
-      steps: [{ id: "a" }, { id: "b" }],
-    });
-  });
-
-  it("flags multi-agent waves", () => {
-    const waves = computeWaves([
-      step({ id: "a", agents: ["claude", "antigravity"] }),
-    ]);
-    expect(waves[0]).toMatchObject({ kind: "parallel", hasMultiAgent: true });
-  });
-
-  it("places artifact fan-out after its upstream producer", () => {
-    const waves = computeWaves([
-      step({ id: "source" }),
-      step({
-        id: "consumer",
-        for_each: {
-          glob: "",
-          max: 20,
-          artifact: { step: "source", pointer: "/findings" },
-        },
-      }),
-    ]);
-
-    expect(waves).toHaveLength(2);
-    expect(waves[0]).toMatchObject({
-      kind: "parallel",
-      steps: [{ id: "source" }],
-    });
-    expect(waves[1]).toMatchObject({
-      kind: "parallel",
-      steps: [{ id: "consumer" }],
-    });
-  });
-});
 
 describe("findUnknownPlaceholders", () => {
   it("accepts valid tokens for the context and flags unknown ones", () => {
@@ -184,70 +98,6 @@ describe("findUnknownPlaceholders for run values", () => {
       "{prior_outputs}",
       "{step:a}",
     ]);
-  });
-});
-
-describe("inputSlotExtensions", () => {
-  it("uses the slot's own types, or every document type a run accepts", () => {
-    expect(inputSlotExtensions({ key: "rubric", extensions: ["md"] })).toEqual([
-      "md",
-    ]);
-    expect(inputSlotExtensions({ key: "rubric", extensions: [] })).toEqual([
-      "pdf",
-      "tex",
-      "docx",
-      "pptx",
-      "md",
-      "markdown",
-      "txt",
-    ]);
-  });
-});
-
-describe("placeholdersFor", () => {
-  it("offers {input_path} with {paper_path} kept as a legacy alias", () => {
-    const seq = placeholdersFor({ kind: "sequential", otherStepIds: [] }).map(
-      (p) => p.token,
-    );
-    expect(seq).toContain("{input_path}");
-    expect(seq).toContain("{paper_path}");
-    const tmpl = placeholdersFor({ kind: "parallel_template" }).map(
-      (p) => p.token,
-    );
-    expect(tmpl).toContain("{input_path}");
-    expect(tmpl).toContain("{paper_path}");
-  });
-
-  it("offers a parallel step everything the executor substitutes in it", () => {
-    expect(placeholdersFor({ kind: "parallel" }).map((p) => p.token)).toEqual([
-      "{orientation}",
-      "{input_path}",
-      "{document_bundle}",
-      "{paper_type}",
-      "{figure_hint}",
-      "{output_format}",
-      "{paper_path}",
-      "{item}",
-    ]);
-  });
-
-  it("offers runtime catalog placeholders for Auto Review orientation prompts", () => {
-    const tokens = placeholdersFor({
-      kind: "orientation",
-      autoReview: true,
-    }).map((p) => p.token);
-    expect(tokens).toContain("{subject_catalog}");
-    expect(tokens).toContain("{method_catalog}");
-    expect(tokens).toContain("{genre_catalog}");
-  });
-
-  it("includes per-step references for sequential prompts", () => {
-    const tokens = placeholdersFor({
-      kind: "sequential",
-      otherStepIds: ["empirical"],
-    }).map((p) => p.token);
-    expect(tokens).toContain("{prior_outputs}");
-    expect(tokens).toContain("{step:empirical}");
   });
 });
 

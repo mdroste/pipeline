@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import Tooltip from "../../ui/Tooltip";
 import Tag from "../../ui/Tag";
-import type { WorkflowLintWarning } from "../../lib/pipelineHelpers";
+import type { WorkflowLintWarning } from "../../lib/workflowLint";
 import type { KeyboardEvent, ReactNode } from "react";
 import type {
   MergeConfig,

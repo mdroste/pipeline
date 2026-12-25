@@ -26,7 +26,7 @@ import type {
   RuntimeStage,
   ReviewRoutingSummary,
 } from "../lib/reviewRuntimeTypes";
-import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
+import type { ExecutionPlanStage } from "../lib/reviewTypes";
 import Elapsed from "./review-run/Elapsed";
 
 interface Props {

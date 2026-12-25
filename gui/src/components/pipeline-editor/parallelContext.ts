@@ -1,6 +1,6 @@
 import type { ArtifactSelector, StepContext } from "../../lib/workflowTypes";
 
-import { primaryPartsForMode } from "./utils";
+import { primaryPartsForMode } from "./stepContext";
 
 /**
  * Context for a step that is switching to the parallel phase. Parallel steps

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import schemaDialect from "../../../tests/fixtures/workflow/schema-dialect.json";
 import type { StepConfig } from "../../lib/workflowTypes";
 import SchemaEditorPanel from "./SchemaEditorPanel";
-import { outputSchemaError } from "./utils";
+import { outputSchemaError } from "./outputSchema";
 import { chooseOption, selectValue } from "../../test/selectHelpers";
 
 const invoke = vi.hoisted(() => vi.fn());

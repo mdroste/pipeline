@@ -12,7 +12,7 @@ import type {
   RuntimeStage,
   ReviewRoutingSummary,
 } from "./reviewRuntimeTypes";
-import type { ExecutionPlanStage } from "./pipelineHelpers";
+import type { ExecutionPlanStage } from "./reviewTypes";
 import { STAGE_LABELS, stageLabel } from "./stageLabels";
 
 const BASE_STAGES = (

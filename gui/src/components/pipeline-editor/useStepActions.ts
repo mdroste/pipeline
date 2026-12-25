@@ -20,7 +20,7 @@ import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 import { type AddStepDraft } from "./AddStepDialog";
 
-import { defaultStepContext, primaryPartsForMode } from "./utils";
+import { defaultStepContext, primaryPartsForMode } from "./stepContext";
 import { contextForParallel } from "./parallelContext";
 
 import { ISSUES_SCHEMA } from "./stepTemplates";

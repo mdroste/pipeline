@@ -23,7 +23,7 @@ import { copyName, profileNameProblem } from "../../lib/profileNames";
 
 import { reservedStepIds, uniqueStepId } from "./editorState";
 import { stepSelection } from "../../lib/workflowOverview";
-import { normalizeConfig } from "./utils";
+import { normalizeConfig } from "./normalizeConfig";
 
 import type { WorkflowEditor } from "./useWorkflowEditor";
 export function useProfileOperations(

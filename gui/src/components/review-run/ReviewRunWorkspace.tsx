@@ -25,8 +25,7 @@ import type {
   RuntimeStage,
   UsageState,
 } from "../../lib/reviewRuntimeTypes";
-import type { ExecutionPlanStage } from "../../lib/pipelineHelpers";
-import type { QueuedRun } from "../../lib/reviewTypes";
+import type { QueuedRun, ExecutionPlanStage } from "../../lib/reviewTypes";
 import { EMPTY_USAGE } from "../../lib/runViews";
 import PipelineProgress from "../PipelineProgress";
 import SavedResponses from "../console/SavedResponses";

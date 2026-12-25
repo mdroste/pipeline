@@ -1,6 +1,6 @@
 import Notice from "../../ui/Notice";
 import type { StepConfig } from "../../lib/workflowTypes";
-import type { WorkflowLintWarning } from "../../lib/pipelineHelpers";
+import type { WorkflowLintWarning } from "../../lib/workflowLint";
 
 export default function WorkflowWarnings({
   warnings,

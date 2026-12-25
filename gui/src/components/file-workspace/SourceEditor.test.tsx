@@ -13,11 +13,8 @@ import { createRef } from "react";
 import SourceEditor, { type SourceEditorHandle } from "./SourceEditor";
 import { chooseOption, selectValue } from "../../test/selectHelpers";
 import tauriConfig from "../../../src-tauri/tauri.conf.json";
-import {
-  fileLanguage,
-  highlightedSource,
-  texCompletions,
-} from "../../lib/fileLanguages";
+import { fileLanguage, texCompletions } from "../../lib/fileLanguages";
+import { highlightedSource } from "../../lib/codeHighlight";
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);

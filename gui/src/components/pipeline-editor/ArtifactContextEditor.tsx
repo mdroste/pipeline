@@ -9,7 +9,7 @@ import type {
   StepContext,
 } from "../../lib/workflowTypes";
 import Button from "../../ui/Button";
-import { defaultStepContext, primaryPartsForMode } from "./utils";
+import { defaultStepContext, primaryPartsForMode } from "./stepContext";
 
 function replaceArtifactSelector(
   include: ArtifactSelector[],

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import type { WorkflowLintWarning } from "../../lib/pipelineHelpers";
+import type { WorkflowLintWarning } from "../../lib/workflowLint";
 
 export function useWorkflowView() {
   const [addStepOpen, setAddStepOpen] = useState(false);

@@ -14,8 +14,7 @@ import type {
   RuntimeStage,
   UsageState,
 } from "../lib/reviewRuntimeTypes";
-import type { ExecutionPlanStage } from "../lib/pipelineHelpers";
-import type { QueuedRun } from "../lib/reviewTypes";
+import type { QueuedRun, ExecutionPlanStage } from "../lib/reviewTypes";
 import { queuedExplanation, reviewRunState } from "../lib/reviewRuns";
 import { showsRunWorkspace } from "../lib/runInspector";
 

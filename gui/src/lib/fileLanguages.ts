@@ -1,12 +1,5 @@
-import hljs from "highlight.js/lib/common";
-import latex from "highlight.js/lib/languages/latex";
-import stata from "highlight.js/lib/languages/stata";
-import julia from "highlight.js/lib/languages/julia";
-import matlab from "highlight.js/lib/languages/matlab";
-
-for (const [name, grammar] of Object.entries({ latex, stata, julia, matlab }))
-  hljs.registerLanguage(name, grammar);
-
+// The languages the file viewer and editor know, and what the LaTeX editor
+// suggests while a reference is typed. codeHighlight.ts does the coloring.
 export const FILE_LANGUAGES = [
   {
     id: "latex",
@@ -100,28 +93,6 @@ export function fileLanguage(path: string): string {
       (l.extensions as readonly string[]).includes(extension ?? ""),
     )?.id ?? "plaintext"
   );
-}
-export function languageId(name: string): string {
-  const lower = name.toLowerCase();
-  return (
-    FILE_LANGUAGES.find(
-      (l) => l.id === lower || (l.aliases as readonly string[]).includes(lower),
-    )?.id ?? (hljs.getLanguage(lower) ? lower : "plaintext")
-  );
-}
-export function highlightedSource(
-  text: string,
-  language: string,
-): string | null {
-  if (text.length > 200_000 || language === "plaintext") return null;
-  try {
-    return hljs.highlight(text, {
-      language: languageId(language),
-      ignoreIllegals: true,
-    }).value;
-  } catch {
-    return null;
-  }
 }
 
 /** The files whose labels and citation keys the editor suggests, at most

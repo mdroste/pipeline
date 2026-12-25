@@ -1,7 +1,6 @@
 import type { PangramReport } from "./pangramReport";
 import type { OrientationMap } from "./reviewOrientationTypes";
 import type { NamedProductSpec } from "./workflowTypes";
-import type { ExecutionPlanStage } from "./pipelineHelpers";
 import type {
   PassTiming,
   ReviewRoutingSummary,
@@ -540,4 +539,23 @@ export interface PipelineResult {
   extracted_text: string;
   /** Present when the run directory was written; keys the artifact explorer. */
   run_id?: string | null;
+}
+
+export type ExecutionStageKind =
+  | "extracting"
+  | "orienting"
+  | "dispatching"
+  | "merging"
+  | "synthesizing"
+  | "done";
+
+export interface ExecutionPlanStage {
+  id: string;
+  kind: ExecutionStageKind;
+  label: string;
+  stepIds: string[];
+  stepLabels?: string[];
+  /** Only prepares or tidies what the steps around it use. Lists leave it out
+   *  unless it fails. */
+  bookkeeping?: boolean;
 }

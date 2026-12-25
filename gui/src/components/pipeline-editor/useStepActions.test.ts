@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import stepEditing from "../../../tests/fixtures/workflow/step-editing.json";
 import stepRemoval from "../../../tests/fixtures/workflow/step-removal.json";
-import { computeWaves } from "../../lib/pipelineHelpers";
+import { computeWaves } from "../../lib/workflowWaves";
 import type { PipelineConfig, StepConfig } from "../../lib/workflowTypes";
 import {
   MAX_STEP_ID_CHARS,
@@ -12,7 +12,7 @@ import {
   withoutStepReferences,
 } from "./editorState";
 import { useStepActions } from "./useStepActions";
-import { conditionUpstreamIds } from "./utils";
+import { conditionUpstreamIds } from "./stepContext";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 
 const dialogs = vi.hoisted(() => ({

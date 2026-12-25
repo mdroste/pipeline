@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { inputSlotExtensions } from "../../lib/pipelineHelpers";
+import { inputSlotExtensions } from "../../lib/workflowPlaceholders";
 import type { InputSlot } from "../../lib/workflowTypes";
 import Button from "../../ui/Button";
 import { workbenchErrorMessage } from "../../lib/workbenchError";

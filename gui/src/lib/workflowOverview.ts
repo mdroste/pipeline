@@ -2,7 +2,7 @@
 // the numbered stages the overview draws, using the same wave scheduler
 // as the backend plan. Run progress numbers its rows the same way.
 
-import { computeWaves } from "./pipelineHelpers";
+import { computeWaves } from "./workflowWaves";
 import { isBookkeeping } from "./analyzers";
 import { callsModel } from "./callsModel";
 import { adaptiveAgentCountLabel, type AdaptiveAgentRange } from "./autoReview";

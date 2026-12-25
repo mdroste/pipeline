@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { highlightedSource, languageId } from "../../lib/fileLanguages";
+import { highlightedSource, languageId } from "../../lib/codeHighlight";
 import { copyText, copyToClipboard } from "../../lib/clipboard";
 import { ContextMenu, MenuItem, useContextMenu } from "../../ui";
 import "./files.css";

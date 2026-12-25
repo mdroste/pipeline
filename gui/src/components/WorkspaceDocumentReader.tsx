@@ -1,6 +1,7 @@
 import { capturedPdfHash } from "../lib/passageReview";
 import ResearchTablePreview from "./ResearchTablePreview";
-import { fileLanguage, highlightedSource } from "../lib/fileLanguages";
+import { fileLanguage } from "../lib/fileLanguages";
+import { highlightedSource } from "../lib/codeHighlight";
 import { FileNavigationContext } from "./file-workspace/FileNavigation";
 import { workspaceFileAdapter } from "../lib/fileWorkspaceClient";
 import type { FileLocation } from "../lib/fileLinks";

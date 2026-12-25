@@ -1,5 +1,5 @@
 import { isAutoReview } from "../../lib/autoReview";
-import { stepDependencies } from "../../lib/pipelineHelpers";
+import { stepDependencies } from "../../lib/workflowWaves";
 import { workflowSchemaClient } from "../../lib/workflowSchemaClient";
 import { STAGE_SELECTIONS } from "../../lib/workflowOverview";
 import type {

@@ -10,7 +10,7 @@ import { Menu, MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { Icon } from "../../ui/icons";
 
-import { lintCrossStepReferences } from "../../lib/pipelineHelpers";
+import { lintCrossStepReferences } from "../../lib/workflowLint";
 import { stepSelection } from "../../lib/workflowOverview";
 import WorkflowWarnings from "./WorkflowWarnings";
 import { SchemaBrowser } from "./SchemaBrowser";
