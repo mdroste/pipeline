@@ -1,4 +1,6 @@
-//! API protocol mechanics shared by independently owned runtimes.
+//! The API formats every provider speaks, for conversations and Reviews alike.
+//! It runs no tools and keeps nothing: `workbench/api/` answers conversations
+//! with it, and `pipeline/api_*.rs` runs Review steps.
 pub(crate) mod context_budget;
 pub(crate) mod hosted_search;
 pub(crate) mod ollama;

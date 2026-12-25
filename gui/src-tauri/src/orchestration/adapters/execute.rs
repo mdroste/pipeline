@@ -82,7 +82,7 @@ const LOST_TURN_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 pub(in crate::orchestration) async fn settle_turn(app: Option<tauri::AppHandle>, session: String) {
     let local = crate::workbench::runtime::reconcile_local_session(session.clone()).await;
     if let (Ok(false), Some(app)) = (local, app) {
-        let _ = crate::workbench::runtime::codex_reconcile_session(app, session).await;
+        let _ = crate::workbench::runtime::reconcile_session(app, session).await;
     }
 }
 

@@ -1,4 +1,5 @@
-//! Automatic conversation titles.
+//! What a conversation is titled from, and what is asked of the model.
+//! `runtime/titles.rs` asks and saves; `commands/titles.rs` is the interface's way in.
 //!
 //! After a conversation's first completed exchange, Workspace asks the
 //! isolated App Server for a short title in a separate ephemeral read-only

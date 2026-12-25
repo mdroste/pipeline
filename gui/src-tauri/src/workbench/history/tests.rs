@@ -28,7 +28,7 @@ fn fixture() -> (tempfile::TempDir, Store, String) {
         ("answer", "agentMessage", "I will use 0.95"),
     ] {
         store
-            .project_codex_event(
+            .project_event(
                 &binding.id,
                 &NormalizedEvent::ItemCompleted {
                     epoch: 1,
@@ -135,7 +135,7 @@ fn project(store: &Store, binding: &str, item_id: &str, kind: &str, item: Value)
 
 fn project_on(store: &Store, binding: &str, thread: &str, item_id: &str, kind: &str, item: Value) {
     store
-        .project_codex_event(
+        .project_event(
             binding,
             &NormalizedEvent::ItemCompleted {
                 epoch: 1,

@@ -79,7 +79,7 @@ pub(crate) fn codex_conversation(
         .bind_session(&session, "codex-plan-epoch-1", &thread)
         .unwrap();
     store
-        .project_codex_event(
+        .project_event(
             &binding.id,
             &NormalizedEvent::ItemCompleted {
                 epoch: 1,

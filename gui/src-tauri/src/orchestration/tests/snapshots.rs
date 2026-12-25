@@ -69,7 +69,7 @@ fn the_review_template_saves_only_the_assistants_final_answer() {
         {"id":"b","type":"commandExecution","command":"ls"},
         {"id":"c","type":"agentMessage","text":"# The paper\n\nThe argument.","phase":"final_answer"},
     ]);
-    w.project_codex_event(
+    w.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,

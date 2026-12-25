@@ -135,7 +135,7 @@ pub(super) async fn run(
                 item_kind: "apiUsage".into(),
                 item: json!({"usage":reply.usage,"runtime":turn.runtime,"model":connection.model}),
             };
-            run_store(move |store| store.project_codex_event(&binding, &usage_event))
+            run_store(move |store| store.project_event(&binding, &usage_event))
                 .await
                 .map_err(|e| e.message)?;
             if !reply.text.is_empty() {

@@ -1,5 +1,7 @@
 //! The error every Workspace service returns: a code its callers match, what to
 //! tell the researcher, and whether trying again may help.
+/// How a request to a provider or its program failed.
+pub use crate::agent_runtime::codex::transport::RequestError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

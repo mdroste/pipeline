@@ -43,13 +43,13 @@ pub(crate) async fn reconcile_on_open(
     {
         return Ok(false);
     }
-    codex_reconcile_session(app, session_id).await
+    reconcile_session(app, session_id).await
 }
 
 /// True when the conversation's state may have changed, so it is worth
 /// reloading. Closing an abandoned turn needs no matching harness or selected
 /// connection: how a turn ended doesn't depend on either.
-pub(crate) async fn codex_reconcile_session(
+pub(crate) async fn reconcile_session(
     app: tauri::AppHandle,
     session_id: String,
 ) -> Result<bool, RuntimeCommandError> {
@@ -101,7 +101,7 @@ fn project_interrupted(
         turn_id: turn,
         status: "interrupted".into(),
     };
-    store.project_codex_event(binding, &event)?;
+    store.project_event(binding, &event)?;
     Ok(())
 }
 

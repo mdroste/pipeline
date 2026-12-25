@@ -127,7 +127,7 @@ async fn every_worker_recovers_only_its_own_committed_attempt() {
                     lookup(&m.store, &scope, &action, &rec).await.unwrap(),
                     Outcome::Unknown
                 );
-                w.project_codex_event(
+                w.project_event(
                     &b.id,
                     &crate::agent_runtime::events::NormalizedEvent::TurnCompleted {
                         epoch: 1,

@@ -23,12 +23,12 @@ use super::process::write_runtime_config;
 #[cfg(test)]
 use super::transport::AppServerClient;
 use super::transport::{RequestError, DEFAULT_REQUEST_TIMEOUT};
-#[cfg(test)]
-use super::wire::InitializeResult;
-use super::wire::NormalizedEvent;
 use crate::agent_runtime::codex::invocation::{NativeThreadStart, TextTurnStart};
 use crate::agent_runtime::codex::session::{same_existing_path as same_path, NativeSession};
 use crate::agent_runtime::codex::wire::required_string;
+#[cfg(test)]
+use crate::agent_runtime::codex::wire::InitializeResult;
+use crate::agent_runtime::events::NormalizedEvent;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;

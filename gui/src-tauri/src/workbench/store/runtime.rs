@@ -247,7 +247,7 @@ impl Store {
             .map_err(|error| WorkbenchError::storage("Failed to commit turn model", error))
     }
 
-    pub(crate) fn project_codex_event(
+    pub(crate) fn project_event(
         &self,
         binding_id: &str,
         event: &NormalizedEvent,

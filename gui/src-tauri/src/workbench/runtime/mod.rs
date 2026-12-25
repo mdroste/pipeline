@@ -41,7 +41,7 @@ pub(crate) use contracts::{
 };
 pub(crate) use interrupt::interrupt_runtime_turn;
 pub(crate) use limits::usage_resets_at;
-pub(crate) use reconcile::{codex_reconcile_session, reconcile_local_session};
+pub(crate) use reconcile::{reconcile_local_session, reconcile_session};
 pub(crate) use session_state::clear_sent_draft;
 pub(crate) use steering::steer_turn;
 pub(crate) use storage::{run_storage_maintenance, storage_turn_hold};

@@ -75,7 +75,7 @@ fn reply(c: &Coordinator, p: &Portfolio, text: &str) -> TaskRun {
 fn first_turn_ended(c: &Coordinator, w: &crate::workbench::store::Store, child: &mut TaskRun) {
     let session = child.scope.session_id.clone().unwrap();
     let binding = w.active_binding(&session).unwrap().unwrap();
-    w.project_codex_event(
+    w.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,

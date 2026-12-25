@@ -58,7 +58,7 @@ pub(crate) fn pending_request(epoch: u64, request_id: &Value) -> Option<Normaliz
 
 pub(crate) async fn codex_resolve_server_request(
     mut request: ResolveServerRequest,
-) -> Result<(), crate::workbench::codex::RequestError> {
+) -> Result<(), crate::workbench::error::RequestError> {
     chat_approval::remember_pending(&mut request).await?;
     if host_requests::owns(&request.method) {
         return host_requests::resolve(
@@ -74,7 +74,7 @@ pub(crate) async fn codex_resolve_server_request(
         .for_epoch(request.epoch)
         .await
         .ok_or_else(|| {
-            crate::workbench::codex::RequestError::invalid(
+            crate::workbench::error::RequestError::invalid(
                 "Server request belongs to an expired connection",
             )
         })?;
@@ -82,7 +82,7 @@ pub(crate) async fn codex_resolve_server_request(
         validate_server_response(&request.method, &result)?;
         Ok(result)
     } else {
-        Err(crate::workbench::codex::RequestError::invalid(
+        Err(crate::workbench::error::RequestError::invalid(
             request
                 .decline_message
                 .clone()
@@ -105,15 +105,15 @@ pub(crate) fn claim_pending_request(
     pending: &mut HashMap<String, crate::agent_runtime::events::NormalizedEvent>,
     request: &ResolveServerRequest,
     epoch: u64,
-) -> Result<(), crate::workbench::codex::RequestError> {
+) -> Result<(), crate::workbench::error::RequestError> {
     if request.epoch != epoch {
-        return Err(crate::workbench::codex::RequestError::invalid(
+        return Err(crate::workbench::error::RequestError::invalid(
             "Server request belongs to an expired connection",
         ));
     }
     let key = pending_key(request.epoch, &request.request_id);
     let event = pending.get(&key).ok_or_else(|| {
-        crate::workbench::codex::RequestError::invalid("Server request is no longer pending")
+        crate::workbench::error::RequestError::invalid("Server request is no longer pending")
     })?;
     validate_pending_request(event, request.epoch, &request.method)?;
     // Claim before the awaited write: an uncertain write must never be replayed.
@@ -152,7 +152,7 @@ pub(crate) async fn refuse_unsupported_request(
     if validate_server_response(method, &any_answer).is_ok() {
         return false;
     }
-    let refusal = crate::workbench::codex::RequestError::invalid(format!(
+    let refusal = crate::workbench::error::RequestError::invalid(format!(
         "Pipeline does not support {method}"
     ));
     let _ = supervisor
@@ -174,7 +174,7 @@ pub(crate) fn validate_pending_request(
     event: &crate::agent_runtime::events::NormalizedEvent,
     active_epoch: u64,
     submitted_method: &str,
-) -> Result<(), crate::workbench::codex::RequestError> {
+) -> Result<(), crate::workbench::error::RequestError> {
     match event {
         crate::agent_runtime::events::NormalizedEvent::ServerRequest { epoch, method, .. }
             if *epoch == active_epoch && method == submitted_method =>
@@ -184,14 +184,14 @@ pub(crate) fn validate_pending_request(
         crate::agent_runtime::events::NormalizedEvent::ServerRequest { epoch, .. }
             if *epoch != active_epoch =>
         {
-            Err(crate::workbench::codex::RequestError::invalid(
+            Err(crate::workbench::error::RequestError::invalid(
                 "Server request belongs to an expired connection",
             ))
         }
         crate::agent_runtime::events::NormalizedEvent::ServerRequest { .. } => Err(
-            crate::workbench::codex::RequestError::invalid("Server request method did not match"),
+            crate::workbench::error::RequestError::invalid("Server request method did not match"),
         ),
-        _ => Err(crate::workbench::codex::RequestError::invalid(
+        _ => Err(crate::workbench::error::RequestError::invalid(
             "Pending request registry contained a non-request event",
         )),
     }
@@ -200,34 +200,34 @@ pub(crate) fn validate_pending_request(
 pub(crate) fn validate_server_response(
     method: &str,
     result: &Value,
-) -> Result<(), crate::workbench::codex::RequestError> {
+) -> Result<(), crate::workbench::error::RequestError> {
     match method {
         "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
             if !matches!(
                 result.get("decision").and_then(Value::as_str),
                 Some("accept" | "acceptForSession" | "decline" | "cancel")
             ) {
-                return Err(crate::workbench::codex::RequestError::invalid(
+                return Err(crate::workbench::error::RequestError::invalid(
                     "Invalid approval decision",
                 ));
             }
         }
         "item/tool/requestUserInput" => {
             if !result.get("answers").is_some_and(Value::is_object) {
-                return Err(crate::workbench::codex::RequestError::invalid(
+                return Err(crate::workbench::error::RequestError::invalid(
                     "User-input response omitted answers",
                 ));
             }
         }
         "item/permissions/requestApproval" => {
             if !result.get("permissions").is_some_and(Value::is_object) {
-                return Err(crate::workbench::codex::RequestError::invalid(
+                return Err(crate::workbench::error::RequestError::invalid(
                     "Permission response omitted permissions",
                 ));
             }
         }
         _ => {
-            return Err(crate::workbench::codex::RequestError::invalid(
+            return Err(crate::workbench::error::RequestError::invalid(
                 "Unsupported server request method",
             ))
         }
@@ -262,9 +262,9 @@ pub(crate) fn task_pending_request(thread: &str, turn: &str) -> Option<String> {
 /// Ordinary interactive Workspace conversations retain their existing approval UI.
 pub(super) async fn resolve_autonomous_request(
     supervisor: &crate::workbench::codex::AppServerSupervisor,
-    event: &crate::workbench::codex::NormalizedEvent,
+    event: &crate::agent_runtime::events::NormalizedEvent,
 ) -> bool {
-    let crate::workbench::codex::NormalizedEvent::ServerRequest {
+    let crate::agent_runtime::events::NormalizedEvent::ServerRequest {
         request_id, method, ..
     } = event
     else {
@@ -294,7 +294,7 @@ pub(super) async fn resolve_autonomous_request(
     let response=match method.as_str() {
         "item/tool/requestUserInput"=>Ok(json!({"answers":{}})),
         "item/commandExecution/requestApproval"|"item/fileChange/requestApproval"=>Ok(json!({"decision":"decline"})),
-        _=>Err(crate::workbench::codex::RequestError::invalid("Autonomous research cannot request more authority or researcher input; use the existing scope or record the limitation")),
+        _=>Err(crate::workbench::error::RequestError::invalid("Autonomous research cannot request more authority or researcher input; use the existing scope or record the limitation")),
     };
     let _ = supervisor
         .respond_to_server_request(request_id.clone(), response)

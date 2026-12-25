@@ -1,4 +1,5 @@
-//! Bounded keyset pages; history size never prevents metadata or newest-page access.
+//! A transcript a page at a time, for the screen. A long history never stops a
+//! conversation from opening. What a model is sent is `workbench/history.rs`.
 use super::{
     load_session, validate_id, SessionBinding, Store, TranscriptItem, WorkbenchError,
     WorkbenchResult,

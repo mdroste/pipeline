@@ -88,7 +88,7 @@ fn two_threads_can_repeat_an_item_id_in_one_epoch() {
     let two = store.bind_session(&second, "codex", "thread-2").unwrap();
     for (binding, text) in [(&one, "First answer"), (&two, "Second answer")] {
         store
-            .project_codex_event(&binding.id, &item(binding, "turn-1", "item-1", text, true))
+            .project_event(&binding.id, &item(binding, "turn-1", "item-1", text, true))
             .unwrap();
     }
     assert_eq!(texts(&store, &first), [("First answer".into(), true)]);
@@ -101,12 +101,12 @@ fn a_successor_thread_repeating_an_id_keeps_both_items_in_order() {
     let id = session(&store, "successor");
     let old = store.bind_session(&id, "codex", "thread-1").unwrap();
     store
-        .project_codex_event(&old.id, &item(&old, "turn-1", "item-1", "Earlier", true))
+        .project_event(&old.id, &item(&old, "turn-1", "item-1", "Earlier", true))
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
     let new = store.bind_session(&id, "codex", "thread-2").unwrap();
     store
-        .project_codex_event(&new.id, &item(&new, "turn-1", "item-1", "Later", true))
+        .project_event(&new.id, &item(&new, "turn-1", "item-1", "Later", true))
         .unwrap();
     assert_eq!(
         texts(&store, &id),
@@ -121,11 +121,8 @@ fn a_replay_on_one_binding_is_skipped_and_writes_no_second_row() {
     let id = session(&store, "replay");
     let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
     let event = item(&binding, "turn-1", "item-1", "Answer", true);
-    let first = store.project_codex_event(&binding.id, &event).unwrap();
-    assert_eq!(
-        store.project_codex_event(&binding.id, &event).unwrap(),
-        first
-    );
+    let first = store.project_event(&binding.id, &event).unwrap();
+    assert_eq!(store.project_event(&binding.id, &event).unwrap(), first);
     assert_eq!(texts(&store, &id).len(), 1);
 }
 
@@ -135,7 +132,7 @@ fn items_journaled_under_the_older_ids_are_not_written_twice() {
     let id = session(&store, "legacy");
     let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
     store
-        .project_codex_event(
+        .project_event(
             &binding.id,
             &item(&binding, "turn-1", "item-1", "Answer", true),
         )
@@ -153,8 +150,8 @@ fn items_journaled_under_the_older_ids_are_not_written_twice() {
         assert_eq!(changed, 1);
     }
     let replay = item(&binding, "turn-1", "item-1", "Answer", true);
-    store.project_codex_event(&binding.id, &replay).unwrap();
-    store.project_codex_event(&binding.id, &replay).unwrap();
+    store.project_event(&binding.id, &replay).unwrap();
+    store.project_event(&binding.id, &replay).unwrap();
     assert_eq!(texts(&store, &id), [("Answer".into(), true)]);
     let rows: i64 = store
         .connection()
@@ -169,7 +166,7 @@ fn items_journaled_under_the_older_ids_are_not_written_twice() {
     let later = store.bind_session(&id, "codex-later", "thread-1").unwrap();
     assert_ne!(later.id, binding.id);
     store
-        .project_codex_event(&later.id, &item(&later, "turn-1", "item-1", "Answer", true))
+        .project_event(&later.id, &item(&later, "turn-1", "item-1", "Answer", true))
         .unwrap();
     assert_eq!(texts(&store, &id), [("Answer".into(), true)]);
     assert_eq!(store.conversation_snapshot(&id).unwrap().turns.len(), 1);
@@ -182,8 +179,8 @@ fn a_late_started_copy_keeps_the_finished_item() {
     let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
     let finished = item(&binding, "turn-1", "item-1", "The full answer", true);
     let started = item(&binding, "turn-1", "item-1", "", false);
-    store.project_codex_event(&binding.id, &finished).unwrap();
-    store.project_codex_event(&binding.id, &started).unwrap();
+    store.project_event(&binding.id, &finished).unwrap();
+    store.project_event(&binding.id, &started).unwrap();
     assert_eq!(texts(&store, &id), [("The full answer".into(), true)]);
 }
 
@@ -198,7 +195,7 @@ fn a_started_item_still_grows_until_it_finishes() {
         if let NormalizedEvent::ItemStarted { epoch, .. } = &mut event {
             *epoch = text.len() as u64 + 2;
         }
-        store.project_codex_event(&binding.id, &event).unwrap();
+        store.project_event(&binding.id, &event).unwrap();
         assert_eq!(texts(&store, &id), [(text.into(), done)]);
     }
 }
@@ -209,9 +206,9 @@ fn a_replayed_start_leaves_an_ended_turn_ended() {
     let id = session(&store, "late turn");
     let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
     let start = turn_event(&binding, "turn-1", None);
-    store.project_codex_event(&binding.id, &start).unwrap();
+    store.project_event(&binding.id, &start).unwrap();
     store
-        .project_codex_event(&binding.id, &turn_event(&binding, "turn-1", Some("failed")))
+        .project_event(&binding.id, &turn_event(&binding, "turn-1", Some("failed")))
         .unwrap();
     let read = |store: &Store| {
         let connection = store.connection().unwrap();
@@ -248,7 +245,7 @@ fn a_replayed_start_leaves_an_ended_turn_ended() {
         turn_id,
         turn,
     };
-    store.project_codex_event(&binding.id, &replay).unwrap();
+    store.project_event(&binding.id, &replay).unwrap();
     assert_eq!(read(&store), ended);
 }
 
@@ -269,7 +266,7 @@ fn a_chatgpt_answer_names_the_model_its_turn_was_sent_with() {
     let binding = store.bind_session(&id, "codex", "thread-1").unwrap();
     // An answer that finished before the turn was recorded gets the model too.
     store
-        .project_codex_event(
+        .project_event(
             &binding.id,
             &item(&binding, "turn-1", "early", "Early", true),
         )
@@ -281,11 +278,11 @@ fn a_chatgpt_answer_names_the_model_its_turn_was_sent_with() {
         .record_turn_model(&binding.id, "turn-1", "gpt-5.5")
         .unwrap();
     store
-        .project_codex_event(&binding.id, &item(&binding, "turn-1", "late", "Late", true))
+        .project_event(&binding.id, &item(&binding, "turn-1", "late", "Late", true))
         .unwrap();
     // Another turn without a recorded model stays unnamed.
     store
-        .project_codex_event(
+        .project_event(
             &binding.id,
             &item(&binding, "turn-2", "other", "Other", true),
         )

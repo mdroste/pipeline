@@ -51,7 +51,7 @@ fn say(store: &Store, binding: &str, thread: &str, item_id: &str, kind: &str, it
     // Saved messages are ordered by time; keep each one's distinct.
     std::thread::sleep(std::time::Duration::from_millis(3));
     store
-        .project_codex_event(
+        .project_event(
             binding,
             &NormalizedEvent::ItemCompleted {
                 epoch: 1,

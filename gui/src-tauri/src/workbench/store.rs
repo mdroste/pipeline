@@ -1,5 +1,26 @@
 //! Versioned local persistence for Workbench-owned research state.
 
+mod access;
+pub(crate) mod discovery_roles;
+mod folders;
+mod history;
+mod journal;
+mod message_search;
+mod pool;
+mod projection;
+mod recall;
+mod records;
+mod relocation;
+mod roots;
+mod runtime;
+mod schema;
+mod session_cleanup;
+pub(crate) mod session_defaults;
+mod session_index;
+mod sessions;
+mod views;
+mod workspaces;
+
 use rusqlite::Connection;
 use serde_json::Value;
 use std::fs::OpenOptions;
@@ -15,23 +36,20 @@ const MAX_SESSIONS_PER_LIST: usize = 500;
 const MAX_WORKSPACES_PER_LIST: usize = 500;
 const MAX_PROJECTED_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
-mod access;
-pub(crate) mod discovery_roles;
-mod journal;
-mod pool;
-mod projection;
-mod records;
-mod schema;
-
 pub use super::error::{WorkbenchError, WorkbenchResult};
 #[cfg(test)]
 pub(crate) use access::DATABASE_GATE;
 pub(crate) use access::{
     run_gated_files_then_store, run_store, run_store_exclusive, run_store_owned, run_store_phased,
 };
+pub(crate) use folders::{detach as detach_folder, split_folder_path, SESSION_FOLDER};
+pub use folders::{AddFolderRequest, FolderRequest, ProjectFolder};
+pub use history::{TranscriptCursor, TranscriptPage};
 use journal::{change_sequence, current_sequence, ensure_operation_unused, insert_change};
+pub use message_search::{MessageSearchPage, MessageSearchRequest};
 pub(crate) use pool::PooledConnection;
 use projection::{required_json_string, upsert_projected_item, upsert_projected_turn};
+pub(crate) use recall::Words;
 use records::{
     load_active_binding, load_binding, load_session, load_workspace, read_workspace_row,
     WORKSPACE_COLUMNS,
@@ -42,6 +60,13 @@ pub use records::{
     SessionBinding, SessionCursor, SessionList, SessionSnapshot, TranscriptItem,
     UpdateSessionRequest, UpdateWorkspaceRequest, WorkbenchSession, Workspace, WorkspaceList,
 };
+pub(crate) use relocation::{
+    is_immutable_blob, is_left_out_reference, is_local_reference, left_out_file,
+    left_out_reference, outside_folder_error, portable_reference, record_location,
+    require_available, resolve_reference, REFERENCE_COLUMNS,
+};
+pub(crate) use roots::{canonical_workspace_root, root_identity};
+pub(crate) use runtime::LocalTurnRecord;
 #[cfg(test)]
 pub(super) use schema::historical_test_database;
 use schema::{
@@ -49,6 +74,9 @@ use schema::{
     schema_version,
 };
 pub(super) use schema::{migrate, reference_schema};
+pub use session_index::IndexCursor;
+pub(crate) use session_index::IndexQuery;
+pub(crate) use views::RuntimeFileOwner;
 
 impl WorkbenchError {
     fn newer(found: u32) -> Self {
@@ -519,35 +547,3 @@ fn map_constraint(context: &str, error: rusqlite::Error) -> WorkbenchError {
 #[cfg(test)]
 #[path = "store/tests.rs"]
 mod tests;
-
-mod runtime;
-pub(crate) use runtime::LocalTurnRecord;
-mod session_cleanup;
-pub(crate) mod session_defaults;
-mod sessions;
-pub use sessions::IndexCursor;
-mod views;
-pub(crate) use views::RuntimeFileOwner;
-mod workspaces;
-
-mod folders;
-pub(crate) use folders::{detach as detach_folder, split_folder_path, SESSION_FOLDER};
-pub use folders::{AddFolderRequest, FolderRequest, ProjectFolder};
-
-mod roots;
-pub(crate) use roots::{canonical_workspace_root, root_identity};
-
-mod relocation;
-pub(crate) use relocation::{
-    is_immutable_blob, is_left_out_reference, is_local_reference, left_out_file,
-    left_out_reference, outside_folder_error, portable_reference, record_location,
-    require_available, resolve_reference, REFERENCE_COLUMNS,
-};
-
-mod history;
-pub use history::{TranscriptCursor, TranscriptPage};
-
-mod message_search;
-mod recall;
-pub use message_search::{MessageSearchPage, MessageSearchRequest};
-pub(crate) use recall::Words;

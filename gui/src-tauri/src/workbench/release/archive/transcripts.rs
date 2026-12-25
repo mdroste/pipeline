@@ -175,7 +175,7 @@ mod tests {
                 item_kind: "agentMessage".into(),
                 item: json!({"id":"item-1","text":text}),
             };
-            store.project_codex_event(&binding.id, &event).unwrap();
+            store.project_event(&binding.id, &event).unwrap();
         };
         answer("first", "thread-1", "Superseded copy");
         answer("second", "thread-1", "On the first thread");

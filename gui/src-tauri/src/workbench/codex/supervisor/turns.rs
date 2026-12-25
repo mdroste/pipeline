@@ -369,7 +369,7 @@ pub(super) fn project_turns(
                 status: status.to_string(),
                 turn: turn.clone(),
             };
-            store.project_codex_event(binding_id, &event)?;
+            store.project_event(binding_id, &event)?;
             continue;
         }
         // The store ignores a started turn's items, so they are left out of
@@ -380,7 +380,7 @@ pub(super) fn project_turns(
             turn_id: turn_id.to_string(),
             turn: without_items(turn),
         };
-        store.project_codex_event(binding_id, &event)?;
+        store.project_event(binding_id, &event)?;
         project_items(store, binding_id, thread_id, epoch, turn_id, turn)?;
     }
     Ok(())
@@ -417,7 +417,7 @@ fn project_items(
             item_kind: item_kind.to_string(),
             item: item.clone(),
         };
-        store.project_codex_event(binding_id, &event)?;
+        store.project_event(binding_id, &event)?;
     }
     Ok(())
 }

@@ -96,7 +96,7 @@ fn steer(w: &workbench::Store, scope: &Scope) {
         .unwrap();
     w.record_turn_submission(&binding.id, "researcher-steer", "steer")
         .unwrap();
-    w.project_codex_event(
+    w.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,

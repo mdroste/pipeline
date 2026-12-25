@@ -105,7 +105,7 @@ pub(crate) async fn persist_and_publish(
 ) -> Result<(), String> {
     let binding = binding.to_owned();
     let persisted = event.clone();
-    run_store(move |store| store.project_codex_event(&binding, &persisted))
+    run_store(move |store| store.project_event(&binding, &persisted))
         .await
         .map_err(|error| error.message)?;
     sink.publish(&event)

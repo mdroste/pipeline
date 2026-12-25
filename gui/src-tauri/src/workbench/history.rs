@@ -1,4 +1,5 @@
-//! Bounded, app-owned history for independent turns and provider switches.
+//! The earlier messages a turn is sent when its provider holds none: bounded,
+//! and built here. Reading a transcript a page at a time is `store/history.rs`.
 use super::store::{SessionBinding, Store, WorkbenchError, WorkbenchResult};
 use super::transcript_text::transcript_text;
 use serde_json::{json, Value};

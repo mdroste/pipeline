@@ -52,7 +52,7 @@ async fn started_step(
 
 fn end_turn(w: &workspace::Store, session: &str, turn: &str, status: &str, error: Value) {
     let binding = w.active_binding(session).unwrap().unwrap();
-    w.project_codex_event(
+    w.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,
@@ -455,7 +455,7 @@ async fn only_a_turn_that_did_nothing_but_talk_is_sent_again() {
     for (did, expected) in [("reasoning", Some(Cause::Unavailable)), ("toolCall", None)] {
         let (run, session, thread) = started_step(&w, &m, "retry-turns").await;
         let binding = w.active_binding(&session).unwrap().unwrap();
-        w.project_codex_event(
+        w.project_event(
             &binding.id,
             &NormalizedEvent::ItemCompleted {
                 epoch: 1,

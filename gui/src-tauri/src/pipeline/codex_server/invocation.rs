@@ -24,7 +24,7 @@ use super::turn_events::TurnWatch;
 use crate::agent_runtime::codex::chatgpt;
 use crate::agent_runtime::codex::invocation::TextTurnStart;
 use crate::agent_runtime::codex::thread_events::ThreadEvents;
-use crate::agent_runtime::codex::NormalizedEvent;
+use crate::agent_runtime::events::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
 use crate::pipeline::logging;
 use crate::pipeline::request::{LlmOverrides, ProviderCall};

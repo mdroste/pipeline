@@ -2,7 +2,7 @@
 //! back as "not sent": proof that the host tried, and that it tried once.
 use super::*;
 use crate::test_support::{disposable_workspace, exclusive_turn_state};
-use crate::workbench::runtime::interrupt::codex_interrupt_turn;
+use crate::workbench::runtime::interrupt::interrupt_turn;
 use crate::workbench::runtime::turns::run_test_turn;
 use crate::workbench::runtime::{
     admit_turn, begin_turn_setup, complete_active_turn, finish_turn_setup, record_ending,
@@ -207,7 +207,7 @@ async fn nothing_follows_a_response_the_researcher_stopped() {
     run(&session);
     let id = queue(&store, &session, "Next");
     let (thread, turn) = (format!("{session}-thread"), format!("{session}-turn"));
-    let _ = codex_interrupt_turn(thread, turn).await;
+    let _ = interrupt_turn(thread, turn).await;
     end(&session, "completed");
     tokio::time::sleep(Duration::from_millis(50)).await;
     let held = row(&store, &session, &id);

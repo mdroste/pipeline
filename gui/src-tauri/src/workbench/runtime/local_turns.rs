@@ -19,8 +19,8 @@ use super::{
     turn_in_setup, RuntimeCommandError, SendTurnRequest, SendTurnResult,
 };
 use crate::agent_runtime::events::NormalizedEvent;
-use crate::workbench::codex::RequestError;
 use crate::workbench::conversation_tools;
+use crate::workbench::error::RequestError;
 use crate::workbench::research::{self, PreparedHarness};
 use crate::workbench::runtime::lease::{session_lease, SessionLease};
 use crate::workbench::runtime_kind::RuntimeKind;
@@ -390,7 +390,7 @@ impl<H: Clone> LocalTurns<H> {
                 status: "interrupted".into(),
                 turn: json!({"id":id,"status":"interrupted","error":{"message":self.runtime.abandoned}}),
             };
-            store.project_codex_event(&binding.id, &event)?;
+            store.project_event(&binding.id, &event)?;
         }
         Ok(true)
     }

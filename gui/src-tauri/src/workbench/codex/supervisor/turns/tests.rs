@@ -276,7 +276,7 @@ fn reconciliation_restores_finished_items_missing_from_an_open_turn() {
         .bind_session(&session.id, "codex-0-147-0-epoch-5", "thread-1")
         .unwrap();
     let live = |event: NormalizedEvent| {
-        store.project_codex_event(&binding.id, &event).unwrap();
+        store.project_event(&binding.id, &event).unwrap();
     };
     let completed = |item: Value| NormalizedEvent::ItemCompleted {
         epoch: 5,

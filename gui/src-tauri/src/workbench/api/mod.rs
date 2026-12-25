@@ -1,4 +1,5 @@
-//! Conversations answered by an API or local model. `runtime/local_turns.rs`
+//! Conversations answered by an API or local model. The formats themselves are
+//! in `agent_runtime/api/`. `runtime/local_turns.rs`
 //! owns a turn's saved submission, Stop, ending and recovery.
 //! Device credentials are resolved once per turn. Review run settings and its
 //! supervised calls never enter this runtime. Submissions are saved before HTTP;
@@ -228,7 +229,7 @@ pub(crate) fn add_message(thread: &str, turn: &str, text: &str) -> Result<Added,
     })
 }
 
-pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {
+pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::error::RequestError> {
     TURNS.interrupt(thread, turn)
 }
 

@@ -4,9 +4,8 @@
 //! and must be reconciled, unless their thread registers for its own.
 
 use super::thread_events::{ThreadEventHub, ThreadEvents};
-use super::wire::{
-    normalize_notification, parse_frame, IncomingFrame, InitializeResult, NormalizedEvent,
-};
+use super::wire::{normalize_notification, parse_frame, IncomingFrame, InitializeResult};
+use crate::agent_runtime::events::NormalizedEvent;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;

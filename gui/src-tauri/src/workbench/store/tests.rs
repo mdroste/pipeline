@@ -536,7 +536,7 @@ fn completed_codex_events_reconcile_into_durable_app_owned_projection() {
             "items":[]
         }),
     };
-    store.project_codex_event(&binding.id, &started).unwrap();
+    store.project_event(&binding.id, &started).unwrap();
     store
         .record_turn_submission(&binding.id, "submission-1", "turn-provider-1")
         .unwrap();
@@ -553,13 +553,11 @@ fn completed_codex_events_reconcile_into_durable_app_owned_projection() {
         }),
     };
     let first_sequence = store
-        .project_codex_event(&binding.id, &completed_item)
+        .project_event(&binding.id, &completed_item)
         .unwrap()
         .unwrap();
     assert_eq!(
-        store
-            .project_codex_event(&binding.id, &completed_item)
-            .unwrap(),
+        store.project_event(&binding.id, &completed_item).unwrap(),
         Some(first_sequence),
         "replayed provider events must be idempotent"
     );
@@ -578,9 +576,7 @@ fn completed_codex_events_reconcile_into_durable_app_owned_projection() {
             }]
         }),
     };
-    store
-        .project_codex_event(&binding.id, &completed_turn)
-        .unwrap();
+    store.project_event(&binding.id, &completed_turn).unwrap();
 
     let reopened = Store::open_at(&store.root).unwrap();
     let connection = reopened.connection().unwrap();
@@ -620,7 +616,7 @@ fn completed_codex_events_reconcile_into_durable_app_owned_projection() {
         .bind_session(&session.id, "runtime-8", "thread-provider-1")
         .unwrap();
     reopened
-        .project_codex_event(
+        .project_event(
             &resumed.id,
             &NormalizedEvent::ItemCompleted {
                 epoch: 8,
@@ -790,7 +786,7 @@ fn deleting_a_conversation_removes_its_native_projection_graph() {
         .record_turn_submission(&binding.id, "submission-1", "turn-delete-1")
         .unwrap();
     store
-        .project_codex_event(
+        .project_event(
             &binding.id,
             &NormalizedEvent::ItemCompleted {
                 epoch: 9,
@@ -870,14 +866,14 @@ fn reprojection_under_a_new_incarnation_keeps_transcript_order() {
         item: item(id, kind, text),
     };
     store
-        .project_codex_event(
+        .project_event(
             &first.id,
             &completed(1, "item-user", "userMessage", "Question"),
         )
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2));
     store
-        .project_codex_event(
+        .project_event(
             &first.id,
             &completed(1, "item-agent", "agentMessage", "Answer"),
         )
@@ -890,7 +886,7 @@ fn reprojection_under_a_new_incarnation_keeps_transcript_order() {
         .unwrap();
     assert_ne!(first.id, second.id);
     store
-        .project_codex_event(
+        .project_event(
             &second.id,
             &NormalizedEvent::TurnCompleted {
                 epoch: 2,

@@ -1,11 +1,12 @@
-//! Broker saved approvals only for live turns the researcher sent or queued,
+//! Answers a running turn from the approvals `workbench/chat_approval.rs` keeps:
+//! only for live turns the researcher sent or queued,
 //! each in its own conversation. An automation's turn has none.
 
 use super::codex::validate_pending_request;
 use super::{turns, ResolveServerRequest, TurnOrigin};
 use crate::agent_runtime::events::NormalizedEvent;
 use crate::workbench::store::run_store;
-use crate::workbench::{chat_approval as grants, codex::RequestError, host_requests};
+use crate::workbench::{chat_approval as grants, error::RequestError, host_requests};
 use serde_json::json;
 
 struct CommandGrant {

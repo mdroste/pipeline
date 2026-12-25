@@ -1,4 +1,5 @@
-//! Exact, conversation-scoped command grants.
+//! The commands a researcher approved for one conversation, as saved. Applying
+//! them to a running turn is `runtime/chat_approval.rs`.
 //! Only request fingerprints are stored. Each grant also binds to the
 //! executing conversation's harness fingerprint and working directory.
 

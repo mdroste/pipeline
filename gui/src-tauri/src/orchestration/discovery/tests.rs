@@ -776,7 +776,7 @@ async fn retry_readopts_the_paper_conversation_after_a_failed_author_turn() {
         author_turn(&c, crate::workbench::runtime_kind::API_NAMESPACE);
     let session = child.scope.session_id.clone().unwrap();
     let binding = w.active_binding(&session).unwrap().unwrap();
-    w.project_codex_event(
+    w.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,

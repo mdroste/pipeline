@@ -25,8 +25,8 @@ impl From<WorkbenchError> for RuntimeCommandError {
     }
 }
 
-impl From<crate::workbench::codex::RequestError> for RuntimeCommandError {
-    fn from(error: crate::workbench::codex::RequestError) -> Self {
+impl From<crate::workbench::error::RequestError> for RuntimeCommandError {
+    fn from(error: crate::workbench::error::RequestError) -> Self {
         Self {
             code: error.code,
             message: error.message,

@@ -4,7 +4,7 @@ use super::ensure_event_bridge;
 
 pub(crate) async fn codex_connect(
     app: tauri::AppHandle,
-) -> Result<crate::workbench::codex::SupervisorStatus, crate::workbench::codex::RequestError> {
+) -> Result<crate::workbench::codex::SupervisorStatus, crate::workbench::error::RequestError> {
     let supervisor = crate::workbench::codex::supervisor_manager()
         .connect()
         .await?;
@@ -15,44 +15,44 @@ pub(crate) async fn codex_connect(
 pub(crate) async fn codex_account_state(
     app: tauri::AppHandle,
     refresh_token: bool,
-) -> Result<crate::workbench::codex::AccountState, crate::workbench::codex::RequestError> {
+) -> Result<crate::workbench::codex::AccountState, crate::workbench::error::RequestError> {
     crate::agent_runtime::codex::chatgpt::chatgpt_account_status(app, Some(refresh_token))
         .await
         .map(|status| status.account)
-        .map_err(crate::workbench::codex::RequestError::unavailable)
+        .map_err(crate::workbench::error::RequestError::unavailable)
 }
 
 pub(crate) async fn codex_login_start(
     app: tauri::AppHandle,
-) -> Result<crate::workbench::codex::LoginStart, crate::workbench::codex::RequestError> {
+) -> Result<crate::workbench::codex::LoginStart, crate::workbench::error::RequestError> {
     crate::agent_runtime::codex::chatgpt::begin_browser_login(
         app,
         crate::agent_runtime::codex::chatgpt::Choice::Last,
     )
     .await
     .map(|(_, login)| login)
-    .map_err(crate::workbench::codex::RequestError::unavailable)
+    .map_err(crate::workbench::error::RequestError::unavailable)
 }
 
 pub(crate) async fn codex_login_cancel(
     login_id: String,
-) -> Result<bool, crate::workbench::codex::RequestError> {
+) -> Result<bool, crate::workbench::error::RequestError> {
     crate::agent_runtime::codex::chatgpt::connect()
         .await
-        .map_err(crate::workbench::codex::RequestError::unavailable)?
+        .map_err(crate::workbench::error::RequestError::unavailable)?
         .cancel_login(&login_id, None)
         .await
-        .map_err(crate::workbench::codex::RequestError::unavailable)
+        .map_err(crate::workbench::error::RequestError::unavailable)
 }
 
-pub(crate) async fn codex_logout() -> Result<(), crate::workbench::codex::RequestError> {
+pub(crate) async fn codex_logout() -> Result<(), crate::workbench::error::RequestError> {
     crate::agent_runtime::codex::chatgpt::chatgpt_logout()
         .await
-        .map_err(crate::workbench::codex::RequestError::unavailable)
+        .map_err(crate::workbench::error::RequestError::unavailable)
 }
 
 pub(crate) async fn codex_model_catalog(
-) -> Result<crate::workbench::codex::ModelCatalog, crate::workbench::codex::RequestError> {
+) -> Result<crate::workbench::codex::ModelCatalog, crate::workbench::error::RequestError> {
     crate::workbench::codex::supervisor_manager()
         .connect()
         .await?

@@ -9,7 +9,7 @@
 //! stored: after a restart no request is pending, and nothing was done for it.
 //! No lock and no store worker is held while a request waits.
 
-use super::codex::RequestError;
+use super::error::RequestError;
 use super::turn_loop::TurnEvents;
 use crate::agent_runtime::events::{NormalizedEvent, COMMAND_APPROVAL, FILE_CHANGE_APPROVAL};
 use serde_json::{json, Value};

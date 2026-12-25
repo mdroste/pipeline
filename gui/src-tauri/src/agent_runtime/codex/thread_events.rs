@@ -7,7 +7,7 @@
 //! way first when the owner is slow. If the queue still fills, delivery stops
 //! and the owner is told, rather than being handed a stream with a gap.
 
-use super::NormalizedEvent;
+use crate::agent_runtime::events::NormalizedEvent;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::{broadcast::error::RecvError, mpsc};

@@ -1,5 +1,7 @@
 use super::super::CreateWorkspaceRequest;
+use super::super::MAX_SESSIONS_PER_LIST;
 use super::*;
+use crate::workbench::store::IndexCursor;
 
 #[test]
 fn scoped_index_searches_older_metadata_and_preserves_archive_scope() {
@@ -20,7 +22,11 @@ fn scoped_index_searches_older_metadata_and_preserves_archive_scope() {
     }
     c.execute("INSERT INTO sessions(id,title,overrides_json,draft,revision,created_at,updated_at) VALUES('outside','Needle outside','{}','Draft',1,'new','new')",[]).unwrap();
     let found = store
-        .scoped_conversation_index(false, false, "needle", false, None, Some(&ws), None)
+        .scoped_conversation_index(crate::workbench::store::IndexQuery {
+            query: "needle",
+            workspace_id: Some(&ws),
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(found["items"].as_array().unwrap().len(), 1);
     assert_eq!(found["items"][0]["session"]["id"], "scope-0000");
@@ -30,14 +36,23 @@ fn scoped_index_searches_older_metadata_and_preserves_archive_scope() {
     )
     .unwrap();
     assert!(store
-        .scoped_conversation_index(false, false, "needle", false, None, Some(&ws), None)
+        .scoped_conversation_index(crate::workbench::store::IndexQuery {
+            query: "needle",
+            workspace_id: Some(&ws),
+            ..Default::default()
+        })
         .unwrap()["items"]
         .as_array()
         .unwrap()
         .is_empty());
     assert_eq!(
         store
-            .scoped_conversation_index(true, false, "needle", false, None, Some(&ws), None)
+            .scoped_conversation_index(crate::workbench::store::IndexQuery {
+                archived: true,
+                query: "needle",
+                workspace_id: Some(&ws),
+                ..Default::default()
+            })
             .unwrap()["items"]
             .as_array()
             .unwrap()
@@ -95,7 +110,10 @@ fn a_conversation_opened_and_never_used_stays_out_of_lists() {
         .unwrap();
 
     let index = store
-        .scoped_conversation_index(false, false, "", false, None, Some(&ws), None)
+        .scoped_conversation_index(crate::workbench::store::IndexQuery {
+            workspace_id: Some(&ws),
+            ..Default::default()
+        })
         .unwrap();
     let mut indexed: Vec<_> = index["items"]
         .as_array()
@@ -107,11 +125,20 @@ fn a_conversation_opened_and_never_used_stays_out_of_lists() {
     assert_eq!(indexed, ["drafted", "sent"]);
 
     let first = store
-        .scoped_conversation_index(false, false, "", false, None, Some(&ws), Some(1))
+        .scoped_conversation_index(crate::workbench::store::IndexQuery {
+            workspace_id: Some(&ws),
+            limit: Some(1),
+            ..Default::default()
+        })
         .unwrap();
     let cursor: IndexCursor = serde_json::from_value(first["nextCursor"].clone()).unwrap();
     let second = store
-        .scoped_conversation_index(false, false, "", false, Some(&cursor), Some(&ws), Some(1))
+        .scoped_conversation_index(crate::workbench::store::IndexQuery {
+            cursor: Some(&cursor),
+            workspace_id: Some(&ws),
+            limit: Some(1),
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(first["items"], serde_json::json!([index["items"][0]]));
     assert_eq!(second["items"], serde_json::json!([index["items"][1]]));
@@ -257,7 +284,7 @@ fn projected_turn_states_follow_the_newest_incarnation_of_the_thread() {
                 turn: payload,
             }
         };
-        store.project_codex_event(binding, &event).unwrap();
+        store.project_event(binding, &event).unwrap();
     };
     let project = |binding: &str, epoch: u64, turn: &str, status: &str| {
         project_on(binding, "thread-1", epoch, turn, status)

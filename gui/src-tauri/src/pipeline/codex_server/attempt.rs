@@ -12,7 +12,7 @@
 
 use super::connection::Connection;
 use super::rounds::Rounds;
-use crate::agent_runtime::codex::NormalizedEvent;
+use crate::agent_runtime::events::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
 use crate::safety::private_write;
 use serde_json::{json, Value};

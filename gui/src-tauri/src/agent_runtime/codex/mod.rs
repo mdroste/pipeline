@@ -14,7 +14,7 @@ pub(crate) use transport::CHATGPT_UNREACHABLE;
 pub use transport::{
     AppServerClient, PlacedRequest, RequestError, ServerRequestSink, DEFAULT_REQUEST_TIMEOUT,
 };
-pub use wire::{InitializeResult, NormalizedEvent};
+pub use wire::InitializeResult;
 pub(crate) mod session;
 mod tool_reply;
 pub(crate) mod turn_error;

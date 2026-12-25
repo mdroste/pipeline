@@ -37,7 +37,7 @@ fn open_turns_on_a_retired_binding_do_not_block_context_or_data_policy() {
         turn_id: "turn-1".into(),
         turn: json!({"id":"turn-1","status":"inProgress","items":[]}),
     };
-    store.project_codex_event(&old.id, &started(2)).unwrap();
+    store.project_event(&old.id, &started(2)).unwrap();
     let save_context = || {
         let revision = crate::workbench::desk::context(&store, &session)
             .unwrap()
@@ -53,7 +53,7 @@ fn open_turns_on_a_retired_binding_do_not_block_context_or_data_policy() {
         .unwrap();
     assert_ne!(new.id, old.id);
     store
-        .project_codex_event(
+        .project_event(
             &new.id,
             &NormalizedEvent::TurnCompleted {
                 epoch: 3,

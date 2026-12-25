@@ -117,7 +117,7 @@ pub(super) fn finished_turn(s: &Store, session: &str, turn: &str, items: Vec<Val
         .unwrap_or_else(|| s.bind_session(session, "test-runtime", "thread-1").unwrap());
     s.record_turn_submission(&binding.id, &format!("task-{turn}"), turn)
         .unwrap();
-    s.project_codex_event(
+    s.project_event(
         &binding.id,
         &NormalizedEvent::TurnCompleted {
             epoch: 1,
@@ -244,7 +244,7 @@ fn outcome_answer_is_the_final_answer_with_a_fallback_to_the_whole_reply() {
         let before = super::super::store::connection_opens();
         assert!(terminal_outcome(&s, &id, &operation).unwrap().is_none());
         assert_eq!(super::super::store::connection_opens() - before, 1);
-        s.project_codex_event(
+        s.project_event(
             &binding.id,
             &NormalizedEvent::TurnCompleted {
                 epoch: 1,
@@ -576,7 +576,7 @@ fn a_recovered_native_turn_still_belongs_to_the_automation_that_submitted_it() {
         (&old.id, 3, "interrupted", vec![]),
     ] {
         store
-            .project_codex_event(
+            .project_event(
                 binding,
                 &NormalizedEvent::TurnCompleted {
                     epoch,
@@ -616,7 +616,7 @@ fn a_recovered_native_turn_still_belongs_to_the_automation_that_submitted_it() {
         .bind_session(&session, "codex-0-147-0-epoch-2", "other")
         .unwrap();
     store
-        .project_codex_event(
+        .project_event(
             &other.id,
             &NormalizedEvent::TurnStarted {
                 epoch: 2,

@@ -44,8 +44,8 @@ fn success_marks_only_the_last_answer_final_without_duplicate_transcript_items()
         frames.push(json!({"type":"result","is_error":false,"subtype":"success","result":answer}));
         for frame in frames {
             for event in answers.observe(&frame, &turn, true) {
-                f.store.project_codex_event(&bound.id, &event).unwrap();
-                f.store.project_codex_event(&bound.id, &event).unwrap();
+                f.store.project_event(&bound.id, &event).unwrap();
+                f.store.project_event(&bound.id, &event).unwrap();
             }
         }
         assert!(answers.final_received);
@@ -78,7 +78,7 @@ fn failed_claude_result_never_promotes_partial_json_to_a_final_answer() {
         json!({"type":"result","is_error":true,"subtype":"error_max_turns","result":"limit reached"}),
     ] {
         for event in answers.observe(&frame, &turn, true) {
-            f.store.project_codex_event(&bound.id, &event).unwrap();
+            f.store.project_event(&bound.id, &event).unwrap();
         }
     }
     let outcome = super::super::tasks::outcome(&f.store, &f.session, "submission")
@@ -160,7 +160,7 @@ fn claude_recovery_keeps_history_and_interrupts_without_replay() {
         ),
     ] {
         f.store
-            .project_codex_event(
+            .project_event(
                 &binding.id,
                 &NormalizedEvent::ItemCompleted {
                     epoch: fresh_epoch(),

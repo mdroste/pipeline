@@ -1,4 +1,5 @@
-//! Conversation title commands and provider dispatch.
+//! Asks the conversation's own provider for a title and saves it. The prompt
+//! and the rules for a usable title are in `workbench/titles.rs`.
 
 use super::{ensure_event_bridge, RuntimeCommandError};
 use crate::workbench::runtime_kind::{

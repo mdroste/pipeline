@@ -2,14 +2,13 @@
 
 use crate::agent_runtime::codex::compatibility;
 #[cfg(test)]
-pub use wire::InitializeResult;
+pub use crate::agent_runtime::codex::wire::InitializeResult;
 pub mod native_prompts;
 mod probe;
 mod process;
 mod requests;
 mod supervisor;
 use crate::agent_runtime::codex::transport;
-use crate::agent_runtime::codex::wire;
 
 pub use probe::run_qualification_probe;
 pub use requests::{request_details, RequestDetails};
@@ -19,5 +18,4 @@ pub use supervisor::{
     SideTurnRequest, StartThreadRequest, StartTurnRequest, SupervisorManager, SupervisorStatus,
     ThreadConnection, WorkspaceModel,
 };
-pub use transport::{AppServerClient, RequestError};
-pub use wire::NormalizedEvent;
+pub use transport::AppServerClient;

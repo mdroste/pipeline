@@ -234,7 +234,7 @@ pub(crate) async fn add_message(thread: &str, turn: &str, text: &str) -> Result<
     })
 }
 
-pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::codex::RequestError> {
+pub(crate) fn interrupt(thread: &str, turn: &str) -> Result<(), super::error::RequestError> {
     TURNS.interrupt(thread, turn)
 }
 

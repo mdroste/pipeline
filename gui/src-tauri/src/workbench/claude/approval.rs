@@ -79,7 +79,7 @@ mod tests {
         epoch: u64,
         id: &Value,
         result: Option<&Value>,
-    ) -> Result<(), crate::workbench::codex::RequestError> {
+    ) -> Result<(), crate::workbench::error::RequestError> {
         host_requests::resolve(epoch, COMMAND_APPROVAL, id, result)
     }
 

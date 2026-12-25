@@ -877,7 +877,7 @@ fn retry_readopts_a_cursor_moved_by_a_steering_message() {
         .unwrap();
     fixture
         .store
-        .project_codex_event(
+        .project_event(
             &bound.id,
             &NormalizedEvent::TurnCompleted {
                 epoch: 1,

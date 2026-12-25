@@ -111,7 +111,7 @@ async fn write_value<W: tokio::io::AsyncWrite + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_runtime::codex::NormalizedEvent;
+    use crate::agent_runtime::events::NormalizedEvent;
 
     fn runtime() -> tokio::runtime::Runtime {
         tokio::runtime::Builder::new_multi_thread()

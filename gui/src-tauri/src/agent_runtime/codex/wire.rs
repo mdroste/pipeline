@@ -55,7 +55,7 @@ pub(crate) enum IncomingFrame {
     },
 }
 
-pub use crate::agent_runtime::events::NormalizedEvent;
+use crate::agent_runtime::events::NormalizedEvent;
 
 pub(crate) fn parse_frame(mut value: Value) -> Result<IncomingFrame, String> {
     let id = value.get("id").cloned();
