@@ -23,7 +23,6 @@ const LONG_FUNCTIONS = [
   "pipeline/providers.rs call_llm",
   "pipeline_config/migrations/catalog.rs migrate_builtin_catalog",
   "workbench/codex/probe.rs run_qualification_probe",
-  "workbench/project/map/checks.rs from_map",
   "workbench/release/exchange/import_apply.rs apply",
   "workbench/sync/engine.rs pass",
 ];

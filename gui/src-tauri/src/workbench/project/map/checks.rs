@@ -3,9 +3,10 @@
 //! Each check is a fact about the files as they are now. Nothing is run, and
 //! no check says a result is right.
 
-use super::{Exhibit, ProjectMap};
+use super::{Exhibit, Paper, ProjectMap};
 use serde::Serialize;
 use serde_json::Value;
+use std::path::Path;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -97,29 +98,69 @@ fn marker_text(marker: &super::Marker) -> String {
     }
 }
 
-/// Checks of the paper and its results, from the map alone.
+/// Checks of the paper and its results, from the map alone, in the order they
+/// are shown.
 pub fn from_map(map: &ProjectMap) -> Vec<Check> {
-    let mut checks = Vec::new();
     let Some(paper) = &map.paper else {
-        let skipped: Vec<_> = map
-            .coverage
-            .skipped
-            .iter()
-            .filter(|entry| super::supported_paper_root(&entry.path))
-            .map(|entry| Evidence {
-                path: Some(entry.path.clone()),
-                text: entry.reason.clone(),
-                ..Evidence::default()
-            })
-            .collect();
-        if !skipped.is_empty() {
-            checks.push(check("manuscript", "manuscript_unread", "No manuscript could be read",
-                "attention", "Pipeline skipped possible manuscripts. Check the files below or choose a readable main file.".into(), skipped));
-        }
-        return checks;
+        return manuscript_unread(map).into_iter().collect();
     };
-    let word = paper.format == "word";
+    let mut checks = vec![references(map, paper)];
+    checks.extend(exhibit_files(map));
+    checks.push(notes_left(map, paper));
+    checks.extend(word_picture_copies(map));
+    let generated: Vec<&Exhibit> = map
+        .exhibits
+        .iter()
+        .filter(|exhibit| !exhibit.files.is_empty())
+        .collect();
+    if !generated.is_empty() {
+        checks.push(freshness(&generated));
+        checks.push(links(map, &generated));
+    }
+    checks.extend(numbers(map));
+    checks.extend(unused_outputs(map));
+    checks
+}
 
+/// What the checks are, and are not, evidence of.
+pub const MEANING: &str = "Read from the files as they are now; nothing was run. A check that passes does not show that a result is right.";
+
+/// The map's checks and, when the folder has code, the replication package's.
+/// Nothing is run.
+pub fn with_replication(map: &ProjectMap, root: &Path) -> Vec<Check> {
+    let mut found = from_map(map);
+    if !map.scripts.is_empty() {
+        let options = serde_json::json!({ "main_script": map.roles.main_script });
+        match crate::replication::run(root, &options) {
+            Ok(report) => found.extend(from_replication(&report)),
+            Err(message) => found.push(unread("replication", message)),
+        }
+    }
+    found
+}
+
+/// The possible manuscripts that were skipped, when none was read.
+fn manuscript_unread(map: &ProjectMap) -> Option<Check> {
+    let skipped: Vec<_> = map
+        .coverage
+        .skipped
+        .iter()
+        .filter(|entry| super::supported_paper_root(&entry.path))
+        .map(|entry| Evidence {
+            path: Some(entry.path.clone()),
+            text: entry.reason.clone(),
+            ..Evidence::default()
+        })
+        .collect();
+    (!skipped.is_empty()).then(|| {
+        check("manuscript", "manuscript_unread", "No manuscript could be read",
+            "attention", "Pipeline skipped possible manuscripts. Check the files below or choose a readable main file.".into(), skipped)
+    })
+}
+
+/// Cross-references that name nothing.
+fn references(map: &ProjectMap, paper: &Paper) -> Check {
+    let word = paper.format == "word";
     let broken: Vec<Evidence> = map
         .references
         .iter()
@@ -143,13 +184,20 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         "rmarkdown" => "R Markdown prints ?? for each.",
         _ => "LaTeX prints ?? for each.",
     };
-    checks.push(if let Some(reason) = &map.reference_coverage {
+    if let Some(reason) = &map.reference_coverage {
         let (status, detail) = match reason.as_str() {
             "missing_source" => ("attention", "A file the paper includes is missing or unreadable. References could not all be verified."),
             "unfollowed_labels" => ("unknown", "The paper sets labels with a macro that Pipeline does not follow. References could not all be verified."),
             _ => ("unknown", "This manuscript uses external labels. Their targets could not all be verified."),
         };
-        check("manuscript", "references", "References point at labels", status, detail.into(), broken)
+        check(
+            "manuscript",
+            "references",
+            "References point at labels",
+            status,
+            detail.into(),
+            broken,
+        )
     } else if broken.is_empty() {
         check(
             "manuscript",
@@ -178,8 +226,11 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
             ),
             broken,
         )
-    });
+    }
+}
 
+/// Files a table or figure shows that are not in the folder.
+fn exhibit_files(map: &ProjectMap) -> Option<Check> {
     let missing: Vec<Evidence> = map
         .exhibits
         .iter()
@@ -201,31 +252,36 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
                 })
         })
         .collect();
-    if !map.exhibits.is_empty() {
-        checks.push(if missing.is_empty() {
-            check(
-                "manuscript",
-                "exhibit_files",
-                "Table and figure files are in the folder",
-                "pass",
-                "Every file a table or figure shows exists.".into(),
-                missing,
-            )
-        } else {
-            check(
-                "manuscript",
-                "exhibit_files",
-                "Table and figure files are in the folder",
-                "attention",
-                format!(
-                    "{} the paper shows could not be found.",
-                    count(missing.len(), "file", "files")
-                ),
-                missing,
-            )
-        });
+    if map.exhibits.is_empty() {
+        return None;
     }
+    Some(if missing.is_empty() {
+        check(
+            "manuscript",
+            "exhibit_files",
+            "Table and figure files are in the folder",
+            "pass",
+            "Every file a table or figure shows exists.".into(),
+            missing,
+        )
+    } else {
+        check(
+            "manuscript",
+            "exhibit_files",
+            "Table and figure files are in the folder",
+            "attention",
+            format!(
+                "{} the paper shows could not be found.",
+                count(missing.len(), "file", "files")
+            ),
+            missing,
+        )
+    })
+}
 
+/// Comments, tracked changes and TODO notes still in the paper.
+fn notes_left(map: &ProjectMap, paper: &Paper) -> Check {
+    let word = paper.format == "word";
     let paper_files: Vec<&str> = paper.files.iter().map(String::as_str).collect();
     let in_paper: Vec<&super::Marker> = map
         .markers
@@ -247,7 +303,7 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         .filter(|m| matches!(m.kind.as_str(), "INSERTION" | "DELETION"))
         .count();
     let left = notes.len() - comments - changes;
-    checks.push(if notes.is_empty() {
+    if notes.is_empty() {
         check(
             "manuscript",
             "markers",
@@ -291,9 +347,12 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
             },
             notes,
         )
-    });
+    }
+}
 
-    // A Word paper holds its own copy of each picture.
+/// A Word paper holds its own copy of each picture: whether it is still the
+/// file's.
+fn word_picture_copies(map: &ProjectMap) -> Option<Check> {
     let copies: Vec<(&Exhibit, &super::ExhibitFile)> = map
         .exhibits
         .iter()
@@ -305,215 +364,218 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
                 .map(move |file| (exhibit, file))
         })
         .collect();
-    if !copies.is_empty() {
-        let of = |kind: &str| -> Vec<Evidence> {
-            copies
-                .iter()
-                .filter(|(_, file)| file.copy.as_deref() == Some(kind))
-                .map(|(exhibit, file)| {
-                    let text = if kind == "older" {
-                        format!("{} holds an earlier copy of {}", name(exhibit), file.path)
-                    } else {
-                        format!(
-                            "{} is named for {}, but stored in another form",
-                            name(exhibit),
-                            file.path
-                        )
-                    };
-                    about(exhibit, text, None)
-                })
-                .collect()
-        };
-        let (older, named) = (of("older"), of("named"));
-        checks.push(if !older.is_empty() {
-            check(
-                "results",
-                "older_copies",
-                "Pictures in the paper are their files as they are now",
-                "attention",
-                if older.len() == 1 {
-                    "1 picture in the paper is an earlier copy of the file it is named for. Insert the file again to update it.".to_owned()
+    if copies.is_empty() {
+        return None;
+    }
+    let of = |kind: &str| -> Vec<Evidence> {
+        copies
+            .iter()
+            .filter(|(_, file)| file.copy.as_deref() == Some(kind))
+            .map(|(exhibit, file)| {
+                let text = if kind == "older" {
+                    format!("{} holds an earlier copy of {}", name(exhibit), file.path)
                 } else {
                     format!(
-                        "{} pictures in the paper are earlier copies of the files they are named for. Insert each file again to update it.",
-                        older.len()
+                        "{} is named for {}, but stored in another form",
+                        name(exhibit),
+                        file.path
                     )
-                },
-                older,
-            )
-        } else if !named.is_empty() {
-            check(
-                "results",
-                "older_copies",
-                "Pictures in the paper are their files as they are now",
-                "unknown",
+                };
+                about(exhibit, text, None)
+            })
+            .collect()
+    };
+    let (older, named) = (of("older"), of("named"));
+    Some(if !older.is_empty() {
+        check(
+            "results",
+            "older_copies",
+            "Pictures in the paper are their files as they are now",
+            "attention",
+            if older.len() == 1 {
+                "1 picture in the paper is an earlier copy of the file it is named for. Insert the file again to update it.".to_owned()
+            } else {
                 format!(
-                    "{} named for a file but stored at another size or in another format, so the two cannot be compared.",
-                    count(named.len(), "picture is", "pictures are")
-                ),
-                named,
-            )
-        } else {
-            check(
-                "results",
-                "older_copies",
-                "Pictures in the paper are their files as they are now",
-                "pass",
-                format!(
-                    "{} the same bytes as a file in the folder.",
-                    count(copies.len(), "picture has", "pictures have")
-                ),
-                Vec::new(),
-            )
-        });
-    }
+                    "{} pictures in the paper are earlier copies of the files they are named for. Insert each file again to update it.",
+                    older.len()
+                )
+            },
+            older,
+        )
+    } else if !named.is_empty() {
+        check(
+            "results",
+            "older_copies",
+            "Pictures in the paper are their files as they are now",
+            "unknown",
+            format!(
+                "{} named for a file but stored at another size or in another format, so the two cannot be compared.",
+                count(named.len(), "picture is", "pictures are")
+            ),
+            named,
+        )
+    } else {
+        check(
+            "results",
+            "older_copies",
+            "Pictures in the paper are their files as they are now",
+            "pass",
+            format!(
+                "{} the same bytes as a file in the folder.",
+                count(copies.len(), "picture has", "pictures have")
+            ),
+            Vec::new(),
+        )
+    })
+}
 
-    let generated: Vec<&Exhibit> = map
-        .exhibits
+/// Exhibits older than the code or data behind them.
+fn freshness(generated: &[&Exhibit]) -> Check {
+    let behind: Vec<Evidence> = generated
         .iter()
-        .filter(|exhibit| !exhibit.files.is_empty())
+        .filter(|exhibit| {
+            matches!(
+                exhibit.state.state.as_str(),
+                "behind_script" | "behind_data"
+            )
+        })
+        .map(|exhibit| {
+            let cause = exhibit.state.because.as_deref().unwrap_or("its code");
+            about(
+                exhibit,
+                format!("{} was written before {cause} last changed", name(exhibit)),
+                exhibit.state.because.as_deref(),
+            )
+        })
         .collect();
-    if !generated.is_empty() {
-        let behind: Vec<Evidence> = generated
-            .iter()
-            .filter(|exhibit| {
-                matches!(
-                    exhibit.state.state.as_str(),
-                    "behind_script" | "behind_data"
-                )
-            })
-            .map(|exhibit| {
-                let cause = exhibit.state.because.as_deref().unwrap_or("its code");
-                about(
-                    exhibit,
-                    format!("{} was written before {cause} last changed", name(exhibit)),
-                    exhibit.state.because.as_deref(),
-                )
-            })
-            .collect();
-        let compared = generated
-            .iter()
-            .filter(|exhibit| {
-                matches!(
-                    exhibit.state.state.as_str(),
-                    "current" | "behind_script" | "behind_data"
-                )
-            })
-            .count();
-        checks.push(if !behind.is_empty() {
-            check(
-                "results",
-                "behind",
-                "Tables and figures are as new as their code and data",
-                "attention",
-                format!(
-                    "{} Times are compared, not contents.",
-                    if behind.len() == 1 {
-                        "1 exhibit is older than the code or data behind it.".to_owned()
-                    } else {
-                        format!(
-                            "{} exhibits are older than the code or data behind them.",
-                            behind.len()
-                        )
-                    }
-                ),
-                behind,
+    let compared = generated
+        .iter()
+        .filter(|exhibit| {
+            matches!(
+                exhibit.state.state.as_str(),
+                "current" | "behind_script" | "behind_data"
             )
-        } else if compared == 0 {
-            check(
-                "results",
-                "behind",
-                "Tables and figures are as new as their code and data",
-                "unknown",
-                "No table or figure could be compared with the script that writes it.".into(),
-                behind,
-            )
-        } else {
-            check(
-                "results",
-                "behind",
-                "Tables and figures are as new as their code and data",
-                "pass",
-                {
-                    let not_compared = generated
-                        .iter()
-                        .filter(|exhibit| exhibit.state.state == "unknown")
-                        .count();
+        })
+        .count();
+    if !behind.is_empty() {
+        check(
+            "results",
+            "behind",
+            "Tables and figures are as new as their code and data",
+            "attention",
+            format!(
+                "{} Times are compared, not contents.",
+                if behind.len() == 1 {
+                    "1 exhibit is older than the code or data behind it.".to_owned()
+                } else {
                     format!(
-                        "{} newer than the script that writes it and the data that script reads.{}",
-                        count(compared, "exhibit is", "exhibits are"),
-                        if not_compared > 0 {
-                            format!(" {not_compared} could not be compared.")
-                        } else {
-                            String::new()
-                        }
+                        "{} exhibits are older than the code or data behind them.",
+                        behind.len()
                     )
-                },
-                behind,
-            )
-        });
-
-        let unlinked: Vec<Evidence> = generated
-            .iter()
-            .flat_map(|exhibit| {
-                exhibit
-                    .files
+                }
+            ),
+            behind,
+        )
+    } else if compared == 0 {
+        check(
+            "results",
+            "behind",
+            "Tables and figures are as new as their code and data",
+            "unknown",
+            "No table or figure could be compared with the script that writes it.".into(),
+            behind,
+        )
+    } else {
+        check(
+            "results",
+            "behind",
+            "Tables and figures are as new as their code and data",
+            "pass",
+            {
+                let not_compared = generated
                     .iter()
-                    .filter(|file| file.exists && file.producers.is_empty())
-                    .map(move |file| {
-                        about(
-                            exhibit,
-                            format!("{}: no script names {}", name(exhibit), file.path),
-                            Some(&file.path),
-                        )
-                    })
-            })
-            .collect();
-        checks.push(if unlinked.is_empty() {
-            check(
-                "results",
-                "not_in_code",
-                "Each table and figure is written by a script",
-                "pass",
-                "Every table and figure file is named by a script in the folder.".into(),
-                unlinked,
-            )
-        } else if map.coverage.code_unread {
-            check(
-                "results",
-                "not_in_code",
-                "Each table and figure is written by a script",
-                "unknown",
+                    .filter(|exhibit| exhibit.state.state == "unknown")
+                    .count();
                 format!(
-                    "Pipeline did not read all the code in the folder. No script it read names {}.",
-                    count(unlinked.len(), "file", "files")
-                ),
-                unlinked,
-            )
-        } else if map.scripts.is_empty() {
-            check(
-                "results",
-                "not_in_code",
-                "Each table and figure is written by a script",
-                "unknown",
-                "No code was found in the folder.".into(),
-                Vec::new(),
-            )
-        } else {
-            check(
-                "results",
-                "not_in_code",
-                "Each table and figure is written by a script",
-                "info",
-                format!(
-                    "{} named by no script. A file like this is made by hand, by a notebook, or under a path built at run time.",
-                    count(unlinked.len(), "file is", "files are")
-                ),
-                unlinked,
-            )
-        });
+                    "{} newer than the script that writes it and the data that script reads.{}",
+                    count(compared, "exhibit is", "exhibits are"),
+                    if not_compared > 0 {
+                        format!(" {not_compared} could not be compared.")
+                    } else {
+                        String::new()
+                    }
+                )
+            },
+            behind,
+        )
     }
+}
 
+/// Exhibit files that no script names.
+fn links(map: &ProjectMap, generated: &[&Exhibit]) -> Check {
+    let unlinked: Vec<Evidence> = generated
+        .iter()
+        .flat_map(|exhibit| {
+            exhibit
+                .files
+                .iter()
+                .filter(|file| file.exists && file.producers.is_empty())
+                .map(move |file| {
+                    about(
+                        exhibit,
+                        format!("{}: no script names {}", name(exhibit), file.path),
+                        Some(&file.path),
+                    )
+                })
+        })
+        .collect();
+    if unlinked.is_empty() {
+        check(
+            "results",
+            "not_in_code",
+            "Each table and figure is written by a script",
+            "pass",
+            "Every table and figure file is named by a script in the folder.".into(),
+            unlinked,
+        )
+    } else if map.coverage.code_unread {
+        check(
+            "results",
+            "not_in_code",
+            "Each table and figure is written by a script",
+            "unknown",
+            format!(
+                "Pipeline did not read all the code in the folder. No script it read names {}.",
+                count(unlinked.len(), "file", "files")
+            ),
+            unlinked,
+        )
+    } else if map.scripts.is_empty() {
+        check(
+            "results",
+            "not_in_code",
+            "Each table and figure is written by a script",
+            "unknown",
+            "No code was found in the folder.".into(),
+            Vec::new(),
+        )
+    } else {
+        check(
+            "results",
+            "not_in_code",
+            "Each table and figure is written by a script",
+            "info",
+            format!(
+                "{} named by no script. A file like this is made by hand, by a notebook, or under a path built at run time.",
+                count(unlinked.len(), "file is", "files are")
+            ),
+            unlinked,
+        )
+    }
+}
+
+/// Numbers in the text that equal, or once equalled, a table cell.
+fn numbers(map: &ProjectMap) -> Option<Check> {
     let changed: Vec<Evidence> = map
         .numbers
         .iter()
@@ -540,69 +602,73 @@ pub fn from_map(map: &ProjectMap) -> Vec<Check> {
         .iter()
         .filter(|note| note.status == "matches")
         .count();
-    if !changed.is_empty() || tied > 0 {
-        checks.push(if changed.is_empty() {
-            check(
-                "results",
-                "numbers",
-                "Numbers in the text match their tables",
-                "pass",
-                format!(
-                    "{} a table cell. A number that matches no table is not counted.",
-                    count(
-                        tied,
-                        "number in the text equals",
-                        "numbers in the text equal"
-                    )
-                ),
-                changed,
-            )
-        } else {
-            check(
-                "results",
-                "numbers",
-                "Numbers in the text match their tables",
-                "attention",
-                format!(
-                    "{} a table cell that has since changed.",
-                    count(
-                        changed.len(),
-                        "number in the text equalled",
-                        "numbers in the text equalled"
-                    )
-                ),
-                changed,
-            )
-        });
+    if changed.is_empty() && tied == 0 {
+        return None;
     }
-
-    if !map.unused_outputs.is_empty() {
-        let unused = map
-            .unused_outputs
-            .iter()
-            .map(|path| Evidence {
-                path: Some(path.clone()),
-                text: "Written by a script, shown by no table or figure".into(),
-                ..Evidence::default()
-            })
-            .collect::<Vec<_>>();
-        checks.push(check(
+    Some(if changed.is_empty() {
+        check(
             "results",
-            "unused_outputs",
-            "Outputs the paper does not show",
-            "info",
+            "numbers",
+            "Numbers in the text match their tables",
+            "pass",
             format!(
-                "{} written by the code and not shown in the paper.",
+                "{} a table cell. A number that matches no table is not counted.",
                 count(
-                    unused.len(),
-                    "table or figure file is",
-                    "table or figure files are"
+                    tied,
+                    "number in the text equals",
+                    "numbers in the text equal"
                 )
             ),
-            unused,
-        ));
+            changed,
+        )
+    } else {
+        check(
+            "results",
+            "numbers",
+            "Numbers in the text match their tables",
+            "attention",
+            format!(
+                "{} a table cell that has since changed.",
+                count(
+                    changed.len(),
+                    "number in the text equalled",
+                    "numbers in the text equalled"
+                )
+            ),
+            changed,
+        )
+    })
+}
+
+/// Files the code writes and the paper does not show.
+fn unused_outputs(map: &ProjectMap) -> Option<Check> {
+    if map.unused_outputs.is_empty() {
+        return None;
     }
-    checks
+    let unused = map
+        .unused_outputs
+        .iter()
+        .map(|path| Evidence {
+            path: Some(path.clone()),
+            text: "Written by a script, shown by no table or figure".into(),
+            ..Evidence::default()
+        })
+        .collect::<Vec<_>>();
+    Some(check(
+        "results",
+        "unused_outputs",
+        "Outputs the paper does not show",
+        "info",
+        format!(
+            "{} written by the code and not shown in the paper.",
+            count(
+                unused.len(),
+                "table or figure file is",
+                "table or figure files are"
+            )
+        ),
+        unused,
+    ))
 }
 
 /// Replication checks about the deposit rather than the paper: a README, its

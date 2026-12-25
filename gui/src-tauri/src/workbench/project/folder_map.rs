@@ -24,9 +24,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// What the checks are, and are not, evidence of.
-const MEANING: &str = "Read from the files as they are now; nothing was run. A check that passes does not show that a result is right.";
-
 /// A folder's map, and what the reading could use from outside the folder.
 #[derive(Debug)]
 pub struct FolderReading {
@@ -226,22 +223,14 @@ pub fn read(
 /// The map's checks and the replication package's, for a folder already
 /// read. Nothing is run.
 pub fn checks(root: &Path, reading: &FolderReading) -> FolderChecks {
-    let map = &reading.view.map;
-    let mut found = checks::from_map(map);
+    let mut found = checks::with_replication(&reading.view.map, root);
     if !reading.remembered {
         // With no earlier table to compare, this one could only ever pass.
         found.retain(|check| check.id != "numbers");
     }
-    if !map.scripts.is_empty() {
-        let options = serde_json::json!({ "main_script": map.roles.main_script });
-        match crate::replication::run(root, &options) {
-            Ok(report) => found.extend(checks::from_replication(&report)),
-            Err(message) => found.push(checks::unread("replication", message)),
-        }
-    }
     FolderChecks {
         checks: found,
-        meaning: MEANING.into(),
+        meaning: checks::MEANING.into(),
         checked_at: now(),
     }
 }

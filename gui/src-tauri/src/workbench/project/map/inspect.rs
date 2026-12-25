@@ -598,20 +598,11 @@ impl Prepared {
     pub fn read_checks(self, asked: Instant) -> WorkbenchResult<Found<ProjectChecksView>> {
         let (workspace_id, folder) = (self.workspace_id.clone(), self.root.clone());
         let Reading { view, grids } = self.shared(asked)?;
-        let mut found = checks::from_map(&view.map);
-        if !view.map.scripts.is_empty() {
-            let options = serde_json::json!({ "main_script": view.map.roles.main_script });
-            match crate::replication::run(&folder, &options) {
-                Ok(report) => found.extend(checks::from_replication(&report)),
-                Err(message) => found.push(checks::unread("replication", message)),
-            }
-        }
         Ok(Found {
             workspace_id,
             value: ProjectChecksView {
-                checks: found,
-                meaning: "Read from the files as they are now; nothing was run. A check that passes does not show that a result is right."
-                    .into(),
+                checks: checks::with_replication(&view.map, &folder),
+                meaning: checks::MEANING.into(),
                 checked_at: now(),
             },
             grids,
