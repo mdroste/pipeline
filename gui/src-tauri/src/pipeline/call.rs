@@ -156,7 +156,7 @@ impl From<Request<'_>> for OwnedRequest {
 
 pub struct Result {
     pub output: std::result::Result<String, String>,
-    pub usage: super::logging::CallUsage,
+    pub usage: crate::models::CallUsage,
     pub duration_secs: u64,
     /// The model the primary provider said it ran, when it says. CLI
     /// Automatic calls have no other record of the model.
@@ -174,15 +174,15 @@ pub struct UsageLimitFallback {
     pub effort: String,
     /// The model the fallback provider said it ran, when it says.
     pub reported_model: Option<String>,
-    pub primary_usage: super::logging::CallUsage,
+    pub primary_usage: crate::models::CallUsage,
     pub primary_duration_secs: u64,
-    pub fallback_usage: super::logging::CallUsage,
+    pub fallback_usage: crate::models::CallUsage,
     pub fallback_duration_secs: u64,
 }
 
 struct ProviderCallResult {
     output: std::result::Result<String, String>,
-    usage: super::logging::CallUsage,
+    usage: crate::models::CallUsage,
     duration_secs: u64,
     reported_model: Option<String>,
 }
@@ -241,7 +241,7 @@ impl CallTask {
                     } else {
                         format!("Provider task was cancelled unexpectedly: {error}")
                     }),
-                    usage: super::logging::CallUsage::default(),
+                    usage: crate::models::CallUsage::default(),
                     duration_secs: self.started.elapsed().as_secs(),
                     reported_model: None,
                     usage_limit_fallback: None,
@@ -926,7 +926,7 @@ mod tests {
     fn empty_result() -> Result {
         Result {
             output: Ok(String::new()),
-            usage: super::super::logging::CallUsage::default(),
+            usage: crate::models::CallUsage::default(),
             duration_secs: 0,
             reported_model: None,
             usage_limit_fallback: None,

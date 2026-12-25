@@ -30,7 +30,7 @@ pub(super) fn step_output(
     structured_json: bool,
 ) -> StepOutput {
     let fallback_usage = call.usage_limit_fallbacks.iter().fold(
-        crate::pipeline::logging::CallUsage::default(),
+        crate::models::CallUsage::default(),
         |mut total, fallback| {
             total.add_usage(fallback.fallback_usage);
             total
@@ -43,7 +43,7 @@ pub(super) fn step_output(
             total.saturating_add(fallback.fallback_duration_secs)
         });
     let subtract = |total: u64, fallback: u64| total.saturating_sub(fallback);
-    let primary_usage = crate::pipeline::logging::CallUsage {
+    let primary_usage = crate::models::CallUsage {
         input_tokens: subtract(call.usage.input_tokens, fallback_usage.input_tokens),
         // A maximum cannot be subtracted. Do not assign a fallback peak to the primary.
         peak_input_tokens: call

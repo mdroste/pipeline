@@ -562,7 +562,7 @@ pub(super) struct ClaudeEnvelope {
     /// The model's result text, or a `provider error: ...` detail for an
     /// error envelope (or another message for a malformed success envelope).
     pub(super) outcome: Result<String, String>,
-    pub(super) usage: Option<crate::pipeline::logging::CallUsage>,
+    pub(super) usage: Option<crate::models::CallUsage>,
     pub(super) model: Option<String>,
 }
 
@@ -590,14 +590,7 @@ pub(super) fn parse_claude_envelope(raw: &str) -> Result<ClaudeEnvelope, String>
 #[cfg(test)]
 pub(super) fn parse_claude_result(
     raw: &str,
-) -> Result<
-    (
-        String,
-        Option<crate::pipeline::logging::CallUsage>,
-        Option<String>,
-    ),
-    String,
-> {
+) -> Result<(String, Option<crate::models::CallUsage>, Option<String>), String> {
     let envelope = parse_claude_envelope(raw)?;
     Ok((envelope.outcome?, envelope.usage, envelope.model))
 }
@@ -627,7 +620,7 @@ fn claude_result_outcome(v: &serde_json::Value) -> Result<String, String> {
     }
 }
 
-fn claude_result_usage(v: &serde_json::Value) -> Option<crate::pipeline::logging::CallUsage> {
+fn claude_result_usage(v: &serde_json::Value) -> Option<crate::models::CallUsage> {
     let model_round_trips = v
         .get("num_turns")
         .and_then(|value| value.as_u64())
@@ -647,7 +640,7 @@ fn claude_result_usage(v: &serde_json::Value) -> Option<crate::pipeline::logging
         let field = |k: &str| u.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
         let cached = field("cache_read_input_tokens");
         let cache_write = field("cache_creation_input_tokens");
-        crate::pipeline::logging::CallUsage {
+        crate::models::CallUsage {
             input_tokens: field("input_tokens")
                 .saturating_add(cached)
                 .saturating_add(cache_write),
@@ -660,13 +653,11 @@ fn claude_result_usage(v: &serde_json::Value) -> Option<crate::pipeline::logging
         }
     });
     usage.or_else(|| {
-        (model_round_trips > 0 || !tool_calls.is_empty()).then_some(
-            crate::pipeline::logging::CallUsage {
-                model_round_trips,
-                tool_calls,
-                ..Default::default()
-            },
-        )
+        (model_round_trips > 0 || !tool_calls.is_empty()).then_some(crate::models::CallUsage {
+            model_round_trips,
+            tool_calls,
+            ..Default::default()
+        })
     })
 }
 

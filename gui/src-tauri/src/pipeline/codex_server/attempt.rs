@@ -15,7 +15,6 @@ use super::rounds::Rounds;
 use crate::agent_runtime::codex::session::private_write;
 use crate::agent_runtime::codex::NormalizedEvent;
 use crate::pipeline::correction::CorrectionSlot;
-use crate::pipeline::logging;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,7 +43,7 @@ pub(super) struct KeepOpen {
     pub contract: Value,
     pub model: String,
     /// Usage of the thread's earlier turns.
-    pub spent: logging::CallUsage,
+    pub spent: crate::models::CallUsage,
 }
 
 /// A finished thread waiting for its answer to be accepted or corrected.
@@ -58,7 +57,7 @@ pub struct KeptThread {
     record: Value,
     contract: Value,
     model: String,
-    spent: logging::CallUsage,
+    spent: crate::models::CallUsage,
     /// A copy of this thread started without its prompt cache.
     copies_miss: AtomicBool,
 }
@@ -85,7 +84,7 @@ impl KeptThread {
 
     /// Check that a copy reused what this thread loaded. If it paid for the
     /// material again, later calls gain nothing from copies.
-    pub(super) fn note_first_round(&self, usage: logging::CallUsage) {
+    pub(super) fn note_first_round(&self, usage: crate::models::CallUsage) {
         if usage.cached_input_tokens < self.spent.input_tokens / 2 {
             self.copies_miss.store(true, Ordering::Relaxed);
         }
@@ -105,7 +104,7 @@ impl KeptThread {
 
     /// The App Server counts usage per thread, so a later turn's totals
     /// include these.
-    pub(super) fn spent(&self) -> logging::CallUsage {
+    pub(super) fn spent(&self) -> crate::models::CallUsage {
         self.spent
     }
 
@@ -168,7 +167,7 @@ impl Attempt {
         state: &str,
         native_error: Option<Value>,
         result: Result<String, String>,
-        usage: Option<logging::CallUsage>,
+        usage: Option<crate::models::CallUsage>,
     ) -> Result<String, String> {
         self.terminal = true;
         self.record["state"] = json!(state);
@@ -188,7 +187,7 @@ impl Attempt {
         result
     }
 
-    fn keep_thread(&mut self, keep: KeepOpen, usage: Option<logging::CallUsage>) {
+    fn keep_thread(&mut self, keep: KeepOpen, usage: Option<crate::models::CallUsage>) {
         let mut spent = keep.spent;
         spent.add_usage(usage.unwrap_or_default());
         keep.slot.put(KeptThread {

@@ -258,3 +258,53 @@ impl StageUsage {
 fn default_phase() -> String {
     "parallel".to_string()
 }
+
+/// Token usage for one LLM call (or accumulated across several).
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CallUsage {
+    pub input_tokens: u64,
+    /// Largest individual input actually observed, including cache hits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_input_tokens: Option<u64>,
+    pub output_tokens: u64,
+    /// Input tokens served from a provider cache. This is a subset of
+    /// `input_tokens`, which remains the total logical input size.
+    #[serde(default)]
+    pub cached_input_tokens: u64,
+    /// Input tokens written into a provider cache during this call. Also a
+    /// subset of `input_tokens` where the provider reports it.
+    #[serde(default)]
+    pub cache_write_input_tokens: u64,
+    /// Top-level provider invocations, including shared-context warm-ups and
+    /// CLI session fallbacks. This is distinct from logical step retries.
+    #[serde(default)]
+    pub provider_attempts: u64,
+    /// Model generations reported within those provider invocations. Direct
+    /// API tool loops can contain several round trips in one invocation.
+    #[serde(default)]
+    pub model_round_trips: u64,
+    /// Model-issued tool calls, grouped into stable cross-provider categories.
+    #[serde(default)]
+    pub tool_calls: crate::models::ToolCallCounts,
+}
+
+impl CallUsage {
+    pub fn add_usage(&mut self, other: CallUsage) {
+        self.peak_input_tokens = self.peak_input_tokens.max(other.peak_input_tokens);
+        self.input_tokens = self.input_tokens.saturating_add(other.input_tokens);
+        self.output_tokens = self.output_tokens.saturating_add(other.output_tokens);
+        self.cached_input_tokens = self
+            .cached_input_tokens
+            .saturating_add(other.cached_input_tokens);
+        self.cache_write_input_tokens = self
+            .cache_write_input_tokens
+            .saturating_add(other.cache_write_input_tokens);
+        self.provider_attempts = self
+            .provider_attempts
+            .saturating_add(other.provider_attempts);
+        self.model_round_trips = self
+            .model_round_trips
+            .saturating_add(other.model_round_trips);
+        self.tool_calls.add_counts(other.tool_calls);
+    }
+}

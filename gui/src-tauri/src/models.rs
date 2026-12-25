@@ -8,7 +8,7 @@ mod orientation;
 mod pangram;
 mod report;
 
-pub use calls::{StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
+pub use calls::{CallUsage, StageUsage, StepCallRecord, StepOutput, ToolCallCounts, ToolCallKind};
 pub use edits::{
     DocumentEdit, EditBrief, EditChange, EditChoice, EditQuestion, EditReading, EditSection,
     EditSet, EditVersion, ReadParagraph, ReaderTest, RepeatedSentence, RetainedPassage, Verdict,

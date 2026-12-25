@@ -1,7 +1,8 @@
 //! Stable call-record construction shared by unit execution and merging.
 //! Callers retain their own accounting and explicitly choose product roles.
-use super::{call::UsageLimitFallback, logging::CallUsage};
+use super::call::UsageLimitFallback;
 use crate::model_catalog::ResolvedModel;
+use crate::models::CallUsage;
 use crate::models::{StepCallRecord, StepOutput};
 use crate::review_run::ReviewRun as _;
 

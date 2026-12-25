@@ -107,7 +107,7 @@ fn unwraps_result_envelope_and_sums_input_tokens() {
     assert_eq!(text, "hello world");
     assert_eq!(
         usage,
-        Some(crate::pipeline::logging::CallUsage {
+        Some(crate::models::CallUsage {
             input_tokens: 108,
             output_tokens: 20,
             cached_input_tokens: 5,
@@ -225,7 +225,7 @@ fn envelope_preserves_reported_turns_without_token_usage() {
         parse_claude_result(r#"{"type":"result","result":"ok","num_turns":3}"#).unwrap();
     assert_eq!(
         usage,
-        Some(crate::pipeline::logging::CallUsage {
+        Some(crate::models::CallUsage {
             model_round_trips: 3,
             ..Default::default()
         })
@@ -266,7 +266,7 @@ fn error_result_envelopes_keep_their_usage_and_model() {
     assert!(error.starts_with("provider error: "), "{error}");
     assert_eq!(
         envelope.usage,
-        Some(crate::pipeline::logging::CallUsage {
+        Some(crate::models::CallUsage {
             input_tokens: 10,
             output_tokens: 5,
             model_round_trips: 4,

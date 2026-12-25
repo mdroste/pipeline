@@ -1,7 +1,7 @@
 //! One budget for preparation, review steps, and revision comparison.
 //! The run scope carries it across provider tasks and blocking work.
 use super::{RunBudget, BUDGET_STOP_PREFIX};
-use crate::pipeline::logging::CallUsage;
+use crate::models::CallUsage;
 use crate::review_run::ReviewRun as _;
 use crate::settings::Settings;
 use std::sync::atomic::{AtomicU64, Ordering};

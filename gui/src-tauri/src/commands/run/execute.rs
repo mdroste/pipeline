@@ -21,7 +21,7 @@ pub(in crate::commands) struct PlannedReview<'a> {
     pub app: &'a crate::emit::EventBus,
     /// When the Review began; its time limit and duration count from here.
     pub started: std::time::Instant,
-    pub usage_before_planning: crate::pipeline::logging::CallUsage,
+    pub usage_before_planning: crate::models::CallUsage,
     pub settings: &'a crate::settings::Settings,
     /// The workflow as chosen, before the plan adds its reviewers.
     pub config: &'a PipelineConfig,

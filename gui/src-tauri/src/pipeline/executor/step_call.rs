@@ -56,7 +56,7 @@ pub(super) struct StepCallResult {
     pub(super) text: String,
     pub(super) rendered_markdown: Option<String>,
     pub(super) duration_secs: u64,
-    pub(super) usage: crate::pipeline::logging::CallUsage,
+    pub(super) usage: crate::models::CallUsage,
     pub(super) attempt_count: u32,
     pub(super) usage_limit_fallbacks: Vec<crate::pipeline::call::UsageLimitFallback>,
     pub(super) effective_fallback: Option<crate::pipeline::call::UsageLimitFallback>,

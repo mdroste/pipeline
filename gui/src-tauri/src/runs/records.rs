@@ -126,7 +126,7 @@ pub struct RunManifest {
     pub duration_secs: u64,
     /// Total token usage across the run (steps, orientation, merge, extraction).
     #[serde(default)]
-    pub usage: crate::pipeline::logging::CallUsage,
+    pub usage: crate::models::CallUsage,
     /// Number of steps that produced output.
     #[serde(default)]
     pub step_count: u32,
@@ -172,7 +172,7 @@ pub struct RunFinishMeta {
     pub provider: String,
     pub status: String,
     pub duration_secs: u64,
-    pub usage: crate::pipeline::logging::CallUsage,
+    pub usage: crate::models::CallUsage,
     pub step_count: u32,
     pub failed_steps: Vec<String>,
     pub variables: std::collections::HashMap<String, String>,

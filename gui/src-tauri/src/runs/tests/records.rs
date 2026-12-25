@@ -109,7 +109,7 @@ fn summary_carries_metrics_and_basename() {
         status: "partial".into(),
         failure: None,
         duration_secs: 125,
-        usage: crate::pipeline::logging::CallUsage {
+        usage: crate::models::CallUsage {
             input_tokens: 1000,
             output_tokens: 200,
             cached_input_tokens: 700,

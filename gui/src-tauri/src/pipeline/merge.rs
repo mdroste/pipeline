@@ -72,7 +72,7 @@ fn failed_merge_records(
 type MergeError = (
     usize,
     String,
-    crate::pipeline::logging::CallUsage,
+    crate::models::CallUsage,
     u64,
     Vec<StepCallRecord>,
 );
@@ -280,7 +280,7 @@ pub async fn merge_step_outputs(
                 (
                     idx,
                     error,
-                    crate::pipeline::logging::CallUsage::default(),
+                    crate::models::CallUsage::default(),
                     0,
                     Vec::new(),
                 )
@@ -331,7 +331,7 @@ pub async fn merge_step_outputs(
             let mut attempt = 0;
             let mut attempt_prompt = std::borrow::Cow::Borrowed(prompt.as_str());
             // What tries that brought no usable report spent.
-            let mut spent = crate::pipeline::logging::CallUsage::default();
+            let mut spent = crate::models::CallUsage::default();
             let mut spent_secs = 0u64;
             let mut spent_calls = Vec::new();
             loop {
@@ -992,7 +992,7 @@ mod tests {
 
     #[test]
     fn a_failed_merge_keeps_the_usage_limit_fallback_calls_usage() {
-        let usage = |input_tokens, output_tokens| crate::pipeline::logging::CallUsage {
+        let usage = |input_tokens, output_tokens| crate::models::CallUsage {
             input_tokens,
             output_tokens,
             ..Default::default()

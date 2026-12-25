@@ -7,8 +7,8 @@
 //! subscription calls count toward call and elapsed-time limits. The local
 //! ledger below supports executor-only callers without a shared run budget.
 
+use crate::models::CallUsage;
 use crate::models::{StepCallRecord, StepOutput};
-use crate::pipeline::logging::CallUsage;
 use crate::settings::Settings;
 use std::time::Instant;
 

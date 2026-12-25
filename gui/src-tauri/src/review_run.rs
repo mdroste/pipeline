@@ -10,10 +10,10 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::models::CallUsage;
 use crate::models::StepCallRecord;
 use crate::pipeline::budget::dispatch::DispatchBudget;
 use crate::pipeline::budget::RunBudget;
-use crate::pipeline::logging::CallUsage;
 use crate::run_scope::{self, paddle, RunScope};
 use crate::settings::Settings;
 

@@ -9,7 +9,7 @@
 //!
 //! Only file names, ranges and sizes are kept, never what was read or searched.
 
-use crate::pipeline::logging::CallUsage;
+use crate::models::CallUsage;
 use serde::Serialize;
 use serde_json::{json, Value};
 

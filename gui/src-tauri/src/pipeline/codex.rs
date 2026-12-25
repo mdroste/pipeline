@@ -565,7 +565,7 @@ async fn call_codex_inner(
     );
     super::logging::emit_usage(
         app,
-        super::logging::CallUsage {
+        crate::models::CallUsage {
             input_tokens,
             output_tokens,
             cached_input_tokens,

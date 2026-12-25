@@ -112,7 +112,8 @@ fn conforming_merge_and_schemaless_step_are_untouched() {
 #[test]
 fn fallback_records_partition_usage_without_changing_effective_provenance() {
     use crate::model_catalog::ResolvedModel;
-    use crate::pipeline::{call::UsageLimitFallback, logging::CallUsage};
+    use crate::models::CallUsage;
+    use crate::pipeline::call::UsageLimitFallback;
     use crate::settings::ModelSelection;
     let resolution = |model: &str| ResolvedModel {
         connection: None,

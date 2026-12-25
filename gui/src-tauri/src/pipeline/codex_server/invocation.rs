@@ -366,7 +366,7 @@ impl Call<'_> {
         let broadcast = c.native.client.subscribe();
         let reuses = matches!(origin, Origin::Continue(_) | Origin::Fork(_));
         // Usage of the thread's earlier turns, which its totals include.
-        let mut spent = logging::CallUsage::default();
+        let mut spent = crate::models::CallUsage::default();
         let mut parent = None;
         let source = match &origin {
             Origin::Fresh => "selected context supplied in a fresh thread",
@@ -482,7 +482,7 @@ impl Call<'_> {
         let mut items = BTreeMap::new();
         let mut completed_tools = HashSet::new();
         let mut tool_results: HashMap<String, (String, Value)> = HashMap::new();
-        let mut usage = logging::CallUsage::default();
+        let mut usage = crate::models::CallUsage::default();
         let mut usage_available = false;
         let mut output_bytes = 0usize;
         let mut lagged = false;
@@ -777,10 +777,10 @@ fn native_error(error: Option<&Value>, status: &str) -> String {
 // `spent` is what earlier turns of the same thread used, which the server
 // includes in its totals and an earlier attempt has already reported.
 fn update_usage(
-    usage: &mut logging::CallUsage,
-    spent: &logging::CallUsage,
+    usage: &mut crate::models::CallUsage,
+    spent: &crate::models::CallUsage,
     snapshot: &Value,
-) -> Option<logging::CallUsage> {
+) -> Option<crate::models::CallUsage> {
     let mut total = parse_usage(&snapshot["total"]);
     for (total, spent) in [
         (&mut total.input_tokens, spent.input_tokens),
@@ -809,8 +809,8 @@ fn update_usage(
     last.map(|_| parse_usage(&snapshot["last"]))
 }
 
-fn parse_usage(value: &Value) -> logging::CallUsage {
-    logging::CallUsage {
+fn parse_usage(value: &Value) -> crate::models::CallUsage {
+    crate::models::CallUsage {
         input_tokens: value["inputTokens"].as_u64().unwrap_or(0),
         output_tokens: value["outputTokens"].as_u64().unwrap_or(0),
         cached_input_tokens: value["cachedInputTokens"].as_u64().unwrap_or(0),
@@ -824,7 +824,7 @@ mod tests {
     use super::*;
     #[test]
     fn request_peaks_ignore_repeated_snapshots_and_missing_last() {
-        let mut usage = logging::CallUsage::default();
+        let mut usage = crate::models::CallUsage::default();
         for (total, last) in [(125, 125), (125, 125), (200, 75)] {
             update_usage(
                 &mut usage,

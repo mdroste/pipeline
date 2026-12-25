@@ -26,8 +26,8 @@ impl Usage {
         self.requests += 1;
     }
 
-    pub fn call_usage(&self) -> crate::pipeline::logging::CallUsage {
-        crate::pipeline::logging::CallUsage {
+    pub fn call_usage(&self) -> crate::models::CallUsage {
+        crate::models::CallUsage {
             input_tokens: self.input_tokens,
             peak_input_tokens: self.peak_input_tokens,
             output_tokens: self.output_tokens,
