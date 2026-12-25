@@ -1,7 +1,48 @@
 //! What an investigation or a discovery does to an action it manages: hold it,
-//! hurry it, stop it, and say why it waits.
+//! hurry it, stop it, and say why it waits. It also ends the owner itself.
+//!
+//! The owners end in these words, which are saved, and look again after this long:
+//!
+//! | Owner | Why | Outcome | Seconds |
+//! | --- | --- | --- | --- |
+//! | Investigation | its deadline passed | `exhausted` | 2 |
+//! | Discovery | its deadline passed | `exhausted` | 2 |
+//! | Discovery | it can't go on | `blocked` | 2 |
+//! | Investigation | the researcher stopped it | `stopped` | 0 |
+//! | Discovery | the researcher stopped it | `cancelled` | 2 |
+//!
+//! An action that ends with no outcome on record counts as `stopped` for an
+//! investigation and as `cancelled` for a discovery.
 use super::store::{now, Result, Store, TaskRun};
 use super::Coordinator;
+
+/// The parts of an investigation or a discovery that ending it changes.
+pub(crate) struct Owner<'a> {
+    pub(crate) state: &'a mut String,
+    pub(crate) stop_outcome: &'a mut Option<String>,
+    pub(crate) due_at: &'a mut Option<i64>,
+    pub(crate) active_child: &'a Option<String>,
+}
+
+/// Ends an owner. One with an action in progress stops that first, and takes the
+/// outcome once the action has ended.
+pub(crate) async fn end_owner(
+    coordinator: &Coordinator,
+    owner: Owner<'_>,
+    outcome: &str,
+    settle_secs: i64,
+) -> Result<()> {
+    if let Some(id) = owner.active_child {
+        stop_child(coordinator, id).await?;
+        *owner.state = "stopping".into();
+        *owner.stop_outcome = Some(outcome.into());
+        *owner.due_at = Some(now() + settle_secs);
+    } else {
+        *owner.state = outcome.into();
+        *owner.due_at = None;
+    }
+    Ok(())
+}
 
 /// Holds a managed action that is waiting to start or to try again. One that is
 /// in progress finishes.

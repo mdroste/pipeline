@@ -3,6 +3,7 @@ use super::{
     store, validate, workspace, Coordinator, Definition, Method, Mission, Phase, Result, Summary,
     TaskRun,
 };
+use crate::orchestration::managed::{end_owner, Owner};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -258,15 +259,18 @@ pub async fn mission_control(
         "stop" if !m.terminal() && m.state != "stopping" => {
             m.reason =
                 "Stopped by you; completed work and unresolved outcomes remain available".into();
-            if let Some(id) = m.active_child.clone() {
-                crate::orchestration::managed::stop_child(&coordinator, &id).await?;
-                m.state = "stopping".into();
-                m.stop_outcome = Some("stopped".into());
-                m.due_at = Some(now());
-            } else {
-                m.state = "stopped".into();
-                m.due_at = None;
-            }
+            end_owner(
+                &coordinator,
+                Owner {
+                    state: &mut m.state,
+                    stop_outcome: &mut m.stop_outcome,
+                    due_at: &mut m.due_at,
+                    active_child: &m.active_child,
+                },
+                "stopped",
+                0,
+            )
+            .await?;
         }
         "reconcile" if m.state == "attention" && m.active_child.is_some() => {
             reconcile(&coordinator, &mut m).await?;

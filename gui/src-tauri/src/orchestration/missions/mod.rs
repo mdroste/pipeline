@@ -13,6 +13,7 @@ mod brief;
 mod chains;
 mod changes;
 mod planning;
+use crate::orchestration::managed::{end_owner, Owner};
 pub(crate) use accounting::{account, exhausted};
 pub(crate) use assessment::apply_challenge;
 use assessment::host_finding;
@@ -135,15 +136,18 @@ async fn advance(coordinator: &Arc<Coordinator>, m: &mut Mission) -> Result<()> 
     }
     if m.state != "paused" && m.state != "stopping" && m.deadline_at.is_some_and(|d| d <= now()) {
         m.reason = "Research automation deadline reached".into();
-        if let Some(id) = m.active_child.clone() {
-            crate::orchestration::managed::stop_child(coordinator, &id).await?;
-            m.state = "stopping".into();
-            m.stop_outcome = Some("exhausted".into());
-            m.due_at = Some(now() + 2);
-        } else {
-            m.state = "exhausted".into();
-            m.due_at = None;
-        }
+        end_owner(
+            coordinator,
+            Owner {
+                state: &mut m.state,
+                stop_outcome: &mut m.stop_outcome,
+                due_at: &mut m.due_at,
+                active_child: &m.active_child,
+            },
+            "exhausted",
+            2,
+        )
+        .await?;
         return save(coordinator, m, "deadline").await;
     }
     if let Some(id) = m.active_child.clone() {

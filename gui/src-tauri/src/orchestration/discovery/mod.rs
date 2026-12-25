@@ -11,6 +11,7 @@ mod artifacts;
 mod assessment;
 pub mod budget;
 mod bundle;
+use crate::orchestration::managed::{end_owner, Owner};
 use artifacts::{check_artifacts, consume, materialize, Rejection};
 pub mod commands;
 mod engine;
@@ -165,15 +166,18 @@ async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
         }
         p.run.reason = e;
         if state == "blocked" {
-            if let Some(id) = p.run.active_child.clone() {
-                crate::orchestration::managed::stop_child(c, &id).await?;
-                p.run.state = "stopping".into();
-                p.run.stop_outcome = Some("blocked".into());
-                p.run.due_at = Some(now() + 2);
-            } else {
-                p.run.state = "blocked".into();
-                p.run.due_at = None;
-            }
+            end_owner(
+                c,
+                Owner {
+                    state: &mut p.run.state,
+                    stop_outcome: &mut p.run.stop_outcome,
+                    due_at: &mut p.run.due_at,
+                    active_child: &p.run.active_child,
+                },
+                "blocked",
+                2,
+            )
+            .await?;
         } else {
             p.run.state = "attention".into();
             p.run.due_at = again;
@@ -328,15 +332,18 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
         } else {
             "Elapsed research deadline reached; all recorded work is retained".into()
         };
-        if let Some(id) = p.run.active_child.clone() {
-            crate::orchestration::managed::stop_child(c, &id).await?;
-            p.run.state = "stopping".into();
-            p.run.stop_outcome = Some("exhausted".into());
-            p.run.due_at = Some(now() + 2);
-        } else {
-            p.run.state = "exhausted".into();
-            p.run.due_at = None;
-        }
+        end_owner(
+            c,
+            Owner {
+                state: &mut p.run.state,
+                stop_outcome: &mut p.run.stop_outcome,
+                due_at: &mut p.run.due_at,
+                active_child: &p.run.active_child,
+            },
+            "exhausted",
+            2,
+        )
+        .await?;
         return save(c, p, "deadline", None).await;
     }
     if let Some(id) = p.run.active_child.clone() {

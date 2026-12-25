@@ -3,6 +3,7 @@ use super::{
     run_store, save, storage, store, validate, workspace, Candidate, Coordinator, Definition,
     Phase, Portfolio, Result, Run, Summary, REJECTED,
 };
+use crate::orchestration::managed::{end_owner, Owner};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -326,15 +327,18 @@ pub async fn discovery_control(
         }
         "retry" if p.run.state == "attention" => adopted = retry(&c, &mut p).await?,
         "stop" if !p.run.terminal() => {
-            if let Some(id) = p.run.active_child.clone() {
-                crate::orchestration::managed::stop_child(&c, &id).await?;
-                p.run.state = "stopping".into();
-                p.run.stop_outcome = Some("cancelled".into());
-                p.run.due_at = Some(now() + 2);
-            } else {
-                p.run.state = "cancelled".into();
-                p.run.due_at = None;
-            }
+            end_owner(
+                &c,
+                Owner {
+                    state: &mut p.run.state,
+                    stop_outcome: &mut p.run.stop_outcome,
+                    due_at: &mut p.run.due_at,
+                    active_child: &p.run.active_child,
+                },
+                "cancelled",
+                2,
+            )
+            .await?;
             p.run.reason = "Stopped by the researcher; recorded work is retained".into();
         }
         _ => return Err("This control is unavailable in the current state".into()),
