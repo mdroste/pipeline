@@ -42,12 +42,32 @@ impl ModelSelection {
 }
 
 impl Settings {
+    /// The saved ID of the connection a Review uses for this provider. An access
+    /// choice saved before there was one follows from whether a key was saved.
+    pub fn review_connection(&self, provider: &str) -> Option<&'static str> {
+        let api =
+            |mode: &str, key: &str| mode == "api" || (mode.is_empty() && !key.trim().is_empty());
+        match provider {
+            "claude" | "" if self.claude_access_mode == "code_api" => Some("claude-code-api"),
+            "claude" | "" if api(&self.claude_access_mode, &self.anthropic_api_key) => {
+                Some("anthropic-api")
+            }
+            "claude" | "" => Some("claude"),
+            "codex" if api(&self.codex_access_mode, &self.openai_api_key) => Some("openai-api"),
+            "codex" => Some("codex"),
+            "antigravity" => Some("google-api"),
+            "local" => Some("local"),
+            _ => None,
+        }
+    }
+
     /// "cli" for subscription-backed command-line providers and "api" for
     /// direct HTTP/local providers.
     pub fn model_transport(&self, provider: &str) -> &'static str {
-        crate::connections::ConnectionId::for_review(provider, self)
-            .map(|connection| connection.legacy_transport())
-            .unwrap_or("cli")
+        match self.review_connection(provider) {
+            Some("openai-api" | "anthropic-api" | "google-api" | "local") => "api",
+            _ => "cli",
+        }
     }
 
     pub fn model_context_key(&self, provider: &str) -> String {

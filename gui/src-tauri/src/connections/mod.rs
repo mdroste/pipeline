@@ -70,22 +70,7 @@ impl ConnectionId {
     }
 
     pub fn for_review(provider: &str, settings: &Settings) -> Result<Self, String> {
-        let api =
-            |mode: &str, key: &str| mode == "api" || (mode.is_empty() && !key.trim().is_empty());
-        match provider {
-            "claude" | "" if settings.claude_access_mode == "code_api" => Ok(Self::ClaudeCodeApi),
-            "claude" | "" if api(&settings.claude_access_mode, &settings.anthropic_api_key) => {
-                Ok(Self::AnthropicApi)
-            }
-            "claude" | "" => Ok(Self::ClaudeCode),
-            "codex" if api(&settings.codex_access_mode, &settings.openai_api_key) => {
-                Ok(Self::OpenAiApi)
-            }
-            "codex" => Ok(Self::Chatgpt),
-            "antigravity" => Ok(Self::GeminiApi),
-            "local" => Ok(Self::Local),
-            _ => Err("Choose a connection in Settings.".into()),
-        }
+        Self::from_runtime(settings.review_connection(provider).unwrap_or_default())
     }
 
     /// Subscription exhaustion must never opt a Claude caller into API billing.
