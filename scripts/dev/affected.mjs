@@ -19,7 +19,7 @@ const FEW = 300;
 
 const RELEASE =
   /^(gui\/src-tauri\/(Cargo\.(toml|lock)|tauri[^/]*\.conf\.json|src\/(engines|updates\/github|engines\/paddle_install|cli\/launcher)\.rs)|\.github\/workflows\/|scripts\/release\/|gui\/package(-lock)?\.json)/;
-const COMMAND_LINE = /^gui\/src-tauri\/src\/(cli|cli_io|bin\/cli)(\.rs|\/)/;
+const COMMAND_LINE = /^gui\/src-tauri\/src\/(cli|bin\/cli)(\.rs|\/)/;
 
 /** Filters that select a module's tests without selecting hundreds of others. */
 export function filtersFor(module, names) {

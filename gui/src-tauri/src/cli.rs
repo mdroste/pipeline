@@ -7,27 +7,16 @@
 //! `project` concerns no review. It reads a project folder's map and prints
 //! it, and writes nothing.
 
-// Helpers stay outside src/bin: the Tauri bundler treats src/bin/<dir>
-// as another binary, even when it only contains private source modules.
-#[path = "cli/args.rs"]
+// Not under src/bin: the Tauri bundler takes a folder there for another binary.
 mod args;
-#[path = "cli/engines.rs"]
 mod engines;
-#[path = "cli/help.rs"]
 mod help;
-#[path = "cli/interrupt.rs"]
 mod interrupt;
-#[path = "cli_io.rs"]
 mod io;
-#[path = "cli/models.rs"]
 mod models;
-#[path = "cli/profiles.rs"]
 mod profiles;
-#[path = "cli/project.rs"]
 mod project;
-#[path = "cli/run.rs"]
 mod run;
-#[path = "cli/workflow.rs"]
 mod workflow;
 
 use args::{parse_cli, Command, ParseAction};
@@ -99,5 +88,4 @@ async fn dispatch(command: Command) -> i32 {
 }
 
 #[cfg(test)]
-#[path = "cli_tests.rs"]
 mod tests;
