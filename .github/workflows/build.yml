@@ -246,10 +246,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # The step above ran the tests here that need no real sandbox.
       - name: Native command isolation and proxy
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' && runner.os != 'Windows' }}
         run: |
-          cargo test --locked --lib workbench::shell:: -- --include-ignored --nocapture --test-threads=1
+          cargo test --locked --lib workbench::shell:: -- --ignored --nocapture --test-threads=1
 
       - name: Pinned engine downloads
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' && runner.os == 'Linux' }}
