@@ -5,7 +5,8 @@
 //! an Opus that has no entry of its own. Prices feed estimates and cost limits,
 //! never billing. A model outside every known family has no price, and a run
 //! with a cost limit then stops rather than guess.
-use super::{bundled_policy, tiers};
+use super::policy::bundled_policy;
+use super::tiers;
 use serde::Deserialize;
 use std::sync::LazyLock;
 

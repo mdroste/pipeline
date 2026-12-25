@@ -49,7 +49,10 @@ mod tests {
     use super::*;
 
     fn newest_of(pattern: &str, ids: &[&str]) -> Option<String> {
-        let models: Vec<_> = ids.iter().map(|id| super::super::entry(*id)).collect();
+        let models: Vec<_> = ids
+            .iter()
+            .map(|id| super::super::policy::entry(*id))
+            .collect();
         newest(pattern, &models)
     }
 
@@ -136,7 +139,7 @@ mod tests {
     #[test]
     fn a_deprecated_model_is_passed_over() {
         let mut models: Vec<_> = ["gemini-2.5-pro", "gemini-2.0-pro"]
-            .map(super::super::entry)
+            .map(super::super::policy::entry)
             .into();
         models[0].deprecated = true;
         assert_eq!(

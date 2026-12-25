@@ -1,4 +1,21 @@
+//! Which models are offered, which one a saved choice means, and when a list is
+//! asked for again.
+use super::cache::{
+    cache_matches_context, catalog_credential_fingerprint, now_epoch, read_file_limited,
+    CacheEnvelope, CACHE_SCHEMA_VERSION,
+};
+use super::discovery::{
+    cli_catalog, populate_claude_models, provider_discovery_error, read_discovery_output,
+};
+use super::listing::{api_catalog, api_catalog_within, is_openai_model, local_models_base};
+use super::policy::{
+    apply_policy, base_catalog, bundled_policy, bundled_policy_fingerprint, entry, infer_roles,
+};
+use super::resolution::{discovery_key, single_flight_discovery, DiscoveryKey};
 use super::*;
+use crate::settings::{ModelSelection, Settings};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[test]

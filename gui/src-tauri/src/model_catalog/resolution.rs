@@ -1,13 +1,43 @@
-use super::{
-    api_catalog, apply_policy, base_catalog, bundled_policy, bundled_policy_fingerprint,
-    cache_path, catalog_credential_fingerprint, cli_catalog, entry, now_epoch, policy_for,
-    read_cache, write_json_atomic, CacheEnvelope, DiscoveryFlight, DiscoveryKey, ModelCatalog,
-    ModelCatalogEntry, ModelSelection, Policy, ResolvedModel, Settings, CACHE_SCHEMA_VERSION,
-    CACHE_TTL, DISCOVERY_FLIGHTS, DISCOVERY_FLIGHT_TTL, MAX_DISCOVERY_FLIGHTS,
+use super::cache::{
+    cache_path, catalog_credential_fingerprint, now_epoch, read_cache, write_json_atomic,
+    CacheEnvelope, CACHE_SCHEMA_VERSION, CACHE_TTL,
 };
+use super::discovery::cli_catalog;
+use super::listing::api_catalog;
+use super::policy::{
+    apply_policy, base_catalog, bundled_policy, bundled_policy_fingerprint, entry, policy_for,
+    Policy,
+};
+use super::types::{ModelCatalog, ResolvedModel};
+use crate::connections::models::ModelCatalogEntry;
+use crate::settings::{ModelSelection, Settings};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+const MAX_DISCOVERY_FLIGHTS: usize = 64;
+const DISCOVERY_FLIGHT_TTL: Duration = Duration::from_secs(15 * 60);
+
+/// A non-secret identity for one discovery context. Credentials and endpoints
+/// are reduced to one-way fingerprints before they can reach this process-wide
+/// registry, so the registry can neither retain nor accidentally log secrets.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct DiscoveryKey {
+    pub(super) provider: String,
+    pub(super) transport: String,
+    pub(super) endpoint_fingerprint: String,
+    pub(super) credential_fingerprint: String,
+    pub(super) catalog_revision: String,
+}
+
+struct DiscoveryFlight {
+    result: Mutex<Option<Result<ModelCatalog, String>>>,
+    completed: tokio::sync::Notify,
+    started_at: std::time::Instant,
+}
+
+static DISCOVERY_FLIGHTS: OnceLock<Mutex<HashMap<DiscoveryKey, Arc<DiscoveryFlight>>>> =
+    OnceLock::new();
 
 fn fingerprint_discovery_value(domain: &[u8], value: &str) -> String {
     let mut digest = crate::sha256::Hasher::new();

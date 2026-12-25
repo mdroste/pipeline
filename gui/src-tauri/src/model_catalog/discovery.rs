@@ -1,10 +1,13 @@
-use super::{
-    base_catalog, build_provider_command, entry, infer_roles, ModelCatalog,
-    MAX_DISCOVERY_LINE_BYTES, MAX_DISCOVERY_VERSION_BYTES,
-};
+//! Asks an installed command-line tool for its models.
+use super::policy::{base_catalog, entry, infer_roles};
+use super::types::ModelCatalog;
+use crate::agent_runtime::process::build_provider_command;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+
+const MAX_DISCOVERY_VERSION_BYTES: usize = 64 * 1024;
+const MAX_DISCOVERY_LINE_BYTES: usize = 1024 * 1024;
 
 pub(super) async fn read_discovery_output<R: AsyncRead + Unpin>(
     mut reader: R,

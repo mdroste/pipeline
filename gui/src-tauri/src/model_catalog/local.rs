@@ -5,7 +5,8 @@
 //! that runs it (`resolution::resolve`), so an app that is closed or slow never
 //! holds up work on another.
 
-use super::{ModelCatalog, ModelCatalogEntry};
+use super::types::ModelCatalog;
+use crate::connections::models::ModelCatalogEntry;
 use crate::connections::ConnectionId;
 use crate::local_models::app_routes::{same_server, split, LocalApp, Status};
 use crate::local_models::facts;
