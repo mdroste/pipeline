@@ -10,17 +10,17 @@
 //! what it checks before a call gets here, how it numbers the call, and the
 //! shape its model reads a result in.
 
-use super::conversation_tools;
-use super::research::{self, jobs};
-use super::runtime::wait_for_thread_setup;
-use super::store::{run_store, WorkbenchError, WorkbenchResult};
-use super::turn_loop::TurnEvents;
 use crate::connections::ApiConnection;
+use crate::workbench::conversation_tools;
+use crate::workbench::research::{self, jobs};
+use crate::workbench::runtime::wait_for_thread_setup;
+use crate::workbench::store::{run_store, WorkbenchError, WorkbenchResult};
+use crate::workbench::turn_loop::TurnEvents;
 use serde_json::{json, Value};
 use std::time::Duration;
 
 #[cfg(test)]
-pub(super) mod tests;
+pub(in crate::workbench) mod tests;
 
 /// The tool that starts a research command.
 const RUN: &str = "workbench_research_run";

@@ -1,6 +1,6 @@
 //! API turn loop with Workspace-owned tools and durable events. Each response
 //! is processed once, and call IDs are host-assigned from the accepted turn.
-use super::super::tool_calls::{self, failed};
+use super::super::runtime::tool_calls::{self, failed};
 use super::super::turn_loop::{ModelClock, HOST_TIME_LIMIT};
 use super::*;
 use crate::agent_runtime::api::context_budget::Overflow;

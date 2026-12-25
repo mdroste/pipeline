@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::tool_calls::tests::{assert_told, unreadable_run};
+use crate::workbench::runtime::tool_calls::tests::{assert_told, unreadable_run};
 use crate::workbench::turn_loop::RecordedEvents;
 
 #[tokio::test]

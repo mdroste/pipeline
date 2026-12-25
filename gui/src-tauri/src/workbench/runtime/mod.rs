@@ -20,6 +20,7 @@ pub(crate) mod storage;
 pub(crate) mod style_draft;
 pub(crate) mod submission;
 pub(crate) mod titles;
+pub(crate) mod tool_calls;
 pub(crate) mod turns;
 pub(crate) use admission::{
     accept_local_turn, announce_active_turn, begin_turn_setup, close_active_connection,

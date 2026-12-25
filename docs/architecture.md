@@ -207,7 +207,7 @@ Each module's header comment has the details.
 | `workbench/runtime/local_turns.rs` | An API or Claude turn from its saved submission to its ending, Stop, and closing what a quit left open |
 | `workbench/runtime_kind.rs` | Which runtime a conversation uses, and which one made a saved binding or thread name |
 | `workbench/live_events.rs` | Every conversation event on its way to the window. The pieces of a reply wait up to 33 ms for each other, and any other event sends them first |
-| `workbench/tool_calls.rs` | The one path a model's tool call takes in every runtime, including the wait for a research command it started |
+| `workbench/runtime/tool_calls.rs` | The one path a model's tool call takes in every runtime, including the wait for a research command it started |
 | `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
 | `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |

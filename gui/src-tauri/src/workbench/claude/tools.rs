@@ -1,5 +1,5 @@
 //! MCP bridge to existing Workspace services; callers cannot choose their scope.
-use super::super::tool_calls;
+use super::super::runtime::tool_calls;
 use super::*;
 
 #[cfg(test)]
