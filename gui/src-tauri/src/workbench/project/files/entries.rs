@@ -2,7 +2,11 @@
 //! no-clobber moves. Everything stays descriptor-relative and no link is
 //! followed, so a project of any size can be browsed without reading contents.
 use super::super::{err, id, WorkbenchError, WorkbenchResult};
-use super::{relative, reserved_component, SafeRoot};
+#[cfg(unix)]
+use super::reserved_component;
+#[cfg(windows)]
+use super::windows;
+use super::{relative, SafeRoot};
 use serde::Serialize;
 use std::fs;
 use std::time::{Duration, Instant};

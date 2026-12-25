@@ -1,11 +1,11 @@
 //! Signed, optional Windows Vulkan runtime. Model downloads remain separate so
 //! upgrades and repairs never redownload sound multi-gigabyte model files.
 use super::{
-    bounded_regular_file, check_install_space, download_verified, fetch_engine_metadata, log,
-    path_present, pipeline_home, remove_children_matching, remove_owned_path, rename_when_free,
-    restore_owned_directory, unpack_llama_archive, verify_install_integrity, InstallSpacePlan,
-    PaddleEnginePaths, INSTALL_CANCEL, LLAMA_CPP_VERSION, MAX_LLAMA_ARCHIVE_BYTES,
-    MAX_LLAMA_EXTRACTED_BYTES, PADDLE_BASE_STAGING_HEADROOM_MB,
+    bounded_regular_file, check_install_space, path_present, pipeline_home,
+    remove_children_matching, remove_owned_path, rename_when_free, restore_owned_directory,
+    verify_install_integrity, InstallSpacePlan, PaddleEnginePaths, INSTALL_CANCEL,
+    LLAMA_CPP_VERSION, MAX_LLAMA_ARCHIVE_BYTES, MAX_LLAMA_EXTRACTED_BYTES,
+    PADDLE_BASE_STAGING_HEADROOM_MB,
 };
 use base64::Engine as _;
 use serde::Deserialize;
@@ -293,6 +293,7 @@ async fn stage_runtime(app: &crate::emit::EventBus, stage: &Path) -> Result<(), 
 
 #[cfg(not(all(windows, debug_assertions)))]
 async fn stage_runtime(app: &crate::emit::EventBus, stage: &Path) -> Result<(), String> {
+    use super::{download_verified, fetch_engine_metadata, log, unpack_llama_archive};
     let version = env!("CARGO_PKG_VERSION");
     let base = format!("https://github.com/mdroste/pipeline/releases/download/v{version}");
     let name = format!("Pipeline-{version}-GPU-Windows-x64.json");

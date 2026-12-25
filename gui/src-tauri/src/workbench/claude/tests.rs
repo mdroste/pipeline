@@ -1,6 +1,7 @@
 use super::super::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
 use super::*;
 use serde_json::Value;
+#[cfg(unix)]
 use tokio::sync::watch;
 
 /// A turn on a saved binding.

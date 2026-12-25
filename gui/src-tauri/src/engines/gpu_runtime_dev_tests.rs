@@ -1,4 +1,6 @@
+use super::super::super::probe_devices;
 use super::*;
+use std::io::Write;
 
 fn fixture() -> (tempfile::TempDir, DevelopmentLock) {
     let source = tempfile::tempdir().unwrap();

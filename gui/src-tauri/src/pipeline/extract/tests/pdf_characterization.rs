@@ -1,8 +1,10 @@
 //! Fixed output and managed-process failure contracts for PDF extraction.
 
 use super::*;
+#[cfg(unix)]
 use std::fs;
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command as StdCommand;
 
 #[test]

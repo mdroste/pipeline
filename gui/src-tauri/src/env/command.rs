@@ -37,6 +37,16 @@ impl ResolvedCommand {
         }
     }
 
+    /// A batch file, started the way an npm shim is.
+    #[cfg(all(test, windows))]
+    pub(crate) fn batch_file(script: PathBuf) -> Self {
+        Self {
+            prefix_args: vec!["/d".into(), "/c".into(), script.as_os_str().to_owned()],
+            discovered_path: script,
+            program: "cmd.exe".into(),
+        }
+    }
+
     pub(crate) fn discovered_path(&self) -> &Path {
         &self.discovered_path
     }

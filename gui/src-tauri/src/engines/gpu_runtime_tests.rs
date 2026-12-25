@@ -1,5 +1,9 @@
+#[cfg(windows)]
+use super::super::unpack_llama_archive;
 use super::super::write_install_integrity;
 use super::*;
+#[cfg(windows)]
+use std::io::Write;
 
 fn fixture() -> serde_json::Value {
     serde_json::from_str(include_str!("fixtures/gpu-runtime.json")).unwrap()

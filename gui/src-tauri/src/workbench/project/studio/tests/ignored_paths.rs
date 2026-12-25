@@ -6,6 +6,7 @@ use super::*;
 #[cfg(windows)]
 #[test]
 fn public_file_readers_reject_ancestor_junctions() {
+    use super::super::super::read_conversation_file;
     let f = fixture();
     let outside = f._temp.path().join("outside");
     fs::create_dir(&outside).unwrap();

@@ -7,8 +7,10 @@ use super::{
 };
 #[cfg(unix)]
 use crate::env::{probe_resolved, resolve_command_in};
+#[cfg(unix)]
 use std::path::Path;
 
+#[cfg(unix)]
 fn write_fixture(path: &Path, contents: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, contents).unwrap();
@@ -700,11 +702,7 @@ async fn claude_auth_rechecks_reused_native_executable_after_billing_changes() {
     use crate::agent_runtime::claude::{verified_resolved_auth, AuthMode};
     let directory = tempfile::tempdir().unwrap();
     let script = directory.path().join("claude-auth-fixture.cmd");
-    let resolved = super::ResolvedCommand {
-        discovered_path: script.clone(),
-        program: "cmd.exe".into(),
-        prefix_args: vec!["/d".into(), "/c".into(), script.as_os_str().to_owned()],
-    };
+    let resolved = crate::env::ResolvedCommand::batch_file(script.clone());
     let subscription = serde_json::json!({"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","forcedLoginMethod":"claudeai","subscriptionType":"max"});
     let console = serde_json::json!({"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","forcedLoginMethod":"console","subscriptionType":null});
     for (status, mode, accepted) in [
