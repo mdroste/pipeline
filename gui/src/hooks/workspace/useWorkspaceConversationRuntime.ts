@@ -20,7 +20,7 @@ import {
 } from "../../lib/workspaceSessionState";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { createDraftStore } from "./draftStore";
-import { createStreamStore } from "./streamStore";
+import { createStreamBuffer, createStreamStore } from "./streamStore";
 import { readPendingRequests } from "./pendingRequests";
 import {
   transcriptHasPrompt,
@@ -60,6 +60,8 @@ function useConversationState(
   const [draftStore] = useState(createDraftStore);
   const [streamStore] = useState(createStreamStore);
   const setStream = streamStore.set;
+  const [streamBuffer] = useState(() => createStreamBuffer(streamStore));
+  const clearStream = streamBuffer.clear;
   const [pendingUser, setPendingUser] = useState<string | null>(null);
   const [active, setActive] = useState<{
     threadId: string;
@@ -108,9 +110,6 @@ function useConversationState(
   // What went wrong in a conversation while another was on screen, shown when
   // the researcher returns to it.
   const missedProblemsRef = useRef(new Map<string, string>());
-  const streamBufferRef = useRef("");
-  const streamFlushRef = useRef<number | null>(null);
-  const streamItemRef = useRef<string | null>(null);
   // The answer so far of each running turn, by turn, with its connection.
   const turnTextRef = useRef(new Map<string, TurnText & { epoch?: unknown }>());
   sessionRef.current = sessionId;
@@ -132,14 +131,6 @@ function useConversationState(
   );
   // After the commit that opens it, so a save on the way out still has the text.
   useEffect(() => draftStore.opened(sessionId), [draftStore, sessionId]);
-  const clearStream = useCallback(() => {
-    if (streamFlushRef.current !== null)
-      window.clearTimeout(streamFlushRef.current);
-    streamFlushRef.current = null;
-    streamBufferRef.current = "";
-    streamItemRef.current = null;
-    setStream("");
-  }, []);
   const hydrate = useCallback(
     async function load(
       selectedSession = sessionRef.current,
@@ -276,11 +267,18 @@ function useConversationState(
       if (running && said) {
         const { text, itemId } = unsavedTurnText(said, next.items);
         clearStream();
-        streamItemRef.current = itemId;
+        streamBuffer.setItem(itemId);
         setStream(text);
       }
     },
-    [clearStream, draftStore, refreshActiveTurn, setStream, submissionIn],
+    [
+      clearStream,
+      draftStore,
+      refreshActiveTurn,
+      setStream,
+      streamBuffer,
+      submissionIn,
+    ],
   );
 
   // Refresh records without replacing the composer draft.
@@ -380,7 +378,6 @@ function useConversationState(
     setEffort,
     draftStore,
     streamStore,
-    setStream,
     pendingUser,
     setPendingUser,
     active,
@@ -414,9 +411,7 @@ function useConversationState(
     submittingRef,
     completedTurnsRef,
     missedProblemsRef,
-    streamBufferRef,
-    streamFlushRef,
-    streamItemRef,
+    streamBuffer,
     turnTextRef,
     fileChanges,
     setFileChanges,

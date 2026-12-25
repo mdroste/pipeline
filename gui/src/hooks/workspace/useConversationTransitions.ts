@@ -9,7 +9,6 @@ import { reportConnectionWarning, reportProblem } from "./reportProblem";
 import { addTurnText } from "./turnText";
 import { observeLiveActivity } from "./liveActivity";
 import { REQUEST_EVENT_KINDS } from "./pendingRequests";
-import { streamFlushDelay } from "./streamStore";
 import { terminalKey, useAdoptedSubmission } from "./useAdoptedSubmission";
 import { turnIn } from "./useActiveTurn";
 import type { SessionSnapshot } from "../../lib/workbench/sessionTypes";
@@ -57,14 +56,11 @@ export type WorkbenchEventBridge = Pick<
   | "setPendingUser"
   | "setQueueRevision"
   | "setRequests"
-  | "setStream"
   | "setSubmissionOwner"
   | "setSubmitting"
   | "setWarnings"
   | "snapshotRef"
-  | "streamBufferRef"
-  | "streamFlushRef"
-  | "streamItemRef"
+  | "streamBuffer"
   | "streamStore"
   | "submissionIn"
   | "submissionOwner"
@@ -103,14 +99,11 @@ export function useConversationTransitions({
   setPendingUser,
   setQueueRevision,
   setRequests,
-  setStream,
   setSubmissionOwner,
   setSubmitting,
   setWarnings,
   snapshotRef,
-  streamBufferRef,
-  streamFlushRef,
-  streamItemRef,
+  streamBuffer,
   streamStore,
   submissionIn,
   submissionOwner,
@@ -173,16 +166,6 @@ export function useConversationTransitions({
       stop();
     };
   }, [hydrate, refreshRequests]);
-
-  // Show text that arrived just before a turn ended instead of dropping it.
-  const flushStream = useCallback(() => {
-    if (streamFlushRef.current !== null)
-      window.clearTimeout(streamFlushRef.current);
-    streamFlushRef.current = null;
-    const rest = streamBufferRef.current;
-    streamBufferRef.current = "";
-    if (rest) setStream((old) => old + rest);
-  }, [streamFlushRef, streamBufferRef, setStream]);
 
   // The finished prompt and streamed answer stay on screen until the
   // refreshed transcript replaces them, so the exchange never blinks out.
@@ -267,7 +250,8 @@ export function useConversationTransitions({
       const selected = sessionRef.current === owner.sessionId;
       const editRevision = draftEditRevision.current;
       if (selected) {
-        flushStream();
+        // Text that arrived just before the turn ended is shown, not dropped.
+        streamBuffer.flush();
         activeRef.current = null;
         setSubmitting(false);
         setActive(null);
@@ -300,7 +284,7 @@ export function useConversationTransitions({
       missedProblemsRef,
       sessionRef,
       draftEditRevision,
-      flushStream,
+      streamBuffer,
       activeRef,
       setSubmitting,
       setActive,
@@ -536,27 +520,11 @@ export function useConversationTransitions({
         matchesThread(payload.threadId) &&
         (!ownerHere || ownsHere)
       ) {
-        // A turn can write several assistant messages (a preamble before a
-        // tool call, then the answer); keep them apart as the transcript does.
-        const itemId =
-          typeof payload.itemId === "string" ? payload.itemId : null;
-        const separator =
-          itemId && streamItemRef.current && itemId !== streamItemRef.current
-            ? "\n\n"
-            : "";
-        if (itemId) streamItemRef.current = itemId;
-        streamBufferRef.current += separator + String(payload.delta ?? "");
-        if (streamFlushRef.current === null)
-          streamFlushRef.current = window.setTimeout(
-            () => {
-              const delta = streamBufferRef.current;
-              streamBufferRef.current = "";
-              streamFlushRef.current = null;
-              if (delta && sessionRef.current === selectedSnapshot?.session.id)
-                setStream((old) => old + delta);
-            },
-            streamFlushDelay(streamStore.get().length, streamStore.renderMs()),
-          );
+        streamBuffer.push(
+          typeof payload.itemId === "string" ? payload.itemId : null,
+          String(payload.delta ?? ""),
+          () => sessionRef.current === selectedSnapshot?.session.id,
+        );
       }
 
       if (payload.kind === "turnCompleted") {
@@ -585,7 +553,7 @@ export function useConversationTransitions({
         ) {
           activeRef.current = null;
           setActive(null);
-          flushStream();
+          streamBuffer.flush();
           const selected = sessionRef.current;
           if (selected) void settleTurn(selected);
         }
@@ -596,7 +564,7 @@ export function useConversationTransitions({
       activeRef,
       clearStream,
       completedTurnsRef,
-      flushStream,
+      streamBuffer,
       hydrate,
       missedProblemsRef,
       observeActiveTurn,
@@ -610,13 +578,9 @@ export function useConversationTransitions({
       setPendingUser,
       setQueueRevision,
       setRequests,
-      setStream,
       setWarnings,
       settleTurn,
       snapshotRef,
-      streamBufferRef,
-      streamFlushRef,
-      streamItemRef,
       streamStore,
       submissionIn,
       submissionRef,
@@ -626,17 +590,10 @@ export function useConversationTransitions({
     ],
   );
 
-  const disposeEvents = useCallback(() => {
-    if (streamFlushRef.current !== null)
-      window.clearTimeout(streamFlushRef.current);
-    streamFlushRef.current = null;
-    streamBufferRef.current = "";
-    streamItemRef.current = null;
-  }, [streamFlushRef, streamBufferRef, streamItemRef]);
   return {
     finishSubmission,
     observeEvent,
     onSubscribed: refreshActiveTurn,
-    disposeEvents,
+    disposeEvents: streamBuffer.dispose,
   };
 }

@@ -54,3 +54,71 @@ export function createStreamStore(): StreamStore {
     },
   };
 }
+
+/** Answer text that has arrived but isn't shown yet. It reaches the store in
+ *  one flush at a time, on the cadence above. */
+export interface StreamBuffer {
+  /** Queues a delta and schedules one flush. A different item id starts a new
+   *  paragraph. `shouldShow` is asked when the flush runs. */
+  push: (
+    itemId: string | null,
+    delta: string,
+    shouldShow: () => boolean,
+  ) => void;
+  /** Cancels the timer and shows what is queued. Keeps the item. */
+  flush: () => void;
+  /** Cancels the timer, drops queued text and the item, and empties the store. */
+  clear: () => void;
+  /** As `clear`, but leaves the store. */
+  dispose: () => void;
+  /** Names the item a loaded conversation is already showing. */
+  setItem: (itemId: string | null) => void;
+}
+
+export function createStreamBuffer(store: StreamStore): StreamBuffer {
+  let queued = "";
+  let timer: number | null = null;
+  let item: string | null = null;
+  const cancel = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = null;
+  };
+  const dispose = () => {
+    cancel();
+    queued = "";
+    item = null;
+  };
+  return {
+    push: (itemId, delta, shouldShow) => {
+      // A turn can write several assistant messages (a preamble before a
+      // tool call, then the answer); keep them apart as the transcript does.
+      const separator = itemId && item && itemId !== item ? "\n\n" : "";
+      if (itemId) item = itemId;
+      queued += separator + delta;
+      if (timer === null)
+        timer = window.setTimeout(
+          () => {
+            const text = queued;
+            queued = "";
+            timer = null;
+            if (text && shouldShow()) store.set((old) => old + text);
+          },
+          streamFlushDelay(store.get().length, store.renderMs()),
+        );
+    },
+    flush: () => {
+      cancel();
+      const rest = queued;
+      queued = "";
+      if (rest) store.set((old) => old + rest);
+    },
+    clear: () => {
+      dispose();
+      store.set("");
+    },
+    dispose,
+    setItem: (itemId) => {
+      item = itemId;
+    },
+  };
+}
