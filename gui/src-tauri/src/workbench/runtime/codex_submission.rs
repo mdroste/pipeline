@@ -231,14 +231,15 @@ pub(crate) async fn open_thread(
     let config = || Some(effective.codex_config());
     if let Some(binding) = binding.filter(|_| transferred_history.is_none()) {
         let resumed = supervisor
-            .resume_thread(
-                &request.session_id,
-                &binding.provider_thread_id,
-                (permission_profile, approval_mode),
-                &root,
-                vec![root.clone()],
-                config(),
-            )
+            .resume_thread(crate::workbench::codex::ResumeThread {
+                workbench_session_id: &request.session_id,
+                thread_id: &binding.provider_thread_id,
+                permissions: permission_profile,
+                approval_mode,
+                cwd: &root,
+                runtime_workspace_roots: vec![root.clone()],
+                config: config(),
+            })
             .await?;
         if let Some(connection) = resumed {
             return Ok(connection);

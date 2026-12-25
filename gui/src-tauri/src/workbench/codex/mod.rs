@@ -13,7 +13,7 @@ use crate::agent_runtime::codex::wire;
 
 pub use probe::run_qualification_probe;
 pub use requests::{request_details, RequestDetails};
-pub(crate) use supervisor::event_thread_id;
+pub(crate) use supervisor::{event_thread_id, ResumeThread};
 pub use supervisor::{
     supervisor_manager, AccountState, AppServerSupervisor, LoginStart, ModelCatalog,
     SideTurnRequest, StartThreadRequest, StartTurnRequest, SupervisorManager, SupervisorStatus,

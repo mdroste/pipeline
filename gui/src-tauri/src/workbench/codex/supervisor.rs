@@ -2,7 +2,22 @@
 //! conversation has its own App Server (`pool`); one shared connection serves
 //! account, catalog and side calls and never runs a conversation's turn.
 
+mod idea_team;
+mod pool;
+mod projection;
+mod records;
+mod side_turn;
 mod thread_contract;
+mod threads;
+mod turns;
+mod validation;
+
+pub use pool::{supervisor_manager, SupervisorManager};
+pub(crate) use records::ResumeThread;
+pub use records::{
+    SideTurnRequest, StartThreadRequest, StartTurnRequest, SupervisorStatus, ThreadConnection,
+};
+use validation::{validate_cwd, validate_identifier, validate_thread_request};
 
 use super::process::write_runtime_config;
 #[cfg(test)]
@@ -14,98 +29,23 @@ use super::wire::NormalizedEvent;
 use crate::agent_runtime::codex::invocation::{NativeThreadStart, TextTurnStart};
 use crate::agent_runtime::codex::session::{same_existing_path as same_path, NativeSession};
 use crate::agent_runtime::codex::wire::required_string;
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, OnceLock};
-use std::time::Duration;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
 use thread_contract::{
     approval_settings, parse_thread_connection, same_roots, validate_thread_contract,
 };
-use tokio::sync::{broadcast, oneshot, Mutex};
+use tokio::sync::{broadcast, oneshot};
 
 const MAX_TURN_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SIDE_TURN_TEXT_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct SupervisorStatus {
-    pub connected: bool,
-    pub epoch: u64,
-    pub pid: Option<u32>,
-    pub executable: Option<String>,
-    pub user_agent: Option<String>,
-    pub platform_family: Option<String>,
-    pub platform_os: Option<String>,
-    pub codex_home: Option<String>,
-}
-
-pub use crate::agent_runtime::codex::account::*;
 #[cfg(test)]
 use crate::agent_runtime::codex::account::{parse_account_state, MODEL_PAGE_SIZE};
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartThreadRequest {
-    pub workbench_session_id: String,
-    pub cwd: String,
-    pub runtime_workspace_roots: Vec<String>,
-    pub permissions: String,
-    #[serde(skip)]
-    pub(crate) approval_mode: super::super::capabilities::ApprovalMode,
-    pub developer_instructions: String,
-    #[serde(default)]
-    pub base_instructions: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    #[serde(default)]
-    pub dynamic_tools: Vec<Value>,
-    #[serde(skip_deserializing)]
-    pub(crate) config: Option<Value>,
-}
-
-/// One host-owned side call: an ephemeral thread without dynamic tools or
-/// a Workspace binding, run to completion and discarded. Its events never
-/// reach conversation projections or the frontend event bridge.
-#[derive(Debug, Clone)]
-pub struct SideTurnRequest {
-    pub cwd: String,
-    pub permissions: String,
-    pub developer_instructions: String,
-    pub text: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub timeout: Duration,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartTurnRequest {
-    pub workbench_binding_id: String,
-    pub thread_id: String,
-    pub text: String,
-    pub client_user_message_id: String,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadConnection {
-    pub workbench_binding_id: Option<String>,
-    pub thread_id: String,
-    pub provider_session_id: String,
-    pub model: String,
-    pub model_provider: String,
-    pub cwd: String,
-    pub instruction_sources: Vec<String>,
-    pub runtime_workspace_roots: Vec<String>,
-    pub active_permission_profile: Option<String>,
-    pub approval_policy: Option<String>,
-    pub approvals_reviewer: Option<String>,
-}
+pub use crate::agent_runtime::codex::account::{
+    AccountState, LoginStart, ModelCatalog, WorkspaceModel,
+};
 
 pub struct AppServerSupervisor {
     epoch: u64,
@@ -242,78 +182,6 @@ impl AppServerSupervisor {
         }
     }
 
-    pub async fn start_thread(
-        &self,
-        request: StartThreadRequest,
-    ) -> Result<ThreadConnection, RequestError> {
-        validate_identifier("Workbench session id", &request.workbench_session_id)?;
-        let workbench_session_id = request.workbench_session_id.clone();
-        let mut connection = self.start_thread_unbound(request, false).await?;
-        if self.projection_enabled {
-            let binding = bind_session_projection(
-                workbench_session_id.clone(),
-                self.runtime_namespace(),
-                connection.thread_id.clone(),
-            )
-            .await?;
-            connection.workbench_binding_id = Some(binding.id.clone());
-            self.attach_projection(
-                &workbench_session_id,
-                connection.thread_id.clone(),
-                binding.id,
-            );
-        }
-        Ok(connection)
-    }
-
-    /// `thread/start` with the qualified safety defaults, validated against
-    /// the request, but without any Workspace binding or projection.
-    async fn start_thread_unbound(
-        &self,
-        request: StartThreadRequest,
-        ephemeral: bool,
-    ) -> Result<ThreadConnection, RequestError> {
-        validate_thread_request(&request)?;
-        if let Some(model) = request.model.as_deref() {
-            self.validate_model_selection(model, request.effort.as_deref())
-                .await?;
-        }
-        let expected_cwd = request.cwd.clone();
-        let expected_roots = request.runtime_workspace_roots.clone();
-        let expected_permissions = request.permissions.clone();
-        let approval = approval_settings(&expected_permissions, request.approval_mode);
-        let expected_model = request.model.clone();
-        let result = self
-            .native
-            .client
-            .start_native_thread(NativeThreadStart {
-                cwd: Path::new(&request.cwd),
-                runtime_workspace_roots: &request.runtime_workspace_roots,
-                permissions: &request.permissions,
-                approval_policy: approval.policy,
-                approvals_reviewer: approval.reviewer,
-                developer_instructions: Some(&request.developer_instructions),
-                base_instructions: request.base_instructions.as_deref(),
-                dynamic_tools: &request.dynamic_tools,
-                model: request.model.as_deref(),
-                reasoning_effort: request.effort.as_deref(),
-                ephemeral,
-                service_name: "pipeline_workbench",
-                config: request.config,
-            })
-            .await?;
-        let connection = parse_thread_connection(result)?;
-        validate_thread_contract(
-            &connection,
-            Some(&expected_cwd),
-            &expected_roots,
-            &expected_permissions,
-            approval,
-            expected_model.as_deref(),
-        )?;
-        Ok(connection)
-    }
-
     /// Whether a thread belongs to a host-owned side call rather than a
     /// Workspace conversation. The event bridge drops such threads' events.
     pub fn is_side_thread(&self, thread_id: &str) -> bool {
@@ -321,119 +189,6 @@ impl AppServerSupervisor {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .contains(thread_id)
-    }
-
-    /// Reopens a bound thread at the project's current folder. `None` means
-    /// the thread can't continue here, so the caller must move to a successor:
-    /// Codex kept it at another folder, as it does for a thread it already has
-    /// loaded, or holds no history for it, as after a first send that never
-    /// became a turn. A folder or history problem is settled before anything
-    /// is sent, so moving on can't repeat a message.
-    pub(crate) async fn resume_thread(
-        &self,
-        workbench_session_id: &str,
-        thread_id: &str,
-        access: (&str, super::super::capabilities::ApprovalMode),
-        cwd: &str,
-        runtime_workspace_roots: Vec<String>,
-        config: Option<Value>,
-    ) -> Result<Option<ThreadConnection>, RequestError> {
-        let (permissions, mode) = access;
-        let approval = approval_settings(permissions, mode);
-        validate_identifier("Workbench session id", workbench_session_id)?;
-        validate_identifier("thread id", thread_id)?;
-        validate_identifier("permissions profile", permissions)?;
-        validate_cwd(cwd, &runtime_workspace_roots)?;
-        let expected_roots = runtime_workspace_roots.clone();
-        let result = match self
-            .native
-            .client
-            .request(
-                "thread/resume",
-                json!({
-                    "threadId": thread_id,
-                    "permissions": permissions,
-                    "approvalPolicy": approval.policy,
-                    "approvalsReviewer": approval.reviewer,
-                    "cwd": cwd,
-                    "runtimeWorkspaceRoots": runtime_workspace_roots,
-                    "modelProvider": crate::agent_runtime::codex::chatgpt::provider::PROVIDER,
-                    // Only thread metadata is read here. History is paged
-                    // separately so its size never reaches the frame limit.
-                    "excludeTurns": true,
-                    "config": config
-                }),
-                DEFAULT_REQUEST_TIMEOUT,
-            )
-            .await
-        {
-            Err(error) if has_no_history(&error) => return Ok(None),
-            result => result?,
-        };
-        let mut connection = parse_thread_connection(result)?;
-        if !same_path(Path::new(&connection.cwd), Path::new(cwd))
-            || !same_roots(&connection, &expected_roots)
-        {
-            return Ok(None);
-        }
-        validate_thread_contract(
-            &connection,
-            Some(cwd),
-            &expected_roots,
-            permissions,
-            approval,
-            None,
-        )?;
-        if self.projection_enabled {
-            let binding = bind_session_projection(
-                workbench_session_id.to_string(),
-                self.runtime_namespace(),
-                connection.thread_id.clone(),
-            )
-            .await?;
-            connection.workbench_binding_id = Some(binding.id.clone());
-            self.attach_projection(
-                workbench_session_id,
-                connection.thread_id.clone(),
-                binding.id,
-            );
-        }
-        Ok(Some(connection))
-    }
-
-    pub async fn read_thread(&self, thread_id: &str) -> Result<Value, RequestError> {
-        validate_identifier("thread id", thread_id)?;
-        self.native
-            .client
-            .request(
-                "thread/read",
-                json!({"threadId": thread_id, "includeTurns": true}),
-                DEFAULT_REQUEST_TIMEOUT,
-            )
-            .await
-    }
-
-    /// The newest turns of a thread with their status but no items.
-    pub async fn recent_turns(&self, thread_id: &str) -> Result<Value, RequestError> {
-        validate_identifier("thread id", thread_id)?;
-        turns::recent(&self.native.client, thread_id).await
-    }
-
-    pub async fn reconcile_thread(
-        &self,
-        workbench_binding_id: &str,
-        thread_id: &str,
-    ) -> Result<(), RequestError> {
-        validate_identifier("Workbench binding id", workbench_binding_id)?;
-        validate_identifier("thread id", thread_id)?;
-        turns::reconcile(
-            &self.native.client,
-            self.epoch,
-            workbench_binding_id,
-            thread_id,
-        )
-        .await?;
-        Ok(())
     }
 
     #[cfg(test)]
@@ -604,29 +359,6 @@ impl AppServerSupervisor {
     pub(crate) fn runtime_namespace(&self) -> String {
         crate::workbench::runtime_kind::codex_namespace(self.epoch)
     }
-
-    /// Projects a bound thread's events. A session's previous thread stops
-    /// being projected once it moves to a successor.
-    fn attach_projection(&self, workbench_session_id: &str, thread_id: String, binding_id: String) {
-        if self.projector.is_routed(&thread_id, &binding_id) {
-            return;
-        }
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        let worker = tokio::spawn(projection::project_thread(
-            self.native.client.clone(),
-            binding_id.clone(),
-            thread_id.clone(),
-            rx,
-        ));
-        self.projector.route(
-            || self.native.client.subscribe(),
-            thread_id,
-            workbench_session_id,
-            binding_id,
-            tx,
-            Some(worker),
-        );
-    }
 }
 
 /// Frequent notifications nothing here reads. Each would otherwise cross the pipe
@@ -644,148 +376,6 @@ const UNREAD_NOTIFICATIONS: &[&str] = &[
     "turn/diff/updated",
     "turn/plan/updated",
 ];
-
-pub struct SupervisorManager {
-    next_epoch: AtomicU64,
-    /// The shared connection. No conversation's turn runs on it.
-    current: Mutex<Option<Arc<AppServerSupervisor>>>,
-    /// One App Server for each conversation with ChatGPT work.
-    conversations: StdMutex<HashMap<String, Arc<pool::Conversation>>>,
-}
-
-static SUPERVISOR_MANAGER: OnceLock<SupervisorManager> = OnceLock::new();
-
-pub fn supervisor_manager() -> &'static SupervisorManager {
-    SUPERVISOR_MANAGER.get_or_init(SupervisorManager::default)
-}
-
-impl Default for SupervisorManager {
-    fn default() -> Self {
-        Self {
-            next_epoch: AtomicU64::new(1),
-            current: Mutex::new(None),
-            conversations: StdMutex::new(HashMap::new()),
-        }
-    }
-}
-
-impl SupervisorManager {
-    pub async fn connect(&self) -> Result<Arc<AppServerSupervisor>, RequestError> {
-        let mut current = self.current.lock().await;
-        if let Some(supervisor) = current.as_ref() {
-            if supervisor.status().connected {
-                return Ok(supervisor.clone());
-            }
-        }
-        if let Some(stale) = current.take() {
-            stale.shutdown().await;
-        }
-        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
-        let supervisor = Arc::new(AppServerSupervisor::launch(epoch).await?);
-        *current = Some(supervisor.clone());
-        Ok(supervisor)
-    }
-
-    pub async fn current(&self) -> Option<Arc<AppServerSupervisor>> {
-        self.current.lock().await.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn install(&self, supervisor: Arc<AppServerSupervisor>) {
-        *self.current.lock().await = Some(supervisor);
-    }
-
-    /// Stops the shared connection and every conversation's App Server.
-    pub async fn shutdown(&self) {
-        self.shutdown_conversations().await;
-        if let Some(supervisor) = self.current.lock().await.take() {
-            supervisor.shutdown().await;
-        }
-    }
-}
-
-fn validate_thread_request(request: &StartThreadRequest) -> Result<(), RequestError> {
-    if request.developer_instructions.is_empty()
-        || request.developer_instructions.len() > MAX_TURN_TEXT_BYTES
-    {
-        return Err(RequestError::invalid(
-            "Developer instructions must contain 1 to 2 MiB",
-        ));
-    }
-    if let Some(text) = &request.base_instructions {
-        if text.trim().is_empty() || text.len() > 256 * 1024 || text.contains('\0') {
-            return Err(RequestError::invalid(
-                "Replacement base prompt must contain 1 to 256 KiB and no NUL characters",
-            ));
-        }
-    }
-    validate_identifier("permissions profile", &request.permissions)?;
-    validate_cwd(&request.cwd, &request.runtime_workspace_roots)
-}
-
-fn validate_cwd(cwd: &str, runtime_workspace_roots: &[String]) -> Result<(), RequestError> {
-    let cwd = Path::new(cwd);
-    if !cwd.is_absolute() || !cwd.is_dir() {
-        return Err(RequestError::invalid(
-            "Thread cwd must be an existing absolute directory",
-        ));
-    }
-    validate_roots(runtime_workspace_roots)?;
-    if !runtime_workspace_roots
-        .iter()
-        .any(|root| same_path(Path::new(root), cwd))
-    {
-        return Err(RequestError::invalid(
-            "Thread cwd must be one of its runtime workspace roots",
-        ));
-    }
-    Ok(())
-}
-
-fn validate_roots(roots: &[String]) -> Result<(), RequestError> {
-    if roots.is_empty() || roots.len() > 16 {
-        return Err(RequestError::invalid(
-            "Runtime workspace roots must contain 1 to 16 paths",
-        ));
-    }
-    for root in roots {
-        let root = PathBuf::from(root);
-        if !root.is_absolute() || !root.is_dir() {
-            return Err(RequestError::invalid(
-                "Runtime workspace roots must be existing absolute directories",
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_identifier(label: &str, value: &str) -> Result<(), RequestError> {
-    if value.is_empty()
-        || value.len() > 256
-        || value.chars().any(|character| character.is_control())
-    {
-        return Err(RequestError::invalid(format!("Invalid {label}")));
-    }
-    Ok(())
-}
-
-/// Codex's definite answer that it holds nothing to resume. A timeout or a
-/// dropped connection says nothing about the thread and stays an error.
-fn has_no_history(error: &RequestError) -> bool {
-    error.rpc_code == Some(-32600) && error.message.contains("no rollout found")
-}
-
-async fn bind_session_projection(
-    session_id: String,
-    runtime_namespace: String,
-    provider_thread_id: String,
-) -> Result<crate::workbench::store::SessionBinding, RequestError> {
-    crate::workbench::store::run_store(move |store| {
-        store.bind_session(&session_id, &runtime_namespace, &provider_thread_id)
-    })
-    .await
-    .map_err(|error| RequestError::unavailable(error.message))
-}
 
 async fn record_turn_projection(
     binding_id: String,
@@ -872,13 +462,8 @@ fn string_array(value: &Value, key: &str) -> Result<Vec<String>, RequestError> {
         .collect()
 }
 
-mod idea_team;
-mod pool;
-mod projection;
-mod side_turn;
 #[cfg(test)]
 mod tests;
-mod turns;
 
 /// On dropped/failed background calls, stop the native connection before releasing
 /// the shared account lease. An unconfirmed turn must not outlive its account.

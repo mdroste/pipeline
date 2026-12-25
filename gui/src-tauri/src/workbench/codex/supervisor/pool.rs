@@ -6,11 +6,71 @@
 //! by side, and no lookup waits on a launch. One that sits unused is stopped by
 //! its owner through `take_idle`.
 
-use super::{AppServerSupervisor, RequestError, SupervisorManager};
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex as StdMutex};
+use super::{AppServerSupervisor, RequestError};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
+
+pub struct SupervisorManager {
+    next_epoch: AtomicU64,
+    /// The shared connection. No conversation's turn runs on it.
+    current: Mutex<Option<Arc<AppServerSupervisor>>>,
+    /// One App Server for each conversation with ChatGPT work.
+    conversations: StdMutex<HashMap<String, Arc<Conversation>>>,
+}
+
+static SUPERVISOR_MANAGER: OnceLock<SupervisorManager> = OnceLock::new();
+
+pub fn supervisor_manager() -> &'static SupervisorManager {
+    SUPERVISOR_MANAGER.get_or_init(SupervisorManager::default)
+}
+
+impl Default for SupervisorManager {
+    fn default() -> Self {
+        Self {
+            next_epoch: AtomicU64::new(1),
+            current: Mutex::new(None),
+            conversations: StdMutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl SupervisorManager {
+    pub async fn connect(&self) -> Result<Arc<AppServerSupervisor>, RequestError> {
+        let mut current = self.current.lock().await;
+        if let Some(supervisor) = current.as_ref() {
+            if supervisor.status().connected {
+                return Ok(supervisor.clone());
+            }
+        }
+        if let Some(stale) = current.take() {
+            stale.shutdown().await;
+        }
+        let epoch = self.next_epoch.fetch_add(1, Ordering::Relaxed);
+        let supervisor = Arc::new(AppServerSupervisor::launch(epoch).await?);
+        *current = Some(supervisor.clone());
+        Ok(supervisor)
+    }
+
+    pub async fn current(&self) -> Option<Arc<AppServerSupervisor>> {
+        self.current.lock().await.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn install(&self, supervisor: Arc<AppServerSupervisor>) {
+        *self.current.lock().await = Some(supervisor);
+    }
+
+    /// Stops the shared connection and every conversation's App Server.
+    pub async fn shutdown(&self) {
+        self.shutdown_conversations().await;
+        if let Some(supervisor) = self.current.lock().await.take() {
+            supervisor.shutdown().await;
+        }
+    }
+}
 
 pub(super) struct Conversation {
     /// Held while this conversation's App Server starts or is retired.

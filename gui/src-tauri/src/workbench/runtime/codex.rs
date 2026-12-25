@@ -163,14 +163,15 @@ pub(super) async fn reconcile_codex_thread(
         .to_string_lossy()
         .into_owned();
     let Some(connection) = supervisor
-        .resume_thread(
-            session_id,
-            &binding.provider_thread_id,
-            (permission_profile, approval_mode),
-            &root,
-            vec![root.clone()],
-            Some(harness.codex_config()),
-        )
+        .resume_thread(crate::workbench::codex::ResumeThread {
+            workbench_session_id: session_id,
+            thread_id: &binding.provider_thread_id,
+            permissions: permission_profile,
+            approval_mode,
+            cwd: &root,
+            runtime_workspace_roots: vec![root.clone()],
+            config: Some(harness.codex_config()),
+        })
         .await?
     else {
         // The next message continues on a successor thread.

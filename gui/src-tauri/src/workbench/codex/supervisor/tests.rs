@@ -1,4 +1,7 @@
 use super::*;
+use crate::agent_runtime::codex::AccountStatus;
+use std::path::Path;
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 
 fn runtime() -> tokio::runtime::Runtime {
@@ -192,14 +195,15 @@ fn thread_lifecycle_uses_qualified_methods_and_exact_safe_defaults() {
             .unwrap();
         supervisor.read_thread(&thread.thread_id).await.unwrap();
         supervisor
-            .resume_thread(
-                "session-test",
-                &thread.thread_id,
-                ("pipeline-workbench", Default::default()),
-                &root,
-                vec![root.clone()],
-                Some(json!({"web_search":"disabled"})),
-            )
+            .resume_thread(crate::workbench::codex::ResumeThread {
+workbench_session_id: "session-test",
+thread_id: &thread.thread_id,
+permissions: "pipeline-workbench",
+approval_mode: Default::default(),
+cwd: &root,
+runtime_workspace_roots: vec![root.clone()],
+config: Some(json!({"web_search":"disabled"})),
+})
             .await
             .unwrap()
             .expect("the thread opens at the requested folder");
@@ -305,14 +309,15 @@ async fn resume_against(
     let client = AppServerClient::from_io(8, client_reader, client_writer);
     let supervisor = AppServerSupervisor::from_test_client(8, client, initialize);
     let resumed = supervisor
-        .resume_thread(
-            "session-test",
-            "thread-1",
-            ("pipeline-workbench", Default::default()),
-            root,
-            vec![root.to_string()],
-            None,
-        )
+        .resume_thread(crate::workbench::codex::ResumeThread {
+            workbench_session_id: "session-test",
+            thread_id: "thread-1",
+            permissions: "pipeline-workbench",
+            approval_mode: Default::default(),
+            cwd: root,
+            runtime_workspace_roots: vec![root.to_string()],
+            config: None,
+        })
         .await;
     (resumed, server.await.unwrap())
 }
@@ -409,14 +414,15 @@ fn a_resume_folder_outside_its_roots_is_refused_before_anything_is_sent() {
         let client = AppServerClient::from_io(8, client_reader, client_writer);
         let supervisor = AppServerSupervisor::from_test_client(8, client, initialize);
         let error = supervisor
-            .resume_thread(
-                "session-test",
-                "thread-1",
-                ("pipeline-workbench", Default::default()),
-                &other.display().to_string(),
-                vec![root.display().to_string()],
-                None,
-            )
+            .resume_thread(crate::workbench::codex::ResumeThread {
+                workbench_session_id: "session-test",
+                thread_id: "thread-1",
+                permissions: "pipeline-workbench",
+                approval_mode: Default::default(),
+                cwd: &other.display().to_string(),
+                runtime_workspace_roots: vec![root.display().to_string()],
+                config: None,
+            })
             .await
             .unwrap_err();
         assert!(error.message.contains("runtime workspace roots"));
