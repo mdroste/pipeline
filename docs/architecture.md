@@ -21,9 +21,8 @@ Pipeline is a Tauri desktop app with three parts:
 
 `lib.rs` sets up Tauri and registers every command. Engine code reports
 progress through the `EventBus` in `emit.rs`, so it runs the same way under the
-window and the CLI. The CLI's modules live in `cli/` and `cli_io.rs`. The Tauri
-bundler treats each folder under `src/bin/` as another binary, so `bin/cli.rs`
-pulls them in with `#[path]`.
+window and the CLI. The CLI's code is in the library, in `cli.rs` and `cli/`,
+because the Tauri bundler treats each folder under `src/bin/` as another binary.
 
 `pipeline-cli project` reads a folder with no project behind it, so it works
 on a machine with no Pipeline data. `workbench/project/folder_map.rs` lists
@@ -47,6 +46,9 @@ commands, stored fields, or tables to match the app.
 | Conversation | A session (`sessions` table), linked to a native or app-owned thread through `session_bindings` |
 | Review | A run of a workflow (`runs/`) |
 | Workflow | Also called a profile or pipeline (`pipeline_config/`) |
+| Collection of reviews | A review project (`projects/`): finished reviews grouped by document |
+| A project's working copy for an edit | A project task (`workbench/project/tasks/`), not a step of an automation |
+| Backup, project package | `.pwrx` in `workbench/release/archive/`, and `.pwex` in `workbench/release/exchange/` |
 | Automation | A task chain (`orchestration/`); a research automation is a mission, and research discovery is self-discovery |
 | Assistant instructions | The harness: presets, modules, and tools resolved for each turn (`presets` table); **Assistant settings** calls a preset an assistant profile |
 | About you | The researcher (`researcher.rs`): plain files in `researcher/` inside the research data folder |
@@ -157,18 +159,34 @@ Each module's header comment has the details.
 | --- | --- |
 | `commands/` | Review commands for launch, rerun, queue, and export |
 | `commands/run/execute.rs` | Running a planned review and saving its report, for new reviews and reruns |
+| `commands/run/extraction.rs` | Capturing the chosen inputs and reading their text, before a review is planned |
+| `commands/run_queue.rs`, `commands/run_queue/` | The reviews waiting and running, their responses, and what is restored after a restart |
+| `commands/orchestration.rs` | Reviews that an automation runs |
+| `commands/local_advice.rs` | What to say before a local model starts a review |
 | `commands/run_context/`, `commands/review_setup.rs` | Immutable launch snapshots, input checks, and execution previews |
 | `commands/settings.rs`, `commands/profiles.rs`, `commands/maintenance.rs` | Renderer settings, workflow profiles, and app maintenance |
 | `pipeline/executor/` | Workflow scheduling, step calls, fan-out, checkpoints |
 | `pipeline/budget.rs`, `budget/` | A review's limits on cost, calls, and time |
 | `run_scope.rs`, `review_run.rs` | What belongs to one running job: stopping it, its child processes, and its log; and what only a review adds, such as its usage and frozen settings |
+| `review_run/settings.rs` | Which settings a caller gets: a review's frozen ones, or the saved ones |
 | `pipeline/call.rs` | The supervised model-call boundary |
+| `pipeline/call/` | A call on a local model, and what happens when a plan has run out |
+| `pipeline/merge.rs`, `pipeline/merge/` | Combining the reports several models wrote for one step |
+| `pipeline/correction.rs` | Asking for a corrected answer in the conversation that wrote it |
+| `pipeline/structured.rs`, `pipeline/structured/` | The JSON Schema dialect a workflow may use, and the form each provider accepts |
+| `pipeline/context_cache.rs` | The document shared by calls whose provider can reuse it |
+| `pipeline/analyzers.rs`, `pipeline/analyzers/` | Checks that run without a model: references, prose, quotations, and code |
+| `pipeline/editorial.rs`, `pipeline/editorial/` | Deslopify: its contracts with the model, one folder for each version that saved workflows use |
 | `model_calls.rs` | The app-wide limit on review calls and Automation turns |
 | `pipeline/providers.rs` | Review provider dispatch |
-| `pipeline/api_*.rs`, `pipeline/api_common/`, `pipeline/claude/` | Review API tools, retries, and CLI integration |
-| `connections/`, `model_catalog/` | Connection identity, model selection, discovery, and thinking options |
+| `pipeline/api_*.rs`, `pipeline/api_common/` | Review API tools and retries; `api_common/loops/` has one tool loop for each message format |
+| `pipeline/claude/`, `pipeline/codex.rs` | Review calls through Claude Code, and through one `codex exec` process each |
+| `pipeline/cli_paths.rs`, `pipeline/cli_session.rs` | What the command-line adapters share: paths, and warmed sessions |
+| `connections/` | What a saved choice means: its connection, model, and options |
+| `model_catalog/` | Which models there are. `listing.rs` and `discovery.rs` ask for them, `cache.rs` keeps the answers, `policy.rs` and `tiers.rs` fill the tiers, `resolution.rs` settles a choice, and `connection.rs` gives a request its address and key |
 | `local_models/` | Models other apps downloaded, starting those apps, LM Studio loading, Pipeline's own engine and its memory check, Hugging Face search and downloads, and which server a saved local name reaches |
-| `agent_runtime/api/` | API request and response formats, streaming, and tool-result encoding |
+| `local_models/server.rs`, `app_routes.rs`, `facts.rs` | What a local server is, the model apps found on this computer, and what each of their models can do |
+| `agent_runtime/api/`, `agent_runtime/api/wire/` | API request and response formats, streaming, and tool-result encoding |
 | `http_client.rs`, `http_client/api.rs` | Where every HTTP client starts, and the ones that carry keys to a model API |
 | `agent_runtime/events.rs`, `connections/models.rs` | App event and model records |
 | `agent_runtime/process.rs`, `agent_runtime/io.rs` | Process construction and limited output reads |
@@ -185,50 +203,65 @@ Each module's header comment has the details.
 | `auto_review/`, `auto_review/registry/` | Reviewer modules, local candidate retrieval, and role selection |
 | `pipeline/orient/` | Document inventory, review planning, and batched discovery |
 | `pipeline_config/` | Built-in workflows, validation, migrations |
-| `runs/`, `models/` | Review run storage, recovery, retention, and saved records |
+| `runs/`, `models/` | Review run storage, recovery, retention, and saved records; `runs/step_paths.rs` names a step's folder |
 | `findings/`, `output/` | Published findings, report artifact contracts, and rendering |
-| `projects/revisions.rs`, `projects/ledger.rs` | Group finished reviews by document and retain revision decisions across drafts |
+| `replication.rs`, `replication/` | The check of a replication package that needs no model |
+| `projects/`, `projects/revisions.rs`, `projects/ledger.rs`, `ledger/` | Group finished reviews by document and retain revision decisions across drafts. In `ledger/`, `scan.rs` reads findings, `matching.rs` pairs them, and `edits.rs` changes one |
 | `gui/src/hooks/useRevisionList.ts` | Project revision list and explicit copies of findings into unsent conversation drafts |
 | `gui/src/ui/`, `gui/src/App.css` | Shared interface primitives and design tokens; `gui/src/ui/README.md` says which primitive to use, and `scripts/check-ui-contracts.mjs` ratchets code that bypasses them |
 | `app_menu.rs` | The macOS menu bar and its sidebar item |
-| `settings/`, `storage.rs` | Device settings and research folder choice |
+| `settings/`, `storage.rs` | Device settings and research folder choice; the header of `settings.rs` says which loader to call |
+| `device_key.rs` | This computer's key, which seals API keys and sign-ins |
+| `env/`, `env/command.rs`, `silent_command.rs` | The PATH, finding a program, and starting one without a console window |
+| `safety.rs`, `safety/persist.rs`, `read_root.rs` | Bounded reads, one safe way to replace a file, and reads that stay in one folder |
+| `cli.rs`, `cli/` | The `pipeline-cli` commands |
 | `researcher.rs`, `researcher/` | About you: the researcher's background note, style notes, and past writing, kept as plain files beside the stores. The conversation harness reads them at the start of each turn, and `conversation_tools` reads examples for the Your writing tools; no store owns them |
 | `updates.rs`, `updates/` | Update checks, their preference, and in-app install |
 | `agent_runtime/codex/` | Shared Codex transport, launch, and version checks |
 | `agent_runtime/codex/chatgpt/` | The shared ChatGPT account |
 | `agent_runtime/claude.rs` | Claude subscription check |
-| `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, which call the services below |
+| `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, one file for each subject, which call the services below |
+| `workbench/error.rs`, `workbench/ids.rs` | The error every Workspace service returns, and what an identifier may look like |
 | `workbench/store/access.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
-| `workbench/runtime/turns.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
+| `workbench/runtime/turns.rs`, `lease.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
+| `workbench/runtime/codex_submission.rs`, `interrupt.rs`, `control.rs`, `reconcile.rs` | A turn sent to ChatGPT, the page's Send and Stop, when a cancellation is certain, and settling how a saved turn ended |
 | `workbench/runtime/local_turns.rs` | An API or Claude turn from its saved submission to its ending, Stop, and closing what a quit left open |
 | `workbench/runtime_kind.rs` | Which runtime a conversation uses, and which one made a saved binding or thread name |
 | `workbench/live_events.rs` | Every conversation event on its way to the window. The pieces of a reply wait up to 33 ms for each other, and any other event sends them first |
 | `workbench/runtime/tool_calls.rs` | The one path a model's tool call takes in every runtime, including the wait for a research command it started |
-| `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations |
+| `workbench/store/`, `workbench/migrations/` | Private SQLite store and migrations. `session_index.rs` lists conversations, and `session_defaults.rs` says what a new one starts from |
 | `workbench/store/folders.rs`, `workbench/project/folders.rs` | A project's further folders, each a workspace row under the project, the folder each conversation works in, and `@Name/path` |
 | `workbench/recall.rs`, `workbench/store/recall.rs` | What an assistant may look back at in its project: other conversations and saved review findings |
-| `workbench/codex/` | Conversation app server supervisor and probe |
+| `workbench/codex/`, `workbench/codex/supervisor/` | Conversation app server supervisor and probe. In `supervisor/`, `pool.rs` holds one server for each conversation, `threads.rs` starts and reads threads, and `validation.rs` checks a request first |
 | `workbench/api/` | Conversation API turns, tool execution, history, and recovery |
 | `workbench/claude/` | Claude Code conversations, WSL2 transport, and the MCP bridge |
 | `workbench/second.rs` | A conversation's second model: one read-only turn by another connection |
+| `workbench/idea_agents.rs`, `workbench/store/discovery_roles.rs` | The helpers of a research discovery's lead, and what the store knows about its conversations |
+| `workbench/tasks.rs`, `workbench/tasks/` | What automations may do with conversations: deliver files, read a turn's outcome, and hand over proposals |
 | `workbench/capabilities.rs`, `conversation_tools.rs`, `web.rs` | Conversation access, receipts, and web transport error mapping |
 | `workbench/host_requests.rs`, `conversation_tools/file_changes.rs` | Requests Pipeline raises itself while a turn waits, and the file changes it asks about |
 | `workbench/shell.rs`, `shell/` | Commands of API and local conversations, their sandbox and network proxy. Claude Code's own sandbox settings are in `workbench/claude/shell.rs` |
 | `workbench/research/` | Harness, sources, notes, evidence, tools, local jobs |
+| `workbench/research/papers/`, `page_images.rs`, `blobs.rs` | Capturing, saving, and reading a paper; a page as an image; and files kept under their hash |
+| `workbench/research/jobs/` | Local jobs: which are waiting or running, which copy of Pipeline owns one, and what it printed |
 | `workbench/research/harness.rs`, `harness/` | What each turn is given: the conversation's settings, instructions, and access. A tool call is checked against the settings and access as they are now, without writing the instructions again |
 | `workbench/research/execution/console.rs`, `gui/src/components/project-surface/ScriptWorkbench.tsx` | Files owns one temporary interpreter per project. It holds a local job slot, checks the project and live session on each command, and keeps interactive results separate from execution receipts. |
 | `stata.rs` | The project map and replication checks share the Stata statement reader and estimate export pattern. Each decides which files to read and what to report |
-| `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats |
+| `workbench/project/` | Project files, working copies, edit acceptance, file browsing and viewer formats. `actions.rs` is the one way in for the interface's changes, and `locks.rs` holds the locks |
 | `workbench/project/map.rs`, `map/` | The project map: a pure reading of the paper's outline, its tables and figures, the scripts that write them, staleness, prose numbers tied to table cells, theorem-like statements and their proofs (`theory.rs`), what each slide deck shows (`slides.rs`), and checks. `papers.rs` chooses the paper; LaTeX is read by `paper.rs`, with `flat.rs` for its includes and macros and `floats.rs` for its tables and figures, Quarto and R Markdown by `quarto.rs` and `markdown.rs`, and Word by `word.rs` from the parts `docx.rs` takes out, with `pictures.rs` matching stored pictures to folder files by their bytes. Word needs the byte reader `read_with_bytes` takes; `read` reads text only. `inspect.rs` binds it to a project: `inspect/listing.rs` reads the folder with its file times, `git_times.rs` asks Git for commit times, and `kept.rs` keeps earlier table readings under `project-map/` in the store's folder. Nothing is run and no model is called |
 | `workbench/project/review_edits.rs`, `review_edits/` | A Review's accepted edits worked into a project's LaTeX. It matches each passage word by word and writes only the words that differ, or puts a paragraph the author rewrote in the place of the old one. It reads the result back, and leaves out what it isn't sure of. It plans and never writes; the app stages the new text as an assistant edit |
 | `workbench/project/history.rs` | What Git says changed since a moment: commits by author, changed files with line counts and hunk positions, uncommitted and untracked files, and commits on the upstream branch not merged yet; and the commit log a page at a time for the Journal. It runs read-only Git with bounded output and never fetches. The Overview names the changes by section, table and figure in `src/lib/project-map/catchup.ts`. `history/earlier.rs` reads a file's copy before its last change with `git cat-file`, for **Compare with earlier copy** |
-| `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts. Reads and writes stay here; no assistant or automation reaches it |
+| `workbench/project/version_control/` | Researcher-directed Git: changes, commits, branches, sync, and conflicts, with the writes in `actions/`. Reads and writes stay here; no assistant or automation reaches it |
 | `sha256.rs` | SHA-256 hashing of bytes, readers, and copies. Saved hashes must keep matching, so callers keep what they feed it |
 | `file_stream.rs` | Token-gated `pipeline-file` delivery to viewers: range reads, headers, and the token registry. Each owner validates paths and registers its own source |
-| `workbench/release/` | Backups, project packages, retention, recipes |
+| `workbench/release/` | Backups, project packages, retention, recipes. `archive/local_state.rs` lists what never leaves a computer |
 | `workbench/desk/`, `workbench/data/`, `workbench/followups.rs` | Saved research records, data files, and follow-ups and branches of a conversation. `data/dictionary.rs` reads what a Stata or Parquet file in the project declares, without its rows; the assistant's `project_read` and **Ask about this** return that dictionary in place of the file, and only the viewer pages rows |
-| `orchestration/` | Automations coordinator, missions, discovery |
-| `engines/`, `deps/` | Managed local engines and dependency checks |
+| `orchestration/` | Automations: chains, missions, discovery |
+| `orchestration/coordinator.rs`, `coordinator/` | The one coordinator, and its scheduling, completion, retries, recovery, retention, and deletion |
+| `orchestration/commands.rs`, `orchestration/commands/` | The app commands of the automations |
+| `orchestration/adapters/`, `orchestration/store/journal.rs` | Running one step through Workspace or Reviews, and the files that say after a restart what it did |
+| `orchestration/managed.rs`, `folder_watch.rs` | Actions a mission or a discovery manages, and the folder check behind file events |
+| `engines/`, `deps/` | Managed local engines and dependency checks. `engines/archives.rs` unpacks downloads and `engines/uv.rs` keeps uv |
 | `gui/src/lib/` | Feature clients, transport records, and pure helpers |
 | `gui/src/lib/manuscriptReferences.ts`, `gui/src/components/file-workspace/useReferenceNavigation.tsx` | Files and Editor share a bounded source index and preview. Each supplies its own file reader, draft scope, and navigation history |
 | `gui/src/lib/project-overview/` | Project source selection, changes since the last visit, and related work |
@@ -991,11 +1024,10 @@ absolute path before `npm run tauri dev`. Release builds ignore it.
 
 **No-model probe.** After `npm ci` and `npm run prepare:release-resources` in
 `gui/`, run `cargo run --locked --example probe workbench` from
-`gui/src-tauri/`.
-It needs a compatible Codex CLI but no sign-in. It checks the handshake, permission profiles, thread
-lifecycle, sandbox rules, and process cleanup without a model turn. With
-`workflow` in place of `workbench` it checks the review connection. Run both after
-changing Codex transport, sandbox, or process code. On Windows, both runtimes
+`gui/src-tauri/`. It needs a compatible Codex CLI but no sign-in. It checks the
+handshake, permission profiles, thread lifecycle, sandbox rules, and process
+cleanup without a model turn. With `workflow` in place of `workbench` it checks
+the review connection. Run both after changing Codex transport, sandbox, or process code. On Windows, both runtimes
 explicitly select Codex's MXC sandbox to enforce file read restrictions. Startup
 fails if MXC is unavailable. Project discovery stops at the selected folder;
 local project instructions still load without searching ungranted ancestors. Set
