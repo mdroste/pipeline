@@ -297,7 +297,7 @@ pub fn wake_owner(s: &Store, child: &str) -> Result<bool> {
     };
     let mut r = get(s, &id)?;
     if r.active_child.as_deref() == Some(child) && !r.terminal() {
-        let wait = super::super::missions::child_wait(&s.get(child)?, r.retry_at);
+        let wait = crate::orchestration::managed::child_wait(&s.get(child)?, r.retry_at);
         let mut c = s.connection()?;
         let tx = c
             .transaction_with_behavior(TransactionBehavior::Immediate)

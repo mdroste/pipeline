@@ -225,7 +225,9 @@ pub async fn mission_control(
         }
         "pause" if matches!(m.state.as_str(), "queued" | "running" | "waiting") => {
             if let Some(id) = m.active_child.clone() {
-                coordinator.db(move |s| super::pause_child(&s, &id)).await?;
+                coordinator
+                    .db(move |s| crate::orchestration::managed::pause_child(&s, &id))
+                    .await?;
             }
             m.retry_at = None;
             m.state = "paused".into();
@@ -242,7 +244,9 @@ pub async fn mission_control(
         }
         "tryNow" if m.state == "running" && m.retry_at.is_some() => {
             let id = m.active_child.clone().ok_or("No action to try again")?;
-            m.reason = coordinator.db(move |s| super::hurry_child(&s, &id)).await?;
+            m.reason = coordinator
+                .db(move |s| crate::orchestration::managed::hurry_child(&s, &id))
+                .await?;
             m.retry_at = None;
             m.due_at = Some(now() + 60);
         }
@@ -250,7 +254,7 @@ pub async fn mission_control(
             m.reason =
                 "Stopped by you; completed work and unresolved outcomes remain available".into();
             if let Some(id) = m.active_child.clone() {
-                stop_child(&coordinator, &id).await?;
+                crate::orchestration::managed::stop_child(&coordinator, &id).await?;
                 m.state = "stopping".into();
                 m.stop_outcome = Some("stopped".into());
                 m.due_at = Some(now());

@@ -279,7 +279,7 @@ pub async fn discovery_control(
             p.run.state = "paused".into();
             p.run.reason = "Paused; active work will settle and be retained".into();
             if let Some(id) = p.run.active_child.clone() {
-                c.db(move |s| super::super::missions::pause_child(&s, &id))
+                c.db(move |s| crate::orchestration::managed::pause_child(&s, &id))
                     .await?;
             }
             p.run.retry_at = None;
@@ -313,7 +313,7 @@ pub async fn discovery_control(
         "tryNow" if p.run.state == "running" && p.run.retry_at.is_some() => {
             let id = p.run.active_child.clone().ok_or("No action to try again")?;
             p.run.reason = c
-                .db(move |s| super::super::missions::hurry_child(&s, &id))
+                .db(move |s| crate::orchestration::managed::hurry_child(&s, &id))
                 .await?;
             p.run.retry_at = None;
             p.run.due_at = Some(now() + 60);
@@ -321,7 +321,7 @@ pub async fn discovery_control(
         "retry" if p.run.state == "attention" => adopted = retry(&c, &mut p).await?,
         "stop" if !p.run.terminal() => {
             if let Some(id) = p.run.active_child.clone() {
-                super::super::missions::stop_child(&c, &id).await?;
+                crate::orchestration::managed::stop_child(&c, &id).await?;
                 p.run.state = "stopping".into();
                 p.run.stop_outcome = Some("cancelled".into());
                 p.run.due_at = Some(now() + 2);

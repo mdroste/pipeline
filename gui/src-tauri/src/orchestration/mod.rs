@@ -22,6 +22,7 @@ pub mod discovery;
 pub(crate) mod durable;
 mod folder_watch;
 pub mod input_files;
+pub(crate) mod managed;
 pub mod missions;
 pub mod project_events;
 #[path = "coordinator/recovery.rs"]

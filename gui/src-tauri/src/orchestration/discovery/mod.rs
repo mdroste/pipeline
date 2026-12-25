@@ -166,7 +166,7 @@ async fn tick_run(c: &Arc<Coordinator>, id: &str) -> Result<()> {
         p.run.reason = e;
         if state == "blocked" {
             if let Some(id) = p.run.active_child.clone() {
-                super::missions::stop_child(c, &id).await?;
+                crate::orchestration::managed::stop_child(c, &id).await?;
                 p.run.state = "stopping".into();
                 p.run.stop_outcome = Some("blocked".into());
                 p.run.due_at = Some(now() + 2);
@@ -329,7 +329,7 @@ async fn advance(c: &Arc<Coordinator>, p: &mut Portfolio) -> Result<()> {
             "Elapsed research deadline reached; all recorded work is retained".into()
         };
         if let Some(id) = p.run.active_child.clone() {
-            super::missions::stop_child(c, &id).await?;
+            crate::orchestration::managed::stop_child(c, &id).await?;
             p.run.state = "stopping".into();
             p.run.stop_outcome = Some("exhausted".into());
             p.run.due_at = Some(now() + 2);

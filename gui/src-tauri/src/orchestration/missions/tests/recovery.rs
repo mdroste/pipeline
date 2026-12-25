@@ -516,7 +516,7 @@ fn a_mission_saved_before_availability_was_tracked_still_reads() {
 
 #[tokio::test]
 async fn an_action_waiting_to_try_again_is_shown_hurried_and_paused_by_its_owner() {
-    use super::super::{hurry_child, pause_child};
+    use crate::orchestration::managed::{hurry_child, pause_child};
     use crate::orchestration::retries::{Cause, RETRYING};
     let (_temp, s, mut m) = fixture();
     let c = coordinator(s.clone());
@@ -613,7 +613,7 @@ async fn pausing_during_an_action_holds_its_next_attempt_until_resume() {
 
         // Paused while the action is at work, which may finish but not start over.
         let mut paused = storage::get(&s, &m.id).unwrap();
-        super::super::pause_child(&s, &child.id).unwrap();
+        crate::orchestration::managed::pause_child(&s, &child.id).unwrap();
         paused.state = "paused".into();
         storage::save(&s, &mut paused, "pause", "Paused").unwrap();
         assert_eq!(s.get(&child.id).unwrap().state, "running");

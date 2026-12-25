@@ -60,7 +60,7 @@ async fn a_run_over_budget_with_an_action_running_ends_when_stopped() {
 async fn a_managed_action_over_budget_can_be_stopped_by_its_owner() {
     let (_temp, m) = coordinator_fixture();
     let child = over_budget(&m, "child", "running");
-    missions::stop_child(&m, &child.id).await.unwrap();
+    managed::stop_child(&m, &child.id).await.unwrap();
     assert_eq!(m.store.get(&child.id).unwrap().state, "cancelling");
     m.complete(&child.id, "step", Err("Task stopped".into()))
         .await

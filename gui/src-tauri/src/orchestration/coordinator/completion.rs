@@ -6,7 +6,7 @@
 //! its own error on its receipt; the run keeps the reason it already gave, and
 //! the researcher is not told a second time.
 use super::retries::Cause;
-use super::store::{now, Result, TaskRun};
+use super::store::{now, Result, Store, TaskRun};
 use super::{adapters, discovery, missions, state, Coordinator};
 use serde_json::Value;
 
@@ -15,6 +15,17 @@ use serde_json::Value;
 pub(super) const INPUT_REQUESTED: &str = "inputRequested";
 /// Why a run stopped when Pipeline quit while one of its steps was running.
 pub(crate) const QUIT_DURING_STEP: &str = "Pipeline quit while this step was running.";
+
+/// Whether the investigation or discovery that manages this action is paused.
+fn owner_paused(s: &Store, child: &str) -> Result<bool> {
+    Ok(if let Some(id) = s.mission_of(child)? {
+        missions::storage::get(s, &id)?.state == "paused"
+    } else if let Some(id) = s.discovery_of(child)? {
+        discovery::storage::get(s, &id)?.state == "paused"
+    } else {
+        false
+    })
+}
 
 impl Coordinator {
     pub(crate) async fn save(&self, run: &mut TaskRun, kind: &str, detail: &str) -> Result<()> {
@@ -240,7 +251,7 @@ impl Coordinator {
                 .is_err_and(|error| error.starts_with("task_busy:"));
         if again && ["queued", "running", "waiting"].contains(&run.state.as_str()) {
             let id = run.id.clone();
-            if self.db(move |s| missions::owner_paused(&s, &id)).await? {
+            if self.db(move |s| owner_paused(&s, &id)).await? {
                 run.state = "paused".into();
             }
         }

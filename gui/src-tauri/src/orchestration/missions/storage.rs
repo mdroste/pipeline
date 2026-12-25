@@ -142,7 +142,9 @@ pub fn wake_owner(s: &Store, task: &str) -> Result<bool> {
     let mut m = get(s, &id)?;
     if m.active_child.as_deref() == Some(task) && !m.terminal() {
         m.due_at = Some(now());
-        if let Some((at, reason)) = super::child_wait(&s.get(task)?, m.retry_at) {
+        if let Some((at, reason)) =
+            crate::orchestration::managed::child_wait(&s.get(task)?, m.retry_at)
+        {
             m.retry_at = at;
             if m.state == "running" {
                 m.reason = reason;
