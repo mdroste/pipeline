@@ -37,7 +37,7 @@ pub(crate) fn canonical_workspace_root(root: &Path, store_root: &Path) -> Workbe
             ));
         }
     }
-    if let Some(home) = dirs::home_dir().and_then(|path| path.canonicalize().ok()) {
+    if let Some(home) = crate::home::dir().and_then(|path| path.canonicalize().ok()) {
         if canonical == home || home.starts_with(&canonical) {
             return Err(WorkbenchError::invalid(
                 "Home directory or one of its ancestors is too broad for a workspace",

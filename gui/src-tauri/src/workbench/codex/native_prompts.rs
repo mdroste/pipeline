@@ -180,7 +180,7 @@ fn read_catalog(pipeline_home: &Path, standard_home: Option<&Path>) -> NativePro
 }
 
 pub async fn catalog(pipeline_home: PathBuf) -> Result<NativePromptCatalog, String> {
-    let standard_home = dirs::home_dir().map(|home| home.join(".codex"));
+    let standard_home = crate::home::dir().map(|home| home.join(".codex"));
     let mut catalog =
         tokio::task::spawn_blocking(move || read_catalog(&pipeline_home, standard_home.as_deref()))
             .await

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 pub(super) const MAX_SETTINGS_BYTES: usize = 4 * 1024 * 1024;
 
 pub(super) fn settings_path() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or("Cannot determine home directory")?;
+    let home = crate::home::dir().ok_or("Cannot determine home directory")?;
     let dir = home.join(".pipeline");
     fs::create_dir_all(&dir).map_err(|e| format!("Failed to create .pipeline dir: {e}"))?;
     #[cfg(unix)]

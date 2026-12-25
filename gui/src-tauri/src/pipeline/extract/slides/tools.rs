@@ -222,7 +222,7 @@ fn macos_profile(workspace: &Path, executable: &Path) -> Result<String, String> 
             quoted(parent)?
         ));
     }
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = crate::home::dir() {
         profile.push_str(&format!(
             "(allow file-read* (subpath {}))\n",
             quoted(&home.join("Library/Fonts"))?

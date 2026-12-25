@@ -38,7 +38,7 @@ struct Storage {
 }
 
 pub fn local_root() -> Result<PathBuf, String> {
-    Ok(dirs::home_dir()
+    Ok(crate::home::dir()
         .ok_or("Cannot determine home directory")?
         .join(".pipeline"))
 }

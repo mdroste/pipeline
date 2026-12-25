@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 pub fn folder() -> Option<PathBuf> {
     let folder = from_env("OLLAMA_MODELS").or_else(|| {
-        let home = dirs::home_dir()?.join(".ollama").join("models");
+        let home = crate::home::dir()?.join(".ollama").join("models");
         // The Linux installer runs Ollama as its own user.
         let service = PathBuf::from("/usr/share/ollama/.ollama/models");
         Some(if cfg!(target_os = "linux") && !home.is_dir() {

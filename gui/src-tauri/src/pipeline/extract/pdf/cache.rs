@@ -40,7 +40,7 @@ pub(in crate::pipeline::extract) fn llm_extraction_cache_path(
         "max_output_tokens": EXTRACTION_MAX_OUTPUT_TOKENS,
     });
     Some(
-        dirs::home_dir()?
+        crate::home::dir()?
             .join(".pipeline")
             .join("cache")
             .join("llm-pdf")

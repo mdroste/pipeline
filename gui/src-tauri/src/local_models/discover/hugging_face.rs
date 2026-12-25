@@ -13,7 +13,7 @@ pub fn place() -> Option<PathBuf> {
         .or_else(|| Some(from_env("HF_HOME")?.join("hub")))
         .or_else(|| Some(from_env("XDG_CACHE_HOME")?.join("huggingface").join("hub")))
         .or_else(|| {
-            let cache = dirs::home_dir()?.join(".cache");
+            let cache = crate::home::dir()?.join(".cache");
             Some(cache.join("huggingface").join("hub"))
         })
 }

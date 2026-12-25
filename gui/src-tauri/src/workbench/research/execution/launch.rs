@@ -175,7 +175,7 @@ pub(crate) fn launch_manifest(profile: &ExecutionProfile) -> WorkbenchResult<Val
                     .or_else(|| std::env::var_os("ZDOTDIR").map(PathBuf::from))
             })
             .flatten();
-        if let Some(home) = zdotdir.or_else(dirs::home_dir) {
+        if let Some(home) = zdotdir.or_else(crate::home::dir) {
             for name in names {
                 let path = home.join(name);
                 startup.push(if path.is_file() {

@@ -185,7 +185,7 @@ pub(crate) async fn connect() -> Result<Arc<ChatgptAccount>, String> {
     if let Some(account) = slot.as_ref() {
         return Ok(account.clone());
     }
-    let user_home = dirs::home_dir().ok_or("Cannot determine the user home")?;
+    let user_home = crate::home::dir().ok_or("Cannot determine the user home")?;
     let root = account_root(&user_home);
     let account = tokio::task::spawn_blocking(move || {
         let store = Store::open(&root)?;
@@ -210,7 +210,7 @@ pub(crate) fn provider_config() -> Result<(String, String), String> {
     if provider::token_requested() {
         return Err("This program can't give Codex the ChatGPT token".into());
     }
-    let user_home = dirs::home_dir().ok_or("Cannot determine the user home")?;
+    let user_home = crate::home::dir().ok_or("Cannot determine the user home")?;
     let program = std::env::current_exe()
         .map_err(|error| format!("Could not locate Pipeline's own program: {error}"))?;
     let access = account_root(&user_home).join("runtime").join("access.json");

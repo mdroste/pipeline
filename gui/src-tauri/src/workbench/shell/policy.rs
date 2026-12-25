@@ -293,7 +293,7 @@ fn network_policy(proxy: Option<&proxy::Proxy>) -> NetworkPolicy {
 
 fn protected_paths(root: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = crate::home::dir() {
         for secret in [
             ".ssh",
             ".aws",

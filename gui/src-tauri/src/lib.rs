@@ -19,6 +19,7 @@ mod external_path;
 mod file_stream;
 mod file_viewer;
 mod findings;
+mod home;
 mod http_client;
 mod latex_text;
 mod local_models;

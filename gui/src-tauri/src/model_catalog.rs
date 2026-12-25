@@ -173,7 +173,7 @@ fn now_iso() -> String {
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
-    let home = dirs::home_dir().ok_or("Cannot determine home directory")?;
+    let home = crate::home::dir().ok_or("Cannot determine home directory")?;
     Ok(home.join(".pipeline").join("cache").join("models"))
 }
 

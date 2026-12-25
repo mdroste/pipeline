@@ -186,7 +186,7 @@ async fn live_connection() -> Option<Arc<Connection>> {
 }
 
 fn workflows_root() -> Result<PathBuf, String> {
-    Ok(dirs::home_dir()
+    Ok(crate::home::dir()
         .ok_or("Cannot locate Pipeline home")?
         .join(".pipeline/providers/workflows"))
 }

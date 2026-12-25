@@ -11,7 +11,8 @@ use std::path::Path;
 pub(crate) fn plan_ready() -> bool {
     // Tests must not depend on the account of whoever runs them.
     !cfg!(test)
-        && dirs::home_dir().is_some_and(|home| plan_saved(&super::account_root(&home), Store::open))
+        && crate::home::dir()
+            .is_some_and(|home| plan_saved(&super::account_root(&home), Store::open))
         && crate::deps::resolve_command("codex").is_some()
 }
 

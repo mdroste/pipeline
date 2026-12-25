@@ -5,4 +5,5 @@ disallowed-methods = [
     { path = "reqwest::Client::builder", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
     { path = "reqwest::ClientBuilder::new", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
     { path = "reqwest::get", reason = "use crate::http_client::builder(), which installs the TLS crypto provider" },
+    { path = "dirs::home_dir", reason = "use crate::home::dir(), which gives tests a home folder of their own on Windows too" },
 ]

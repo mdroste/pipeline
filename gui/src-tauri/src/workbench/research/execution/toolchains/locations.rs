@@ -62,7 +62,7 @@ pub(in crate::workbench::research::execution) struct Host {
 impl Host {
     pub(in crate::workbench::research::execution) fn current() -> Self {
         let platform = Platform::current();
-        let home = dirs::home_dir();
+        let home = crate::home::dir();
         let mut host = Self {
             platform,
             path: OsString::from(crate::env::full_path()),

@@ -333,7 +333,7 @@ async fn call_claude_inner(
     refuse_secret_roots(
         &workspace,
         overrides.write_dir,
-        dirs::home_dir()
+        crate::home::dir()
             .as_deref()
             .and_then(std::path::Path::to_str),
     )?;

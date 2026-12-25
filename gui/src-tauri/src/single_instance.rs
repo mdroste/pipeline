@@ -55,7 +55,7 @@ pub(crate) fn claim() -> Result<Option<Instance>, ()> {
     if !applies() {
         return Ok(None);
     }
-    let Some(folder) = dirs::home_dir().map(|home| home.join(".pipeline")) else {
+    let Some(folder) = crate::home::dir().map(|home| home.join(".pipeline")) else {
         return Ok(None);
     };
     claim_in(&folder, PATIENCE)

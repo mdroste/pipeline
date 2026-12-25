@@ -380,7 +380,7 @@ fn engine(id: &str) -> Result<&'static EngineSpec, String> {
 // ── Paths and environment ───────────────────────────────────────────
 
 fn pipeline_home() -> Result<PathBuf, String> {
-    Ok(dirs::home_dir()
+    Ok(crate::home::dir()
         .ok_or("Cannot determine home directory")?
         .join(".pipeline"))
 }

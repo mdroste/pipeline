@@ -43,7 +43,7 @@ pub(super) fn read_keyfile(path: &std::path::Path) -> Result<Vec<u8>, String> {
 }
 
 pub(super) fn load_or_create_key_inner() -> Result<[u8; KEY_SIZE], String> {
-    let home = dirs::home_dir().ok_or("Cannot determine home directory")?;
+    let home = crate::home::dir().ok_or("Cannot determine home directory")?;
     let path = home.join(".pipeline").join("keyfile");
 
     if path.exists() {

@@ -779,7 +779,7 @@ async fn claude_sandboxed_shell_probe() {
     let f = fixture();
     select(&f, "edit");
     std::fs::write(f.root.join("marker.txt"), "PIPELINE_ROOT_MARKER").unwrap();
-    let home = dirs::home_dir().unwrap();
+    let home = crate::home::dir().unwrap();
     let outside = tempfile::Builder::new()
         .prefix(".pipeline-sandbox-probe-")
         .tempdir_in(&home)

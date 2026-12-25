@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub fn folder() -> Option<PathBuf> {
-    let folder = dirs::home_dir()?.join(".lmstudio").join("models");
+    let folder = crate::home::dir()?.join(".lmstudio").join("models");
     folder.is_dir().then_some(folder)
 }
 

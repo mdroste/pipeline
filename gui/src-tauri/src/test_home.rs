@@ -34,10 +34,6 @@ extern "C" fn prepare() {
         .keep();
     std::env::set_var(CHOSEN, "1");
     std::env::set_var("HOME", &home);
-    // Windows finds the home folder without the environment, so there only the
-    // conversation store can be moved.
-    #[cfg(windows)]
-    std::env::set_var("PIPELINE_WORKBENCH_DEV_ROOT", home.join("workbench"));
     let _ = HOME.set(home);
     #[cfg(unix)]
     // SAFETY: registers a function without arguments that lives as long as the program.
@@ -59,12 +55,9 @@ fn tests_never_see_the_real_home_folder() {
     assert!(home
         .file_name()
         .is_some_and(|name| name.to_string_lossy().starts_with(PREFIX)));
-    #[cfg(unix)]
-    {
-        assert_eq!(dirs::home_dir().as_ref(), Some(home));
-        assert!(crate::storage::local_root().unwrap().starts_with(home));
-        assert!(crate::storage::data_root().unwrap().starts_with(home));
-    }
+    assert_eq!(crate::home::dir().as_ref(), Some(home));
+    assert!(crate::storage::local_root().unwrap().starts_with(home));
+    assert!(crate::storage::data_root().unwrap().starts_with(home));
 }
 
 /// Alone in a new process, as when one test is run by name.

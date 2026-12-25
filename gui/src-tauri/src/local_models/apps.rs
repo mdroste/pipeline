@@ -18,7 +18,7 @@ const PORT_KEPT: Duration = Duration::from_secs(20);
 /// whichever is there, without a window.
 fn lms() -> Option<PathBuf> {
     let name = if cfg!(windows) { "lms.exe" } else { "lms" };
-    let own = dirs::home_dir()?.join(".lmstudio").join("bin").join(name);
+    let own = crate::home::dir()?.join(".lmstudio").join("bin").join(name);
     own.is_file().then_some(own)
 }
 
@@ -64,7 +64,7 @@ fn opener(app: LocalApp) -> Option<Command> {
         return Some(command);
     }
     if cfg!(target_os = "macos") {
-        let home = dirs::home_dir()?.join("Applications");
+        let home = crate::home::dir()?.join("Applications");
         let folders = [PathBuf::from("/Applications"), home];
         let bundle = folders.iter().map(|folder| folder.join("Ollama.app"));
         let bundle = bundle.into_iter().find(|bundle| bundle.is_dir())?;

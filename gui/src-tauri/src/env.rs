@@ -253,7 +253,7 @@ fn resolve_base_path() -> Option<String> {
 }
 
 fn path_is_user_configured(path: &str) -> bool {
-    let home = dirs::home_dir();
+    let home = crate::home::dir();
     path.split(':').any(|entry| {
         entry.starts_with("/opt/homebrew")
             || home
@@ -454,7 +454,7 @@ mod tests {
         // files; such a PATH must still trigger the login-shell probe.
         assert!(!path_is_user_configured("/usr/bin:/bin:/opt/google/chrome"));
         assert!(path_is_user_configured("/usr/bin:/opt/homebrew/bin"));
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = crate::home::dir() {
             let entry = home.join(".local/bin");
             assert!(path_is_user_configured(&format!(
                 "/usr/bin:{}",

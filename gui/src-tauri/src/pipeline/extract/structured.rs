@@ -70,7 +70,7 @@ pub(super) fn paddle_structure_path(paper_hash: &str) -> Option<PathBuf> {
         return None;
     }
     Some(
-        dirs::home_dir()?
+        crate::home::dir()?
             .join(".pipeline")
             .join("cache")
             .join("paddleocr-vl")
@@ -114,7 +114,7 @@ pub(super) fn paddle_full_cache_root(paper_hash: &str) -> Option<PathBuf> {
         return None;
     }
     Some(
-        dirs::home_dir()?
+        crate::home::dir()?
             .join(".pipeline")
             .join("cache")
             .join("paddleocr-vl-full")
