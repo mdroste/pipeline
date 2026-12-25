@@ -10,6 +10,8 @@ import {
 
 export type IndexedConversation = ConversationIndexRow;
 const inflight = new Map<string, ReturnType<typeof conversationClient.index>>();
+// The same empty list on every render, for the memos that read it.
+const NONE: IndexedConversation[] = [];
 const CHANGES_THE_LIST = new Set(["sessionTitleUpdated", "turnCompleted"]);
 
 interface ConversationIndexOptions {
@@ -195,7 +197,7 @@ export default function useConversationIndex({
     enabled && (loading || query !== settledQuery || loadedKey !== requestKey);
   const current = query === settledQuery && loadedKey === requestKey;
   return {
-    conversations: current ? conversations : [],
+    conversations: current ? conversations : NONE,
     loading: pending,
     error: current ? error : null,
     refresh,
