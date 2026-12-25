@@ -419,12 +419,12 @@ async fn run_new_review(
     let scoped_source_path = scoped_source
         .source_path
         .as_deref()
-        .and_then(|path| crate::pipeline::claude::normalize_cli_root(&path.to_string_lossy()))
+        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()))
         .unwrap_or_default();
     let scoped_source_read_root = scoped_source
         .read_root
         .as_deref()
-        .and_then(|path| crate::pipeline::claude::normalize_cli_root(&path.to_string_lossy()));
+        .and_then(|path| crate::pipeline::cli_paths::normalize_cli_root(&path.to_string_lossy()));
     let inputs::NamedInputs {
         resolved_inputs,
         persisted_inputs,

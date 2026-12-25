@@ -312,7 +312,7 @@ pub(in crate::pipeline::extract) fn full_parser_extraction_from_structure(
         .map(render_paddle_full_page)
         .collect::<Vec<_>>()
         .join("\n\n");
-    if text.len() > crate::pipeline::claude::MAX_STDOUT_BYTES {
+    if text.len() > crate::pipeline::cli_process::MAX_STDOUT_BYTES {
         return Err(
             "PaddleOCR-VL full-parser document exceeded the 50 MB safety limit".to_string(),
         );

@@ -28,7 +28,7 @@ fn marked_pages(text: &str) -> Result<String, String> {
         }
         write!(marked, "<!-- PAGE {} -->", index + 1).unwrap();
         let page = page.trim_matches(['\r', '\n']);
-        if marked.len() + 1 + page.len() > crate::pipeline::claude::MAX_STDOUT_BYTES {
+        if marked.len() + 1 + page.len() > crate::pipeline::cli_process::MAX_STDOUT_BYTES {
             return Err("Paginated pdftotext output exceeded the 50 MB safety limit".into());
         }
         if !page.is_empty() {
@@ -61,7 +61,7 @@ fn pdftotext_output(path: &Path) -> Result<String, String> {
         std::time::Duration::from_secs(
             crate::review_run::settings::load().pdf_extraction_timeout_secs,
         ),
-        crate::pipeline::claude::MAX_STDOUT_BYTES,
+        crate::pipeline::cli_process::MAX_STDOUT_BYTES,
         None,
     )?;
 
@@ -98,7 +98,7 @@ pub(in crate::pipeline::extract) fn pdftotext_page_count(path: &Path) -> Result<
     let output = crate::process::run_bounded(
         &mut command,
         std::time::Duration::from_secs(15),
-        crate::pipeline::claude::MAX_STDOUT_BYTES,
+        crate::pipeline::cli_process::MAX_STDOUT_BYTES,
     )?;
     let pages = output
         .stdout
@@ -152,7 +152,7 @@ fn pdftotext_layout(path: &Path) -> Result<String, String> {
         command,
         "pdftotext baseline",
         std::time::Duration::from_secs(120),
-        crate::pipeline::claude::MAX_STDOUT_BYTES,
+        crate::pipeline::cli_process::MAX_STDOUT_BYTES,
         None,
     )?;
     if !output.status.success() {

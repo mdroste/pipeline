@@ -1,7 +1,7 @@
 //! Argument construction for the legacy Review CLI.
 
 use super::CodexSessionMode;
-use crate::pipeline::claude::normalize_cli_root;
+use crate::pipeline::cli_paths::normalize_cli_root;
 use crate::pipeline::request::LlmOverrides;
 
 pub(super) fn codex_effective_cwd(

@@ -369,13 +369,13 @@ async fn call_codex_inner(
                     continue;
                 }
                 stdout_bytes = stdout_bytes.saturating_add(record.text.len() + 1);
-                if stdout_bytes > super::claude::MAX_STDOUT_BYTES {
+                if stdout_bytes > super::cli_process::MAX_STDOUT_BYTES {
                     if !overflowed {
                         log(
                             &app_stdout,
                             format!(
                                 "ERROR: stdout exceeded {} MB",
-                                super::claude::MAX_STDOUT_BYTES / 1_000_000
+                                super::cli_process::MAX_STDOUT_BYTES / 1_000_000
                             ),
                         );
                     }
@@ -509,7 +509,7 @@ async fn call_codex_inner(
         emit_stderr_tail(app, &stderr_tail);
         return Err(format!(
             "Codex stdout exceeded the {} MB safety limit",
-            super::claude::MAX_STDOUT_BYTES / 1024 / 1024
+            super::cli_process::MAX_STDOUT_BYTES / 1024 / 1024
         ));
     }
     let text = match read_last_message_file(&last_message_path) {
@@ -553,7 +553,7 @@ async fn call_codex_inner(
 
     if !status.success() {
         if let Some(terminated) =
-            super::claude::classify_terminated_exit("Codex", &status, exit_code)
+            super::cli_process::classify_terminated_exit("Codex", &status, exit_code)
         {
             log(app, format!("{label}: {terminated}"));
             return Err(terminated);

@@ -88,7 +88,7 @@ pub(super) fn create_run_workspace(
     let dir = writer.dir().join("artifacts");
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("Could not create the durable artifact directory: {error}"))?;
-    let artifact_dir = crate::pipeline::claude::normalize_cli_root(&dir.to_string_lossy())
+    let artifact_dir = crate::pipeline::cli_paths::normalize_cli_root(&dir.to_string_lossy())
         .unwrap_or_else(|| dir.to_string_lossy().replace('\\', "/"));
     crate::pipeline::api_common::reset_write_budget();
     Ok((writer, artifact_dir))
@@ -194,7 +194,7 @@ pub(super) fn write_run_input_file(
         .map_err(|error| format!("Failed to write {label} temp file: {error}"))?;
     file.flush()
         .map_err(|error| format!("Failed to flush {label} temp file: {error}"))?;
-    let path = crate::pipeline::claude::normalize_cli_root(&file.path().to_string_lossy())
+    let path = crate::pipeline::cli_paths::normalize_cli_root(&file.path().to_string_lossy())
         .ok_or_else(|| format!("Failed to resolve {label} temp file"))?;
     Ok((file, path))
 }

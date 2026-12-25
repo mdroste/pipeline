@@ -39,7 +39,7 @@ pub(super) fn codex_failure_hint(
 ) -> Option<String> {
     stdout_failure
         .map(str::to_string)
-        .or_else(|| crate::pipeline::claude::extract_error_hint(text))
+        .or_else(|| crate::pipeline::cli_process::extract_error_hint(text))
         .or_else(|| crate::pipeline::cli_process::last_stderr_hint(stderr_tail))
 }
 

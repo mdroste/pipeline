@@ -353,7 +353,7 @@ pub(super) async fn build(
         request
             .read_dirs
             .extend(session.files.iter().filter_map(|dir| {
-                super::super::claude::normalize_cli_root(&dir.path().to_string_lossy())
+                crate::pipeline::cli_paths::normalize_cli_root(&dir.path().to_string_lossy())
             }));
         if !request.read_dirs.is_empty() {
             request.tools = vec!["Read".into()];

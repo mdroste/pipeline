@@ -1,7 +1,7 @@
 //! Private selector-filtered artifact views and shared context preparation.
 use super::schedule::base_id;
 use crate::models::StepOutput;
-use crate::pipeline::claude::{cli_parent_dir, normalize_cli_root};
+use crate::pipeline::cli_paths::{cli_parent_dir, normalize_cli_root};
 use crate::pipeline::step_outputs::SelectedOutputs;
 use crate::pipeline::unit_files;
 use crate::pipeline_config::{

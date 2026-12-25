@@ -1,6 +1,6 @@
 //! Legacy CLI context forks and their returned thread contract.
 
-use crate::pipeline::claude::normalize_cli_root;
+use crate::pipeline::cli_paths::normalize_cli_root;
 
 #[derive(Debug)]
 pub(super) struct CodexForkSpec<'a> {

@@ -1,6 +1,6 @@
 //! Deterministic step identity and output directories.
 use super::schedule::base_id;
-use crate::{pipeline::claude::normalize_cli_root, runs::step_slug};
+use crate::{pipeline::cli_paths::normalize_cli_root, runs::step_slug};
 
 // ── Artifact write handoff ──────────────────────────────────────────
 

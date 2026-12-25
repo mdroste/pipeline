@@ -5,7 +5,7 @@ use std::path::Path;
 
 /// Forward-slash a canonical path and strip Windows verbatim prefixes
 /// (`\\?\C:\…` → `C:/…`, `\\?\UNC\server\share` → `//server/share`), mirroring
-/// `pipeline::claude::normalize_canonical_cli_path`. ShellExecute rejects
+/// `pipeline::cli_paths::normalize_canonical_cli_path`. ShellExecute rejects
 /// verbatim paths.
 pub fn normalize_external_path(path: &str) -> String {
     let normalized = path.replace('\\', "/");

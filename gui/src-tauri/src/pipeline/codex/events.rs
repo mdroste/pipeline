@@ -11,10 +11,10 @@ pub(super) fn read_last_message_file(path: &std::path::Path) -> Result<Option<St
             ))
         }
     };
-    if metadata.len() > super::super::claude::MAX_STDOUT_BYTES as u64 {
+    if metadata.len() > crate::pipeline::cli_process::MAX_STDOUT_BYTES as u64 {
         return Err(format!(
             "Codex final message exceeded the {} MB safety limit",
-            super::super::claude::MAX_STDOUT_BYTES / 1_000_000
+            crate::pipeline::cli_process::MAX_STDOUT_BYTES / 1_000_000
         ));
     }
     let text = std::fs::read_to_string(path)
@@ -36,10 +36,10 @@ pub(super) fn update_last_agent_message(
     let Some(text) = item.get("text").and_then(|text| text.as_str()) else {
         return Ok(false);
     };
-    if text.len() > super::super::claude::MAX_STDOUT_BYTES {
+    if text.len() > crate::pipeline::cli_process::MAX_STDOUT_BYTES {
         return Err(format!(
             "Codex agent message exceeded the {} MB safety limit",
-            super::super::claude::MAX_STDOUT_BYTES / 1_000_000
+            crate::pipeline::cli_process::MAX_STDOUT_BYTES / 1_000_000
         ));
     }
     last_agent_text.clear();

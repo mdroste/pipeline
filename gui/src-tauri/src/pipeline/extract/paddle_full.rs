@@ -179,24 +179,26 @@ async fn parse(
                 (structure_path.clone(), path.to_path_buf(), hash.to_string());
             let printed = printed.clone();
             crate::run_scope::spawn_blocking(move || {
-                let cached =
-                    read_utf8_capped(&structure_path, crate::pipeline::claude::MAX_STDOUT_BYTES)
-                        .map(|text| {
-                            serde_json::from_str::<PaddleStructure>(&text)
-                                .ok()
-                                .and_then(|mut structure| {
-                                    let repaired = exhibits::repair(&mut structure, &printed);
-                                    let extraction = full_parser_extraction_from_structure(
-                                        &structure,
-                                        &path,
-                                        &hash,
-                                        baseline.as_deref(),
-                                    )
-                                    .ok()?;
-                                    let saved = save_repair(&structure_path, &structure, repaired);
-                                    Some((extraction, saved))
-                                })
-                        });
+                let cached = read_utf8_capped(
+                    &structure_path,
+                    crate::pipeline::cli_process::MAX_STDOUT_BYTES,
+                )
+                .map(|text| {
+                    serde_json::from_str::<PaddleStructure>(&text)
+                        .ok()
+                        .and_then(|mut structure| {
+                            let repaired = exhibits::repair(&mut structure, &printed);
+                            let extraction = full_parser_extraction_from_structure(
+                                &structure,
+                                &path,
+                                &hash,
+                                baseline.as_deref(),
+                            )
+                            .ok()?;
+                            let saved = save_repair(&structure_path, &structure, repaired);
+                            Some((extraction, saved))
+                        })
+                });
                 (baseline, cached)
             })
             .await
@@ -373,8 +375,10 @@ async fn parse(
             hash.to_string(),
         );
         crate::run_scope::spawn_blocking(move || {
-            let structure_text =
-                read_utf8_capped(&staged_structure, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
+            let structure_text = read_utf8_capped(
+                &staged_structure,
+                crate::pipeline::cli_process::MAX_STDOUT_BYTES,
+            )?;
             let mut structure: PaddleStructure = serde_json::from_str(&structure_text)
                 .map_err(|error| format!("Failed to parse managed full-parser output: {error}"))?;
             let repaired = exhibits::repair(&mut structure, &printed);

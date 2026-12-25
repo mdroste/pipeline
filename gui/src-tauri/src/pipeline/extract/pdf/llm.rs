@@ -371,7 +371,7 @@ pub(in crate::pipeline::extract) async fn extract_llm(
         .then(|| llm_extraction_cache_path(&hash, &settings))
         .flatten();
     if let Some(path) = &cache_path {
-        if let Ok(cached) = read_utf8_capped(path, crate::pipeline::claude::MAX_STDOUT_BYTES) {
+        if let Ok(cached) = read_utf8_capped(path, crate::pipeline::cli_process::MAX_STDOUT_BYTES) {
             if let Some((_, sections)) = parse_page_sections(&cached) {
                 if find_suspect_pages(&sections, &baseline).is_empty() {
                     let mut checked = UnreadPages::default();

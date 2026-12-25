@@ -19,7 +19,7 @@
 //! command line in `workbench/claude/`.
 
 use super::cli_workspace::{same_or_descendant, CliWorkspacePlan};
-use super::normalize_cli_root;
+use crate::pipeline::cli_paths::normalize_cli_root;
 
 /// How one call relates to the shared-context session.
 #[derive(Clone, Copy)]

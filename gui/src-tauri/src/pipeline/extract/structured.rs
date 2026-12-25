@@ -93,7 +93,7 @@ pub(crate) fn read_paddle_structure(paper_hash: &str) -> Result<Option<PaddleStr
     if !path.is_file() {
         return Ok(None);
     }
-    let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
+    let text = read_utf8_capped(&path, crate::pipeline::cli_process::MAX_STDOUT_BYTES)?;
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
@@ -113,7 +113,7 @@ pub(crate) fn read_paddle_structure_json(paper_hash: &str) -> Result<Option<Stri
     if !path.is_file() {
         return Ok(None);
     }
-    read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES).map(Some)
+    read_utf8_capped(&path, crate::pipeline::cli_process::MAX_STDOUT_BYTES).map(Some)
 }
 
 pub(super) fn paddle_full_cache_root(paper_hash: &str) -> Option<PathBuf> {
@@ -173,7 +173,7 @@ pub(crate) fn read_paddle_full_structure(
     if !path.is_file() {
         return Ok(None);
     }
-    let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
+    let text = read_utf8_capped(&path, crate::pipeline::cli_process::MAX_STDOUT_BYTES)?;
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",
@@ -213,7 +213,7 @@ pub(crate) fn read_paddle_structure_json_for_method(
     if !path.is_file() {
         return Ok(None);
     }
-    let text = read_utf8_capped(&path, crate::pipeline::claude::MAX_STDOUT_BYTES)?;
+    let text = read_utf8_capped(&path, crate::pipeline::cli_process::MAX_STDOUT_BYTES)?;
     let structure: PaddleStructure = serde_json::from_str(&text).map_err(|error| {
         format!(
             "Failed to parse {}: {error}",

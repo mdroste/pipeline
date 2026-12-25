@@ -4,10 +4,10 @@
 
 use super::argv::{refuse_secret_roots, review_args, ClaudeSessionMode, ReviewArgs};
 use super::{
-    capture_stderr, capture_text_stdout, emit_stderr_tail, finish_streams, last_stderr_hint, log,
-    normalize_cli_root, plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt,
-    spawn_tracked, validate_cli_command_length, verbose_log, wait_for_child, ProviderCall,
-    MAX_STDOUT_BYTES,
+    capture_stderr, capture_text_stdout, classify_terminated_exit, emit_stderr_tail,
+    extract_error_hint, finish_streams, last_stderr_hint, log, normalize_cli_root,
+    plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt, spawn_tracked,
+    validate_cli_command_length, verbose_log, wait_for_child, ProviderCall, MAX_STDOUT_BYTES,
 };
 use crate::review_run::ReviewRun as _;
 use std::process::Stdio;
@@ -650,35 +650,6 @@ fn claude_result_error_detail(value: &serde_json::Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Classify an unsuccessful CLI exit. Returns the cancellation error when
-/// Pipeline itself stopped the call (global cancel or this call's pass), the
-/// timeout error when this call's own deadline did, and a retryable
-/// signal-death error when the child was killed by something else — the OOM
-/// killer, a crash, or an external kill. SIGTERM's conventional 143 exit is
-/// grouped with signal deaths because Pipeline's own kills also surface that
-/// way; the cancellation and deadline flags distinguish them.
-pub fn classify_terminated_exit(
-    provider: &str,
-    status: &std::process::ExitStatus,
-    exit_code: i32,
-) -> Option<String> {
-    let pass_cancelled = crate::pipeline::logging::current_pass()
-        .is_some_and(|pass| crate::cancellation::is_pass_cancelled(&pass));
-    if crate::cancellation::is_cancelled() || pass_cancelled {
-        return Some("Pipeline cancelled".to_string());
-    }
-    if let Some(seconds) = crate::pipeline::cli_process::elapsed_call_deadline() {
-        return Some(format!("{provider} call timed out after {seconds}s"));
-    }
-    if exit_code == 143 || status.code().is_none() {
-        return Some(format!(
-            "{provider} CLI terminated by a signal ({status}) that Pipeline did not send — \
-             possibly killed by the system (out of memory) or crashed; retrying"
-        ));
-    }
-    None
-}
-
 pub(super) const CLAUDE_LOGIN_HINT: &str =
     "Claude Code could not authenticate. Run `claude auth login` in Terminal, then try again.";
 
@@ -719,22 +690,4 @@ pub(super) fn claude_failure_hint(output: &str, stderr_tail: &[String]) -> Optio
     extract_error_hint(output)
         .or_else(commander_error)
         .or_else(|| last_stderr_hint(stderr_tail))
-}
-
-/// Extract a provider-neutral user-facing error hint from CLI output.
-pub fn extract_error_hint(output: &str) -> Option<String> {
-    let lower = output.to_lowercase();
-    if lower.contains("api key") {
-        Some("API key not configured. Check your API key settings.".into())
-    } else if lower.contains("rate limit") || lower.contains("too many requests") {
-        Some("Rate limited. Wait a moment and try again.".into())
-    } else if lower.contains("overloaded") || lower.contains("capacity") {
-        Some("Service overloaded. Try again in a few minutes.".into())
-    } else {
-        // Return first non-empty line of output as a generic hint
-        output
-            .lines()
-            .find(|l| !l.trim().is_empty())
-            .map(|l| l.trim().to_string())
-    }
 }

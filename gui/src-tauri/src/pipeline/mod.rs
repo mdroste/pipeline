@@ -8,6 +8,7 @@ pub(crate) mod author_note;
 pub mod budget;
 pub(crate) mod call;
 pub mod claude;
+pub(crate) mod cli_paths;
 mod cli_process;
 pub mod codex;
 pub mod codex_server;

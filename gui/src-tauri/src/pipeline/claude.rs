@@ -1,12 +1,13 @@
 //! Review Claude Code adapter and scoped CLI workspace. `argv.rs` owns the
 //! command line and its permission rules; `read_probe_tests.rs` checks them
 //! against the installed CLI without a model.
+use super::cli_paths::normalize_cli_root;
 use super::request::ProviderCall;
 
-pub use super::cli_process::MAX_STDOUT_BYTES;
 use super::cli_process::{
-    capture_stderr, capture_text_stdout, emit_stderr_tail, finish_streams, last_stderr_hint, log,
-    spawn_tracked, verbose_log, wait_for_child,
+    capture_stderr, capture_text_stdout, classify_terminated_exit, emit_stderr_tail,
+    extract_error_hint, finish_streams, last_stderr_hint, log, spawn_tracked, verbose_log,
+    wait_for_child, MAX_STDOUT_BYTES,
 };
 
 /// Maximum characters to pass as a direct CLI argument.
@@ -16,8 +17,10 @@ mod argv;
 mod claude_cli;
 mod cli_workspace;
 
-pub use claude_cli::*;
-pub(crate) use cli_workspace::*;
+pub use claude_cli::call_claude;
+use cli_workspace::{
+    plan_cli_workspace, prepare_cli_prompt, prepare_cli_system_prompt, validate_cli_command_length,
+};
 
 #[cfg(test)]
 use argv::{
