@@ -4,7 +4,7 @@ use super::checkpoints::{
     checkpoint_failures, checkpoint_output, checkpoint_wave, reuse_outputs, set_aside_step_files,
 };
 use super::contracts::{ExecutionRequest, RunInputs};
-use super::findings::collapse_findings_fan_out;
+use super::finding_lineage::collapse_findings_fan_out;
 use super::merging::merge_wave;
 use super::model_call::CallFailure;
 use super::parallel::{run_parallel_wave, WaveResult};

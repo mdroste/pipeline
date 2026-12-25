@@ -1,5 +1,5 @@
 //! Deterministic file/artifact fan-out and agent dispatch units.
-use super::findings::{normalized_finding_hash, PreservedFinding};
+use super::finding_lineage::{normalized_finding_hash, PreservedFinding};
 use super::outputs::effective_output_schema;
 use crate::output::capitalize;
 use crate::pipeline_config::StepConfig;

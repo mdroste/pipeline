@@ -15,7 +15,7 @@ mod checkpoints;
 mod contracts;
 pub mod estimate;
 mod evidence;
-mod findings;
+mod finding_lineage;
 mod merging;
 mod model_call;
 mod outputs;

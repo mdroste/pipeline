@@ -222,7 +222,7 @@ fn artifact_fan_out_expands_bounded_elements_with_lineage() {
 #[test]
 fn fan_out_collapse_assembles_a_contract_conformant_validation_artifact() {
     use crate::pipeline::executor::checkpoints::OutputBudget;
-    use crate::pipeline::executor::findings::collapse_findings_fan_out;
+    use crate::pipeline::executor::finding_lineage::collapse_findings_fan_out;
     use crate::pipeline::executor::outputs::effective_output_schema;
     let taxonomy = crate::findings::CATEGORIES
         .iter()
@@ -337,7 +337,7 @@ fn fan_out_collapse_assembles_a_contract_conformant_validation_artifact() {
 #[test]
 fn capped_fan_out_keeps_undispatched_source_findings() {
     use crate::pipeline::executor::{
-        checkpoints::OutputBudget, findings::collapse_findings_fan_out,
+        checkpoints::OutputBudget, finding_lineage::collapse_findings_fan_out,
     };
     let mut step = make_step("verify", Phase::Parallel);
     step.output_schema = Some(

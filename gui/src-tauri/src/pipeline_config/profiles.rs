@@ -1,3 +1,6 @@
+//! Creating, copying, renaming, deleting, importing and exporting saved workflows,
+//! and which one is active.
+
 use super::persistence::{load_profile_at, read_profile_at};
 use super::settings_restore::restored_settings;
 use super::{

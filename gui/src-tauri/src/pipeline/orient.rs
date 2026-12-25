@@ -1,3 +1,6 @@
+//! The overview made before a review: a survey of the paper or, for an automatic
+//! review, the plan of its reviewers.
+
 use super::call::{execute_owned, OwnedRequest};
 use crate::models::ExtractionResult;
 

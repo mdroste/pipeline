@@ -1,7 +1,7 @@
 use super::artifact_context::{normalized_path, resolve_artifact_context, ArtifactRuntime};
 use super::checkpoints::OutputBudget;
 use super::contracts::RunInputs;
-use super::findings::{
+use super::finding_lineage::{
     check_finding_lineage, check_validation_dispositions, finding_ids, finding_lineage,
     preserved_finding_ids,
 };

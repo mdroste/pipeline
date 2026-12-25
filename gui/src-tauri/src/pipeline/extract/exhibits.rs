@@ -17,7 +17,7 @@ mod repair;
 #[cfg(test)]
 mod tests;
 
-use super::structured::{PaddleStructuredBlock, PaddleStructuredPage};
+use super::paddle_structure::{PaddleStructuredBlock, PaddleStructuredPage};
 pub(in crate::pipeline::extract) use caption::printed_captions;
 use caption::{clip, comparable, is_note, parse_caption, parse_panel};
 pub(crate) use caption::{plain_text, Caption};
@@ -435,7 +435,7 @@ pub(crate) fn with_printed_captions(
     pages: Vec<PaddleStructuredPage>,
     pdf: &std::path::Path,
 ) -> Vec<PaddleStructuredPage> {
-    let mut structure = super::structured::PaddleStructure {
+    let mut structure = super::paddle_structure::PaddleStructure {
         schema_version: 0,
         parser: String::new(),
         parser_version: String::new(),

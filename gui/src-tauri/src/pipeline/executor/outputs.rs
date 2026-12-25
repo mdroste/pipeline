@@ -192,16 +192,23 @@ pub(super) fn enforce_merge_output_schemas(
         };
         // A findings fan-out's merge groups are numbered across every source
         // output, so each is checked against the source element it ran on.
-        let lineage = match super::findings::preserving_fan_out_source(step, &schema) {
+        let lineage = match super::finding_lineage::preserving_fan_out_source(step, &schema) {
             Some(source) => {
                 let elements = fan_out_elements.entry(step.id.clone()).or_insert_with(|| {
-                    super::findings::complete_fan_out_elements(step, source, upstream_outputs, app)
+                    super::finding_lineage::complete_fan_out_elements(
+                        step,
+                        source,
+                        upstream_outputs,
+                        app,
+                    )
                 });
-                super::findings::merge_group_lineage(&step.id, &output.step_id, elements)
+                super::finding_lineage::merge_group_lineage(&step.id, &output.step_id, elements)
             }
-            None => {
-                super::findings::preserved_finding_ids(&step.id, Some(&schema), upstream_outputs)
-            }
+            None => super::finding_lineage::preserved_finding_ids(
+                &step.id,
+                Some(&schema),
+                upstream_outputs,
+            ),
         };
         let one_answer = !matches!(lineage, Ok(None)) || findings_are_accounted_for(steps, step);
         let reason = if output
@@ -210,9 +217,11 @@ pub(super) fn enforce_merge_output_schemas(
             .any(|call| matches!(call.role.as_str(), "merge" | "usage_limit_fallback_merge"))
         {
             let checked = lineage.and_then(|expected| match expected {
-                Some(expected) => {
-                    super::findings::validate_preserved_output(&schema, &expected, &output.raw_text)
-                }
+                Some(expected) => super::finding_lineage::validate_preserved_output(
+                    &schema,
+                    &expected,
+                    &output.raw_text,
+                ),
                 None => crate::pipeline::structured::check(&schema, &output.raw_text)
                     .map(|()| output.raw_text.clone()),
             });

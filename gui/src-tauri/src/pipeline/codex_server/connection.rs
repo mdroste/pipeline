@@ -1,3 +1,6 @@
+//! The one Codex App Server that Reviews keep running: starting it, stopping it when
+//! unused, and the commands that report its state.
+
 use crate::agent_runtime::codex::chatgpt;
 use crate::agent_runtime::codex::session::NativeSession;
 use crate::agent_runtime::codex::AccountState;

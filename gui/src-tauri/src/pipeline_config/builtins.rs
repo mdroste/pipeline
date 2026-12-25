@@ -1,3 +1,6 @@
+//! The workflows that ship with the app, and how a stock copy receives newer text
+//! without touching what a researcher changed.
+
 use super::{
     declaude_profile, first_declaude_profile, profiles_dir, prompts, read_profile_file,
     restore_profile_bytes, second_declaude_profile, third_declaude_profile, AnalyzerSpec,

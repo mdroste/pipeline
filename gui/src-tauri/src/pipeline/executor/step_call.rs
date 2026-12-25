@@ -1,5 +1,5 @@
 //! One supervised unit call: retries, validation and response journaling.
-use super::findings::{validate_preserved_output, PreservedFinding};
+use super::finding_lineage::{validate_preserved_output, PreservedFinding};
 use crate::output::normalize_math_delimiters;
 use crate::pipeline::correction::{Correction, CorrectionSlot};
 use crate::pipeline::unit_files;

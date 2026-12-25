@@ -7,7 +7,7 @@ use super::artifact_context::{
     prepare_selected_shared_context, resolve_artifact_context, ResolvedArtifactContext,
 };
 use super::contracts::RunInputs;
-use super::findings::preserved_finding_ids;
+use super::finding_lineage::preserved_finding_ids;
 use super::model_call::{run_model_call, CallFailure, ModelCall};
 use super::outputs::effective_output_schema;
 use super::paths::step_write_dir;

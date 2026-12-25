@@ -5,7 +5,7 @@ use super::{
     body_kind, image_name, is_margin_label, is_note, label_of, parse_panel, region, region_of,
     text_of, Caption, ExhibitKind, Group, Panel, Region, MIN_UNCAPTIONED_SHARE,
 };
-use crate::pipeline::extract::structured::PaddleStructuredPage;
+use crate::pipeline::extract::paddle_structure::PaddleStructuredPage;
 use std::collections::HashMap;
 
 /// Captions this close in height share a row, so the one beside wins.

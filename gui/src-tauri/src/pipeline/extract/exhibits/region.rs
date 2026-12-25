@@ -4,7 +4,7 @@
 use super::{
     body_kind, is_margin_label, is_note, label_of, region_of, text_of, ExhibitKind, Group, Region,
 };
-use crate::pipeline::extract::structured::PaddleStructuredPage;
+use crate::pipeline::extract::paddle_structure::PaddleStructuredPage;
 
 const SIDE_MARGIN: f64 = 14.0;
 const TOP_MARGIN: f64 = 8.0;

@@ -3,7 +3,7 @@
 //! comments beyond the checking limit are recorded as deferred for manual
 //! review, taking each report's later comments first.
 //! Group-local ordinals are private; assembly restores the original IDs.
-use super::findings::add_usage;
+use super::finding_lineage::add_usage;
 use crate::findings::{paper, review};
 use crate::models::StepOutput;
 use crate::pipeline_config::StepConfig;

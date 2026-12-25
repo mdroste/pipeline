@@ -1,3 +1,6 @@
+//! Compares the reports on two versions of a paper in one model call that sees
+//! only the reports, not the paper.
+
 use super::call::{execute_text, OwnedRequest};
 use crate::models::PipelineReport;
 use crate::output::{

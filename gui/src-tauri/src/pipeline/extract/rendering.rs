@@ -1,3 +1,6 @@
+//! Page images of a PDF, for models that look at pages and for previews in the
+//! app.
+
 use super::{
     env, exhibits, find_command, pdftotext_page_count, run_bounded_output, stage_pdf_input,
     BoundedOutput, MAX_RENDERED_PDF_PAGES,

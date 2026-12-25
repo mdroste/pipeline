@@ -1,3 +1,6 @@
+//! Whether a review read the whole paper and finished every step, and the notes
+//! that say so in its report.
+
 use crate::document_bundle::DocumentBundle;
 use crate::models::{ExtractionResult, ReportQuality, RunProducts, StepFailure, StepOutput};
 use crate::pipeline::orient::{

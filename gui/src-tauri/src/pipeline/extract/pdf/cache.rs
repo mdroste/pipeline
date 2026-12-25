@@ -1,7 +1,9 @@
 //! Existing PDF extraction cache identities and active-parser bookkeeping.
 
 use super::super::core::{PADDLE_FULL_ACTIVE_FILE, PADDLE_STRUCTURE_SCHEMA};
-use super::super::structured::{atomic_write_cache, cache_fingerprint, EXTRACTION_CACHE_SCHEMA};
+use super::super::paddle_structure::{
+    atomic_write_cache, cache_fingerprint, EXTRACTION_CACHE_SCHEMA,
+};
 use super::llm::{
     provider_uses_direct_api, EXTRACTION_MAX_OUTPUT_TOKENS, LLM_CHUNK_MAX_PAGES,
     LLM_CHUNK_TARGET_BASELINE_CHARS,

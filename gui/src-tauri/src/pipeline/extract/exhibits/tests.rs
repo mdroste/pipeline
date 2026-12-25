@@ -1,5 +1,5 @@
 use super::*;
-use crate::pipeline::extract::structured::PaddleStructure;
+use crate::pipeline::extract::paddle_structure::PaddleStructure;
 
 /// A block with a box: left, top, right, bottom on a 1224 by 1584 page.
 fn block(id: &str, label: &str, text: &str, bbox: [f64; 4]) -> PaddleStructuredBlock {

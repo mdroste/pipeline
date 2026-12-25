@@ -1,3 +1,6 @@
+//! Where a review starts: checks before launch, and the runs started from the
+//! command line.
+
 use super::{
     acquire_run_slot, bind_author_note, bind_foreground_launch, bind_model_overrides,
     bind_review_limits, bind_runtime_snapshot, bind_style_examples, check_snapshot_dependencies,

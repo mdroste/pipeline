@@ -1,3 +1,6 @@
+//! The commands that read finished reviews: their reports, files, annotations,
+//! history and trash. The run store decides what may be read.
+
 use super::{
     acquire_pipeline_guard, load_run_report, output, pipeline_config, read_run_file, reconcile,
     run_exclusive, save_via_dialog, PipelineReport,

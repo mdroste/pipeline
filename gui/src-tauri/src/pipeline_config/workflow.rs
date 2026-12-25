@@ -1,3 +1,6 @@
+//! The saved workflow document: its strict shape, its fingerprint and the schema
+//! that describes it.
+
 use super::{
     apply_agent_defaults, validate_enabled_sequential_step, validation, wire_implicit_context,
     ArtifactSelector, ContextCacheConfig, ExportEnvelope, ExtractionConfig, MergeConfig,

@@ -1,3 +1,6 @@
+//! What every extraction method shares: bounded reading, text encodings, private
+//! copies of a PDF, and running a converter under a time limit.
+
 use regex::Regex;
 use std::collections::HashSet;
 use std::fs;

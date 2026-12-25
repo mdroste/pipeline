@@ -1,3 +1,6 @@
+//! What the bundle builder reads out of LaTeX and Word files: nodes, tables and
+//! figure files, within fixed size limits.
+
 use super::{
     docx_text, node, stable_suffix, DocumentBundle, DocumentRepresentation, ExtractionResult,
     MAX_DOCX_ARCHIVE_ENTRIES, MAX_DOCX_MEDIA_BYTES, MAX_DOCX_MEDIA_FILES,

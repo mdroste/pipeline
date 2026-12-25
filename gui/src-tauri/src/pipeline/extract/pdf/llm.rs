@@ -2,7 +2,7 @@
 
 use super::super::core::{extraction_log, read_utf8_capped, stage_hashed_pdf};
 use super::super::document::scan_math_quality;
-use super::super::structured::atomic_write_cache;
+use super::super::paddle_structure::atomic_write_cache;
 use super::attachment::{fitted_ranges, AttachLimits, Attachment};
 use super::cache::llm_extraction_cache_path;
 use super::native::{inked_pages, pdftotext_page_baseline};

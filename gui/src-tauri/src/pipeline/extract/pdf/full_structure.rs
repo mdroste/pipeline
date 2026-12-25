@@ -2,7 +2,7 @@
 
 use super::super::core::{MAX_RENDERED_PDF_PAGES, PADDLE_STRUCTURE_SCHEMA};
 use super::super::document::scan_math_quality;
-use super::super::structured::{PaddleStructure, PaddleStructuredPage};
+use super::super::paddle_structure::{PaddleStructure, PaddleStructuredPage};
 use super::page_quality::{
     paddle_char_count_is_suspicious, paddle_substantive_chars, PdfPageTextBaseline,
     SUSPECT_BASELINE_MIN_CHARS,

@@ -1,3 +1,6 @@
+//! Reading and opening the files of a run. A path must stay inside the run's
+//! folder, and a file that other runs share opens as a private copy.
+
 use super::{
     detect_kind, load_manifest, read_at_most, runs_dir, validate_run_id, ArtifactContent,
     PdfArtifactPage, PrefetchedPdfArtifactPage, MAX_DOCUMENT_BUNDLE_BYTES, MAX_IMAGE_BYTES,

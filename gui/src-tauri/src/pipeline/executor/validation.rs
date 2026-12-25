@@ -1,7 +1,9 @@
 //! Automatic Review validation. Split only the consolidated findings, never
 //! the paper. Each call has independent reader limits, retries and a private
 //! view. Recheck the assembled ledger against the original ordered IDs.
-use super::findings::{add_usage, finding_lineage, validate_preserved_output, PreservedFinding};
+use super::finding_lineage::{
+    add_usage, finding_lineage, validate_preserved_output, PreservedFinding,
+};
 use super::step_call::{StepCallFailure, StepCallResult};
 use crate::models::StepOutput;
 use crate::pipeline::structured::{

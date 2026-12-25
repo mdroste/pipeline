@@ -13,7 +13,7 @@ use super::{
     body_kind, captions, is_margin_label, is_title_label, label_of, page_groups, region,
     ExhibitKind, Group, MIN_UNCAPTIONED_SHARE,
 };
-use crate::pipeline::extract::structured::{
+use crate::pipeline::extract::paddle_structure::{
     PaddleStructure, PaddleStructuredBlock, PaddleStructuredPage,
 };
 

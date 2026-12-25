@@ -3,7 +3,7 @@
 //! and what a failure means for the run stay with them.
 use super::artifact_context::ResolvedArtifactContext;
 use super::contracts::RunInputs;
-use super::findings::PreservedFinding;
+use super::finding_lineage::PreservedFinding;
 use super::outputs::{note_unopened_documents, step_output};
 use super::step_call::{execute_metered_step_call, StepCallRequest};
 use super::{ranking, validation};
