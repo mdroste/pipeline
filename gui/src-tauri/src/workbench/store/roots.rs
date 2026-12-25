@@ -1,5 +1,6 @@
 //! Registration and dispatch share the same project-root authority checks.
-use super::*;
+use super::{Store, WorkbenchError, WorkbenchResult, Workspace};
+use std::path::{Path, PathBuf};
 
 pub(crate) fn canonical_workspace_root(root: &Path, store_root: &Path) -> WorkbenchResult<PathBuf> {
     if !root.is_absolute() {
@@ -106,6 +107,9 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{
+        CreateSessionRequest, CreateWorkspaceRequest, RegisterWorkspaceRootRequest,
+    };
     use super::*;
     fn fixture() -> (tempfile::TempDir, Store, Workspace, String) {
         let t = tempfile::tempdir().unwrap();

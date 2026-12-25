@@ -1,4 +1,7 @@
+use super::super::{connection_opens, CreateWorkspaceRequest};
 use super::*;
+use rusqlite::Connection;
+use serde_json::json;
 
 struct Fixture {
     _temporary: tempfile::TempDir,

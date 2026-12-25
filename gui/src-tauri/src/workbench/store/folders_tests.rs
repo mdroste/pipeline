@@ -1,3 +1,7 @@
+use super::super::{
+    CreateSessionRequest, CreateWorkspaceRequest, RegisterWorkspaceRootRequest,
+    UpdateWorkspaceRequest,
+};
 use super::*;
 
 struct Fixture {

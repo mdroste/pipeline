@@ -1,6 +1,14 @@
 //! Sessions persistence operations.
 
-use super::*;
+use super::{
+    current_sequence, ensure_operation_unused, insert_change, load_session, load_workspace,
+    map_constraint, new_id, now, records, require_revision, validate_draft, validate_id,
+    validate_overrides, validate_provider_id, validate_title, CreateSessionRequest,
+    DeleteSessionRequest, MoveSessionRequest, Mutation, SessionCursor, SessionList, Store,
+    UpdateSessionRequest, WorkbenchError, WorkbenchResult, WorkbenchSession, MAX_SESSIONS_PER_LIST,
+};
+use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use serde_json::{json, Value};
 
 /// True for a conversation `s` that has a message or an unsent draft. One that
 /// was opened and never used has neither, and conversation lists leave it out.
@@ -661,6 +669,7 @@ fn index_error(e: rusqlite::Error) -> WorkbenchError {
 
 #[cfg(test)]
 mod tests {
+    use super::super::CreateWorkspaceRequest;
     use super::*;
 
     #[test]

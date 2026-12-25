@@ -1,5 +1,11 @@
 //! Bounded keyset pages; history size never prevents metadata or newest-page access.
-use super::*;
+use super::{
+    load_session, validate_id, SessionBinding, Store, TranscriptItem, WorkbenchError,
+    WorkbenchResult,
+};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 const PAGE_ITEMS: usize = 200;
 const PAGE_BYTES: usize = 8 * 1024 * 1024;
 

@@ -4,8 +4,15 @@
 //! caller's transaction, so a composite record such as `record_local_turn`
 //! commits or rolls back as one.
 
-use super::*;
+use super::{
+    change_sequence, insert_change, load_active_binding, load_binding, load_session,
+    map_constraint, new_id, now, required_json_string, upsert_projected_item,
+    upsert_projected_turn, validate_id, validate_provider_id, SessionBinding, Store,
+    WorkbenchError, WorkbenchResult,
+};
 use crate::agent_runtime::events::NormalizedEvent;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{json, Value};
 
 /// What an API or Claude turn records before its prompt leaves Pipeline.
 pub(crate) struct LocalTurnRecord<'a> {

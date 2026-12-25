@@ -9,8 +9,12 @@
 //! independent answer must not find the first one.
 use super::history::searched_page_query;
 use super::message_search::{searchable, MessageSpeaker};
-use super::*;
+use super::{validate_id, Store, WorkbenchError, WorkbenchResult};
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use serde_json::{json, Value};
 use std::collections::VecDeque;
+use std::time::Duration;
 use std::time::Instant;
 
 const PAGE_ROWS: i64 = 200;

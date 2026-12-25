@@ -3,6 +3,7 @@
 use super::config::find_preset;
 use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
+use std::path::PathBuf;
 
 #[path = "tests/about_you.rs"]
 mod about_you;

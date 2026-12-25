@@ -1,5 +1,11 @@
 //! Document metadata and version history. File formats are independent of types.
-use super::*;
+use super::{
+    append_change, open_connection, papers, validate_id, validate_text, PaperWithRevision, Store,
+    WorkbenchError, WorkbenchResult,
+};
+use rusqlite::{params, Connection, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 pub(crate) fn legacy_document_type(role: &str) -> &'static str {
     match role {

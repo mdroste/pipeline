@@ -1,8 +1,18 @@
 //! Papers owned by the Workspace research service.
 
-use super::*;
+use super::{
+    append_change, document_role, invalidate_superseded_evidence, legacy_document_type, new_id,
+    now, open_connection, validate_document_type, validate_id, validate_text, Store,
+    WorkbenchError, WorkbenchResult, MAX_IMPORT_BYTES, MAX_SEARCH_RESULTS, MAX_TEXT_BYTES,
+};
 use crate::pipeline::analyzers::fold::{fold, Fold};
 use crate::workbench::store::outside_folder_error;
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

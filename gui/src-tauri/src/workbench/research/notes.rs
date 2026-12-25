@@ -1,6 +1,12 @@
 //! Notes owned by the Workspace research service.
 
-use super::*;
+use super::{
+    append_change, imported_status, new_id, now, open_connection, validate_id, validate_text,
+    Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

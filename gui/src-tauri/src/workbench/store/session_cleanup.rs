@@ -1,5 +1,7 @@
 //! Finish local chat deletion even when file cleanup fails or the app exits after SQL commits.
-use super::*;
+use super::{secure_directory, validate_id, Store, WorkbenchError, WorkbenchResult};
+use rusqlite::TransactionBehavior;
+use std::path::{Path, PathBuf};
 
 impl Store {
     pub(super) fn queue_session_cleanup(&self, session: &str) -> WorkbenchResult<PathBuf> {
@@ -129,6 +131,7 @@ fn failed_session_file_cleanup_keeps_marker_and_retries_browser_profile() {
 #[cfg(test)]
 #[test]
 fn reopening_a_store_finishes_deletion_after_a_cleanup_failure() {
+    use super::{CreateSessionRequest, DeleteSessionRequest};
     let temp = tempfile::tempdir().unwrap();
     let s = Store::open_at(temp.path()).unwrap();
     let id = s

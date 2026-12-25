@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::workbench::store::{CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest};
+use std::path::PathBuf;
 
 struct Fixture {
     _temporary: tempfile::TempDir,

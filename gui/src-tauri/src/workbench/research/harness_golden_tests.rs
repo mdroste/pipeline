@@ -22,6 +22,8 @@ use crate::workbench::store::{
     AddFolderRequest, CreateSessionRequest, CreateWorkspaceRequest, UpdateSessionRequest,
 };
 use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 const CONNECTIONS: [&str; 7] = [
     "codex",

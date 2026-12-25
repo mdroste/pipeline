@@ -1,6 +1,9 @@
 //! Storage migration, concurrency, persistence, and projection tests.
 
 use super::*;
+use rusqlite::params;
+use rusqlite::{OptionalExtension, TransactionBehavior};
+use serde_json::json;
 #[path = "tests/conversation_indexes.rs"]
 mod conversation_indexes;
 #[path = "tests/integration_migration.rs"]

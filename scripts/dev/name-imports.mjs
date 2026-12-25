@@ -108,6 +108,7 @@ const local = (use) => / as (\w+)$/.exec(use)?.[1] ?? use.split("::").at(-1);
 /** What each rewritten file imports in place of its glob. */
 const state = new Map();
 const moduleNames = new Set([...paths.values()].map((names) => names.at(-1)));
+const PRIMITIVES = /^(?:str|bool|char|[iu](?:8|16|32|64|128|size)|f32|f64)$/;
 const words = (text) => new Set(blank(text).match(/\b[A-Za-z_]\w*\b/g));
 
 if (!target.length)
@@ -119,7 +120,7 @@ if (!target.length)
     // A module's name is often a variable's too, and then nothing follows it.
     // `Result` comes with Rust unless the parent itself has another one.
     const parent = scope(module.split("::").slice(0, -1).join("::"));
-    const wanted = (name) => !own.has(name) && (name !== "Result" || parent.has(name)) && (!moduleNames.has(name) || new RegExp(`\\b${name}::`).test(text));
+    const wanted = (name) => !own.has(name) && !PRIMITIVES.test(name) && (name !== "Result" || parent.has(name)) && (!moduleNames.has(name) || new RegExp(`\\b${name}::`).test(text));
     const uses = [...words(text)].filter(wanted).map((name) => origin(module, name)).filter(Boolean);
     state.set(file, new Set(uses));
     write(file, text.replace(GLOB, () => lines(uses)));
@@ -162,6 +163,7 @@ function check() {
 }
 
 let left = [];
+const rounds = new Set();
 for (let round = 1; round <= ROUNDS; round += 1) {
   const found = check();
   // While something does not resolve, a used import can look unused.
@@ -170,7 +172,13 @@ for (let round = 1; round <= ROUNDS; round += 1) {
   const changed = new Set();
   const cuts = [];
   for (const message of found) {
-    const span = message.spans.find((one) => one.is_primary) ?? message.spans[0];
+    // A message can point into a library first; the file to change is ours.
+    const ours = message.spans.filter((one) => one.file_name.startsWith("src/"));
+    const span = ours.find((one) => one.is_primary) ?? ours[0];
+    if (!span) {
+      left.push(message.rendered);
+      continue;
+    }
     const file = span.file_name.replace(/^src\//, "");
     const line = span.line_start;
     const uses = state.get(file);
@@ -225,7 +233,10 @@ for (let round = 1; round <= ROUNDS; round += 1) {
   }
   const cut = cuts.filter(({ file }) => !changed.has(file)).length;
   console.log(`round ${round}: ${found.length} messages, ${changed.size} files corrected, ${cut} old imports removed`);
-  if (!changed.size && !cut) break;
+  // Two imports that undo each other would go on for ever.
+  const seen = found.map(({ rendered }) => rendered).sort().join("\n");
+  if ((!changed.size && !cut) || rounds.has(seen)) break;
+  rounds.add(seen);
 }
 // Single imports added one by one become one line for each module.
 for (const file of added) {

@@ -1,4 +1,6 @@
+use super::super::CreateSessionRequest;
 use super::*;
+use serde_json::json;
 fn fixture() -> (tempfile::TempDir, Store, String) {
     let t = tempfile::tempdir().unwrap();
     let s = Store::open_at(&t.path().join("store")).unwrap();

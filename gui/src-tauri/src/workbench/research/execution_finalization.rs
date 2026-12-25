@@ -1,5 +1,7 @@
 //! One atomic, idempotent finalizer for normal completion and journal recovery.
-use super::*;
+use super::{get_execution, open_connection, Store, WorkbenchError, WorkbenchResult};
+use rusqlite::params;
+use serde_json::Value;
 
 pub(super) fn apply(store: &Store, id: &str, v: &Value) -> WorkbenchResult<()> {
     let current = get_execution(store, id)?;

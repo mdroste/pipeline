@@ -10,7 +10,15 @@
 //!
 //! A folder removed here or on another computer keeps its row, without a
 //! location, so its edit history stays and adding it again brings it back.
-use super::*;
+use super::{
+    ensure_operation_unused, insert_change, load_workspace, map_constraint, new_id, now,
+    read_workspace_row, root_identity, roots, validate_id, SessionSnapshot, Store, WorkbenchError,
+    WorkbenchResult, WorkbenchSession, Workspace, WORKSPACE_COLUMNS,
+};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::path::{Path, PathBuf};
 
 /// The setting that names the folder a conversation works in.
 pub(crate) const SESSION_FOLDER: &str = "projectFolderId";

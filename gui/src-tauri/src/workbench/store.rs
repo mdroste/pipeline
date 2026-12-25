@@ -1,8 +1,7 @@
 //! Versioned local persistence for Workbench-owned research state.
 
-use rusqlite::{params, Connection, OptionalExtension as _, TransactionBehavior};
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use rusqlite::Connection;
+use serde_json::Value;
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

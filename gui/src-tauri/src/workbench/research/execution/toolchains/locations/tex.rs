@@ -1,5 +1,6 @@
 //! Native TeX distributions, including installations absent from a GUI's PATH.
-use super::*;
+use super::{children, lower_starts, Found, Platform};
+use std::path::PathBuf;
 
 pub(super) fn standard_locations(found: &mut Found<'_>) {
     let host = found.host;

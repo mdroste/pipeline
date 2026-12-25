@@ -1,4 +1,5 @@
 //! Waiting for a place to run, and the log pages a running job is read through.
+use super::Store;
 use super::*;
 
 async fn stop_after_a_moment(id: &str) {

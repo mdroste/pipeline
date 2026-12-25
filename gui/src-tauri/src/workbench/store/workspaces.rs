@@ -1,6 +1,16 @@
 //! Workspaces persistence operations.
 
-use super::*;
+use super::{
+    canonical_workspace_root, current_sequence, ensure_operation_unused, folders, insert_change,
+    load_workspace, map_constraint, new_id, now, read_workspace_row, require_revision,
+    resolve_optional_root, root_identity, validate_id, validate_workspace_name,
+    CreateWorkspaceRequest, Mutation, RegisterWorkspaceRootRequest, Store, UpdateWorkspaceRequest,
+    WorkbenchError, WorkbenchResult, Workspace, WorkspaceList, MAX_WORKSPACES_PER_LIST,
+    WORKSPACE_COLUMNS,
+};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde_json::json;
+use std::path::Path;
 
 /// A workspace from `Store::prepare_workspace`, not yet saved.
 pub struct PendingWorkspace {

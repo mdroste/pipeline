@@ -1,7 +1,17 @@
 //! Tools owned by the Workspace research service.
 
-use super::*;
+use super::{
+    create_note, execution, hash_file, jobs, new_id, now, open_connection, paper_page_tool_image,
+    paper_read, paper_search, source_read, validate_id, CreateNoteRequest, EffectiveHarness,
+    PaperReadRequest, RunExecutionRequest, Store, WorkbenchError, WorkbenchResult,
+    TOOL_CATALOG_VERSION,
+};
 use crate::workbench::{data, project, recall, search, tasks};
+use base64::Engine;
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::Path;
 
 pub(super) fn provider_identifier(label: &str, value: &str) -> WorkbenchResult<()> {
     if value.is_empty() || value.len() > 512 || value.chars().any(char::is_control) {

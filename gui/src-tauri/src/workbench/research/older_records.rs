@@ -3,7 +3,15 @@
 //! open, sync, archive and travel between computers.
 use super::ledger::{claim_from_row, evidence_from_row};
 use super::sources::{source_from_row, SOURCE_SELECT};
-use super::*;
+use super::{
+    append_change, copy_immutable, extension_kind, extract_import_text, hash_file, json_object,
+    list_notes_with_selection_on, new_id, now, open_connection, provider_identifier,
+    research_ledger_on, validate_id, validate_text, ClaimRecord, EvidenceRecord, ResearchLedger,
+    ResearchNote, SourceRecord, Store, WorkbenchError, WorkbenchResult,
+};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde_json::{json, Value};
+use std::fs;
 
 pub struct ProposeClaimRequest {
     pub workspace_id: String,

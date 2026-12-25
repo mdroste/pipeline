@@ -13,8 +13,11 @@
 //! list.
 
 use super::history::searched_page_query;
-use super::*;
+use super::{validate_id, Store, TranscriptCursor, WorkbenchError, WorkbenchResult};
 use crate::workbench::transcript_text::transcript_text;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
