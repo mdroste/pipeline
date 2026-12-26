@@ -1,7 +1,7 @@
 use super::super::decode;
 use super::super::{record, records, search_task_page};
 use super::*;
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 use std::path::Path;
 use std::path::PathBuf;
 #[cfg(unix)]
