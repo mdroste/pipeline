@@ -71,6 +71,8 @@ public release was not tracked as a stable release series.
 - Use less memory in long conversations. Pipeline opens the newest 12 messages
   instead of 50 and shows earlier ones as you scroll up. What you are reading
   stays in place when new messages arrive.
+- Download a smaller app. Installers are about 6 MB smaller on Windows, Linux,
+  and Macs with Apple silicon, and about 3 MB smaller on Intel Macs.
 - Free memory between reviews. The ChatGPT process for reviews stops after five
   minutes without use and starts again when needed.
 - See why something failed in automations and settings, where some messages said

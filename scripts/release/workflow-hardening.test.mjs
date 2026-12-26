@@ -247,9 +247,13 @@ test("new release tags reuse dependencies compiled on main under the same cache 
   const cacheStep = (contents) => contents.split("name: Restore Rust build cache")[1]?.split("- name:")[0] ?? "";
 
   // rust-cache puts RUSTFLAGS in the key.
-  const [flags, warmFlags] = [release, warm].map((contents) => yaml.load(contents).env.RUSTFLAGS);
-  assert.match(flags, /inline-threshold/);
-  assert.equal(warmFlags, flags);
+  const [flags, warmFlags] = [release, warm].map((contents) =>
+    Object.values(yaml.load(contents).jobs).map(({ env }) => env?.RUSTFLAGS).filter(Boolean));
+  assert.equal(flags.length, 1);
+  assert.deepEqual(warmFlags, flags);
+  for (const id of ["macos-arm64", "macos-x64", "windows", "linux"])
+    assert.equal(runInNewContext(flags[0].slice(3, -2), { matrix: { id } }),
+      id === "macos-x64" ? "" : "-C llvm-args=-inline-threshold=20", id);
   assert.match(cacheStep(release), /save-if: false/);
   assert.doesNotMatch(cacheStep(warm), /save-if/);
   for (const contents of [release, warm]) {

@@ -22,8 +22,6 @@ permissions:
 env:
   NODE_VERSION: 24.18.0
   RUST_VERSION: 1.101.0
-  # Part of the cache key: release.yml explains it.
-  RUSTFLAGS: -C llvm-args=-inline-threshold=20
 
 concurrency:
   group: release-cache-${{ github.ref }}
@@ -35,6 +33,9 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    env:
+      # Part of the cache key: release.yml explains it.
+      RUSTFLAGS: ${{ matrix.id != 'macos-x64' && '-C llvm-args=-inline-threshold=20' || '' }}
     strategy:
       fail-fast: false
       matrix:
