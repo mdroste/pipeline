@@ -45,7 +45,7 @@ def program(folder):
 
 
 def notes(folder):
-    pairs = [line.split(" ", 2) for line in (folder / "sizes.txt").read_text().splitlines()]
+    pairs = [line.split(None, 2) for line in (folder / "sizes.txt").read_text().splitlines()]
     return {"build": next((int(p[1]) for p in pairs if p[0] == "build_seconds"), 0), "installer": next((int(p[1]) for p in pairs if p[0] == "installer"), 0)}
 
 
