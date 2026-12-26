@@ -288,8 +288,23 @@ def memory_is_low() -> bool:
 # Running a command
 
 
+def without_apple_python(env: dict) -> dict:
+    """The environment without what Apple's python3 adds to everything it starts.
+
+    This script runs under whichever Python a session finds first. With these
+    variables in only some builds, Cargo compiles the C libraries, and all that
+    use them, again each time the two kinds alternate. Someone's own values stay:
+    the four are dropped only when they are together and as Apple sets them.
+    """
+    sdk = env.get("SDKROOT", "")
+    added = {"CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib"}
+    if sdk.endswith(".sdk") and env.get("MANPATH", "").startswith(f"{sdk}/") and added.items() <= env.items():
+        return {name: value for name, value in env.items() if name not in {*added, "SDKROOT", "MANPATH"}}
+    return env
+
+
 def environment(kind: str, folder: Path, command=()) -> dict:
-    env = {**os.environ, HELD: "1"}
+    env = {**without_apple_python(dict(os.environ)), HELD: "1"}
     if list(command[:1]) == ["cargo"] and CHECKS & set(command[1:3]):
         if not env.get("PIPELINE_SERIAL_CHECKS"):
             env.setdefault("RUSTC_WRAPPER", str(Path(__file__).with_name("parallel-rustc.sh")))

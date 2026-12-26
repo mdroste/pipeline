@@ -353,6 +353,24 @@ class Commands(unittest.TestCase):
             self.assertEqual(wrapper(*command), "", command)
         self.assertEqual(wrapper("cargo", "check", PIPELINE_SERIAL_CHECKS="1"), "")
 
+    @unittest.skipUnless(sys.platform == "darwin", "needs Apple's Python")
+    def test_apples_python_starts_the_same_build_as_any_other(self):
+        ask = "import json,os,sys; sys.path.insert(0, sys.argv[1]); import turn; from pathlib import Path; print(json.dumps([dict(os.environ), turn.environment('build', Path('.'), ['cargo', 'build'])]))"
+        clean = {"PATH": "/usr/bin:/bin", "HOME": os.environ["HOME"]}
+        before, after = json.loads(subprocess.check_output(["/usr/bin/python3", "-c", ask, str(Path(SCRIPT).parent)], env=clean, text=True))
+        names = {"CPATH", "LIBRARY_PATH", "SDKROOT", "MANPATH"}
+        self.assertEqual(names & set(before), names, "Apple's Python no longer adds these")
+        self.assertEqual(names & set(after), set())
+        self.assertEqual(after["PATH"], before["PATH"])
+
+    def test_someones_own_compiler_settings_stay(self):
+        sdk = "/Applications/Xcode.app/MacOSX.sdk"
+        apple = {"CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib", "SDKROOT": sdk, "MANPATH": f"{sdk}/usr/share/man:"}
+        self.assertEqual(turn.without_apple_python({**apple, "HOME": "/me"}), {"HOME": "/me"})
+        for own in ({"CPATH": "/opt/include"}, {"SDKROOT": "/my/iPhoneOS.sdk"}, {"MANPATH": "/my/man"}):
+            self.assertEqual(turn.without_apple_python({**apple, **own}), {**apple, **own})
+        self.assertEqual(turn.without_apple_python({"SDKROOT": sdk}), {"SDKROOT": sdk})
+
     def test_an_unknown_command_has_to_say_what_it_needs(self):
         for text in ("cargo run", "npm run dev", "make", "npx prettier --check src", "cargo", "npx"):
             with self.assertRaises(turn.UsageError, msg=text):
