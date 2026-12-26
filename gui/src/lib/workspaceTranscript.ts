@@ -10,11 +10,15 @@ import type {
 } from "./workbench/sessionTypes";
 
 /**
- * Messages mounted when a conversation opens, and the step the window grows
- * by as the reader scrolls toward either end. Opening costs time in
- * proportion to this, mostly rendering math.
+ * Messages mounted when a conversation opens. Time and memory grow with this,
+ * mostly from math: an answer full of formulas takes about 5 MB.
  */
-export const TRANSCRIPT_WINDOW = 50;
+export const TRANSCRIPT_OPENING = 12;
+/**
+ * The step the window grows by as the reader scrolls toward either end, and
+ * the messages mounted around one that a search or the outline opens.
+ */
+export const TRANSCRIPT_WINDOW = 24;
 /** The most messages mounted at once; the far end is trimmed past it. */
 export const TRANSCRIPT_LIMIT = TRANSCRIPT_WINDOW * 3;
 

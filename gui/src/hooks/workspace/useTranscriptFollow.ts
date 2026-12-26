@@ -183,6 +183,14 @@ export default function useTranscriptFollow({
       follow(false);
   };
   const beforePaging = (direction: PagingAnchor["direction"]) => {
+    // A few short messages leave room above them. Filling it is no reason to
+    // stop following: the latest message stays pinned where it is.
+    if (
+      direction === "earlier" &&
+      followLatestRef.current &&
+      atLatestRef.current
+    )
+      return;
     follow(false);
     const node = transcriptRef.current;
     const inView = node ? firstInView(node) : null;

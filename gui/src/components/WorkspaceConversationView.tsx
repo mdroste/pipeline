@@ -140,12 +140,11 @@ export default function WorkspaceConversationView({
     draft.fieldRef,
     draft.onChange,
   );
-  const { renderedItems, totalItems, transcriptEnd, transcriptRef } =
-    transcript;
+  const { loadedItems, totalItems, transcriptEnd, transcriptRef } = transcript;
   // The prompt Edit and Retry work from: the researcher's newest message.
   const lastPrompt =
     transcriptEnd >= totalItems
-      ? [...renderedItems].reverse().find((item) => fromResearcher(item))
+      ? [...loadedItems].reverse().find((item) => fromResearcher(item))
       : undefined;
   const [picturePasted, setPicturePasted] = useState(false);
   const fileNavigation = useMemo(() => {

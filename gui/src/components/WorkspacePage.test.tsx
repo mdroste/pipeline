@@ -9,6 +9,10 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import { appEvents } from "../lib/appEvents";
+import {
+  TRANSCRIPT_OPENING,
+  TRANSCRIPT_WINDOW,
+} from "../lib/workspaceTranscript";
 import * as platform from "../lib/platform";
 import * as voice from "../lib/workbench/voiceClient";
 import WorkspacePage from "./WorkspacePage";
@@ -565,7 +569,7 @@ it("opens the attach menu lazily and offers only things added to a message", asy
   expect(mocks.sendTurn).not.toHaveBeenCalled();
 });
 
-it("jumps to an older response through search while keeping at most 50 transcript messages mounted", async () => {
+it("jumps to an older response through search while mounting only the messages around it", async () => {
   snapshot.items = Array.from({ length: 405 }, (_, index) => ({
     id: `message-${index}`,
     turnId: null,
@@ -582,7 +586,7 @@ it("jumps to an older response through search while keeping at most 50 transcrip
     updatedAt: "now",
   }));
   await mount();
-  expect(screen.getAllByRole("article")).toHaveLength(50);
+  expect(screen.getAllByRole("article")).toHaveLength(TRANSCRIPT_OPENING);
   expect(document.getElementById("workspace-message-message-1")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Conversation menu" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Outline" }));
@@ -602,7 +606,9 @@ it("jumps to an older response through search while keeping at most 50 transcrip
       document.getElementById("workspace-message-message-1"),
     ).toHaveFocus(),
   );
-  expect(screen.getAllByRole("article").length).toBeLessThanOrEqual(50);
+  expect(screen.getAllByRole("article").length).toBeLessThanOrEqual(
+    TRANSCRIPT_WINDOW,
+  );
   expect(scrollIntoView).toHaveBeenCalled();
   expect(
     screen.queryByRole("button", { name: "Return to conversation" }),

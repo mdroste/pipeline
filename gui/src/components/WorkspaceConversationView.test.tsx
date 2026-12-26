@@ -608,6 +608,91 @@ it("loads earlier messages as the top of the window scrolls into view", () => {
   ).toBeInTheDocument();
 });
 
+it("goes on following the latest message while short ones leave room for earlier ones", () => {
+  const watched: Array<(entries: { isIntersecting: boolean }[]) => void> = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        watched.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const transcriptRef = createRef<HTMLDivElement>();
+  const followLatestRef = { current: true };
+  const onEarlier = vi.fn();
+  const props = { snapshot, transcriptRef, followLatestRef, onEarlier };
+  const size = { height: 300, client: 600 };
+  const page = render(
+    view({
+      ...props,
+      renderedItems: [message(5)],
+      transcriptStart: 5,
+      transcriptEnd: 6,
+      totalItems: 6,
+    }),
+  );
+  const node = transcriptRef.current!;
+  metrics(node, size);
+  act(() => watched.at(-1)!([{ isIntersecting: true }]));
+  expect(onEarlier).toHaveBeenCalledOnce();
+  size.height = 900;
+  page.rerender(
+    view({ ...props, renderedItems: [0, 1, 2, 3, 4, 5].map(message) }),
+  );
+  expect(followLatestRef.current).toBe(true);
+  expect(node.scrollTop).toBe(300);
+  expect(screen.queryByRole("button", { name: /Jump to latest/ })).toBeNull();
+});
+
+it("retries and recalls a prompt that a long answer pushed off the screen", () => {
+  const onRetry = vi.fn();
+  const onDraft = vi.fn();
+  const prompt = {
+    ...message(0),
+    turnId: "long",
+    itemKind: "userMessage",
+    payload: { text: "Check every table" },
+  };
+  const answers = Array.from({ length: 14 }, (_, index) => ({
+    ...message(index + 1),
+    turnId: "long",
+    itemKind: "agentMessage",
+  }));
+  render(
+    view({
+      snapshot: {
+        ...(snapshot as object),
+        turns: [
+          {
+            id: "long",
+            state: "failed",
+            error: "The connection closed",
+            createdAt: "2026-01-01T00:00:00Z",
+            terminalAt: "2026-01-01T00:01:00Z",
+          },
+        ],
+      } as never,
+      loadedItems: [prompt, ...answers],
+      renderedItems: answers.slice(2),
+      transcriptStart: 3,
+      transcriptEnd: 15,
+      totalItems: 15,
+      canEditDraft: true,
+      onRetry,
+      onDraft,
+    }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(onRetry).toHaveBeenCalledWith("Check every table");
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), {
+    key: "ArrowUp",
+  });
+  expect(onDraft).toHaveBeenCalledWith("Check every table");
+});
+
 it("keeps keyboard focus in the composer through a response", () => {
   const page = render(view({ draft: "Sent" }));
   const field = screen.getByRole("textbox", { name: "Message" });

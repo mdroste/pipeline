@@ -68,6 +68,9 @@ public release was not tracked as a stable release series.
   of an answer is laid out again.
 - Open review history faster. Pipeline reads only the reviews that changed since you
   last opened it.
+- Use less memory in long conversations. Pipeline opens the newest 12 messages
+  instead of 50 and shows earlier ones as you scroll up. What you are reading
+  stays in place when new messages arrive.
 - Free memory between reviews. The ChatGPT process for reviews stops after five
   minutes without use and starts again when needed.
 - See why something failed in automations and settings, where some messages said

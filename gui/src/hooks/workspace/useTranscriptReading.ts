@@ -38,7 +38,7 @@ export default function useTranscriptReading(
     showAround,
     loadEarlier,
     loadingEarlier,
-  } = useWorkspaceTranscript(snapshot, setSnapshot, setError);
+  } = useWorkspaceTranscript(snapshot, setSnapshot, setError, followLatestRef);
   /** Follows the newest message again, with none marked. */
   const showNewest = () => {
     showLatest();
@@ -106,6 +106,7 @@ export default function useTranscriptReading(
   }, [jumpTarget, renderedItems]);
   return {
     renderedItems,
+    loadedItems: allRenderedItems,
     totalItems: allRenderedItems.length,
     transcriptStart,
     transcriptEnd,

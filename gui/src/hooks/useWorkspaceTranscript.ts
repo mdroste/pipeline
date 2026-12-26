@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type Dispatch,
+  type RefObject,
   type SetStateAction,
 } from "react";
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
@@ -12,6 +13,7 @@ import { workbenchErrorMessage } from "../lib/workbenchError";
 import {
   shownMessages,
   TRANSCRIPT_LIMIT,
+  TRANSCRIPT_OPENING,
   TRANSCRIPT_WINDOW,
 } from "../lib/workspaceTranscript";
 
@@ -25,11 +27,21 @@ interface TranscriptWindow {
   fromEnd: number;
   size: number;
 }
-const LATEST: TranscriptWindow = { fromEnd: 0, size: TRANSCRIPT_WINDOW };
+const LATEST: TranscriptWindow = { fromEnd: 0, size: TRANSCRIPT_OPENING };
 
 /** One step further back, trimming the newest messages past the limit. */
 function extendEarlier(view: TranscriptWindow): TranscriptWindow {
-  const size = view.size + TRANSCRIPT_WINDOW;
+  return growTo(view, view.size + TRANSCRIPT_WINDOW);
+}
+
+/** The same first message after `added` newer ones arrived. */
+function keepPlace(view: TranscriptWindow, added: number): TranscriptWindow {
+  return view.fromEnd
+    ? { ...view, fromEnd: view.fromEnd + added }
+    : growTo(view, view.size + added);
+}
+
+function growTo(view: TranscriptWindow, size: number): TranscriptWindow {
   return size <= TRANSCRIPT_LIMIT
     ? { ...view, size }
     : {
@@ -51,6 +63,8 @@ export default function useWorkspaceTranscript(
   snapshot: ConversationSnapshot | null,
   setSnapshot: Dispatch<SetStateAction<ConversationSnapshot | null>>,
   setError: (error: string) => void,
+  /** Whether the reader is following the latest message. */
+  followLatest: RefObject<boolean>,
 ) {
   const [view, setView] = useState<TranscriptWindow>(LATEST);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -62,6 +76,16 @@ export default function useWorkspaceTranscript(
     [snapshot?.items, snapshot?.turns],
   );
   const total = allRenderedItems.length;
+  // Messages that arrive while the reader is elsewhere join below. Otherwise
+  // each would push the oldest one out, along with what is being read.
+  const newest = allRenderedItems[total - 1]?.id;
+  const [seenNewest, setSeenNewest] = useState(newest);
+  if (newest !== seenNewest) {
+    setSeenNewest(newest);
+    const seen = allRenderedItems.findIndex((item) => item.id === seenNewest);
+    if (seen >= 0 && !followLatest.current)
+      setView((old) => keepPlace(old, total - 1 - seen));
+  }
   const fromEnd = Math.min(view.fromEnd, Math.max(0, total - 1));
   const transcriptEnd = Math.max(0, total - fromEnd);
   const transcriptStart = Math.max(0, transcriptEnd - view.size);

@@ -83,6 +83,7 @@ export function conversationView(options: ConversationViewOptions = {}) {
       second={options.second}
       transcript={{
         renderedItems,
+        loadedItems: options.loadedItems ?? renderedItems,
         totalItems,
         transcriptStart: options.transcriptStart ?? 0,
         transcriptEnd: options.transcriptEnd ?? totalItems,

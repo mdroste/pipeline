@@ -78,6 +78,8 @@ import WorkspaceWorkSummary from "./WorkspaceWorkSummary";
 /** The messages on screen, and the ways to reach the rest. */
 export interface TranscriptReading {
   renderedItems: TranscriptItem[];
+  /** Every message read so far, on screen or not. */
+  loadedItems: TranscriptItem[];
   totalItems: number;
   transcriptStart: number;
   transcriptEnd: number;
@@ -163,6 +165,7 @@ export default function ConversationTranscript({
 }) {
   const {
     renderedItems,
+    loadedItems,
     totalItems,
     transcriptStart,
     transcriptEnd,
@@ -257,7 +260,8 @@ export default function ConversationTranscript({
   const retryFor = (turnId: string) => {
     if (!onRetry || !idle || turnId !== lastTurn?.id) return undefined;
     if (secondKinds.has(turnId)) return undefined;
-    const prompt = renderedItems.find(
+    // A long answer can have pushed its own prompt off the screen.
+    const prompt = loadedItems.find(
       (item) => item.turnId === turnId && fromResearcher(item),
     );
     const text = prompt && payloadText(prompt);
@@ -375,19 +379,21 @@ export default function ConversationTranscript({
                 onNewConversation={onNewConversation}
               />
             )}
-            {(transcriptStart > 0 || hasEarlier) && (
-              <TranscriptPager
-                direction="earlier"
-                root={transcriptRef}
-                loading={loadingEarlier}
-                position={transcriptStart}
-                onLoad={() => {
-                  beforePaging("earlier");
-                  void onEarlier();
-                }}
-              />
-            )}
             <Suspense fallback={<Spinner inline label="Loading messages…" />}>
+              {/* Appears with the messages: above an empty transcript it would
+                  be in view, and load more at once. */}
+              {(transcriptStart > 0 || hasEarlier) && (
+                <TranscriptPager
+                  direction="earlier"
+                  root={transcriptRef}
+                  loading={loadingEarlier}
+                  position={transcriptStart}
+                  onLoad={() => {
+                    beforePaging("earlier");
+                    void onEarlier();
+                  }}
+                />
+              )}
               {renderedItems.map((item) => {
                 const text = payloadText(item);
                 const failure = failures.afterItem.get(item.id);

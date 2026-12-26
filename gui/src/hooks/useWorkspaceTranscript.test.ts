@@ -13,9 +13,11 @@ vi.mock("../lib/workbench/conversationClient", () => ({
 // Paging does not depend on the window's size; these pages are 200 long.
 vi.mock("../lib/workspaceTranscript", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/workspaceTranscript")>()),
+  TRANSCRIPT_OPENING: 200,
   TRANSCRIPT_WINDOW: 200,
   TRANSCRIPT_LIMIT: 600,
 }));
+const following = { current: true };
 const items = (start: number): TranscriptItem[] =>
   Array.from({ length: 200 }, (_, i) => ({
     id: String(start + i),
@@ -39,7 +41,7 @@ it("fetches older pages on demand and extends the window above what is shown", a
       initial,
     );
     return {
-      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn()),
+      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following),
       snapshot,
       setSnapshot,
     };
@@ -66,7 +68,7 @@ it("trims the far end once the window passes its limit, and extends back toward 
   } as ConversationSnapshot;
   const { result } = renderHook(() => {
     const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(many);
-    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn());
+    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following);
   });
   expect(result.current.renderedItems[0].id).toBe("600");
   for (let step = 0; step < 3; step += 1)
@@ -98,7 +100,7 @@ it("does not append an older page to a refreshed or different conversation", asy
       initial,
     );
     return {
-      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn()),
+      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following),
       snapshot,
       setSnapshot,
     };
@@ -128,7 +130,7 @@ it("does not skip a boundary message when a page includes tool items", async () 
     const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(
       short,
     );
-    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn());
+    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following);
   });
   const seen = new Set(result.current.renderedItems.map((i) => i.id));
   await act(async () => {
@@ -161,7 +163,7 @@ it("reads back past tool-only pages until a message appears", async () => {
     const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>(
       toolsOnly,
     );
-    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn());
+    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following);
   });
   await waitFor(() => expect(result.current.renderedItems).toHaveLength(1));
   expect(mocks.transcriptPage).toHaveBeenCalledTimes(2);
@@ -174,9 +176,54 @@ it("fetches the earlier persisted page for outline search without moving the dis
       ...initial,
       items: [...items(200), ...items(400)],
     });
-    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn());
+    return useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), following);
   });
   await act(() => result.current.loadEarlier("outline"));
   expect(result.current.renderedItems[0].id).toBe("400");
   expect(result.current.allRenderedItems[0].id).toBe("0");
+});
+
+it("keeps what is being read in place as newer messages arrive", () => {
+  const reading = { current: true };
+  const loaded = [...items(0), ...items(200)];
+  const { result } = renderHook(() => {
+    const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>({
+      ...initial,
+      items: loaded,
+      olderCursor: null,
+    });
+    return {
+      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), reading),
+      setSnapshot,
+    };
+  });
+  let arrived = loaded;
+  const arrive = (start: number, count: number) => {
+    arrived = [...arrived, ...items(start).slice(0, count)];
+    act(() =>
+      result.current.setSnapshot((old) => ({ ...old!, items: arrived })),
+    );
+  };
+  const shown = () => [
+    result.current.renderedItems[0].id,
+    result.current.renderedItems.at(-1)!.id,
+  ];
+  expect(shown()).toEqual(["200", "399"]);
+  // Following: the window moves along, and the oldest leaves it.
+  arrive(400, 2);
+  expect(shown()).toEqual(["202", "401"]);
+  // Reading further up: the new ones join below.
+  reading.current = false;
+  arrive(600, 3);
+  expect(shown()).toEqual(["202", "602"]);
+  // Past the limit the newest are left out, not what is being read.
+  arrive(1000, 200);
+  arrive(1200, 200);
+  arrive(1400, 200);
+  expect(result.current.renderedItems).toHaveLength(600);
+  expect(shown()[0]).toBe("202");
+  expect(result.current.transcriptEnd).toBeLessThan(arrived.length);
+  const before = shown();
+  arrive(1600, 5);
+  expect(shown()).toEqual(before);
 });
