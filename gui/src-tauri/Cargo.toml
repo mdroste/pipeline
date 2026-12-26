@@ -100,13 +100,15 @@ xattr = "1.7"
 gtk = "0.18"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 
-# Full per-variable debuginfo made target/debug grow ~1 GB per rebuild cycle;
-# line tables keep backtraces and profiling usable at a fraction of the size.
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 
 [profile.dev]
-debug = "line-tables-only"
+# No line tables. With them, macOS builds keep every object file they ever made,
+# several GB for one test build, and compile no faster. A failing test still
+# names its file and line, and a backtrace its functions. For line numbers in
+# backtraces, set CARGO_PROFILE_DEV_DEBUG=line-tables-only for that command.
+debug = 0
 # Incremental state accumulated tens of GB across local rebuilds. Tests inherit
 # this profile; dependencies still reuse ordinary Cargo build artifacts.
 incremental = false

@@ -8,11 +8,18 @@ import { fileURLToPath } from "node:url";
 // dependency whose hash changed. This prunes those copies using Cargo's own
 // fingerprints: it keeps the newest build of each configuration, anything
 // built recently, and every unit those builds link against.
+//
+// Cargo 1.101 changed where a build goes. Both places are read, because a folder
+// that saw both versions holds both:
+//   before  <profile>/.fingerprint/<package>-<hash>, with its outputs in deps,
+//           examples and build under names that end in the same hash
+//   now     <profile>/build/<package>/<hash>, with fingerprint, out and run inside
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_KEEP_DAYS = 3;
 export const DEFAULT_CONFIG_DAYS = 14;
 const UNIT_DIR = /^(.+)-([0-9a-f]{16})$/;
+const UNIT_HASH = /^[0-9a-f]{16}$/;
 const HASHED_OUTPUT = /^(.+)-([0-9a-f]{16})(\..*)?$/;
 // Binaries keep an unhashed name in deps/ on some platforms. The app's library
 // is a plain `lib`, so other unhashed files there are leftovers.
@@ -62,18 +69,34 @@ function fingerprintHex(value) {
   return bytes.toString("hex");
 }
 
+// The units that keep everything in one folder: build/<package>/<hash>.
+function unitFolders(profileDir) {
+  const build = path.join(profileDir, "build");
+  return realDirectories(build).flatMap((pkg) => realDirectories(path.join(build, pkg.name))
+    .filter((entry) => UNIT_HASH.test(entry.name))
+    .map((entry) => {
+      const folder = path.join(build, pkg.name, entry.name);
+      const fingerprint = path.join(folder, "fingerprint");
+      return { pkg: pkg.name, hash: entry.name, folder, fingerprint: lstat(fingerprint)?.isDirectory() ? fingerprint : null };
+    }));
+}
+
+function isProfileDirectory(dir) {
+  return Boolean(lstat(path.join(dir, ".fingerprint"))?.isDirectory()) || unitFolders(dir).some((unit) => unit.fingerprint);
+}
+
 function profileDirectories(target) {
   const found = [];
   for (const entry of realDirectories(target)) {
     const dir = path.join(target, entry.name);
-    if (lstat(path.join(dir, ".fingerprint"))?.isDirectory()) {
+    if (isProfileDirectory(dir)) {
       found.push(dir);
       continue;
     }
     // Cross-compiled output lives under target/<triple>/<profile>.
     for (const inner of realDirectories(dir)) {
       const nested = path.join(dir, inner.name);
-      if (lstat(path.join(nested, ".fingerprint"))?.isDirectory()) found.push(nested);
+      if (isProfileDirectory(nested)) found.push(nested);
     }
   }
   return found;
@@ -83,36 +106,41 @@ function readProfile(profileDir, units, unitDirs, corrupt) {
   const fingerprints = path.join(profileDir, ".fingerprint");
   for (const entry of realDirectories(fingerprints)) {
     const match = UNIT_DIR.exec(entry.name);
-    if (!match) continue;
-    const dir = path.join(fingerprints, entry.name);
-    const unitDir = { profileDir, hash: match[2], time: newestTime(dir) };
-    unitDirs.push(unitDir);
-    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
-      const kind = file.slice(0, -".json".length);
-      const jsonPath = path.join(dir, file);
-      const hashPath = path.join(dir, kind);
-      let json;
-      let deps;
-      try {
-        json = parseFingerprint(fs.readFileSync(jsonPath, "utf8"));
-        // Each entry ends with the dependency's fingerprint.
-        deps = json.deps.map((dep) => fingerprintHex(dep.at(-1)));
-      } catch {
-        corrupt.push({ file: jsonPath, unitDir });
-        continue;
-      }
-      const hashText = lstat(hashPath) ? fs.readFileSync(hashPath, "utf8").trim() : "";
-      units.push({
-        unitDir,
-        pkg: match[1],
-        kind,
-        group: JSON.stringify([profileDir, match[1], kind, json.features, String(json.profile), String(json.compile_kind)]),
-        config: JSON.stringify([profileDir, match[1], kind]),
-        fingerprint: /^[0-9a-f]{16}$/.test(hashText) ? hashText : "",
-        time: Math.max(lstat(jsonPath).mtimeMs, lstat(hashPath)?.mtimeMs ?? 0),
-        deps,
-      });
+    if (match) readUnit({ profileDir, pkg: match[1], hash: match[2], dir: path.join(fingerprints, entry.name) }, units, unitDirs, corrupt);
+  }
+  for (const { pkg, hash, fingerprint } of unitFolders(profileDir)) {
+    if (fingerprint) readUnit({ profileDir, pkg, hash, dir: fingerprint }, units, unitDirs, corrupt);
+  }
+}
+
+function readUnit({ profileDir, pkg, hash, dir }, units, unitDirs, corrupt) {
+  const unitDir = { profileDir, hash, time: newestTime(dir) };
+  unitDirs.push(unitDir);
+  for (const file of fs.readdirSync(dir).filter((name) => name.endsWith(".json"))) {
+    const kind = file.slice(0, -".json".length);
+    const jsonPath = path.join(dir, file);
+    const hashPath = path.join(dir, kind);
+    let json;
+    let deps;
+    try {
+      json = parseFingerprint(fs.readFileSync(jsonPath, "utf8"));
+      // Each entry ends with the dependency's fingerprint.
+      deps = json.deps.map((dep) => fingerprintHex(dep.at(-1)));
+    } catch {
+      corrupt.push({ file: jsonPath, unitDir });
+      continue;
     }
+    const hashText = lstat(hashPath) ? fs.readFileSync(hashPath, "utf8").trim() : "";
+    units.push({
+      unitDir,
+      pkg,
+      kind,
+      group: JSON.stringify([profileDir, pkg, kind, json.features, String(json.profile), String(json.compile_kind)]),
+      config: JSON.stringify([profileDir, pkg, kind]),
+      fingerprint: /^[0-9a-f]{16}$/.test(hashText) ? hashText : "",
+      time: Math.max(lstat(jsonPath).mtimeMs, lstat(hashPath)?.mtimeMs ?? 0),
+      deps,
+    });
   }
 }
 
@@ -236,6 +264,10 @@ export function planPrune(target, { now = Date.now(), keepDays = DEFAULT_KEEP_DA
         if (!recent(newestTime(file))) removals.push({ file, reason });
       }
     }
+    for (const { hash, folder, fingerprint } of unitFolders(profileDir)) {
+      if (keep.has(hash) || recent(newestTime(folder))) continue;
+      removals.push({ file: folder, reason: fingerprint ? "superseded" : "orphaned", fingerprint });
+    }
     // Incremental caches only speed up rebuilds of the crate they belong to.
     const incremental = path.join(profileDir, "incremental");
     for (const entry of realDirectories(incremental)) {
@@ -256,6 +288,9 @@ export function applyPrune(plan) {
   const failed = [];
   for (const removal of plan.removals) {
     try {
+      // A unit's own folder loses its fingerprint first. Cargo rebuilds a unit
+      // without one, but would trust one whose build script lost some files.
+      if (removal.fingerprint) fs.rmSync(removal.fingerprint, { recursive: true, force: true });
       fs.rmSync(removal.file, { recursive: true, force: true });
       removedBytes += removal.bytes;
     } catch (error) {

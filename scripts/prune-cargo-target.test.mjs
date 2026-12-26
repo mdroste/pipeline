@@ -16,11 +16,12 @@ function setTime(file, time) {
 }
 
 // Builds a Cargo target folder with fingerprints shaped like Cargo's own.
-function fixture(t) {
+// `unit` writes the layout before Cargo 1.101, and `folderUnit` the one since.
+function fixture(t, profileName = "debug") {
   const target = fs.mkdtempSync(path.join(os.tmpdir(), "pipeline-prune-"));
   t.after(() => fs.rmSync(target, { recursive: true, force: true }));
   fs.writeFileSync(path.join(target, "CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55\n# This file is a cache directory tag created by cargo.\n");
-  const profile = path.join(target, "debug");
+  const profile = path.join(target, profileName);
   const now = Date.now();
   // Above 2^53, so a lossy JSON.parse would break the links between units.
   let nextFingerprint = 18_000_000_000_000_000_000n;
@@ -34,23 +35,38 @@ function fixture(t) {
     return full;
   };
 
-  const unit = ({ pkg, kind = `lib-${pkg.replaceAll("-", "_")}`, daysAgo, deps = [], features = "[]", profileHash = "12345678901234567890", outputs }) => {
+  const writeFingerprint = ({ pkg, kind = `lib-${pkg.replaceAll("-", "_")}`, daysAgo, deps = [], features = "[]", profileHash = "12345678901234567890" }, folderOf) => {
     const fingerprint = nextFingerprint++;
     const hash = (nextHash++).toString(16).padStart(16, "0");
-    const dir = path.join(profile, ".fingerprint", `${pkg}-${hash}`);
+    const folder = folderOf(hash);
     const depList = deps.map((dep) => `[777,"${dep.pkg}",false,${dep.fingerprint}]`).join(",");
     const json = `{"rustc":1,"features":${JSON.stringify(features)},"declared_features":"[]","target":2,`
       + `"profile":${profileHash},"path":3,"deps":[${depList}],"local":[],"rustflags":[],"config":4,"compile_kind":0}`;
     const bytes = Buffer.alloc(8);
     bytes.writeBigUInt64LE(fingerprint);
-    file(`.fingerprint/${pkg}-${hash}/${kind}.json`, daysAgo, json);
-    file(`.fingerprint/${pkg}-${hash}/${kind}`, daysAgo, bytes.toString("hex"));
-    setTime(dir, now - daysAgo * DAY);
+    file(`${folder}/${kind}.json`, daysAgo, json);
+    file(`${folder}/${kind}`, daysAgo, bytes.toString("hex"));
+    setTime(path.join(profile, folder), now - daysAgo * DAY);
+    return { hash, fingerprint };
+  };
+
+  const unit = (options) => {
+    const { pkg, daysAgo, outputs } = options;
+    const { hash, fingerprint } = writeFingerprint(options, (name) => `.fingerprint/${pkg}-${name}`);
     const files = (outputs ?? [`lib${pkg.replaceAll("-", "_")}-${hash}.rlib`]).map((name) => file(`deps/${name.replace("HASH", hash)}`, daysAgo));
+    return { pkg, hash, fingerprint, dir: path.join(profile, ".fingerprint", `${pkg}-${hash}`), files };
+  };
+
+  const folderUnit = (options) => {
+    const { pkg, daysAgo, outputs = [`out/lib${pkg.replaceAll("-", "_")}.rlib`] } = options;
+    const { hash, fingerprint } = writeFingerprint(options, (name) => `build/${pkg}/${name}/fingerprint`);
+    const dir = path.join(profile, "build", pkg, hash);
+    const files = outputs.map((name) => file(`build/${pkg}/${hash}/${name}`, daysAgo));
+    for (const folder of [...files.map((name) => path.dirname(name)), dir]) setTime(folder, now - daysAgo * DAY);
     return { pkg, hash, fingerprint, dir, files };
   };
 
-  return { target, profile, now, file, unit };
+  return { target, profile, now, file, unit, folderUnit };
 }
 
 function present(entry) {
@@ -106,6 +122,69 @@ test("keeps the latest configuration however old, and drops alternative configur
   pruneCargoTarget(target, { ...quiet, apply: true });
   for (const entry of [idle, dev, e2eRecent]) assert.ok(present(entry));
   assert.ok(gone(plainStale));
+});
+
+test("prunes builds that keep everything in one folder, in a profile with no .fingerprint", (t) => {
+  const { target, profile, folderUnit } = fixture(t, "release");
+  const oldDep = folderUnit({ pkg: "serde", daysAgo: 20 });
+  const sharedDep = folderUnit({ pkg: "anyhow", daysAgo: 30 });
+  const newDep = folderUnit({ pkg: "serde", daysAgo: 6 });
+  const script = folderUnit({ pkg: "ring", kind: "run-build-script-build-script-build", daysAgo: 30, outputs: ["out/libring.a", "run/stdout"] });
+  const oldApp = folderUnit({ pkg: "pipeline-gui", kind: "bin-pipeline-gui", daysAgo: 10, deps: [oldDep, sharedDep], outputs: ["out/pipeline_gui"] });
+  const newApp = folderUnit({ pkg: "pipeline-gui", kind: "bin-pipeline-gui", daysAgo: 5, deps: [newDep, sharedDep, script], outputs: ["out/pipeline_gui"] });
+  const recent = folderUnit({ pkg: "tokio", daysAgo: 1 });
+
+  const plan = planPrune(target);
+  assert.deepEqual(plan.removals.map((removal) => [removal.file, removal.reason]).sort(), [[oldApp.dir, "superseded"], [oldDep.dir, "superseded"]].sort());
+  assert.ok(plan.removals.every((removal) => removal.bytes > 0));
+  pruneCargoTarget(target, { ...quiet, apply: true });
+  for (const entry of [oldApp, oldDep]) assert.ok(gone(entry));
+  for (const entry of [sharedDep, newDep, script, newApp, recent]) assert.ok(present(entry));
+  assert.ok(fs.existsSync(path.join(profile, "build", "serde")));
+  assert.deepEqual(planPrune(target).removals, []);
+});
+
+test("a build in the new layout replaces an older one in the old layout", (t) => {
+  const { target, unit, folderUnit } = fixture(t);
+  const oldDep = unit({ pkg: "serde", daysAgo: 40 });
+  const oldTests = unit({ pkg: "pipeline-gui", kind: "test-lib-pipeline_gui_lib", daysAgo: 40, deps: [oldDep], profileHash: "111", outputs: ["pipeline_gui_lib-HASH.exe"] });
+  const newDep = folderUnit({ pkg: "serde", daysAgo: 5 });
+  const newTests = folderUnit({ pkg: "pipeline-gui", kind: "test-lib-pipeline_gui_lib", daysAgo: 5, deps: [newDep], profileHash: "222", outputs: ["out/pipeline_gui_lib"] });
+  pruneCargoTarget(target, { ...quiet, apply: true });
+  for (const entry of [oldDep, oldTests]) assert.ok(gone(entry));
+  for (const entry of [newDep, newTests]) assert.ok(present(entry));
+});
+
+test("removes a unit folder that lost its fingerprint, once nothing has touched it for a while", (t) => {
+  const { target, folderUnit } = fixture(t);
+  folderUnit({ pkg: "pipeline-gui", kind: "bin-pipeline-gui", daysAgo: 5, outputs: ["out/pipeline_gui"] });
+  const [stale, fresh] = [10, 1].map((daysAgo) => {
+    const entry = folderUnit({ pkg: "serde", daysAgo });
+    fs.rmSync(path.join(entry.dir, "fingerprint"), { recursive: true });
+    setTime(entry.dir, Date.now() - daysAgo * DAY);
+    return entry;
+  });
+  assert.deepEqual(planPrune(target).removals.map((removal) => [removal.file, removal.reason]), [[stale.dir, "orphaned"]]);
+  pruneCargoTarget(target, { ...quiet, apply: true });
+  assert.ok(gone(stale));
+  assert.ok(present(fresh));
+});
+
+test("a unit folder that can't be removed whole loses its fingerprint, so Cargo builds it again", { skip: process.platform === "win32" || process.getuid?.() === 0 }, (t) => {
+  const { target, folderUnit } = fixture(t);
+  const old = folderUnit({ pkg: "ring", kind: "run-build-script-build-script-build", daysAgo: 30, outputs: ["out/libring.a"] });
+  folderUnit({ pkg: "pipeline-gui", kind: "bin-pipeline-gui", daysAgo: 5, outputs: ["out/pipeline_gui"] });
+  const out = path.join(old.dir, "out");
+  fs.chmodSync(out, 0o500);
+  let failed;
+  try {
+    ({ failed } = pruneCargoTarget(target, { ...quiet, apply: true }));
+  } finally {
+    fs.chmodSync(out, 0o700);
+  }
+  assert.deepEqual(failed.map((removal) => removal.file), [old.dir]);
+  assert.ok(fs.existsSync(old.files[0]));
+  assert.ok(!fs.existsSync(path.join(old.dir, "fingerprint")));
 });
 
 test("removes orphaned outputs, stale caches and compiler leftovers, but keeps binaries and recent files", (t) => {
@@ -167,6 +246,15 @@ test("an unreadable fingerprint stops the whole prune", (t) => {
   const latest = unit({ pkg: "pipeline-gui", kind: "test-lib-pipeline_gui_lib", daysAgo: 5, outputs: ["pipeline_gui_lib-HASH.exe"] });
   file(`.fingerprint/pipeline-gui-${latest.hash}/lib-pipeline_gui_lib.json`, 30, '{"deps": [');
   setTime(latest.dir, Date.now() - 5 * DAY);
+  assert.throws(() => pruneCargoTarget(target, { ...quiet, apply: true }), /Can't read Cargo fingerprint/);
+  assert.ok(present(old));
+});
+
+test("an unreadable fingerprint inside a unit folder stops it too", (t) => {
+  const { target, file, folderUnit } = fixture(t);
+  const old = folderUnit({ pkg: "serde", daysAgo: 30 });
+  const broken = folderUnit({ pkg: "tokio", daysAgo: 30 });
+  file(`build/tokio/${broken.hash}/fingerprint/lib-tokio.json`, 30, '{"deps": [');
   assert.throws(() => pruneCargoTarget(target, { ...quiet, apply: true }), /Can't read Cargo fingerprint/);
   assert.ok(present(old));
 });
