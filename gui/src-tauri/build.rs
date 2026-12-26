@@ -476,6 +476,9 @@ fn main() {
         for framework in ["AVFoundation", "Speech", "AppKit"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
+        // Nothing loads the app as a library, so leave out the list of names
+        // the linker would keep for that: about 1 MB.
+        println!("cargo:rustc-link-arg-bins=-Wl,-no_exported_symbols");
     }
 
     // Match Tauri's default Windows manifest (the Common-Controls dependency

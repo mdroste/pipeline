@@ -246,6 +246,10 @@ test("new release tags reuse dependencies compiled on main under the same cache 
   const warm = readText(".github", "workflows", "release-cache.yml");
   const cacheStep = (contents) => contents.split("name: Restore Rust build cache")[1]?.split("- name:")[0] ?? "";
 
+  // rust-cache puts RUSTFLAGS in the key.
+  const [flags, warmFlags] = [release, warm].map((contents) => yaml.load(contents).env.RUSTFLAGS);
+  assert.match(flags, /inline-threshold/);
+  assert.equal(warmFlags, flags);
   assert.match(cacheStep(release), /save-if: false/);
   assert.doesNotMatch(cacheStep(warm), /save-if/);
   for (const contents of [release, warm]) {
