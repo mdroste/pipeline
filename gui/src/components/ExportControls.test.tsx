@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ExportControls from "./ExportControls";
+import IssuesTable from "./IssuesTable";
 import type { PipelineReport } from "../lib/reviewTypes";
 
 const openDialog = vi.hoisted(() => vi.fn());
@@ -431,6 +432,94 @@ describe("ExportControls", () => {
     ).toBeVisible();
   });
 
+  it.each(["pending", "failed"])(
+    "exports all rows from either action when a hidden note’s save is %s",
+    async (save) => {
+      const issues = ["First", "Second", "Third", "Fourth"].map((title, i) => ({
+        id: String(i),
+        title,
+        severity: i % 2 ? "high" : "low",
+        section: "",
+        body: "",
+      }));
+      const runId = `filtered-export-${save}`;
+      // Returning null from the native file picker means Cancel.
+      let failNextSave = save === "failed";
+      invoke.mockImplementation(async (command: string) => {
+        if (command === "save_annotations" && failNextSave) {
+          failNextSave = false;
+          throw new Error("disk full");
+        }
+        return command === "get_annotations" ? "{}" : null;
+      });
+      render(
+        <>
+          <ExportControls
+            runId={runId}
+            markdown="# report"
+            findings={{ issues, paperOrder: true }}
+          />
+          <IssuesTable runId={runId} issues={issues} paperOrder />
+        </>,
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole("combobox", { name: "Sort findings" }));
+      await user.click(screen.getByRole("option", { name: "Severity" }));
+      await user.click(screen.getByRole("button", { name: /^First/ }));
+      const note = screen.getByPlaceholderText("Add a note…");
+      vi.useFakeTimers();
+      try {
+        fireEvent.change(note, { target: { value: "Check the sample" } });
+        fireEvent.click(
+          screen.getByRole("combobox", { name: "Filter by severity" }),
+        );
+        fireEvent.click(screen.getByRole("option", { name: /^High/ }));
+        expect(screen.queryByRole("button", { name: /^First/ })).toBeNull();
+        if (save === "failed") {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(600);
+          });
+          expect(screen.getByRole("alert")).toHaveTextContent("disk full");
+        }
+        fireEvent.click(
+          screen.getByRole("button", {
+            name: "Export all 4 findings with notes",
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Export" }));
+        await act(async () => {
+          fireEvent.click(
+            within(screen.getByRole("dialog")).getByRole("button", {
+              name: "All 4 findings with notes…",
+            }),
+          );
+        });
+        const saved = invoke.mock.calls.filter(
+          ([command]) => command === "save_text_file",
+        );
+        expect(saved).toHaveLength(2);
+        const content = saved[0][1].content;
+        expect(saved[1][1].content).toEqual(content);
+        expect(content).toMatch(
+          /1\. First[\s\S]*Check the sample[\s\S]*2\. Second[\s\S]*3\. Third[\s\S]*4\. Fourth/,
+        );
+        expect(
+          invoke.mock.calls.some(([command]) => command === "save_annotations"),
+        ).toBe(save === "failed");
+        expect(notify).not.toHaveBeenCalled();
+        if (save === "failed") {
+          expect(screen.getByRole("alert")).toHaveTextContent("disk full");
+          await act(async () => {
+            fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+          });
+        }
+        expect(screen.queryByRole("alert")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("exports the findings with the notes saved for the report", async () => {
     invoke.mockImplementation(async (command: string) =>
       command === "get_annotations"
@@ -466,7 +555,9 @@ describe("ExportControls", () => {
     await openMenu();
     await userEvent
       .setup()
-      .click(screen.getByRole("button", { name: "Findings with your notes…" }));
+      .click(
+        screen.getByRole("button", { name: "All 2 findings with notes…" }),
+      );
     const [, args] = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
     )!;

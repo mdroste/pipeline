@@ -153,7 +153,13 @@ function LazyDiffBlock({ before, after }: { before: string; after: string }) {
   return <DiffBlock ops={ops} />;
 }
 
-export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
+// A fresh pair must never inherit AI results or open disclosures from another pair.
+export default function ComparePage(props: Props) {
+  return (
+    <Comparison key={JSON.stringify([props.runA, props.runB])} {...props} />
+  );
+}
+function Comparison({ runA, runB, onBack, onOpenRun }: Props) {
   const disclosureId = useId();
   const cardMenu = useContextMenu<string>();
   const [comparisonModel, setComparisonModel] =
@@ -231,7 +237,10 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
   const moveChange = (direction: number) => {
     if (!changedKeys.length) return;
     const index =
-      (changeIndex + direction + changedKeys.length) % changedKeys.length;
+      ((changeIndex < 0 && direction < 0 ? 0 : changeIndex) +
+        direction +
+        changedKeys.length) %
+      changedKeys.length;
     setChangeIndex(index);
     const key = changedKeys[index];
     setExpanded((old) => new Set([...old, key]));
@@ -328,85 +337,89 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
 
   return (
     <div className="ui-layout-workspace flex flex-col h-full text-ink">
-      <PageHeader
-        variant="workspace"
-        title="Compare reports"
-        description="What changed between two reviews: the findings, then each reviewer's response."
-        context={
-          <Button variant="link" size="sm" onClick={onBack}>
-            Back to Review history
-          </Button>
-        }
-        action={
-          <>
-            <Button
-              ref={aiAnchor}
-              variant="primary"
-              aria-haspopup="dialog"
-              aria-expanded={aiOpen}
-              onClick={() => setAiOpen((open) => !open)}
-              disabled={reconciling || loading || !reportsLoaded}
-            >
-              {reconciling
-                ? "Comparing findings…"
-                : "Compare findings with AI…"}
+      <div className="shrink-0 border-b border-line px-5 pt-3">
+        <PageHeader
+          variant="compact"
+          title="Compare reports"
+          context={
+            <Button variant="link" size="sm" onClick={onBack}>
+              Back to Review history
             </Button>
-            <Popover
-              open={aiOpen}
-              onClose={() => setAiOpen(false)}
-              anchorRef={aiAnchor}
-              label="Compare findings with AI"
-              align="end"
-              width={380}
-              className="space-y-3 p-3"
-            >
-              <p className="text-ui-label text-ink">
-                Ask AI which concerns were addressed, which remain, and which
-                are new.
-              </p>
-              <ComparisonModelControl
-                onChange={setComparisonModel}
-                disabled={reconciling}
-              />
-              <div className="flex justify-end">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={reconciling || !comparisonModel}
-                  onClick={() => {
-                    setAiOpen(false);
-                    void runReconcile();
-                  }}
-                >
-                  Compare findings
-                </Button>
-              </div>
-            </Popover>
-            <IconButton
-              ref={moreAnchor}
-              label="More actions"
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((open) => !open)}
-            >
-              <Icon name="more" />
-            </IconButton>
-            <Menu
-              open={moreOpen}
-              onClose={() => setMoreOpen(false)}
-              anchorRef={moreAnchor}
-              label="More actions"
-            >
-              <MenuItem
-                disabled={loading || !canExport}
-                onSelect={() => void exportDiff()}
+          }
+          action={
+            <>
+              <Button
+                ref={aiAnchor}
+                size="sm"
+                aria-haspopup="dialog"
+                aria-expanded={aiOpen}
+                onClick={() => {
+                  setComparisonModel(null);
+                  setAiOpen((open) => !open);
+                }}
+                disabled={reconciling || loading || !reportsLoaded}
               >
-                Export diff…
-              </MenuItem>
-            </Menu>
-          </>
-        }
-      />
+                {reconciling
+                  ? "Comparing findings…"
+                  : "Compare findings with AI…"}
+              </Button>
+              <Popover
+                open={aiOpen}
+                onClose={() => setAiOpen(false)}
+                anchorRef={aiAnchor}
+                label="Compare findings with AI"
+                align="end"
+                width={380}
+                className="space-y-3 p-3"
+              >
+                <p className="text-ui-label text-ink">
+                  Ask AI which concerns were addressed, which remain, and which
+                  are new.
+                </p>
+                <ComparisonModelControl
+                  onChange={setComparisonModel}
+                  disabled={reconciling}
+                />
+                <div className="flex justify-end">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={reconciling || !comparisonModel}
+                    onClick={() => {
+                      setAiOpen(false);
+                      void runReconcile();
+                    }}
+                  >
+                    Compare findings
+                  </Button>
+                </div>
+              </Popover>
+              <IconButton
+                ref={moreAnchor}
+                label="More actions"
+                aria-haspopup="menu"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((open) => !open)}
+              >
+                <Icon name="more" />
+              </IconButton>
+              <Menu
+                open={moreOpen}
+                onClose={() => setMoreOpen(false)}
+                anchorRef={moreAnchor}
+                label="More actions"
+              >
+                <MenuItem
+                  disabled={loading || !canExport}
+                  onSelect={() => void exportDiff()}
+                >
+                  Export diff…
+                </MenuItem>
+              </Menu>
+            </>
+          }
+        />
+      </div>
 
       <div className="flex-1 overflow-auto p-4 space-y-3">
         {error && (
@@ -417,10 +430,12 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
         {loading ? (
           <Spinner label="Loading both reports…" />
         ) : !reportsLoaded ? (
-          <p className="text-sm text-ink-muted px-2">
-            These reports can't be compared because one of them couldn't be
-            opened.
-          </p>
+          error ? null : (
+            <p className="text-sm text-ink-muted px-2">
+              These reports can't be compared because one of them couldn't be
+              opened.
+            </p>
+          )
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -460,66 +475,78 @@ export default function ComparePage({ runA, runB, onBack, onOpenRun }: Props) {
               </section>
             )}
 
-            <h2 className="pt-2 text-ui-title font-semibold text-ink">
-              Reviewer responses, line by line
-            </h2>
-            {stepKeys.length === 0 && (
-              <p className="px-2 text-sm text-ink-muted">
-                Neither report saved any reviewer responses, so there is no
-                difference to show or export.
-              </p>
-            )}
-            <div className="rounded-lg border border-line bg-sunken px-3 py-2 text-xs text-ink-muted">
-              <span className="font-medium">Summary:</span>{" "}
-              {comparisonSummary.changed} changed · {comparisonSummary.added}{" "}
-              added · {comparisonSummary.removed} removed ·{" "}
-              {comparisonSummary.unchanged} unchanged.
-              <span className="ml-2 text-ink-muted">
-                Diffs show <span className="text-danger">− older</span> and{" "}
-                <span className="text-success">+ newer</span> lines.
-              </span>
-            </div>
-
-            <div
-              className="flex flex-wrap items-center gap-2"
-              role="group"
-              aria-label="Comparison navigation"
-            >
-              <Button
-                size="sm"
-                disabled={!changedKeys.length}
-                onClick={() => moveChange(-1)}
-              >
-                Previous change
-              </Button>
-              <Button
-                size="sm"
-                disabled={!changedKeys.length}
-                onClick={() => moveChange(1)}
-              >
-                Next change
-              </Button>
-              <Button
-                size="sm"
-                disabled={!changedKeys.length}
-                onClick={() => setExpanded(new Set(changedKeys))}
-              >
-                Expand changed
-              </Button>
-              <Button size="sm" onClick={() => setExpanded(new Set())}>
-                Collapse all
-              </Button>
-              <Checkbox
-                label="Show unchanged"
-                checked={showUnchanged}
-                onChange={setShowUnchanged}
-              />
-            </div>
-            {!!stepKeys.length && !changedKeys.length && (
-              <p role="status" className="text-ui-label text-ink-muted">
-                No changes between these reports.
-              </p>
-            )}
+            <section aria-label="Saved differences" className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-ui-body font-semibold">
+                  Saved reviewer responses
+                </h2>
+                {changedKeys.length > 0 && (
+                  <div
+                    className="flex items-center gap-2"
+                    role="group"
+                    aria-label="Comparison navigation"
+                  >
+                    {changedKeys.length > 1 && (
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        onClick={() => moveChange(-1)}
+                      >
+                        Previous change
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => moveChange(1)}
+                    >
+                      Next change
+                    </Button>
+                  </div>
+                )}
+              </div>
+              {!stepKeys.length ? (
+                <p className="text-ui-label text-ink-muted">
+                  Neither report saved reviewer responses. There is no
+                  difference to show or export. You can still compare the
+                  findings with AI.
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui-label text-ink-muted">
+                  <p>
+                    {comparisonSummary.changed} changed ·{" "}
+                    {comparisonSummary.added} added ·{" "}
+                    {comparisonSummary.removed} removed ·{" "}
+                    {comparisonSummary.unchanged} unchanged
+                  </p>
+                  {changedKeys.length > 1 && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      onClick={() => setExpanded(new Set(changedKeys))}
+                    >
+                      Expand changed
+                    </Button>
+                  )}
+                  {expanded.size > 0 && (
+                    <Button
+                      size="sm"
+                      variant="link"
+                      onClick={() => setExpanded(new Set())}
+                    >
+                      Collapse all
+                    </Button>
+                  )}
+                  {comparisonSummary.unchanged > 0 && (
+                    <Checkbox
+                      label="Show unchanged"
+                      checked={showUnchanged}
+                      onChange={setShowUnchanged}
+                    />
+                  )}
+                </div>
+              )}
+            </section>
             {(showUnchanged ? stepKeys : changedKeys).map((k) => {
               const a = mapA.get(k);
               const b = mapB.get(k);

@@ -4,12 +4,14 @@
 //! worker of the thread it belongs to. Events of threads nothing projects are
 //! dropped without a copy. A conversation that moves to a successor thread
 //! retires its previous thread's route, so routes do not pile up per thread.
-use super::{event_thread_id, turns, NormalizedEvent};
+use super::{event_thread_id, turns, NormalizedEvent, RequestError};
 use crate::workbench::codex::AppServerClient;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use tokio::sync::broadcast;
-use tokio::sync::mpsc;
+use std::time::Duration;
+use tokio::sync::{broadcast, watch};
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
 pub(super) enum Work {
@@ -18,10 +20,157 @@ pub(super) enum Work {
     Reconcile,
 }
 
+/// Reserve one slot for recovery. A thread has one producer (the router).
+/// During a gap we admit no later completions ahead of reconciliation, which
+/// would otherwise make that turn appear complete despite its missing items.
+const EVENT_CAP: usize = 128;
+const BYTE_CAP: usize = 16 * 1024 * 1024;
+type Envelope = (Work, Option<OwnedSemaphorePermit>);
+
+#[derive(Clone)]
+pub(super) struct Sender {
+    tx: mpsc::Sender<Envelope>,
+    bytes: Arc<Semaphore>,
+    // Closing a route must wake a worker even while awaiting native history.
+    _alive: watch::Sender<()>,
+    lagged: Arc<AtomicBool>,
+}
+
+pub(super) struct Receiver {
+    rx: mpsc::Receiver<Envelope>,
+    route: watch::Receiver<()>,
+    lagged: Arc<AtomicBool>,
+}
+
+pub(super) fn channel() -> (Sender, Receiver) {
+    let (tx, rx) = mpsc::channel(EVENT_CAP + 1);
+    let (alive, route) = watch::channel(());
+    let lagged = Arc::new(AtomicBool::new(false));
+    (
+        Sender {
+            tx,
+            _alive: alive,
+            bytes: Arc::new(Semaphore::new(BYTE_CAP)),
+            lagged: lagged.clone(),
+        },
+        Receiver { rx, route, lagged },
+    )
+}
+
+// Charge the serialized size without allocating a second copy of the event.
+#[derive(Default)]
+struct Size(usize);
+
+impl std::io::Write for Size {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Sender {
+    fn reconcile(&self) {
+        if !self.lagged.swap(true, Ordering::AcqRel) {
+            // Only the router may enqueue, and the last slot is always reserved.
+            let _ = self.tx.try_send((Work::Reconcile, None));
+        }
+    }
+    fn push(&self, event: NormalizedEvent) {
+        if self.lagged.load(Ordering::Acquire) {
+            return;
+        }
+        if self.tx.capacity() <= 1 {
+            self.reconcile();
+            return;
+        }
+        let mut size = Size::default();
+        if serde_json::to_writer(&mut size, &event).is_err() {
+            self.reconcile();
+            return;
+        }
+        let Ok(permit) = self
+            .bytes
+            .clone()
+            .try_acquire_many_owned(size.0.min(BYTE_CAP + 1) as u32)
+        else {
+            self.reconcile();
+            return;
+        };
+        let _ = self.tx.try_send((Work::Event(event), Some(permit)));
+    }
+}
+
+// A failed native read must not put later completions ahead of the retry.
+// Limit the whole operation, including storage and backoff, so a broken
+// server cannot block subsequent terminal events indefinitely.
+const BACKOFF: [Duration; 2] = [Duration::from_millis(100), Duration::from_millis(400)];
+const RECOVERY_TIMEOUT: Duration = Duration::from_secs(10);
+
+impl Receiver {
+    async fn recover<T, F, Fut>(&mut self, mut read: F) -> Option<Result<T, RequestError>>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<T, RequestError>>,
+    {
+        let attempts = async {
+            for delay in BACKOFF {
+                match read().await {
+                    Err(error) if error.retryable => drop(error),
+                    result => return result,
+                }
+                tokio::time::sleep(delay).await;
+            }
+            read().await
+        };
+        tokio::select! {
+            biased;
+            _ = self.route.changed() => None,
+            result = tokio::time::timeout(RECOVERY_TIMEOUT, attempts) => {
+                Some(result.unwrap_or_else(|_| Err(RequestError::unavailable(
+                    "Timed out recovering the conversation from Codex history",
+                ))))
+            }
+        }
+    }
+
+    async fn reconcile<F, Fut>(&mut self, gaps: &mut Gaps, read: F) -> Option<RequestError>
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<Vec<String>, RequestError>>,
+    {
+        match self.recover(read).await? {
+            Ok(running) => {
+                gaps.replace(running);
+                None
+            }
+            Err(error) => {
+                gaps.uncertain = true;
+                Some(error)
+            }
+        }
+    }
+
+    async fn recv(&mut self) -> Option<Work> {
+        let (work, _) = self.rx.recv().await?;
+        if matches!(work, Work::Reconcile) {
+            // From here, new events queue behind the history read.
+            self.lagged.store(false, Ordering::Release);
+        }
+        Some(work)
+    }
+    #[cfg(test)]
+    fn try_recv(&mut self) -> Result<Envelope, mpsc::error::TryRecvError> {
+        self.rx.try_recv()
+    }
+}
+
 struct Route {
     session_id: String,
     binding_id: String,
-    tx: mpsc::UnboundedSender<Work>,
+    tx: Sender,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -42,7 +191,7 @@ impl Projector {
     pub(super) fn is_routed(&self, thread_id: &str, binding_id: &str) -> bool {
         lock(&self.routes).get(thread_id).is_some_and(|route| {
             route.binding_id == binding_id
-                && !route.tx.is_closed()
+                && !route.tx.tx.is_closed()
                 && route
                     .worker
                     .as_ref()
@@ -59,7 +208,7 @@ impl Projector {
         thread_id: String,
         session_id: &str,
         binding_id: String,
-        tx: mpsc::UnboundedSender<Work>,
+        tx: Sender,
         worker: Option<JoinHandle<()>>,
     ) {
         {
@@ -118,12 +267,12 @@ async fn run_router(mut events: broadcast::Receiver<NormalizedEvent>, routes: Ro
                 };
                 let tx = lock(&routes).get(thread_id).map(|route| route.tx.clone());
                 if let Some(tx) = tx {
-                    let _ = tx.send(Work::Event(event));
+                    tx.push(event);
                 }
             }
             Err(broadcast::error::RecvError::Lagged(_)) => {
                 for route in lock(&routes).values() {
-                    let _ = route.tx.send(Work::Reconcile);
+                    route.tx.reconcile();
                 }
             }
             Err(broadcast::error::RecvError::Closed) => break,
@@ -133,20 +282,51 @@ async fn run_router(mut events: broadcast::Receiver<NormalizedEvent>, routes: Ro
     lock(&routes).clear();
 }
 
-/// Persists one thread's routed events. Turns that lost events while running,
-/// to a lag or a failed write, are re-read once when they end.
+/// A successful history walk replaces the open set: another overflow can
+/// swallow a completion while the previous walk was still reading. After a
+/// failed walk the missing turn ids may be unknown. Until the next successful
+/// walk, check every ending rather than accumulate an unbounded list.
+#[derive(Default)]
+struct Gaps {
+    open: HashSet<String>,
+    uncertain: bool,
+}
+
+impl Gaps {
+    fn track(&mut self, id: String) {
+        // The store accepts provider ids up to 512 bytes.
+        if id.len() > 512 || self.open.len() >= EVENT_CAP {
+            self.uncertain = true;
+        } else {
+            self.open.insert(id);
+        }
+    }
+
+    fn replace(&mut self, running: Vec<String>) {
+        self.open.clear();
+        self.uncertain = false;
+        for id in running {
+            self.track(id);
+        }
+    }
+
+    fn needs_repair(&self, id: &str) -> bool {
+        self.uncertain || self.open.contains(id)
+    }
+}
+
+/// Persists one thread's routed events. History reads and retries are owned
+/// by this worker, so replacing or stopping the worker cancels both.
 pub(super) async fn project_thread(
     client: AppServerClient,
     binding_id: String,
     thread_id: String,
-    mut work: mpsc::UnboundedReceiver<Work>,
+    mut work: Receiver,
 ) {
-    let mut gaps = HashSet::new();
+    let mut gaps = Gaps::default();
     while let Some(item) = work.recv().await {
         match item {
             Work::Event(event) => {
-                // Only turn and item events are projected, so token deltas
-                // never reach the store.
                 let Some(turn_id) = turns::event_turn_id(&event).map(str::to_string) else {
                     continue;
                 };
@@ -156,47 +336,58 @@ pub(super) async fn project_thread(
                     store.project_event(&event_binding_id, &event)
                 })
                 .await;
-                match result {
-                    Ok(_) => {
-                        if !(ended && gaps.remove(&turn_id)) {
-                            continue;
-                        }
-                        if let Err(error) = turns::repair(
-                            &client,
-                            client.epoch(),
-                            &binding_id,
-                            &thread_id,
-                            &turn_id,
-                        )
-                        .await
+                if let Err(error) = result {
+                    client.warn(format!(
+                        "Workbench could not persist a Codex event: {}",
+                        error.message
+                    ));
+                    gaps.track(turn_id);
+                    if !ended {
+                        continue;
+                    }
+                    // A failed completion has no later event to trigger repair.
+                    // The history walk below recovers its terminal status too.
+                } else {
+                    if ended && gaps.needs_repair(&turn_id) {
+                        match work
+                            .recover(|| {
+                                turns::repair(
+                                    &client,
+                                    client.epoch(),
+                                    &binding_id,
+                                    &thread_id,
+                                    &turn_id,
+                                )
+                            })
+                            .await
                         {
-                            client.warn(format!(
+                            Some(Ok(())) => {
+                                gaps.open.remove(&turn_id);
+                            }
+                            Some(Err(error)) => client.warn(format!(
                                 "Workbench could not repair a turn's transcript: {}",
                                 error.message
-                            ));
+                            )),
+                            None => {}
                         }
                     }
-                    Err(error) => {
-                        client.warn(format!(
-                            "Workbench could not persist a Codex event: {}",
-                            error.message
-                        ));
-                        gaps.insert(turn_id);
-                    }
+                    continue;
                 }
             }
-            Work::Reconcile => {
-                client.warn(
-                    "Workbench projection lagged; reconciling from thread/turns/list".to_string(),
-                );
-                match turns::reconcile(&client, client.epoch(), &binding_id, &thread_id).await {
-                    Ok(running) => gaps.extend(running),
-                    Err(error) => client.warn(format!(
-                        "Workbench could not reconcile a lagged thread: {}",
-                        error.message
-                    )),
-                }
-            }
+            Work::Reconcile => client.warn(
+                "Workbench projection lagged; reconciling from thread/turns/list".to_string(),
+            ),
+        }
+        if let Some(error) = work
+            .reconcile(&mut gaps, || {
+                turns::reconcile(&client, client.epoch(), &binding_id, &thread_id)
+            })
+            .await
+        {
+            client.warn(format!(
+                "Workbench could not reconcile a lagged thread: {}",
+                error.message
+            ));
         }
     }
 }
@@ -204,7 +395,6 @@ pub(super) async fn project_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
 
     fn started(thread_id: &str) -> NormalizedEvent {
         NormalizedEvent::TurnStarted {
@@ -215,12 +405,164 @@ mod tests {
         }
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn lag_retries_before_a_later_empty_completion_and_retires_repaired_gaps() {
+        use crate::workbench::store::{CreateSessionRequest, Store};
+        use serde_json::json;
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open_at(root.path()).unwrap();
+        let session = store
+            .create_session(CreateSessionRequest {
+                workspace_id: None,
+                title: "Read back".into(),
+                operation_id: "recovery-session".into(),
+            })
+            .unwrap()
+            .record;
+        let binding = store
+            .bind_session(&session.id, "codex-epoch-1", "thread")
+            .unwrap();
+        let (tx, mut rx) = channel();
+        let mut gaps = Gaps::default();
+        gaps.track("turn".into());
+        tx.reconcile();
+        assert!(matches!(rx.recv().await, Some(Work::Reconcile)));
+        let mut reads = 0;
+        let failed = rx
+            .reconcile(&mut gaps, || {
+                reads += 1;
+                if reads == 1 {
+                    // An item went missing, and the live ending arrives while
+                    // the first read is failing. It must wait for the retry.
+                    tx.push(NormalizedEvent::TurnCompleted {
+                        epoch: 1,
+                        thread_id: "thread".into(),
+                        turn_id: "turn".into(),
+                        status: "completed".into(),
+                        turn: json!({"id":"turn","status":"completed","items":[]}),
+                    });
+                    return std::future::ready(Err(RequestError::unavailable("busy")));
+                }
+                let full = json!({"id":"turn","status":"completed","items":[
+                    {"id":"answer","type":"agentMessage","text":"Recovered"}
+                ]});
+                turns::project_turns(&store, &binding.id, "thread", 1, &[full]).unwrap();
+                std::future::ready(Ok(vec!["new".into()]))
+            })
+            .await;
+        assert!(failed.is_none());
+        assert_eq!(reads, 2);
+        assert!(!gaps.needs_repair("turn"));
+        assert!(gaps.needs_repair("new"));
+        let Some(Work::Event(event)) = rx.recv().await else {
+            panic!("missing completion")
+        };
+        store.project_event(&binding.id, &event).unwrap();
+        assert!(store.projected_turn_states(&binding.id).unwrap()["turn"]);
+        let items = store.transcript_page(&session.id, None).unwrap().items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].payload["text"], "Recovered");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn recovery_exhaustion_is_bounded_and_route_close_cancels_a_pending_read() {
+        let (tx, mut rx) = channel();
+        let mut gaps = Gaps::default();
+        let mut reads = 0;
+        let err = rx
+            .reconcile(&mut gaps, || {
+                reads += 1;
+                std::future::ready(Err(RequestError::unavailable("busy")))
+            })
+            .await;
+        assert!(err.is_some());
+        assert_eq!(reads, BACKOFF.len() + 1);
+        assert!(gaps.needs_repair("unseen-completion"));
+        let started = tokio::time::Instant::now();
+        let err = rx.reconcile(&mut gaps, std::future::pending).await.unwrap();
+        assert!(err.message.contains("Timed out"));
+        let timed_out = started.elapsed();
+        assert!(timed_out >= RECOVERY_TIMEOUT);
+        assert!(timed_out <= RECOVERY_TIMEOUT + Duration::from_millis(10));
+        let mut route = Some(tx);
+        let finished = rx
+            .recover(|| {
+                drop(route.take());
+                std::future::pending::<Result<(), RequestError>>()
+            })
+            .await;
+        assert!(finished.is_none());
+        assert_eq!(started.elapsed(), timed_out);
+        assert!(rx.recv().await.is_none());
+    }
+
+    #[test]
+    fn a_failed_store_cannot_grow_the_gap_set_without_limit() {
+        let mut gaps = Gaps::default();
+        for i in 0..EVENT_CAP + 50 {
+            gaps.track(format!("turn-{i}"));
+        }
+        assert_eq!(gaps.open.len(), EVENT_CAP);
+        assert!(gaps.needs_repair("unrecorded"));
+        gaps.replace(vec![]);
+        assert!(!gaps.needs_repair("unrecorded"));
+        assert!(gaps.open.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_slow_consumer_has_a_bounded_queue_and_one_recovery_before_later_events() {
+        let (tx, mut rx) = channel();
+        for _ in 0..EVENT_CAP + 50 {
+            tx.push(started("thread"));
+        }
+        tx.push(NormalizedEvent::TurnCompleted {
+            epoch: 1,
+            thread_id: "thread".into(),
+            turn_id: "turn".into(),
+            status: "completed".into(),
+            turn: serde_json::json!({}),
+        });
+        assert_eq!(rx.rx.len(), EVENT_CAP + 1);
+        for _ in 0..EVENT_CAP {
+            assert!(matches!(rx.recv().await, Some(Work::Event(_))));
+        }
+        assert!(matches!(rx.recv().await, Some(Work::Reconcile)));
+        assert_eq!(tx.bytes.available_permits(), BYTE_CAP);
+        tx.push(started("thread"));
+        assert!(matches!(rx.recv().await, Some(Work::Event(_))));
+        // A burst of large tool results reaches the byte limit before the
+        // event limit. Hold the consumer until the entire burst has arrived.
+        let result = NormalizedEvent::ItemCompleted {
+            epoch: 1,
+            thread_id: "thread".into(),
+            turn_id: "turn".into(),
+            item_id: "command".into(),
+            item_kind: "commandExecution".into(),
+            item: serde_json::json!({"aggregatedOutput": "x".repeat(1024 * 1024)}),
+        };
+        let size = serde_json::to_vec(&result).unwrap().len();
+        let fits = BYTE_CAP / size;
+        assert!(fits > 0 && fits < EVENT_CAP);
+        for _ in 0..fits + 5 {
+            tx.push(result.clone());
+        }
+        tx.reconcile();
+        assert_eq!(rx.rx.len(), fits + 1);
+        assert_eq!(tx.bytes.available_permits(), BYTE_CAP - fits * size);
+        for _ in 0..fits {
+            assert!(matches!(rx.recv().await, Some(Work::Event(_))));
+        }
+        assert_eq!(tx.bytes.available_permits(), BYTE_CAP);
+        assert!(matches!(rx.recv().await, Some(Work::Reconcile)));
+        assert!(rx.try_recv().is_err());
+    }
+
     #[tokio::test]
     async fn one_router_delivers_each_event_only_to_its_threads_route() {
         let (events, _keep) = broadcast::channel(16);
         let projector = Projector::default();
-        let (a_tx, mut a_rx) = mpsc::unbounded_channel();
-        let (b_tx, mut b_rx) = mpsc::unbounded_channel();
+        let (a_tx, mut a_rx) = channel();
+        let (b_tx, mut b_rx) = channel();
         projector.route(
             || events.subscribe(),
             "a".into(),
@@ -258,9 +600,9 @@ mod tests {
     async fn a_successor_thread_retires_its_sessions_previous_route() {
         let (events, _keep) = broadcast::channel(16);
         let projector = Projector::default();
-        let (old_tx, mut old_rx) = mpsc::unbounded_channel();
-        let (new_tx, _new_rx) = mpsc::unbounded_channel();
-        let (other_tx, _other_rx) = mpsc::unbounded_channel();
+        let (old_tx, mut old_rx) = channel();
+        let (new_tx, _new_rx) = channel();
+        let (other_tx, _other_rx) = channel();
         projector.route(
             || events.subscribe(),
             "old".into(),
@@ -295,7 +637,7 @@ mod tests {
     #[tokio::test]
     async fn router_does_not_queue_text_behind_projection_writes() {
         let routes = Routes::default();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = channel();
         lock(&routes).insert(
             "thread".to_string(),
             Route {

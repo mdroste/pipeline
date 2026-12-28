@@ -50,25 +50,25 @@ pub fn engine_info() -> EngineInfo {
 }
 
 #[tauri::command]
-pub async fn local_models_overview(server_url: String) -> Overview {
+pub async fn local_models_overview(server_url: String) -> Result<Overview, String> {
     let saved = crate::run_scope::blocking(crate::settings::load_persisted).await;
     let own = same_server(&saved.local_base_url, &server_url);
     let key = if own { saved.local_api_key.trim() } else { "" };
     let rest =
         crate::run_scope::blocking(|| (engine_info(), library::list(), library::token().is_some()));
     let (sources, (engine, downloads, token)) = tokio::join!(list(&server_url, key), rest);
-    Overview {
+    Ok(Overview {
         sources,
         engine,
-        downloads,
+        downloads: downloads?,
         token,
-    }
+    })
 }
 
 /// The parts that change while something is downloading.
 #[tauri::command]
-pub async fn local_models_progress() -> (EngineInfo, Vec<library::Shown>) {
-    crate::run_scope::blocking(|| (engine_info(), library::list())).await
+pub async fn local_models_progress() -> Result<(EngineInfo, Vec<library::Shown>), String> {
+    crate::run_scope::blocking(|| Ok((engine_info(), library::list()?))).await
 }
 
 /// Opens Ollama, or LM Studio's server, because the researcher asked.
@@ -86,23 +86,18 @@ pub async fn local_engine_install() -> Result<(), String> {
 /// Removes the engine and keeps every model.
 #[tauri::command]
 pub async fn local_engine_remove() -> Result<(), String> {
-    crate::run_scope::blocking(|| {
-        engine::stop();
-        engine::install::remove();
-    })
-    .await;
-    Ok(())
+    engine::remove().await
 }
 
 #[tauri::command]
 pub async fn local_engine_unload() {
-    crate::run_scope::blocking(engine::stop).await;
+    engine::stop_and_wait().await;
 }
 
 /// The researcher read that the computer went down with a model loaded.
 #[tauri::command]
-pub async fn local_engine_allow_again() {
-    engine::allow_again();
+pub async fn local_engine_allow_again() -> Result<(), String> {
+    engine::allow_again()
 }
 
 #[tauri::command]
@@ -145,25 +140,26 @@ pub async fn local_model_download(model: String, label: String) -> Result<(), St
     if page.listing.gated && library::token().is_none() {
         return Err("Accept this model’s terms on huggingface.co, then add a read token.".into());
     }
-    library::add(&page.listing.id, &page.revision, version);
-    Ok(())
+    library::add(&page.listing.id, &page.revision, version)
 }
 
 #[tauri::command]
-pub async fn local_model_pause(model: String, label: String) {
-    library::pause(&model, &label);
+pub async fn local_model_pause(job: String) -> Result<(), String> {
+    library::pause(&job)
 }
 
 #[tauri::command]
-pub async fn local_model_resume(model: String, label: String) {
-    library::resume(&model, &label);
+pub async fn local_model_resume(job: String) -> Result<(), String> {
+    library::resume(&job)
 }
 
 #[tauri::command]
-pub async fn local_model_remove(model: String, label: String) -> Result<(), String> {
+pub async fn local_model_remove(job: String, installed: bool) -> Result<(), String> {
     crate::run_scope::blocking(move || {
-        engine::make_room();
-        library::remove(&model, &label)
+        if installed {
+            engine::make_room();
+        }
+        library::remove_job(&job, installed)
     })
     .await
 }

@@ -153,6 +153,42 @@ it("recognizes a replayed event even after the debounce period and announces a l
   }
 });
 
+it.each(["getItem", "setItem"] as const)(
+  "announces an expiring sign-in once when %s fails",
+  (method) => {
+    vi.useFakeTimers();
+    const report = {
+      ready: true,
+      deps: [
+        {
+          name: "Claude CLI",
+          found: true,
+          version: "",
+          path: "",
+          required: true,
+          hint: "",
+          cli_auth_status: "signed_in" as const,
+          sign_in_ends: new Date(Date.now() + 3 * 86400000).toISOString(),
+        },
+      ],
+    };
+    const storage = vi.spyOn(localStorage, method).mockImplementation(() => {
+      throw new DOMException("unavailable", "QuotaExceededError");
+    });
+    try {
+      const hook = renderHook(() => useAppNotifications([], report));
+      act(() => {
+        vi.advanceTimersByTime(3600000);
+      });
+      expect(deliverNotice).toHaveBeenCalledTimes(1);
+      hook.unmount();
+    } finally {
+      storage.mockRestore();
+      vi.useRealTimers();
+    }
+  },
+);
+
 it("announces a Claude sign-in about to end once, across restarts", () => {
   const ends = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
   const report = (sign_in_ends?: string) => ({

@@ -37,9 +37,10 @@ const MIN_WORDS: usize = 40;
 /// Human test passages a reader may take for AI, and AI ones it has to find.
 const MAX_HUMAN_WRONG: u32 = 1;
 const MIN_AI_FOUND: u32 = 20;
-/// The most paragraphs that go on to be edited, and how many one call takes.
-const EDITED: usize = 40;
+/// Paragraphs one call of the second reader takes, and the most it grows to
+/// when more read as AI than the step's calls take at `PARAGRAPHS` each.
 const PARAGRAPHS: usize = 10;
+const FULL_PARAGRAPHS: usize = 15;
 
 #[derive(Deserialize)]
 struct TestPassages {
@@ -321,22 +322,26 @@ pub(super) fn reach(
             .map(|reached| &mut reached.before),
     );
 
+    // Every paragraph that reads as AI goes on to be edited. A document with
+    // more than the step's calls can take gives up its notes and appendices
+    // first, and then the end of its body.
     let mut edited: Vec<&Passage> = passages
         .iter()
         .filter(|passage| product.is(passage.number, Verdict::Ai))
         .collect();
     let flagged = edited.len();
+    let calls = limit.max(1);
+    let size = flagged.div_ceil(calls).clamp(PARAGRAPHS, FULL_PARAGRAPHS);
     edited.sort_by_key(|passage| (importance(passage), passage.number));
-    edited.truncate(EDITED);
+    edited.truncate(size * calls);
     if flagged > edited.len() {
         product.reading_notes.push(format!(
-            "Suggestions were written for {} of the {flagged} paragraphs that read as AI: the abstract, introduction, and conclusion first, then the paper’s own order.",
+            "Suggestions were written for {} of the {flagged} paragraphs that read as AI: the abstract, introduction, and conclusion first, then the paper’s own order, with notes and appendices last.",
             edited.len()
         ));
     }
     edited.sort_by_key(|passage| passage.number);
     let copies = passages::near_copies(&passages);
-    let size = PARAGRAPHS.max(edited.len().div_ceil(limit.max(1)));
     product.batches = edited
         .chunks(size)
         .map(|batch| {

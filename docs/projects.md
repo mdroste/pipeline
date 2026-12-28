@@ -20,14 +20,14 @@ computer's own menu.
 ## Dashboard
 
 Choose **Dashboard** below **Home** to work across projects. Start with **Today**
-for open decisions, your schedule, conversations, and action items. **Activity**
+for open decisions, your schedule, conversations, and action items. **Recent work**
 shows local commits, usage, conversations, and automations. **Automations**
-shows what needs you, your automations, and your schedule.
+shows what needs you, your automations, and your schedule. Saved views keep their names and sizes. A new **Today** fits its sections to their contents until you customize the layout.
 
 The page header shows today's date and holds **Customize** and **⋯**. The view
 names sit below the header as tabs, with the project selector beside them.
 Select **All projects** to narrow the current view to a project. Choose
-**Customize** to include several projects. **Use this view's projects** keeps a
+**Customize** to include several projects. **Follow view** keeps a
 section on that selection. Choose a project on an individual section to keep it
 there as you change the view. **⋯** holds **Show sources**, **Refresh**,
 **Duplicate view**, and **New view**. When a source can't be read, a
@@ -48,7 +48,7 @@ The panel beside the layout has three tabs. **Section** sets the selected
 section's projects, size, and position, and holds **Remove section**. **Add
 section** lists every section and adds the one you choose after the selected
 section. You can add the same section twice. For example, put
-**Conversations** for one paper beside **Conversations** set to **No project**.
+**Conversations** for one paper beside **Conversations** set to **Unfiled**.
 **View** holds the name, the view's projects, **Duplicate view**, and
 **Restore starter layout** or **Delete view**. With a keyboard, use the size
 buttons, **Earlier**, and **Later** in **Section**, or focus a section's resize
@@ -58,7 +58,7 @@ Choose **Save layout** to keep your changes or **Cancel** to discard them.
 Removing a section leaves its contents in the project.
 
 Use **Add to Dashboard** to save the current search and filters from
-**Browse conversations** or open **Action items**. In **Automations**, choose
+**All projects → Conversations** or open **Action items**. In **Automations**, choose
 **⋯ → Add this list to Dashboard** on **Active** or **History**. The list
 appears at the top of the last view you used and includes new matches as they
 arrive.
@@ -212,7 +212,8 @@ To protect a talk and its compiled PDF together, choose **File locks…** on
 its row in **Discover outputs**, or **Assistant file locks…** in its
 **Documents** menu. Review the paths and choose **Lock both files**.
 For talks already imported, open the list in **Documents** (**All documents**
-while reading) and choose **Lock multiple outputs…**. Choose **Archived only**
+while reading) and choose **Document list actions → Lock multiple outputs…**.
+Choose **Archived only**
 to narrow the list to archived documents. When connecting a folder, the same
 bulk action is available in **Discover outputs**.
 Filter to **Slides** and search by venue, folder, or title. Check individual talks
@@ -310,7 +311,7 @@ there until you restore it.
 
 The strip at the top of the window shows where you are, such as the project
 and its section. Choose **Reviews → Review history** in the sidebar to see
-reviews across projects, or **Reviews → Designer** to edit workflows.
+reviews across projects, or **Reviews → Workflow designer** to edit workflows.
 Start a review from **New → New review**.
 
 The sidebar follows the window: it folds to icons when the window is narrow
@@ -324,7 +325,7 @@ and **Projects** opens the full project navigation.
 
 The expanded sidebar lists the project's sections, then **Conversations** with
 its three most recent conversations. The open conversation is always listed and
-highlighted. Choose **+** beside **Conversations** to start one, or **Show all**
+highlighted. Choose **+** beside **Conversations** to start one, or **All conversations**
 to see the full list.
 
 To retrace your steps across pages, projects, and reviews, press Command+[ and
@@ -345,21 +346,26 @@ The project has seven areas:
 | **Notes** | Notes the assistant can use, and action items |
 | **Conversations** | Conversations with the assistant in this project |
 
-Choose an area in the sidebar. The desk toolbar then shows the project's name,
-the area's name, and the area's views as tabs. **Overview** has **Summary**,
+Choose an area in the sidebar. The desk toolbar shows the area's views as tabs. **Overview** has **Summary**,
 **Checks**, and **Journal**. **Documents** has **Documents**, **Editor**, and
 **Tables & figures**. **Reviews** has **Reviews & findings**, **Responses**,
 and **Send for review**. **Changes** has **Assistant edits**, **Your
 changes**, and **History**. **Notes** has **Notes** and **Action items**.
-**Files** and **Conversations** have one view each. **Project settings** has
+**Files** and **Conversations** have one view each. In **Files**, the
+**Conversation** and **View** controls sit in the window title bar.
+**Project settings** has
 **General**, **Commands**, and **Sharing**. A view's main action, such
-as **Start a review**, sits at the top right of its page. Choose the project's
-name in the sidebar or desk toolbar to move to another project or open
-**Project settings**. In the desk toolbar, pinned projects come first, then
-the eight most recently active. With more projects, type in **Search
-projects…** to find one. **New project…** starts another project.
-The desk toolbar keeps the project name visible when the sidebar is collapsed. Press
-Command/Ctrl+K, or choose **Search** in the sidebar, to find any project,
+as **Start a review**, sits at the top right of its page.
+
+Choose the project's name in the sidebar to switch projects, rename the project,
+or open **Project settings**. If the sidebar is collapsed or the name has
+scrolled out of view, open the project menu in the desk toolbar. In **Files**,
+use the folder button next to **Conversation** in the title bar. Pinned
+projects come first, followed by recent projects. With more than eight projects,
+type a name or folder in **Search projects…**. **New project…** starts another
+project.
+
+Press Command/Ctrl+K, or choose **Search** in the sidebar, to find any project,
 conversation, message, review, automation, document, note, finding, file,
 setting, or page. Before you type, it lists your recent work. Choose a type,
 such as **Documents** or **Settings**, to narrow the results. In a project,
@@ -408,13 +414,12 @@ Start a conversation from the Overview, with **New conversation** above the conv
 from **New → New conversation** in the sidebar, or press Command+N on a Mac or
 Ctrl+N on Windows and Linux. Outside a project, **New →
 New conversation** starts one with no project. Once you have one, **Projects →
-Unfiled conversations** lists them. **Browse conversations** at the bottom of
-**All projects** lists every conversation.
+Unfiled conversations** lists them. Choose **All projects → Conversations** to see conversations across projects.
 Use **New conversation** there to start a conversation without a project. Search conversations or use
-the **No project** and **Archived** filters. Choose a chat to resume it, or its project name to open the project.
+the **Unfiled** and **Archived** filters. Choose a chat to resume it, or its project name to open the project.
 **Move to project…** adds a standalone chat to a project; **Change project…**
 lets you move it elsewhere or choose **Unfiled** to remove its project.
-The transcript stays with the conversation. Choose **Show all** under a project's
+The transcript stays with the conversation. Choose **All conversations** under a project's
 conversations in the sidebar to search its conversations, open **Archived**,
 or **Show older conversations**. A conversation joins these lists once you send
 it a message or leave an unsent draft; one you only opened stays out of them. A chat’s actions menu offers rename, move,
@@ -773,8 +778,9 @@ wherever you are in the app, one for each conversation that's waiting.
 
 ### Queue your next message
 
-While the assistant works, keep typing and press Enter (or your send
-shortcut) to queue your next message. It waits above the message box,
+While the assistant works, type a follow-up and choose **Queue** or press
+your send shortcut. **Stop** remains available for the current response.
+The follow-up waits above the message box,
 marked **Queued, sends when … finishes**, and goes out once when the response
 completes, even if you've opened another conversation or page. Several messages
 go out one at a time, in order. Each uses the model you queued it with and the
@@ -827,22 +833,20 @@ file you left off. When nothing is waiting, it is what the project still
 lacks, such as a folder or a document. Notes the assistant suggests wait under
 **Needs attention**. When you finish a saved next step, choose **Open note**,
 then **Mark no longer current**. The sections below appear
-as the project grows. Each shows a few rows. **See all** opens the matching
-view, such as **Tables & figures** or **Checks**, or lists the rest in place
-when there is no such view. For a LaTeX, Quarto, R Markdown or Word paper,
+as the project grows. Each shows a few rows. Choose **Show more** to expand a list in place or a named link such as **All responses** to open that view. For a LaTeX, Quarto, R Markdown or Word paper,
 Pipeline reads the status from the attached folder.
 
 | Section | What it shows |
 | --- | --- |
 | Status line | The paper's main file, when it was last built, its pages and words, and a count of anything that needs a look. Each count opens its list. A Quarto or R Markdown paper was last rendered; a Word paper was last saved, by whom, as its document properties say. Without a paper, the main document and when it was saved. The menu beside it reads, edits, or compares the document |
-| **Needs attention** | Blockers, proposed decisions, and open tasks after the next step. **See all** lists every item with a search, including items set aside for later |
-| **Pick up** | Return to a conversation, a saved version, your last place in the code or paper, or another saved document. **See all** opens **Conversations** |
+| **Needs attention** | Blockers, proposed decisions, and open tasks after the next step. **Show more** lists every item with a search, including items set aside for later |
+| **Pick up** | Return to a conversation, a saved version, your last place in the code or paper, or another saved document. **Show more** expands a mixed list in place. **All conversations** opens the project’s conversations |
 | **Paper** | The paper's sections, those with open items first. Open a section at its first line, or at the start of the document for Word. Each lists its changes and open items, such as a table behind its code |
 | **Tables & figures** | The tables and figures that need a look first, each with its state and the script line that writes it |
 | **Checks** | The checks that need a look, then those that hold |
 | **Responses** | For a revision: referee comments with no reply first, then the rest |
-| **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: results, with proofs to reread first. **See all** opens the full theory view, with **Trace dependencies** and **Ask which steps depend on it** |
-| **Since your last visit** | Changes by coauthor, section, table or figure, including commits waiting to merge. **See all** lists each change, who made it, and **Summarize in a paragraph**. For Word papers, Pipeline uses the authors recorded for tracked changes and comments |
+| **Theory** | For a paper with theorems, lemmas, propositions, or assumptions: results, with proofs to reread first. **Open theory** opens the full theory view, with **Trace dependencies** and **Ask which steps depend on it** |
+| **Since your last visit** | Changes by coauthor, section, table or figure, including commits waiting to merge. **Show more** lists each change, who made it, and **Summarize in a paragraph**. For Word papers, Pipeline uses the authors recorded for tracked changes and comments |
 | Footer | Version control in plain words, such as **All changes saved to version history** or **3 changes not yet saved**, and whether the shared copy has new commits. Choose it to open **Changes → Your changes**. **Check GitHub for updates** checks the remote. **Builds & reviews** and **Action items** sit beside it |
 
 Use an attention item's menu to **Pin for today** or choose **Later · 24 hours**.
@@ -1167,9 +1171,10 @@ Pipeline unless **Keep running when the window closes** is on under
 line, heading, or PDF page. Conversation links open in **Artifacts**.
 
 Drag the file list's right edge to resize it. Its width is remembered for this
-workspace. In a narrow pane, such as a 1440-pixel window with the conversation
-beside the project, **Show file list** opens it over the editor; choosing a file
-dismisses it. Widening the pane restores your usual file list layout.
+workspace. In a narrow pane, **Files** shows the searchable list whenever no
+file is open. Once you open a file, **Show file list** opens the list over the
+editor. Choosing another file dismisses it. Widening the pane restores your
+usual file list layout.
 The conversation starts narrower, and you can resize it or choose **Project
 only** from the layout menu when you need the full editor width.
 
@@ -1301,18 +1306,22 @@ beside the research question on the Overview, show the same list with the
 same controls. Search the notes, or choose **Current**, **Suggested**,
 **All**, or **No longer current**; the project's context also has
 **In brief**. A note you add with **Add note** is saved at once. A note the
-assistant suggests waits for **Accept** or **Decline**. Each note shows
-whether it's **Suggested**, **Saved**, **Declined**, or **No longer current**.
-Saved notes go to future conversations unless you choose **Hide from the
-assistant**. When one no longer holds, choose **Mark no longer current**;
-**Make current again** brings it back. **Pin in project brief** puts a saved note in the brief. Keep
+assistant suggests waits for **Accept** or **Decline**. Choose **Edit** to
+change a saved note. If a filter hides your edit, use **Clear filters** to
+find it again.
+
+Open **Note actions** or right-click a saved note. **Pin in project brief**
+puts it in the brief. **Hide from the assistant** keeps it out of future
+conversations. If a note no longer holds, choose **Mark no longer current**.
+**Make current again** brings it back. Keep
 anything you would once have recorded as a theory note, a decision, or
 notation here.
 
 ### Action items
 
-**Action items** is the project's to-do list. Type a task and choose **Add
-action item**. **Start an edit** opens
+**Action items** is the project's to-do list. Choose **Add action item**,
+describe the task and choose **Save action item**. **Cancel** discards the
+draft, including any intended outputs and checks. **Start an edit** opens
 [Assistant edits](analysis-and-writing.md#assistant-edits) for that item.
 
 ## Back up and share
@@ -1398,6 +1407,12 @@ Trash under **Disk use**:
 3. Under **Choose project folders**, point each project to its folder.
 4. Sign in again, and approve and test your commands.
 
+If you chose a different folder for a project, open **Verify the new folder**
+on an accepted or interrupted edit. Check the folder and the list of affected
+files, then choose **Confirm and verify folder**. Pipeline checks the files
+without changing them. If they match the saved edit, you can use **Undo** or
+recover the interrupted edit.
+
 ### Project package
 
 To export, open **Project settings → Sharing** and tick what to
@@ -1468,13 +1483,12 @@ reclassified, or removed. Unsaved selections are labeled as drafts. In
 and draft a reply from an accepted change. Accepting an edit does not resolve
 the original objection automatically.
 
-In **Files**, **Run…** opens configuration over the Files pane for a supported
-script. A script that is already set up opens with its saved profile; choose
-**New command** to start another. Review the program, arguments, inputs, and
-expected outputs before launching. Play uses the saved profile and keeps its
-command review and test requirements. When several profiles run the same script,
-Play uses the one you tested last. **Save and run** saves your changes first and stops if the save
-fails. Press Command-Shift-Enter on a Mac or Ctrl-Shift-Enter on Windows or
+In **Files**, open a supported script and choose **Run options → Run settings…**
+to review the program, arguments, inputs, and expected outputs. **New command**
+starts another profile. **Run** uses the saved profile and keeps its command
+review and test requirements. When several profiles run the same script,
+**Run** uses the one you tested last. **Save and run** saves your changes first
+and stops if the save fails. Press Command-Shift-Enter on a Mac or Ctrl-Shift-Enter on Windows or
 Linux to run the script. Choose **Detect installed tools** to pick a program.
 Add any suggested output paths you want to keep, then check the list. Pipeline
 can suggest literal paths in commands such as `savefig` and `graph export`.
@@ -1503,7 +1517,7 @@ do-file. Check the source if you have edited it since the run.
 ### Explore Python and Stata scripts
 
 For a quick check, open a Python script or Stata do-file in **Files**. The
-following commands use the text in the editor, including unsaved changes.
+commands under **Run options** use the text in the editor, including unsaved changes.
 
 - **Run selection / line** runs the selected text, or the command at the cursor
   when nothing is selected, including the lines it continues on. Press
@@ -1537,9 +1551,9 @@ does. Choose a Python installation with Matplotlib to see plots from `plt.show()
 and open figures. In Stata, leave the graphs in memory. Pipeline previews up to
 six figures per command within a 12 MiB limit. Use the command history to
 compare figures or inspect the code. Interactive results stay in the current
-view. Use Play with declared inputs and outputs when you need a saved record.
+view. Use **Run** with declared inputs and outputs when you need a saved record.
 
-Use the outline to jump to a definition or press F12 on a name. In **Edit**,
+Use the outline to jump to a definition or press F12 on a name. In **Tools**,
 choose a Stata or Parquet file under **Variable dictionary** or enter its
 project path. **Complete** suggests variable and local names. Choose the issue
 count to move between warnings and errors. **Format** adjusts spacing in

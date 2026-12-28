@@ -26,6 +26,7 @@ function DesignMenuItems({
   activeProfile,
   activeProfileName,
   stepSelected,
+  onSettings,
   onOpenGallery,
 }: {
   operations: ProfileOperations;
@@ -33,6 +34,7 @@ function DesignMenuItems({
   activeProfileName: string;
   /** Whether a step is open, so it can be exported on its own. */
   stepSelected: boolean;
+  onSettings: () => void;
   onOpenGallery?: () => void;
 }) {
   const {
@@ -54,6 +56,9 @@ function DesignMenuItems({
     <MenuGroups
       groups={[
         [
+          <MenuItem disabled={profileMutationPending} onSelect={onSettings}>
+            Review settings
+          </MenuItem>,
           onOpenGallery && (
             <MenuItem onSelect={onOpenGallery}>Workflow gallery</MenuItem>
           ),
@@ -173,12 +178,14 @@ export function WorkflowNavigator({
         "[data-review-stage]",
       ) ?? [],
     ).find((button) => button.dataset.reviewStage === stage);
+    if (stage === "pipeline_settings") {
+      profileTrigger.current?.focus();
+      return;
+    }
     (
       node ??
       surface.current?.querySelector<HTMLButtonElement>(
-        stage === "pipeline_settings"
-          ? "[data-review-settings]"
-          : ".designer-stage-picker",
+        ".designer-stage-picker",
       )
     )?.focus();
   }, [overview]);
@@ -201,6 +208,7 @@ export function WorkflowNavigator({
   const designItems = (
     <DesignMenuItems
       operations={operations}
+      onSettings={() => openStage("pipeline_settings")}
       activeProfile={activeProfile}
       activeProfileName={activeProfileName}
       stepSelected={Boolean(editingStep)}
@@ -251,6 +259,7 @@ export function WorkflowNavigator({
                 value={activeProfile}
                 onChange={handleSwitchProfile}
                 disabled={profileMutationPending}
+                size="sm"
                 className="designer-profile"
                 options={profiles.map((p) => ({
                   value: p.id,
@@ -258,16 +267,16 @@ export function WorkflowNavigator({
                   badge: p.builtin ? "Built-in" : undefined,
                 }))}
               />
-              <p className="text-ui-label text-ink-muted">
-                {config.steps.length}{" "}
-                {config.steps.length === 1 ? "step" : "steps"} ·{" "}
-                {config.steps.filter((step) => step.enabled).length} enabled ·{" "}
+              <div className="text-ui-meta text-ink-muted">
+                {activeBuiltin && (
+                  <span role="note">Changes save as a copy · </span>
+                )}
                 {inReview
                   ? "New review uses this workflow"
                   : reviewName
                     ? `New review uses ${reviewName}`
                     : "Not used by New review"}
-              </p>
+              </div>
               {showBack && (
                 <Button size="sm" variant="link" onClick={leave}>
                   Back to review
@@ -277,48 +286,42 @@ export function WorkflowNavigator({
           }
           action={
             <div className="designer-save">
-              <span role="status" className="text-ui-meta text-ink-muted">
-                {!schemaDraftValid
-                  ? "Cannot save: fix the invalid schema draft."
-                  : activeBuiltin
-                    ? dirty
-                      ? "Unsaved changes go into a new workflow."
-                      : ""
+              {(!schemaDraftValid || (!activeBuiltin && (dirty || saved))) && (
+                <span role="status" className="text-ui-meta text-ink-muted">
+                  {!schemaDraftValid
+                    ? "Fix the invalid schema draft to save."
                     : dirty
                       ? editor.recoveryWarning
                         ? "Unsaved changes."
                         : "Unsaved draft is recoverable."
-                      : saved
-                        ? "Saved."
-                        : "All changes saved."}
-              </span>
-              {/* New review runs saved workflows, so unsaved edits come first. */}
-              <Button
-                onClick={() => void handleUseForReview()}
-                disabled={
-                  dirty ||
-                  usingForReview ||
-                  profileMutationPending ||
-                  !!activeInvalid
-                }
-              >
-                {usingForReview
-                  ? "Opening New review…"
-                  : "Use for a new review"}
-              </Button>
-              {activeBuiltin ? (
+                      : "Saved."}
+                </span>
+              )}
+              {!dirty && schemaDraftValid ? (
                 <Button
-                  variant={dirty ? "primary" : "default"}
-                  onClick={handleDuplicateProfile}
+                  size="sm"
+                  variant="primary"
+                  onClick={() => void handleUseForReview()}
                   disabled={
-                    profileMutationPending || (dirty && !schemaDraftValid)
+                    usingForReview || profileMutationPending || !!activeInvalid
                   }
                 >
-                  <Icon name="copy" className="h-3.5 w-3.5" />
-                  {dirty ? "Save as new workflow…" : "Duplicate to edit"}
+                  {usingForReview
+                    ? "Opening New review…"
+                    : "Use for a new review"}
+                </Button>
+              ) : activeBuiltin ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={handleDuplicateProfile}
+                  disabled={profileMutationPending || !schemaDraftValid}
+                >
+                  Save as new workflow…
                 </Button>
               ) : (
                 <Button
+                  size="sm"
                   variant="primary"
                   onClick={handleSave}
                   disabled={
@@ -354,16 +357,6 @@ export function WorkflowNavigator({
             </div>
           }
         />
-        {activeBuiltin && (
-          <div className="designer-builtin-note" role="note">
-            <Icon name="lock" className="h-4 w-4 shrink-0" />
-            <p>
-              <strong>{activeProfileName}</strong> is built in, so it stays as
-              shipped. Try changes freely; to keep them, save them as a new
-              workflow.
-            </p>
-          </div>
-        )}
         {activeInvalid && (
           <Notice tone="warning" role="alert" className="designer-notice">
             This saved workflow can't run until it is repaired. Fix it here and
@@ -383,7 +376,7 @@ export function WorkflowNavigator({
             }));
           }}
         />
-        <div className="designer-toolbar">
+        <div className="designer-toolbar" inert={profileMutationPending}>
           <div className="designer-stage-nav">
             {!overview && (
               <Button size="sm" variant="link" onClick={backToOverview}>
@@ -398,6 +391,7 @@ export function WorkflowNavigator({
               <Select
                 label="Choose a stage"
                 placeholder="Choose a stage"
+                size="sm"
                 className="designer-stage-picker"
                 value={editing === "pipeline_settings" ? "" : (editing ?? "")}
                 options={stageOptions(config)}
@@ -407,15 +401,6 @@ export function WorkflowNavigator({
             <Button size="sm" onClick={() => setAddStepOpen(true)}>
               + Add step
             </Button>
-            {overview && (
-              <Button
-                size="sm"
-                data-review-settings
-                onClick={() => openStage("pipeline_settings")}
-              >
-                Review settings
-              </Button>
-            )}
             {editorMode === "advanced" && !schemas && (
               <Button
                 size="sm"
@@ -461,11 +446,18 @@ export function WorkflowNavigator({
         {designItems}
       </ContextMenu>
       {schemas ? (
-        <SchemaBrowser config={config} selected={editing} onSelect={setEditing}>
+        <SchemaBrowser
+          config={config}
+          selected={editing}
+          onSelect={setEditing}
+          busy={profileMutationPending}
+        >
           {children}
         </SchemaBrowser>
       ) : (
-        <div className="designer-canvas">{children}</div>
+        <div className="designer-canvas" inert={profileMutationPending}>
+          {children}
+        </div>
       )}
     </div>
   );

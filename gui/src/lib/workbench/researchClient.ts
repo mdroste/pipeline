@@ -49,11 +49,11 @@ export const researchClient = {
   updateDocument(request: {
     workspaceId: string;
     paperId: string;
-    expectedUpdatedAt: string;
-    title: string;
-    documentType: import("../documentTypes").DocumentType;
-    pinned: boolean;
-    archived: boolean;
+    expectedRevision: number;
+    title?: string;
+    documentType?: import("../documentTypes").DocumentType;
+    pinned?: boolean;
+    archived?: boolean;
     currentRevisionId?: string | null;
     operationId: string;
   }) {

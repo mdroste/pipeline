@@ -6,6 +6,7 @@ import {
 } from "../../lib/workspaceProviders";
 import {
   useCallback,
+  useLayoutEffect,
   useEffect,
   useRef,
   useState,
@@ -115,6 +116,19 @@ function useConversationState(
   sessionRef.current = sessionId;
   snapshotRef.current = snapshot;
   activeRef.current = active;
+
+  // A different session has no visible turn until its owner is known.
+  // Background submissions and saved deltas still belong to the old session.
+  const visibleSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (visibleSession.current === sessionId) return;
+    visibleSession.current = sessionId;
+    activeRef.current = null;
+    setActive(null);
+    setPendingUser(null);
+    setSubmitting(false);
+    clearStream();
+  }, [sessionId, clearStream]);
 
   const draftEditRevision = useRef(0);
   const hydrationGeneration = useRef(0);
@@ -263,7 +277,13 @@ function useConversationState(
       setActive(running);
       // The answer so far, including what arrived while this conversation was
       // not on screen. Only the part the transcript doesn't show yet stays live.
-      const said = running && turnTextRef.current.get(running.turnId);
+      const said =
+        running &&
+        turnTextRef.current.get(
+          JSON.stringify([running.threadId, running.turnId]),
+        );
+      if (running && !said && running.turnId !== activeAtStart?.turnId)
+        clearStream();
       if (running && said) {
         const { text, itemId } = unsavedTurnText(said, next.items);
         clearStream();

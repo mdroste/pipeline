@@ -10,6 +10,8 @@ import type {
 import type { PipelineConfig, StepConfig } from "../lib/workflowTypes";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import RunModelChoice from "./RunModelChoice";
+import { modelSummary } from "./review-setup/estimateSummary";
+import type { ColumnAliases } from "./review-setup/modelColumns";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -127,6 +129,7 @@ function mockWorkflow(
   config: Partial<PipelineConfig>,
   resolveRoster = roster,
   savedSettings = settings,
+  getCatalog = catalog,
 ) {
   calls.length = 0;
   invoke.mockImplementation(
@@ -142,7 +145,7 @@ function mockWorkflow(
           ...config,
         });
       if (command === "get_model_catalog")
-        return Promise.resolve(catalog(args?.provider ?? "claude"));
+        return Promise.resolve(getCatalog(args?.provider ?? "claude"));
       if (command === "get_model_roster") {
         calls.push(args?.runParallelOverrides ?? null);
         return Promise.resolve(
@@ -162,6 +165,7 @@ function Harness({
   onConnectModel,
   onLimits,
   focusModelsKey,
+  onColumnAliases,
 }: {
   initial?: RunModelOverrides | null;
   disabled?: boolean;
@@ -170,6 +174,7 @@ function Harness({
   onConnectModel?: () => void;
   onLimits?: () => void;
   focusModelsKey?: number;
+  onColumnAliases?: (aliases: ColumnAliases) => void;
 } = {}) {
   const [value, setValue] = useState<RunModelOverrides | null>(initial);
   return (
@@ -182,6 +187,7 @@ function Harness({
       onConnectModel={onConnectModel}
       onLimits={onLimits}
       focusModelsKey={focusModelsKey}
+      onColumnAliases={onColumnAliases}
     />
   );
 }
@@ -414,6 +420,97 @@ describe("Review models", () => {
       "aria-pressed",
       "false",
     );
+  });
+
+  it("keeps identical columns distinct for planning, steps, removal and the summary", async () => {
+    const user = userEvent.setup();
+    const onColumnAliases = vi.fn();
+    mockWorkflow({ steps: paper }, roster, {
+      ...settings,
+      default_model: "gpt-5.6-sol",
+    });
+    render(<Harness onColumnAliases={onColumnAliases} />);
+    await addModel(user, "ChatGPT", "GPT-5.6 Sol");
+    const first = "GPT-5.6 Sol · Model 1";
+    const second = "GPT-5.6 Sol · Model 2";
+    const picker = () => screen.getByRole("button", { name: second });
+    expect(picker()).toHaveFocus();
+    expect(picker()).toHaveTextContent("Model 2");
+    await user.click(cell("Plan", second));
+    expect(cell("Plan", first)).toHaveAttribute("aria-pressed", "false");
+    expect(cell("Plan", second)).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(cell("Claims", first)).toHaveAttribute("aria-pressed", "true");
+    expect(cell("Claims", second)).toHaveAttribute("aria-pressed", "false");
+    const model = { mode: "pinned", model: "gpt-5.6-sol" } as const;
+    const summary = modelSummary(
+      [
+        entry({ source: "review", model }),
+        entry({
+          source: "review",
+          stage: "parallel",
+          step_ids: ["claims"],
+          model,
+        }),
+      ],
+      onColumnAliases.mock.lastCall?.[0],
+    );
+    expect(summary).toBe(`${second} · ${first}`);
+    expect(
+      modelSummary(
+        [
+          entry({
+            source: "review",
+            model,
+            effort: "medium",
+            note: "Paper Review uses Medium thinking for planning.",
+          }),
+        ],
+        onColumnAliases.mock.lastCall?.[0],
+      ),
+    ).toBe(`${second} (medium for planning)`);
+    await user.click(screen.getByRole("button", { name: `Remove ${second}` }));
+    expect(screen.getByRole("button", { name: "Add a model" })).toHaveFocus();
+    expect(calls.at(-1)?.stage_models).toBeUndefined();
+    await addModel(user, "ChatGPT", "GPT-5.6 Sol");
+    expect(picker()).toHaveFocus();
+    expect(cell("Plan", first)).toHaveAttribute("aria-pressed", "true");
+    await user.click(picker());
+    await user.click(screen.getByRole("radio", { name: "Max" }));
+    await user.keyboard("{Escape}");
+    expect(cell("Plan", "GPT-5.6 Sol · Default thinking")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(cell("Plan", "GPT-5.6 Sol · Max")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("distinguishes matching names by the actual review connection", async () => {
+    const user = userEvent.setup();
+    mockWorkflow({ steps: paper }, roster, settings, (provider) => {
+      const result = catalog(provider);
+      for (const model of result.models) model.display_name = "Shared model";
+      return result;
+    });
+    render(<Harness />);
+    await addModel(user, "Claude", "Shared model");
+    expect(cell("Plan", "Shared model · ChatGPT")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(cell("Plan", "Shared model · Claude Code")).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(
+      screen.getByRole("button", { name: "Shared model · Claude Code" }),
+    ).toHaveTextContent("Claude Code");
+    expect(
+      screen.getByRole("button", { name: "Remove Shared model · Claude Code" }),
+    ).toBeVisible();
   });
 
   it("opens a stage to set one step", async () => {

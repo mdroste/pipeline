@@ -1,8 +1,8 @@
 // One project revision list, including the view beside the manuscript. The
-// Reviews page puts Start a review in its page header (see reviewStarter); the
-// list itself never repeats the view's name.
+// Reviews page supplies Start a review beside the filters. The Editor owns
+// its own toolbar.
 import type { PaperWithRevision } from "../../lib/workbench/researchTypes";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { RunSummary } from "../../lib/reviewTypes";
 import { router } from "../../lib/router";
 import { useOpenHistoryRun } from "../../hooks/app/historyRunOpener";
@@ -49,6 +49,8 @@ export default function ProjectReviews({
   workspaceName,
   workspaceRoot,
   onChanged,
+  onSelectingChange,
+  startReview,
   active,
   documents = [],
 }: {
@@ -59,6 +61,9 @@ export default function ProjectReviews({
   workspaceRoot: string | null;
   /** Findings are counted on the Overview too. */
   onChanged?: () => void;
+  /** Give the batch action priority while choosing revisions. */
+  onSelectingChange?: (selecting: boolean) => void;
+  startReview?: ReactNode;
   /** False while kept hidden beside the Editor; reloads when shown again. */
   active?: boolean;
 }) {
@@ -74,23 +79,32 @@ export default function ProjectReviews({
   const openRun = useOpenHistoryRun();
   const runMenu = useContextMenu<RunSummary>();
   if (!list.data)
-    return list.error ? (
-      <RevisionNotice list={list} />
-    ) : (
-      <Spinner label="Loading reviews…" />
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {list.error ? (
+          <RevisionNotice list={list} />
+        ) : (
+          <Spinner label="Loading reviews…" />
+        )}
+        {startReview}
+      </div>
     );
   const { runs, links } = list.data;
   const projectRuns = runs.filter(
     (run) => !documentFilter || reviewDocumentId(run, links) === documentFilter,
   );
+  const hasFindings = list.items.some(
+    (item) => !documentFilter || item.paperId === documentFilter,
+  );
+  const chooseDocument = documents.length > 1;
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8">
-      {documents.length > 1 && (
-        <div className="text-sm">
-          <span className="block">Document</span>
+      {chooseDocument && (
+        <div className="flex flex-wrap items-center gap-2 text-ui-label">
+          <span>Document</span>
           <Select
             label="Filter reviews by document"
-            className="mt-1 w-full"
+            className="min-w-0 flex-[1_1_10rem]"
             value={documentFilter}
             onChange={setDocumentFilter}
             options={[
@@ -101,23 +115,29 @@ export default function ProjectReviews({
               })),
             ]}
           />
+          {startReview}
         </div>
       )}
       <RevisionNotice list={list} />
       {list.data.loading && !list.error && (
         <Spinner inline label="Loading findings…" />
       )}
-      {list.items.length > 0 && (
+      {hasFindings && (
         <RevisionList
           key={documentFilter}
           list={list}
           documentId={documentFilter}
+          onSelectingChange={onSelectingChange}
+          startReview={!chooseDocument && startReview}
         />
       )}
       <section aria-labelledby={pastReviews}>
-        <h3 id={pastReviews} className="text-sm font-semibold">
-          Past reviews
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={pastReviews} className="text-sm font-semibold">
+            Past reviews
+          </h3>
+          {!chooseDocument && !hasFindings && startReview}
+        </div>
         {projectRuns.length === 0 ? (
           <EmptyState
             title="No reviews of this project's documents yet."

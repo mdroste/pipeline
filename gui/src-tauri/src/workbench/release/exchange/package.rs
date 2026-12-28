@@ -2,7 +2,7 @@
 use super::super::archive::unsafe_entry;
 use super::types::{
     ExchangeInspection, ExchangeManifest, EXCHANGE_FORMAT, EXCHANGE_FORMAT_VERSION, MAX_ENTRIES,
-    MAX_ENTRY_BYTES, MAX_OBJECTS, MAX_PACKAGE_BYTES,
+    MAX_OBJECTS, MAX_PACKAGE_BYTES,
 };
 use super::{err, hash_file, instance_id, safe_archive_name, validate_path};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SCHEMA_VERSION};
@@ -12,9 +12,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read as _, Write as _};
 use std::path::Path;
-
-/// Bounds the manifest and object records together, which are read into memory.
-const MAX_RECORD_BYTES: u64 = 512 * 1024 * 1024;
 
 /// A checked package. Records are held in memory and blobs only hashed, so
 /// inspecting or previewing a package writes nothing to disk.
@@ -124,8 +121,7 @@ fn read_package(path: &str, blob_dir: Option<&Path>) -> WorkbenchResult<Extracte
         return Err(WorkbenchError::invalid("Package contains too many entries"));
     }
     super::archive::validate_entry_paths(&mut archive)?;
-    let mut total = 0u64;
-    let mut records = 0u64;
+    let mut budget = super::limits::LIMITS;
     let mut names = HashSet::new();
     let mut manifest = None;
     let mut objects = HashMap::new();
@@ -151,20 +147,7 @@ fn read_package(path: &str, blob_dir: Option<&Path>) -> WorkbenchResult<Extracte
                 "Package contains duplicate entries",
             ));
         }
-        if entry.size() > MAX_ENTRY_BYTES {
-            return Err(WorkbenchError::invalid("Package entry exceeds 256 MiB"));
-        }
-        total = total.saturating_add(entry.size());
-        if total > MAX_PACKAGE_BYTES {
-            return Err(WorkbenchError::invalid("Expanded package exceeds 2 GiB"));
-        }
-        let record = name == "manifest.json" || name.starts_with("objects/");
-        if record {
-            records = records.saturating_add(entry.size());
-            if records > MAX_RECORD_BYTES {
-                return Err(WorkbenchError::invalid("Package records exceed 512 MiB"));
-            }
-        }
+        let record = budget.charge(&name, entry.size())?;
         if name == "manifest.json" {
             manifest = Some(read_entry(&mut entry)?);
         } else if record {

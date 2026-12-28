@@ -778,3 +778,58 @@ fn locking_after_capture_refuses_both_full_and_partial_acceptance() {
     );
     assert_eq!(reread(&f, &c).revision, c.revision);
 }
+
+#[test]
+fn application_writes_one_manifest_and_one_completion_for_many_files() {
+    let f = fixture();
+    let files: Vec<_> = (0..12).map(|i| format!("part-{i}.tex")).collect();
+    for path in &files {
+        fs::write(f.root.join(path), "before").unwrap();
+    }
+    let c = copy(&f, &files.iter().map(String::as_str).collect::<Vec<_>>());
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    for path in &files {
+        fs::write(task.join(path), "after").unwrap();
+    }
+    let c = capture(&f, &c);
+    let applied = tasks::apply(&f.store, &f.ws, &c.id, files.clone(), c.revision).unwrap();
+    assert_eq!(applied.revision, 2);
+    for path in &files {
+        assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), "after");
+    }
+    tasks::undo(&f.store, &f.ws, &applied.id).unwrap();
+    for path in files {
+        assert_eq!(fs::read_to_string(f.root.join(path)).unwrap(), "before");
+    }
+}
+
+#[test]
+fn last_file_conflict_does_not_publish_staged_merges() {
+    let f = fixture();
+    let paths = ["a.tex", "b.tex", "c.tex"];
+    for path in paths {
+        fs::write(f.root.join(path), "intro\n\nmiddle\n\nresult\n").unwrap();
+    }
+    let c = copy(&f, &paths);
+    let task = PathBuf::from(decode::<Checkpoint>(&c).unwrap().task_root);
+    let proposal = "INTRO\n\nmiddle\n\nresult\n";
+    for path in paths {
+        fs::write(task.join(path), proposal).unwrap();
+        fs::write(
+            f.root.join(path),
+            if path == "c.tex" {
+                "other\n\nmiddle\n\nresult\n"
+            } else {
+                "intro\n\nmiddle\n\nRESULT\n"
+            },
+        )
+        .unwrap();
+    }
+    let c = capture(&f, &c);
+    let update = tasks::bring_up_to_date(&f.store, &f.ws, &c.id, c.revision).unwrap();
+    assert_eq!(update.conflicts[0].path, "c.tex");
+    assert_eq!(update.record.revision, c.revision);
+    for path in paths {
+        assert_eq!(fs::read_to_string(task.join(path)).unwrap(), proposal);
+    }
+}

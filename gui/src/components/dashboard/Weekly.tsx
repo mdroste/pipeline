@@ -9,10 +9,9 @@ import { taskClient } from "../../lib/taskClient";
 import { relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import { List, project, Row, type Props } from "./Rows";
-import type { Tile } from "./layout";
 import { limitOf } from "./layout";
 import AssistantSetup from "./AssistantSetup";
-import { answer, reviewChain, setUp, weekly } from "./assistant";
+import { answer } from "./assistant";
 
 const count = (n: number, one: string, many = one + "s") =>
   n ? `${n.toLocaleString()} ${n === 1 ? one : many}` : "";
@@ -34,8 +33,8 @@ export default function Weekly({
   projects,
   revision,
   autoRevision,
-  change,
-}: Props & { change: (patch: Partial<Tile>) => void }) {
+  setup,
+}: Props & { setup: (session: string) => Promise<void> }) {
   const digest = useSource("digest", revision, () => digestClient.weekly(7));
   const written = useSource(
     "review:" + (tile.automation ?? ""),
@@ -78,15 +77,7 @@ export default function Weekly({
             <AssistantSetup
               label="Write a weekly review with the assistant"
               projectIds={[]}
-              create={async (sessionId) =>
-                change({
-                  automation: await setUp(
-                    reviewChain(),
-                    sessionId,
-                    weekly(4, 16),
-                  ),
-                })
-              }
+              create={setup}
             />
           )
         }

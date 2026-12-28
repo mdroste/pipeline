@@ -6,7 +6,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { choose, optionNames } from "./tasks/selectTesting";
 import { beforeEach, expect, it, vi } from "vitest";
 import TasksPage from "./TasksPage";
 import { NavRailSlotProvider, useNavRailSlot } from "./nav-rail/navRailSlot";
@@ -199,8 +198,9 @@ it("gives recurring schedules their own page, apart from the list tabs", async (
   expect(screen.queryByRole("tablist")).toBeNull();
   expect(screen.queryByRole("tabpanel")).toBeNull();
   expect(
-    screen.getByRole("textbox", { name: "Search schedules" }),
-  ).toBeVisible();
+    screen.queryByRole("textbox", { name: "Search schedules" }),
+  ).toBeNull();
+  expect(screen.getByText(/Repeat or After an event/)).toBeVisible();
   await waitFor(() =>
     expect(mocks.invoke).toHaveBeenCalledWith("task_schedules"),
   );
@@ -662,7 +662,7 @@ it("brings the automation details into view when picked from the list", async ()
       name: "Automation details",
     });
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
-    expect(scrollIntoView.mock.contexts[0]).toBe(details.firstElementChild);
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(details.firstElementChild);
     expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" });
   } finally {
     Element.prototype.scrollIntoView = original;
@@ -938,196 +938,6 @@ it("opens the prepared research scope from the shared chooser before starting", 
       ([name]) => name === "mission_control" || name === "task_control",
     ),
   ).toBe(false);
-});
-
-it("clears incompatible type and status filters when moving to Schedules", async () => {
-  const { rerender } = render(<TasksPage />);
-  await screen.findByRole("combobox", { name: "Automation type" });
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Search automations" }),
-    { target: { value: "Follow-up" } },
-  );
-  await choose(
-    screen.getByRole("combobox", { name: "Automation type" }),
-    "Investigation",
-  );
-  await choose(
-    screen.getByRole("combobox", { name: "Automation status" }),
-    "Running",
-  );
-  // The sidebar's Schedules and All automations rows are new visits.
-  rerender(<TasksPage entryRequest={1} initialView="scheduled" />);
-  await waitFor(() =>
-    expect(
-      screen.getByRole("combobox", { name: "Automation status" }),
-    ).toHaveAttribute("data-value", ""),
-  );
-  expect(screen.getByRole("textbox", { name: "Search schedules" })).toHaveValue(
-    "Follow-up",
-  );
-  await choose(
-    screen.getByRole("combobox", { name: "Automation status" }),
-    "Enabled",
-  );
-  rerender(<TasksPage entryRequest={2} />);
-  await waitFor(() =>
-    expect(
-      screen.getByRole("combobox", { name: "Automation type" }),
-    ).toHaveAttribute("data-value", ""),
-  );
-  expect(
-    screen.getByRole("combobox", { name: "Automation status" }),
-  ).toHaveAttribute("data-value", "");
-});
-
-it("drops a Scheduled status filter when a new automation opens on Active", async () => {
-  render(<TasksPage initialView="scheduled" initialSessionId="session" />);
-  await screen.findByText("Research idea");
-  fireEvent.click(screen.getByRole("button", { name: "All automations" }));
-  await choose(
-    await screen.findByRole("combobox", { name: "Automation status" }),
-    "Enabled",
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "New automation" }),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Follow up" }));
-  fireEvent.change(await screen.findByLabelText("What should happen next?"), {
-    target: { value: "Continue the idea" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Review automation →" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Start automation" }),
-  );
-  await waitFor(() =>
-    expect(screen.getByRole("tab", { name: "Active" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    ),
-  );
-  expect(
-    screen.getByRole("combobox", { name: "Automation status" }),
-  ).toHaveAttribute("data-value", "");
-  await waitFor(() => {
-    const lists = mocks.invoke.mock.calls.filter(
-      ([command]) => command === "automation_list",
-    );
-    expect(lists.at(-1)?.[1]).toEqual({ view: "active", offset: 0 });
-  });
-});
-
-it("keeps its event listeners while filters change, and refreshes with them", async () => {
-  const { listen } = await import("@tauri-apps/api/event");
-  render(<TasksPage />);
-  await screen.findByRole("textbox", { name: "Search automations" });
-  const lists = () =>
-    mocks.invoke.mock.calls.filter(
-      ([command]) => command === "automation_list",
-    );
-  await waitFor(() => expect(lists()).toHaveLength(1));
-  const subscribed = vi.mocked(listen).mock.calls.length;
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Search automations" }),
-    { target: { value: "Follow-up" } },
-  );
-  await waitFor(() => expect(lists()).toHaveLength(2));
-  expect(lists()[1][1]).toMatchObject({
-    filters: expect.objectContaining({ query: "Follow-up" }),
-  });
-  expect(vi.mocked(listen).mock.calls).toHaveLength(subscribed);
-  // An event after the change refreshes with the current filter.
-  act(() => mocks.listeners.get("tasks:changed")?.({ payload: null }));
-  await waitFor(() => expect(lists()).toHaveLength(3));
-  expect(lists()[2][1]).toMatchObject({
-    filters: expect.objectContaining({ query: "Follow-up" }),
-  });
-});
-
-it("waits for a pause in typing before it searches, and applies a type filter at once", async () => {
-  render(<TasksPage />);
-  const search = await screen.findByRole("textbox", {
-    name: "Search automations",
-  });
-  const lists = () =>
-    mocks.invoke.mock.calls.filter(
-      ([command]) => command === "automation_list",
-    );
-  await waitFor(() => expect(lists()).toHaveLength(1));
-  for (const value of ["F", "Fo", "Fol"])
-    fireEvent.change(search, { target: { value } });
-  expect(lists()).toHaveLength(1);
-  await waitFor(() => expect(lists()).toHaveLength(2));
-  expect(lists()[1][1]).toMatchObject({
-    filters: expect.objectContaining({ query: "Fol" }),
-  });
-  fireEvent.change(search, { target: { value: "Follow" } });
-  await choose(
-    screen.getByRole("combobox", { name: "Automation type" }),
-    "Investigation",
-  );
-  // The type filter queries at once and takes the pending text with it.
-  expect(lists()).toHaveLength(3);
-  expect(lists()[2][1]).toMatchObject({
-    filters: expect.objectContaining({ query: "Follow", kind: "research" }),
-  });
-  await act(() => new Promise((done) => setTimeout(done, 300)));
-  expect(lists()).toHaveLength(3);
-});
-
-it("filters by status group and type rather than raw states", async () => {
-  render(<TasksPage />);
-  const status = await screen.findByRole("combobox", {
-    name: "Automation status",
-  });
-  expect(optionNames(status)).toEqual([
-    "All statuses",
-    "Needs you",
-    "Running",
-    "Waiting or paused",
-    "Ready to start",
-  ]);
-  expect(
-    optionNames(screen.getByRole("combobox", { name: "Automation type" })),
-  ).toEqual([
-    "All types",
-    "Review and revise",
-    "Follow-up",
-    "Wait for input",
-    "Custom steps",
-    "Investigation",
-    "Discovery",
-  ]);
-  const lists = () =>
-    mocks.invoke.mock.calls.filter(
-      ([command]) => command === "automation_list",
-    );
-  await choose(status, "Needs you");
-  await choose(
-    screen.getByRole("combobox", { name: "Automation type" }),
-    "Follow-up",
-  );
-  await waitFor(() =>
-    expect(lists().at(-1)?.[1]).toMatchObject({
-      filters: expect.objectContaining({
-        kind: "task",
-        template: "followUp",
-        state: "",
-        states: expect.arrayContaining(["attention", "awaitingSelection"]),
-      }),
-    }),
-  );
-  fireEvent.click(screen.getByRole("tab", { name: "History" }));
-  await waitFor(() =>
-    expect(
-      optionNames(screen.getByRole("combobox", { name: "Automation status" })),
-    ).toEqual([
-      "All statuses",
-      "Finished",
-      "Stopped",
-      "Failed",
-      "Limit reached",
-    ]),
-  );
 });
 
 it("warns on Schedules when the Claude sign-in will end, while a schedule is on", async () => {

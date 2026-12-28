@@ -84,6 +84,17 @@ pub fn model_roster(
     overrides: Option<&RunModelOverrides>,
     diff: bool,
 ) -> Vec<RosterEntry> {
+    model_roster_for_inputs(settings, config, raw_config, overrides, diff, None)
+}
+
+pub(super) fn model_roster_for_inputs(
+    settings: &Settings,
+    config: &PipelineConfig,
+    raw_config: &PipelineConfig,
+    overrides: Option<&RunModelOverrides>,
+    diff: bool,
+    extra_inputs: Option<&std::collections::HashMap<String, String>>,
+) -> Vec<RosterEntry> {
     let review_chosen = overrides.is_some_and(|overrides| overrides.review.is_some());
     let parallel_chosen = overrides.is_some_and(|overrides| !overrides.agents.is_empty());
     // With Settings and workflow choices set aside, only this review is left
@@ -122,17 +133,9 @@ pub fn model_roster(
     };
     let transport = |provider: &str| settings.model_transport(provider).to_string();
 
-    let extractor = {
-        let method = config.extraction.method.trim();
-        let configured = if method.is_empty() || method == "auto" {
-            settings.pdf_extractor.as_str()
-        } else {
-            method
-        };
-        crate::engines::resolve_pdf_extractor(configured)
-    };
-    let input_mode = config.extraction.input_mode.trim();
-    if extractor == "llm" && !matches!(input_mode, "none" | "folder") {
+    // The first plan also represents mixed batches. Leave the primary format
+    // open, but check named inputs and optional documents shared by the batch.
+    if crate::deps::uses_model_extraction(settings, config, None, extra_inputs) {
         let model = settings.model_selection(preferred);
         let effort = settings.model_effort(preferred).to_string();
         push(RosterEntry {

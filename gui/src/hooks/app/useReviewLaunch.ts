@@ -88,6 +88,8 @@ export function useReviewLaunch(
   const { enqueue, enqueueBatch, enqueueRerun } = queue;
   const { clearHistorySourceSelection } = navigation;
   const {
+    attachments,
+    setAttachments,
     authorNote,
     setAuthorNote,
     matchWriting,
@@ -128,6 +130,7 @@ export function useReviewLaunch(
   const [details, setDetails] = useState({ open: false, confirm: false });
   const estimateRequest = useRef(0);
   const reviewDraft = {
+    attachments,
     runProfile,
     runConfigLoading,
     runConfigError,
@@ -189,6 +192,7 @@ export function useReviewLaunch(
     startedRef.current = null;
     noteEditPreview.current = null;
     optionDraft.current = null;
+    setAttachments([]);
     setSetupInputs({});
     setAuthorNote("");
     setAuthorNoteFocusKey(0);
@@ -229,6 +233,7 @@ export function useReviewLaunch(
     optionDraft.current = null;
     const pending: PendingRun = {
       ...latest,
+      attachments: snapshot.attachments,
       paperPath: snapshot.paperPath,
       inputSelection: snapshot.inputSelection,
       authorNote: snapshot.authorNote,
@@ -320,6 +325,7 @@ export function useReviewLaunch(
     const slots = runProfile.inputSlots.length > 0;
     const snapshot: PendingRun = {
       ...runProfile,
+      attachments,
       paperPath: inputMode === "none" ? "" : (paperPath ?? ""),
       inputSelection,
       authorNote: normalizeAuthorNote(authorNote),
@@ -373,7 +379,8 @@ export function useReviewLaunch(
       optionDraft.current = null;
       setPrepared(null);
       setDetails({ open: false, confirm: false });
-      if (preparedLaunch.batchDocuments)
+      const batchId = queued[0]?.batchId;
+      if (preparedLaunch.batchDocuments && !batchId)
         rememberBatch({
           keys: queued.map((run) => run.key),
           startedAt: Date.now(),
@@ -384,7 +391,7 @@ export function useReviewLaunch(
       if (queued[0] && route.page === "main" && !route.runKey)
         router.apply(
           preparedLaunch.batchDocuments
-            ? { page: "batch" }
+            ? { page: "batch", ...(batchId && { batchId }) }
             : { page: "main", runKey: queued[0].key },
         );
     } catch (error) {
@@ -454,6 +461,7 @@ export function useReviewLaunch(
       }
       const pending = {
         ...snapshot,
+        attachments,
         paperPath: selectedPath,
         inputSelection,
         authorNote: capturedAuthorNote,

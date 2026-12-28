@@ -84,9 +84,12 @@ pub(super) fn upsert_projected_turn(
     terminal: bool,
 ) -> WorkbenchResult<()> {
     validate_provider_id("provider turn id", provider_turn_id)?;
-    encode_projected_payload(turn, "Projected turn")?;
+    // The native frame bounds the transaction (64 MiB). Only the thread
+    // id goes in the journal. Bound the persisted metadata independently
+    // of the items, each of which has its own transcript-page limit.
     let id = ensure_projected_turn(connection, binding_id, provider_turn_id, timestamp)?;
     let state = required_json_string(turn, "status", "projected turn")?;
+    validate_provider_id("projected turn status", state)?;
     let usage = turn
         .get("usage")
         .filter(|value| !value.is_null())
@@ -121,15 +124,24 @@ pub(super) fn upsert_projected_item(
     validate_provider_id("provider item id", provider_item_id)?;
     let turn_id = ensure_projected_turn(connection, binding_id, provider_turn_id, timestamp)?;
     let stamped = with_turn_model(connection, &turn_id, item_kind, item)?;
-    let payload = encode_projected_payload(
-        stamped.as_ref().unwrap_or(item),
-        "Projected transcript item",
-    )?;
+    // A body too large for even an otherwise empty page must not roll
+    // back a completed turn. Keep its position and id, without fabricating
+    // an answer that would enter model history or search.
+    let encoded = serde_json::to_string(stamped.as_ref().unwrap_or(item))
+        .map_err(|e| WorkbenchError::storage("Projected transcript item", e))?;
+    let (item_kind, payload) = if encoded.len() > MAX_PROJECTED_PAYLOAD_BYTES {
+        (
+            "pipelineOmission",
+            r#"{"text":"A conversation item was too large to save (8 MiB limit)."}"#,
+        )
+    } else {
+        (item_kind, encoded.as_str())
+    };
     let id = new_id("item")?;
     // A late started copy must not replace a finished item's payload.
     connection
         .execute(
-            "INSERT INTO transcript_items (id, binding_id, turn_id, provider_item_id, item_kind, payload_json, is_final, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(binding_id, provider_item_id) DO UPDATE SET turn_id = excluded.turn_id, item_kind = excluded.item_kind, payload_json = excluded.payload_json, is_final = MAX(transcript_items.is_final, excluded.is_final), updated_at = excluded.updated_at WHERE transcript_items.is_final = 0 OR excluded.is_final = 1",
+            "INSERT INTO transcript_items (id, binding_id, turn_id, provider_item_id, item_kind, payload_json, is_final, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) ON CONFLICT(binding_id, provider_item_id) DO UPDATE SET turn_id = excluded.turn_id, item_kind = excluded.item_kind, payload_json = excluded.payload_json, is_final = MAX(transcript_items.is_final, excluded.is_final), updated_at = excluded.updated_at WHERE transcript_items.is_final = 0 OR (excluded.is_final = 1 AND excluded.item_kind != 'pipelineOmission')",
             params![id, binding_id, turn_id, provider_item_id, item_kind, payload, is_final, timestamp],
         )
         .map_err(|error| WorkbenchError::storage("Failed to project transcript item", error))?;
@@ -186,8 +198,9 @@ pub(super) fn record_turn_model_in(
         .execute(
             "UPDATE transcript_items SET payload_json = json_set(payload_json, '$.model', ?3)
              WHERE item_kind = 'agentMessage' AND json_extract(payload_json, '$.model') IS NULL
+               AND length(CAST(json_set(payload_json, '$.model', ?3) AS BLOB)) <= ?4
                AND turn_id IN (SELECT id FROM turns WHERE binding_id = ?1 AND provider_turn_id = ?2)",
-            params![binding_id, provider_turn_id, model],
+            params![binding_id, provider_turn_id, model, MAX_PROJECTED_PAYLOAD_BYTES as i64],
         )
         .map_err(|error| WorkbenchError::storage("Failed to name the turn's answers", error))?;
     Ok(())

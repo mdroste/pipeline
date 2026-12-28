@@ -333,6 +333,7 @@ it("filters by a project chosen from a menu, exactly", async () => {
       : implementation(command, args),
   );
   render(<TasksPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
   const project = await screen.findByRole("combobox", { name: "Project" });
   fireEvent.click(project);
   await screen.findByRole("option", { name: "Wage II" });
@@ -349,4 +350,104 @@ it("filters by a project chosen from a menu, exactly", async () => {
       filters: expect.objectContaining({ workspaceId: "wage", project: "" }),
     }),
   );
+});
+
+it("shows one outcome and describes the exact update time on focus", async () => {
+  const user = userEvent.setup();
+  render(<TasksPage initialView="history" />);
+  const row = await screen.findByRole("button", {
+    name: /Mechanism investigation/,
+  });
+  expect(row.textContent?.match(/Finished/g)).toHaveLength(1);
+  expect(row.querySelector("time")).toHaveAttribute(
+    "datetime",
+    new Date(3000).toISOString(),
+  );
+  act(() => row.focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/19(69|70)/);
+  await user.keyboard("{Enter}");
+  const pane = await screen.findByRole("region", {
+    name: "Investigation details",
+  });
+  expect(within(pane).getByRole("heading", { level: 2 })).toHaveFocus();
+  await user.click(
+    within(pane).getByRole("button", { name: "Close investigation details" }),
+  );
+  expect(row).toHaveFocus();
+});
+
+it("immediately withdraws controls and keeps the selected row and title while reading a different kind", async () => {
+  const user = userEvent.setup();
+  let resolve!: (d: DiscoveryRun) => void;
+  const handler = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation((cmd, args) =>
+    cmd === "discovery_get"
+      ? new Promise<DiscoveryRun>((done) => {
+          resolve = done;
+        })
+      : handler(cmd, args),
+  );
+  render(<TasksPage />);
+  await user.click(
+    await screen.findByRole("button", { name: /Mechanism investigation/ }),
+  );
+  await screen.findByRole("region", { name: "Investigation details" });
+  const next = screen.getByRole("button", { name: /Fiscal policy proposals/ });
+  act(() => next.focus());
+  await user.keyboard("{Enter}");
+  expect(next).toHaveAttribute("aria-pressed", "true");
+  const loading = screen.getByRole("region", { name: "Opening automation" });
+  expect(
+    within(loading).getByRole("heading", { name: discovery.definition.prompt }),
+  ).toHaveFocus();
+  expect(within(loading).getByRole("status")).toHaveAttribute(
+    "data-reveal-delay",
+  );
+  expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  await act(async () => resolve(discovery));
+  const progress = await screen.findByRole("region", {
+    name: "Discovery progress",
+  });
+  expect(within(progress).getByRole("heading", { level: 2 })).toHaveFocus();
+  await user.click(
+    within(progress).getByRole("button", { name: "Close discovery details" }),
+  );
+  expect(next).toHaveFocus();
+});
+
+it("lets a failed read retry inside the pending pane and ignores the result after close", async () => {
+  const base = mocks.invoke.getMockImplementation()!;
+  let resolve!: (d: Mission) => void;
+  let tried = false;
+  mocks.invoke.mockImplementation((cmd, args) => {
+    if (cmd !== "mission_get") return base(cmd, args);
+    if (!tried) {
+      tried = true;
+      return Promise.reject(new Error("Temporary read problem"));
+    }
+    return new Promise<Mission>((done) => {
+      resolve = done;
+    });
+  });
+  render(<TasksPage />);
+  const row = await screen.findByRole("button", {
+    name: /Mechanism investigation/,
+  });
+  fireEvent.click(row);
+  const opening = within(
+    await screen.findByRole("region", { name: "Opening automation" }),
+  );
+  expect(await opening.findByRole("alert")).toHaveTextContent(
+    "Temporary read problem",
+  );
+  fireEvent.click(opening.getByRole("button", { name: "Retry" }));
+  fireEvent.click(
+    opening.getByRole("button", { name: "Close automation details" }),
+  );
+  expect(row).toHaveFocus();
+  await act(async () => resolve(investigation));
+  expect(
+    screen.queryByRole("region", { name: "Investigation details" }),
+  ).toBeNull();
 });

@@ -7,6 +7,7 @@ pub mod api_common;
 pub mod api_google;
 pub mod api_local;
 pub mod api_openai;
+pub(crate) mod attachments;
 pub(crate) mod author_note;
 pub mod budget;
 pub(crate) mod call;

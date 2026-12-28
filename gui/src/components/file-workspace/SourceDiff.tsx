@@ -36,13 +36,13 @@ export default function SourceDiff({
   useEffect(() => {
     let live = true;
     const job = startFileDiff(before, after);
+    // Opening a comparison never opts a change into a write.
     setSelected([]);
     setCurrent(0);
     void job.result
       .then((hunks) => {
         if (!live) return;
         setComparison({ before, after, hunks });
-        setSelected(hunks.map((h) => h.id));
       })
       .catch((error) => {
         if (live)
@@ -73,49 +73,64 @@ export default function SourceDiff({
             ? `${hunks.length} change${hunks.length === 1 ? "" : "s"}`
             : "Comparing…"}
         </span>
-        <button disabled={current <= 0} onClick={() => go(current - 1)}>
-          Previous change
-        </button>
-        <button
-          disabled={current >= hunks.length - 1}
-          onClick={() => go(current + 1)}
-        >
-          Next change
-        </button>
+        {(!onAccept || hunks.length > 1) && (
+          <>
+            <button disabled={current <= 0} onClick={() => go(current - 1)}>
+              Previous change
+            </button>
+            <button
+              disabled={current >= hunks.length - 1}
+              onClick={() => go(current + 1)}
+            >
+              Next change
+            </button>
+          </>
+        )}
         {onAccept && (
           <>
-            <button
-              disabled={!ready || busy}
-              onClick={() => setSelected(hunks.map((h) => h.id))}
-            >
-              Select all changes
-            </button>
-            <button onClick={() => setSelected([])}>Clear changes</button>
-            <button
-              disabled={!ready || busy || !selected.length}
-              onClick={() => {
-                const count = selected.length;
-                setBusy(true);
-                setError("");
-                setAccepted("");
-                void Promise.resolve()
-                  .then(() => onAccept(applyFileHunks(before, hunks, selected)))
-                  .then(() =>
-                    setAccepted(
-                      `Accepted ${count} change${count === 1 ? "" : "s"}.`,
-                    ),
-                  )
-                  .catch((e) =>
-                    setError(
-                      `Couldn't accept the changes. ${workbenchErrorMessage(e)}`,
-                    ),
-                  )
-                  .finally(() => setBusy(false));
-              }}
-            >
-              Accept {selected.length} selected change
-              {selected.length === 1 ? "" : "s"}
-            </button>
+            {hunks.length > 1 && selected.length < hunks.length && (
+              <button
+                disabled={!ready || busy}
+                onClick={() => setSelected(hunks.map((h) => h.id))}
+              >
+                Select all changes
+              </button>
+            )}
+            {hunks.length > 1 && selected.length > 0 && (
+              <button disabled={busy} onClick={() => setSelected([])}>
+                Clear changes
+              </button>
+            )}
+            {ready && selected.length > 0 && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  const count = selected.length;
+                  setBusy(true);
+                  setError("");
+                  setAccepted("");
+                  void Promise.resolve()
+                    .then(() =>
+                      onAccept(applyFileHunks(before, hunks, selected)),
+                    )
+                    .then(() => {
+                      setSelected([]);
+                      setAccepted(
+                        `Accepted ${count} change${count === 1 ? "" : "s"}.`,
+                      );
+                    })
+                    .catch((e) =>
+                      setError(
+                        `Couldn't accept the changes. ${workbenchErrorMessage(e)}`,
+                      ),
+                    )
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Accept {selected.length} selected change
+                {selected.length === 1 ? "" : "s"}
+              </button>
+            )}
             {accepted && <span role="status">{accepted}</span>}
           </>
         )}
@@ -159,6 +174,7 @@ export default function SourceDiff({
                 hideLabel
                 label={`Accept change at line ${h.line}`}
                 checked={selected.includes(h.id)}
+                disabled={busy}
                 onChange={(checked) =>
                   setSelected((old) =>
                     checked ? [...old, h.id] : old.filter((id) => id !== h.id),

@@ -33,9 +33,11 @@ import ExportResultCard, {
 import { useArtifactLabels } from "./report-viewer/artifactLabels";
 import {
   editDecisions,
+  findingsExportLabel,
   findingsMarkdown,
   parseNotes,
   readNotes,
+  useDecisionRevision,
 } from "./report-workspace/findingNotes";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { fileName, formatBytes } from "../lib/format";
@@ -129,18 +131,35 @@ export default function ExportControls({
   // A report of edits puts those on the manuscript. Decisions are read each
   // time the dialog opens, so the last one counts.
   const edits = report?.products?.edits;
-  const [marked, setMarked] = useState<MarkedEdits>();
+  const revision = useDecisionRevision(menuOpen && edits ? runId : null);
+  const [selectionRead, setSelectionRead] = useState<{
+    runId: string;
+    edits: typeof edits;
+    revision: number;
+    marked: MarkedEdits;
+  }>();
+  const marked =
+    selectionRead &&
+    selectionRead.runId === runId &&
+    selectionRead.edits === edits &&
+    selectionRead.revision === revision
+      ? selectionRead.marked
+      : undefined;
   useEffect(() => {
+    setSelectionRead(undefined);
     if (!menuOpen || !runId || !edits) return;
     let live = true;
     editDecisions(runId, edits).then(
       ({ accepted, undecided }) => {
         if (live)
-          setMarked(
-            accepted.length
+          setSelectionRead({
+            runId,
+            edits,
+            revision,
+            marked: accepted.length
               ? { choices: accepted, accepted: true }
               : { choices: undecided, accepted: false },
-          );
+          });
       },
       (cause: unknown) => {
         if (live)
@@ -152,7 +171,7 @@ export default function ExportControls({
     return () => {
       live = false;
     };
-  }, [menuOpen, runId, edits]);
+  }, [menuOpen, runId, edits, revision]);
 
   const customSensitive = useMemo(
     () =>
@@ -181,8 +200,7 @@ export default function ExportControls({
     if (!findings) return;
     setMenuOpen(false);
     try {
-      // The notes as last typed: a save still in flight is waited for, and
-      // notes this window could not save yet are included.
+      // Include the latest draft, even before the next save.
       const annotations = runId
         ? parseNotes((await readNotes(runId)).text)
         : {};
@@ -421,8 +439,8 @@ export default function ExportControls({
               {findings && findings.issues.length > 0 && (
                 <ExportGroup title="Findings list">
                   <ExportItem
-                    label="Findings with your notes…"
-                    description="Markdown with every finding, its evidence, and your notes."
+                    label={`${findingsExportLabel(findings.issues.length)}…`}
+                    description="Markdown in report order, including evidence and any hidden findings."
                     onSelect={() => void handleFindings()}
                   />
                 </ExportGroup>

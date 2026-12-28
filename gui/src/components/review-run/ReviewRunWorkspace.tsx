@@ -34,6 +34,7 @@ import ActivityLog from "./ActivityLog";
 import Elapsed from "./Elapsed";
 import NowView from "./NowView";
 import StepInspector, { BackToNow } from "./StepInspector";
+import { useStepStops } from "./StopStep";
 
 /** Below this width the step list and the inspector take turns. */
 const TWO_COLUMNS_FROM = 720;
@@ -80,6 +81,7 @@ export default function ReviewRunWorkspace({
 
   const failed = state.kind === "error";
   const active = run.status === "running" && !failed && state.kind !== "done";
+  const stopFor = useStepStops(run.key, allowPassCancellation && active);
   // A stopped review's saved outputs: every model response it retained.
   const savedRunId = !active && run.runId ? run.runId : null;
   // The run clock ticks in its own text, so the page does not redraw each second.
@@ -157,11 +159,8 @@ export default function ReviewRunWorkspace({
 
   const navigator = (
     <PipelineProgress
-      state={state}
-      plan={plan ?? undefined}
-      stageHistory={stageHistory}
+      progress={progress}
       passTimes={passTimes}
-      reviewRouting={reviewRouting}
       active={active}
       paused={run.paddlePaused}
       selection={shown}
@@ -194,7 +193,7 @@ export default function ReviewRunWorkspace({
 
   const nowView = (
     <NowView
-      runKey={run.key}
+      stopFor={stopFor}
       paddlePaused={run.paddlePaused}
       state={state}
       cancelled={cancelled}
@@ -205,7 +204,6 @@ export default function ReviewRunWorkspace({
       latest={latest}
       providers={providers}
       reviewRouting={reviewRouting}
-      allowPassCancellation={allowPassCancellation && active}
       onSelect={select}
       onSavedResponses={
         savedRunId
@@ -224,14 +222,13 @@ export default function ReviewRunWorkspace({
     detail = (
       <StepInspector
         key={shown.kind === "pass" ? `pass:${shown.key}` : `stage:${shown.id}`}
-        runKey={run.key}
+        stopFor={stopFor}
         selection={shown}
         stage={found.stage}
         item={found.item}
         activity={activity}
         passTimes={passTimes}
         runActive={active}
-        allowPassCancellation={allowPassCancellation && active}
         onBack={goNow}
       />
     );

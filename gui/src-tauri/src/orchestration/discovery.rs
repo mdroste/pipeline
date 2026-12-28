@@ -260,23 +260,10 @@ async fn release_action_role(p: &Portfolio, child: &TaskRun) {
 }
 
 fn account(p: &mut Portfolio, child: &TaskRun) {
-    // A turn lost in a restart only ends when the app reopens. No action can
-    // outlast its timeout, so the time the app was closed is not charged.
-    let timeout = u64::from(child.chain.limits.action_timeout_secs);
-    p.run.active_seconds = p.run.active_seconds.saturating_add(
-        child
-            .progress
-            .receipts
-            .values()
-            .map(|r| {
-                (r.finished_at
-                    .unwrap_or(now())
-                    .saturating_sub(r.started_at)
-                    .max(0) as u64)
-                    .min(timeout)
-            })
-            .sum::<u64>(),
-    );
+    let elapsed = child
+        .progress
+        .active_seconds(child.chain.limits.action_timeout_secs, now());
+    p.run.active_seconds = p.run.active_seconds.saturating_add(elapsed);
     if let Some(index) = p.run.phase.paper() {
         if let Some(paper) = p.papers.get_mut(index) {
             if paper.scope.as_ref().and_then(|s| s.session_id.as_ref())

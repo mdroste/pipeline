@@ -657,7 +657,7 @@ FROM portable_messages WHERE latest=1 AND is_final=1 AND (turn_id IS NULL OR ter
 }
 
 fn old_turns() -> String {
-    format!("{OLD_TURNS} SELECT portable_id,session_id,state,error_json,first_created_at,first_terminal_at FROM portable_turns WHERE latest=1 AND terminal_at IS NOT NULL ORDER BY portable_id")
+    format!("{OLD_TURNS} SELECT portable_id,session_id,state,error_json,first_created_at,first_terminal_at,(SELECT client_submission_id FROM turns WHERE id=portable_id) FROM portable_turns WHERE latest=1 AND terminal_at IS NOT NULL ORDER BY portable_id")
 }
 
 #[test]

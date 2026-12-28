@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { absentChoices, withChoices } from "../../lib/ownWording";
+import { useDraftFlush } from "../../hooks/useDraftFlush";
 import { currentText, keptIn, type ReadingCard } from "../../lib/reading";
 import type { DocumentEdit } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
@@ -126,6 +127,10 @@ export default function OwnWording({
     return () => clearTimeout(timer);
   }, [box]);
   useLayoutEffect(() => flush, []);
+  useDraftFlush(() => {
+    flush();
+    return true;
+  });
 
   if (!box) return <Spinner label="Finding the paragraph in the LaTeX…" />;
   // In LaTeX a citation or a number can be a command, which nobody can look

@@ -292,6 +292,7 @@ async fn run_new_review(
 
     super::reuse_artifacts::retain_source(&scoped_source, &mut writer)?;
     let (scoped_source_path, scoped_source_read_root) = scoped_source.cli_roots();
+    let inputs_start = std::time::Instant::now();
     let inputs::NamedInputs {
         resolved_inputs,
         persisted_inputs,
@@ -313,11 +314,11 @@ async fn run_new_review(
         Ok(inputs) => inputs,
         Err(error) if crate::pipeline::budget::review::stopped(&error) => {
             // Reading supporting files is part of reading the document.
-            let usage = preparation::stopped_stage_usage(
+            let usage = preparation::collect_stage_usage(
                 extraction_usage.into_iter().collect(),
                 "extracting",
                 input_processing_label,
-                std::time::Duration::ZERO,
+                inputs_start.elapsed(),
             );
             return preparation::finish(
                 app,
@@ -335,6 +336,14 @@ async fn run_new_review(
         }
         Err(error) => return Err(error),
     };
+    // A supporting PDF may have needed its own model calls. Account for them
+    // here even when the workflow makes no overview.
+    let extraction_usage = preparation::collect_stage_usage(
+        extraction_usage.into_iter().collect(),
+        "extracting",
+        input_processing_label,
+        inputs_start.elapsed(),
+    );
     let source_record =
         super::rerun::files::read_run_file_in(writer.dir(), "context/source-snapshot.json")?;
     let recipe = super::run_contract::OrientationRecipe::new(
@@ -372,8 +381,8 @@ async fn run_new_review(
     {
         Ok(oriented) => oriented,
         Err(error) if crate::pipeline::budget::review::stopped(&error) => {
-            let usage = preparation::stopped_stage_usage(
-                extraction_usage.into_iter().collect(),
+            let usage = preparation::collect_stage_usage(
+                extraction_usage,
                 "orienting",
                 orientation::stage_label(&config),
                 planning_start.elapsed(),

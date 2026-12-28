@@ -1,11 +1,12 @@
 import ReviewInputs from "./review-setup/ReviewInputs";
+import OptionalDocuments from "./review-setup/OptionalDocuments";
 import LatexBeside from "./review-setup/LatexBeside";
 import { useEffect, useRef, useState } from "react";
 import type { ReviewUpdatesError } from "../lib/reviewRuntimeTypes";
 import ReviewPdfOptions from "./ReviewPdfOptions";
 import AuthorNoteField from "./AuthorNoteField";
 import { authorNoteLength, AUTHOR_NOTE_MAX_CHARS } from "../lib/authorNote";
-import { callsModel } from "../lib/callsModel";
+import { acceptsAttachments, callsModel } from "../lib/callsModel";
 import { PANGRAM_KEYS_URL } from "../lib/pangramClient";
 import PangramConnectDialog from "./PangramConnectDialog";
 import {
@@ -19,6 +20,7 @@ import PaperSelector from "./PaperSelector";
 import WorkflowPanel from "./WorkflowPanel";
 import RunModelChoice from "./RunModelChoice";
 import ReviewSummaryBar from "./review-setup/ReviewSummaryBar";
+import type { ColumnAliases } from "./review-setup/modelColumns";
 import ReviewDetailsSheet from "./review-setup/ReviewDetailsSheet";
 import { useSetupReads } from "./reviewSetupReads";
 import type { ReviewLaunchSummary } from "../hooks/app/useReviewLaunch";
@@ -42,6 +44,7 @@ const NO_DESIGN = {
   name: null,
   needsOptions: false,
   readsNote: true,
+  readsAttachments: null,
   pangram: false,
   localPdf: false,
 };
@@ -66,6 +69,8 @@ interface Props {
   inputSlots?: InputSlot[];
   extraInputs?: Record<string, string>;
   onExtraInput?: (key: string, value: string) => void;
+  attachments?: string[];
+  onAttachmentsChange?: (paths: string[]) => void;
   onFocusHandled?: () => void;
   inputMode: string;
   /** The primary input App holds; the selector shows it across remounts. */
@@ -119,6 +124,8 @@ export default function RunSetupPanel({
   inputSlots = [],
   extraInputs = {},
   onExtraInput,
+  attachments = [],
+  onAttachmentsChange,
   onFocusHandled,
   inputMode,
   inputSelection,
@@ -149,6 +156,13 @@ export default function RunSetupPanel({
 }: Props) {
   const noteTooLong = authorNoteLength(authorNote) > AUTHOR_NOTE_MAX_CHARS;
   const missingInput = !paperPath && inputMode !== "none";
+  const primaryPaths =
+    inputMode === "none"
+      ? []
+      : (inputSelection?.paths ?? (paperPath ? [paperPath] : []));
+  const pdfPaths = [...primaryPaths, ...attachments].filter((path) =>
+    path.toLowerCase().endsWith(".pdf"),
+  );
   const required = inputSlots.filter((slot) => slot.required);
   const optional = inputSlots.filter((slot) => !slot.required);
   const missingSlot = required.find((slot) => !extraInputs[slot.key]?.trim());
@@ -170,6 +184,7 @@ export default function RunSetupPanel({
     name: string | null;
     needsOptions: boolean;
     readsNote: boolean;
+    readsAttachments: boolean | null;
     pangram: boolean;
     localPdf: boolean;
   }>(NO_DESIGN);
@@ -184,6 +199,7 @@ export default function RunSetupPanel({
               profiles.find((profile) => profile.id === active)?.name ?? null,
             needsOptions: (config.variables ?? []).length > 0,
             readsNote: callsModel(config),
+            readsAttachments: acceptsAttachments(config),
             pangram: config.steps.some(
               (step) => step.enabled && step.analyzer?.id === "pangram_check",
             ),
@@ -238,6 +254,7 @@ export default function RunSetupPanel({
   }, [estimateKey, estimated]);
   // Models opens in place; its row takes focus once the choices load.
   const [modelsFocusKey, setModelsFocusKey] = useState(0);
+  const [columnAliases, setColumnAliases] = useState<ColumnAliases>(null);
   useEffect(() => {
     if (focusSection) {
       document
@@ -277,48 +294,53 @@ export default function RunSetupPanel({
     <div className="review-setup-frame" data-testid="run-setup-panel">
       <div className="review-setup-scroll">
         <div className="ui-page ui-layout-workspace review-setup">
-          <PageHeader
-            variant="workspace"
-            title="New review"
-            description="Structured comments on a paper, slides, code, or a replication package."
-          />
+          <PageHeader variant="compact" title="New review" />
           <div className="review-setup-cards">
-            <section
-              id="review-input"
-              tabIndex={-1}
-              className="review-setup-card"
-              aria-label="Review document"
-            >
-              <h2>Document</h2>
-              {inputMode === "none" ? (
-                <p>This workflow runs without a source document.</p>
-              ) : (
-                <PaperSelector
-                  key={selectionKey}
-                  inputMode={inputMode}
-                  selection={inputSelection}
-                  onPathChange={onPaperPathChange}
-                  onSelectionChange={onInputSelectionChange}
+            <div className="review-setup-card">
+              <div id="review-workflow" className="review-design-section">
+                <WorkflowPanel
                   disabled={configLoading || preparingRun}
+                  onConfigure={() => onConfigureWorkflow()}
+                  onProfileChange={onProfileChange}
+                  refreshKey={configVersion}
                 />
-              )}
-              {prefersLatex &&
-                paperPath?.toLowerCase().endsWith(".pdf") &&
-                inputSelection?.paths.length === 1 &&
-                inputSelection.selectionKind === "file" && (
-                  <LatexBeside
-                    path={paperPath}
+              </div>
+              <section
+                id="review-input"
+                tabIndex={-1}
+                className="review-input-section"
+                aria-label="Review document"
+              >
+                <h2>{inputMode === "none" ? "Inputs" : "Document"}</h2>
+                {inputMode === "none" ? (
+                  <p>This workflow runs without a source document.</p>
+                ) : (
+                  <PaperSelector
+                    key={selectionKey}
+                    inputMode={inputMode}
+                    selection={inputSelection}
+                    onPathChange={onPaperPathChange}
+                    onSelectionChange={onInputSelectionChange}
                     disabled={configLoading || preparingRun}
-                    onUse={(selection) => {
-                      onPaperPathChange(selection.paths[0]);
-                      onInputSelectionChange(selection);
-                    }}
                   />
                 )}
-              {paperPath?.toLowerCase().endsWith(".pdf") &&
-                inputMode !== "none" && (
+                {prefersLatex &&
+                  paperPath?.toLowerCase().endsWith(".pdf") &&
+                  inputSelection?.paths.length === 1 &&
+                  inputSelection.selectionKind === "file" && (
+                    <LatexBeside
+                      path={paperPath}
+                      disabled={configLoading || preparingRun}
+                      onUse={(selection) => {
+                        onPaperPathChange(selection.paths[0]);
+                        onInputSelectionChange(selection);
+                      }}
+                    />
+                  )}
+                {pdfPaths.length > 0 && (
                   <ReviewPdfOptions
-                    path={paperPath}
+                    path={pdfPaths[0]}
+                    multiple={pdfPaths.length > 1}
                     value={parallelOverrides}
                     onChange={onParallelOverridesChange}
                     disabled={configLoading || preparingRun}
@@ -326,39 +348,87 @@ export default function RunSetupPanel({
                     localOnly={design.localPdf}
                   />
                 )}
-              {required.length > 0 && onExtraInput && (
-                <div className="mt-4" id="review-required-inputs">
-                  <ReviewInputs
-                    inputSlots={required}
-                    inputs={extraInputs}
-                    setInput={onExtraInput}
-                    disabled={configLoading || preparingRun}
-                  />
-                </div>
-              )}
-              {/* Text already typed stays in view, since the review saves it. */}
-              {(design.readsNote || authorNote) && (
-                <div id="review-note" className="review-setup-note">
-                  <AuthorNoteField
-                    key={selectionKey}
-                    value={authorNote}
-                    onChange={onAuthorNoteChange}
-                    focusKey={authorNoteFocusKey}
-                    disabled={configLoading || preparingRun}
-                  />
-                  {matchWritingAvailable && onMatchWritingChange && (
-                    <Checkbox
-                      className="mt-3"
-                      label="Match my writing"
-                      description="Use your style notes and writing samples from About you for suggested edits."
-                      checked={matchWriting}
+                {required.length > 0 && onExtraInput && (
+                  <div className="mt-4" id="review-required-inputs">
+                    <ReviewInputs
+                      inputSlots={required}
+                      inputs={extraInputs}
+                      setInput={onExtraInput}
                       disabled={configLoading || preparingRun}
-                      onChange={(checked) => onMatchWritingChange(checked)}
                     />
-                  )}
-                </div>
-              )}
-            </section>
+                  </div>
+                )}
+                {optional.length > 0 && onExtraInput && (
+                  <details
+                    className="review-optional-inputs"
+                    open={optional.some((s) => extraInputs[s.key]) || undefined}
+                  >
+                    <summary>
+                      Optional files and folders ({optional.length})
+                    </summary>
+                    <ReviewInputs
+                      inputSlots={optional}
+                      inputs={extraInputs}
+                      setInput={onExtraInput}
+                      disabled={configLoading || preparingRun}
+                    />
+                  </details>
+                )}
+                {design.pangram && (
+                  <PangramTextRow
+                    check={pangram}
+                    disabled={configLoading || preparingRun}
+                  />
+                )}
+                {onAttachmentsChange &&
+                  (design.readsAttachments || attachments.length > 0 ? (
+                    <OptionalDocuments
+                      key={`attachments-${selectionKey}`}
+                      paths={attachments}
+                      primary={primaryPaths}
+                      batch={inputSelection?.interpretation === "batch"}
+                      available={design.readsAttachments !== false}
+                      disabled={configLoading || preparingRun}
+                      onChange={onAttachmentsChange}
+                    />
+                  ) : design.readsNote && design.readsAttachments === false ? (
+                    <p className="mt-3">
+                      To share optional documents, enable them for a step in the{" "}
+                      <Button
+                        size="sm"
+                        variant="link"
+                        onClick={() => onConfigureWorkflow()}
+                        disabled={configLoading || preparingRun}
+                      >
+                        Workflow designer
+                      </Button>
+                      .
+                    </p>
+                  ) : null)}
+                {/* Text already typed stays in view, since the review saves it. */}
+                {(design.readsNote || authorNote) && (
+                  <div id="review-note" className="review-setup-note">
+                    <AuthorNoteField
+                      key={selectionKey}
+                      value={authorNote}
+                      onChange={onAuthorNoteChange}
+                      focusKey={authorNoteFocusKey}
+                      disabled={configLoading || preparingRun}
+                    />
+                    {matchWritingAvailable && onMatchWritingChange && (
+                      <Checkbox
+                        className="mt-3"
+                        label="Match my writing"
+                        description="Use your style notes and writing samples from About you for suggested edits."
+                        checked={matchWriting}
+                        disabled={configLoading || preparingRun}
+                        onChange={(checked) => onMatchWritingChange(checked)}
+                      />
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
             <RunModelChoice
               onLimits={onLimits}
               value={parallelOverrides}
@@ -371,40 +441,7 @@ export default function RunSetupPanel({
               onSeed={onParallelOverridesSeed}
               onConnectModel={onConnectModel}
               focusModelsKey={modelsFocusKey}
-              leading={
-                <div id="review-workflow" className="review-design-section">
-                  <WorkflowPanel
-                    disabled={configLoading || preparingRun}
-                    onConfigure={() => onConfigureWorkflow()}
-                    onProfileChange={onProfileChange}
-                    refreshKey={configVersion}
-                  />
-                  {design.pangram && (
-                    <PangramTextRow
-                      check={pangram}
-                      disabled={configLoading || preparingRun}
-                    />
-                  )}
-                  {optional.length > 0 && onExtraInput && (
-                    <details
-                      className="review-optional-inputs"
-                      open={
-                        optional.some((s) => extraInputs[s.key]) || undefined
-                      }
-                    >
-                      <summary>
-                        Optional files and folders ({optional.length})
-                      </summary>
-                      <ReviewInputs
-                        inputSlots={optional}
-                        inputs={extraInputs}
-                        setInput={onExtraInput}
-                        disabled={configLoading || preparingRun}
-                      />
-                    </details>
-                  )}
-                </div>
-              }
+              onColumnAliases={setColumnAliases}
             />
           </div>
           {(configError || launchError || dependenciesError) && (
@@ -448,6 +485,7 @@ export default function RunSetupPanel({
         </div>
       </div>
       <ReviewSummaryBar
+        columnAliases={columnAliases}
         designName={design.name}
         summary={summary}
         reason={reason}

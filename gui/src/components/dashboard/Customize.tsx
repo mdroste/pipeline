@@ -36,24 +36,41 @@ export type PanelFocus = { target: "tabs" | "name"; n: number };
 
 export function Scope({
   item,
+  board,
   projects,
   change,
   loading = false,
   labelledBy,
 }: {
   item: Tile;
+  board: Board;
   projects: Project[];
   change: (change: Partial<Tile>) => void;
   /** The project list has not arrived yet, so no project is unavailable. */
   loading?: boolean;
   labelledBy?: string;
 }) {
+  const names = board.projects.length
+    ? board.projects.map(
+        (id) =>
+          projects.find((p) => p.id === id)?.name ??
+          (loading ? "Loading projects…" : "Unavailable project"),
+      )
+    : projects.map((p) => p.name);
+  const follows =
+    names.join(", ") || (loading ? "Loading projects…" : "All projects");
   const options = [
-    { label: "Use this view's projects", value: "follow" },
-    { label: "All projects", value: "all" },
-    ...(item.kind === "chats"
-      ? [{ label: "No project", value: "unfiled" }]
-      : []),
+    {
+      label: "Follow view",
+      value: "follow",
+      description: "Changes with the view’s project selection.",
+    },
+    {
+      label: "All projects",
+      value: "all",
+      description: "Always show all projects, even when the view changes.",
+    },
+    ...(item.kind === "chats" ? [{ label: "Unfiled", value: "unfiled" }] : []),
     ...projects.map((p) => ({ label: p.name, value: p.id })),
   ];
   // A deleted project keeps its own option, so the picker never shows its ID.
@@ -66,6 +83,11 @@ export function Scope({
     <Select
       label={labelledBy ? undefined : modules[item.kind][0] + " scope"}
       labelledBy={labelledBy}
+      tooltip={
+        item.scope === "follow"
+          ? "Follow view · " + follows
+          : options.find((o) => o.value === item.scope)?.label
+      }
       value={item.scope}
       options={options}
       onChange={(scope) => change({ scope })}
@@ -195,6 +217,7 @@ function SectionSettings({
             Projects
           </span>
           <Scope
+            board={board}
             item={item}
             projects={projects}
             loading={loading && !projects.length}
@@ -420,7 +443,10 @@ function ViewSettings({
           Duplicate view
         </Button>
         {isStarter(board.id) ? (
-          <Button size="sm" onClick={() => setBoard(starter(board.id))}>
+          <Button
+            size="sm"
+            onClick={() => setBoard({ ...starter(board.id), name: board.name })}
+          >
             Restore starter layout
           </Button>
         ) : (

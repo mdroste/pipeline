@@ -83,7 +83,7 @@ pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
     std::fs::create_dir_all(folder)
         .map_err(|error| format!("Couldn’t create {}: {error}", folder.display()))?;
     let part = partial(file.to);
-    let (mut hash, mut have) = resume(&part, file.bytes).await?;
+    let (mut hash, mut have) = resume(&part, file.bytes, handle).await?;
     handle.received.store(have, Ordering::Relaxed);
     if let Ok(free) = crate::disk_space::available_space(folder) {
         let needed = file.bytes.saturating_sub(have) + SPARE;
@@ -134,8 +134,13 @@ pub async fn fetch(file: &File<'_>, handle: &Handle) -> Result<(), String> {
 }
 
 /// Hashes what an earlier attempt left, so the digest covers what is stored.
-async fn resume(part: &Path, most: u64) -> Result<(crate::sha256::Hasher, u64), String> {
+async fn resume(
+    part: &Path,
+    most: u64,
+    handle: &Handle,
+) -> Result<(crate::sha256::Hasher, u64), String> {
     let part = part.to_path_buf();
+    let handle = handle.clone();
     crate::run_scope::blocking(move || {
         let mut hash = crate::sha256::Hasher::new();
         let Ok(mut file) = crate::safety::open_regular_file(&part) else {
@@ -148,6 +153,9 @@ async fn resume(part: &Path, most: u64) -> Result<(crate::sha256::Hasher, u64), 
         let mut have = 0;
         let mut chunk = vec![0; 1024 * 1024];
         loop {
+            if handle.is_stopped() {
+                return Err(STOPPED.into());
+            }
             let count = file.read(&mut chunk).map_err(|error| error.to_string())?;
             if count == 0 {
                 return Ok((hash, have));

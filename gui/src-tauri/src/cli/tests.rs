@@ -73,6 +73,32 @@ fn run_parser_supports_current_input_and_runtime_options() {
 }
 
 #[test]
+fn optional_documents_are_repeatable_alongside_workflow_inputs() {
+    for command in ["check", "run", "batch"] {
+        let action = parse_cli(&strings(&[
+            command,
+            "-i",
+            "papers",
+            "--attach",
+            "appendix A.pdf",
+            "--extra-input",
+            "rubric=criteria.md",
+            "--attach=replication",
+        ]))
+        .unwrap();
+        let (paths, named) = match action {
+            ParseAction::Execute(Command::Run(args)) => (args.attachments, args.extra_inputs),
+            ParseAction::Execute(Command::Batch(args)) => (args.attachments, args.extra_inputs),
+            ParseAction::Execute(Command::Check(args)) => (args.attachments, args.extra_inputs),
+            _ => panic!("expected {command}"),
+        };
+        assert_eq!(paths, ["appendix A.pdf", "replication"]);
+        assert_eq!(named["rubric"], "criteria.md");
+        assert!(parse_cli(&strings(&[command, "-i", "papers", "--attach"])).is_err());
+    }
+}
+
+#[test]
 fn values_may_start_with_a_dash_or_follow_an_equals_sign() {
     let action = parse_cli(&strings(&[
         "run",
@@ -330,12 +356,16 @@ fn relative_cli_inputs_are_resolved_against_the_current_directory() {
     // An already absolute path (in the host's own form) is returned unchanged.
     let absolute = cwd.join("paper.pdf").to_string_lossy().into_owned();
     assert_eq!(absolutize(&absolute).unwrap(), absolute);
-    let extra = absolutize_inputs(HashMap::from([(
-        "appendix".to_string(),
-        "./a.tex".to_string(),
-    )]))
+    let attachments = ["prompts/auto_review/catalog/README.md", "src"];
+    let extra = absolutize_inputs(
+        HashMap::from([("appendix".to_string(), "./a.tex".to_string())]),
+        strings(&attachments),
+    )
     .unwrap();
     assert_eq!(Path::new(&extra["appendix"]), cwd.join("./a.tex"));
+    for file in attachments {
+        assert!(extra.values().any(|path| Path::new(path) == cwd.join(file)));
+    }
 }
 
 #[test]

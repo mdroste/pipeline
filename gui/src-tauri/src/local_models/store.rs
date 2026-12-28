@@ -9,6 +9,7 @@
 use super::discover::{self, Found};
 use crate::local_models::app_routes::LocalApp;
 use crate::local_models::facts::Facts;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,11 +36,25 @@ pub fn all() -> Vec<Stored> {
 #[cfg_attr(test, allow(dead_code))]
 fn on_this_computer() -> Vec<Stored> {
     let studio = discover::app(LocalApp::LmStudio);
-    let shared = discover::hugging_face(&studio);
+    let preferred = discover::shared_folder()
+        .map(|folder| super::library::installed_paths(&folder))
+        .unwrap_or_default();
+    let shared = discover::shared_models(&studio, &preferred);
+    selected_models(studio, shared, &preferred)
+}
+
+fn selected_models(
+    studio: Vec<Found>,
+    shared: Vec<Found>,
+    preferred: &HashSet<PathBuf>,
+) -> Vec<Stored> {
     let mut models: Vec<Stored> = [("LM Studio", studio), ("Hugging Face folder", shared)]
         .into_iter()
         .flat_map(|(from, found)| found.into_iter().filter_map(move |one| stored(one, from)))
         .collect();
+    models.sort_by_key(|model| !preferred.contains(&model.file));
+    let mut seen = HashSet::new();
+    models.retain(|model| seen.insert(model.id.clone()));
     models.sort_by_key(|model| model.name.to_lowercase());
     models
 }
@@ -95,6 +110,24 @@ fn id(file: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installed_revision_wins_when_older_copies_keep_the_same_id() {
+        let found = |file: &str| Found {
+            file: Some(file.into()),
+            ..Default::default()
+        };
+        let old = found("/hub/models--pub--toy/snapshots/a/toy.gguf");
+        let new = found("/hub/models--pub--toy/snapshots/b/toy.gguf");
+        let preferred = new.file.clone().unwrap();
+        let models = selected_models(
+            vec![found("/lm/pub/toy/toy.gguf")],
+            vec![old, new],
+            &HashSet::from([preferred.clone()]),
+        );
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].file, preferred);
+    }
 
     #[test]
     fn a_model_has_one_name_in_either_folder() {

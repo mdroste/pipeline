@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ExportControls from "./ExportControls";
 import { reviewedFileKind } from "./ReportFormatItems";
 import type { PipelineReport } from "../lib/reviewTypes";
+import {
+  forgetReportDraft,
+  publishDecisions,
+} from "../lib/reportDraftRecovery";
 
 const invoke = vi.hoisted(() => vi.fn());
 const notify = vi.hoisted(() => vi.fn());
@@ -207,6 +211,36 @@ describe("report format exports", () => {
       expect(button).toHaveAccessibleDescription(
         "2 suggested edits, as highlights and notes on a copy of your PDF.",
       );
+    });
+
+    it("refreshes an open selection and drops it when the next read fails", async () => {
+      await open({ a: { status: "accept" } });
+      const runId = "edits-a";
+      act(() =>
+        publishDecisions(
+          runId,
+          {
+            a: { status: "reject", note: "" },
+            b: { status: "accept", note: "", text: "My sentence." },
+          },
+          { text: "{}" },
+        ),
+      );
+      const name = "PDF with highlights…";
+      await userEvent
+        .setup()
+        .click(await screen.findByRole("button", { name }));
+      expect(invoke).toHaveBeenCalledWith("save_report_annotated_pdf", {
+        runId,
+        edits: [{ edit: "b", text: "My sentence." }],
+      });
+      forgetReportDraft(runId);
+      invoke.mockRejectedValueOnce(new Error("Read failed"));
+      await openMenu();
+      expect(notify).toHaveBeenCalledWith(
+        expect.stringContaining("Read failed"),
+      );
+      expect(screen.queryByRole("button", { name })).toBeNull();
     });
   });
 });

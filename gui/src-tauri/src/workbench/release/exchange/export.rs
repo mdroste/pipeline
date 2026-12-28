@@ -1,4 +1,5 @@
 //! Exchange preview, manifest/README assembly, and package publication.
+use super::limits::{Limits, LIMITS};
 use super::selection::{collect, resolve_all, Package};
 use super::types::{
     BlobArtifact, BlobEntry, ExchangeManifest, ExchangePreview, ExchangeReport, ExchangeSelection,
@@ -10,7 +11,7 @@ use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult, CURRENT_SC
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use zip::write::SimpleFileOptions;
 
 fn readme(manifest: &ExchangeManifest, pkg: &Package) -> String {
@@ -178,7 +179,7 @@ fn manifest_for(
         source_namespace: format!("{}:{}", instance_id(store)?, ws),
         workspace_id: ws.into(),
         workspace_name: workspace.name,
-        workspace_root: workspace.root,
+        workspace_root: None,
         selection: selection.clone(),
         objects,
         blobs,
@@ -188,6 +189,59 @@ fn manifest_for(
         reproducibility: "Reproducibility statement: receipts, hashes and outputs are evidence of what ran on the exporting machine. Nothing in this package reruns automatically, and missing inputs or excluded artifacts are listed above rather than assumed present.".into(),
     })
 }
+/// Preview uses the same pretty printer and includes the human-readable
+/// README. Export hashes the exact bytes written, even if a source changed.
+fn contents(
+    manifest: &ExchangeManifest,
+    pkg: &Package,
+    mut budget: Limits,
+    mut zip: Option<&mut zip::ZipWriter<File>>,
+) -> WorkbenchResult<()> {
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o600);
+    let mut names = super::archive::PortablePaths::default();
+    let mut text = |name: &str, encoded: String| -> WorkbenchResult<()> {
+        names.insert(name)?;
+        budget.charge(name, encoded.len() as u64)?;
+        if let Some(writer) = zip.as_deref_mut() {
+            writer.start_file(name, options).map_err(err)?;
+            writer.write_all(encoded.as_bytes()).map_err(err)?;
+        }
+        Ok(())
+    };
+    text(
+        "manifest.json",
+        serde_json::to_string_pretty(manifest).map_err(err)?,
+    )?;
+    text("README.md", readme(manifest, pkg))?;
+    for ((kind, id), value) in &pkg.objects {
+        if !safe_archive_name(id) {
+            return Err(WorkbenchError::invalid("Object ID is not a safe file name"));
+        }
+        text(
+            &format!("objects/{kind}/{id}.json"),
+            serde_json::to_string_pretty(value).map_err(err)?,
+        )?;
+    }
+    for (name, (path, hash, size, _)) in &pkg.blobs {
+        names.insert(name)?;
+        budget.charge(name, *size)?;
+        if let Some(writer) = zip.as_deref_mut() {
+            writer.start_file(name, options).map_err(err)?;
+            let file = crate::safety::open_regular_file(path).map_err(err)?;
+            let (actual, written) =
+                crate::sha256::copy(file.take(*size + 1), writer).map_err(err)?;
+            if &actual != hash || written != *size {
+                return Err(WorkbenchError::invalid(
+                    "An immutable blob changed during export; retry",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn preview_exchange(
     store: &Store,
     ws: &str,
@@ -197,6 +251,7 @@ pub fn preview_exchange(
     let selection = resolve_all(store, ws, selection)?;
     let pkg = collect(store, ws, &selection)?;
     let manifest = manifest_for(store, ws, &selection, &pkg)?;
+    contents(&manifest, &pkg, LIMITS, None)?;
     Ok(ExchangePreview {
         objects: manifest.objects,
         blob_count: manifest.blobs.len(),
@@ -209,6 +264,14 @@ pub fn preview_exchange(
 pub fn export_exchange(
     store: &Store,
     request: ExportExchangeRequest,
+) -> WorkbenchResult<ExchangeReport> {
+    export_with_limits(store, request, LIMITS)
+}
+
+pub(super) fn export_with_limits(
+    store: &Store,
+    request: ExportExchangeRequest,
+    limits: Limits,
 ) -> WorkbenchResult<ExchangeReport> {
     let target = validate_path(&request.path, "pwex")?;
     if target.starts_with(store.root_path()) {
@@ -230,15 +293,6 @@ pub fn export_exchange(
         )));
     }
     let manifest = manifest_for(store, ws, &selection, &pkg)?;
-    let mut names = super::archive::PortablePaths::default();
-    names.insert("manifest.json")?;
-    names.insert("README.md")?;
-    for (kind, id) in pkg.objects.keys() {
-        names.insert(&format!("objects/{kind}/{id}.json"))?;
-    }
-    for name in pkg.blobs.keys() {
-        names.insert(name)?;
-    }
     let parent = target
         .parent()
         .ok_or_else(|| WorkbenchError::invalid("Package destination has no parent directory"))?;
@@ -250,46 +304,16 @@ pub fn export_exchange(
         .map_err(err)?;
     let file = temporary.reopen().map_err(err)?;
     let mut zip = zip::ZipWriter::new(file);
-    let options = SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated)
-        .unix_permissions(0o600);
-    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(err)?;
-    zip.start_file("manifest.json", options).map_err(err)?;
-    zip.write_all(manifest_json.as_bytes()).map_err(err)?;
-    zip.start_file("README.md", options).map_err(err)?;
-    zip.write_all(readme(&manifest, &pkg).as_bytes())
-        .map_err(err)?;
-    let mut expanded = manifest_json.len() as u64;
-    for ((kind, id), value) in &pkg.objects {
-        if !safe_archive_name(id) {
-            return Err(WorkbenchError::invalid("Object ID is not a safe file name"));
-        }
-        let encoded = serde_json::to_string_pretty(value).map_err(err)?;
-        expanded = expanded.saturating_add(encoded.len() as u64);
-        zip.start_file(format!("objects/{kind}/{id}.json"), options)
-            .map_err(err)?;
-        zip.write_all(encoded.as_bytes()).map_err(err)?;
-    }
-    for (name, (path, hash, size, _)) in &pkg.blobs {
-        expanded = expanded.saturating_add(*size);
-        if expanded > MAX_PACKAGE_BYTES {
-            return Err(WorkbenchError::invalid("Expanded package exceeds 2 GiB"));
-        }
-        let (actual, _) = hash_file(path)?;
-        if &actual != hash {
-            return Err(WorkbenchError::invalid(
-                "An immutable blob changed during export; retry",
-            ));
-        }
-        zip.start_file(name, options).map_err(err)?;
-        std::io::copy(&mut File::open(path).map_err(err)?, &mut zip).map_err(err)?;
-    }
+    contents(&manifest, &pkg, limits, Some(&mut zip))?;
     let file = zip.finish().map_err(err)?;
+    if file.metadata().map_err(err)?.len() > MAX_PACKAGE_BYTES {
+        return Err(WorkbenchError::invalid("Package exceeds 2 GiB"));
+    }
     crate::safety::sync_file(&file).map_err(err)?;
     drop(file);
+    let (package_hash, bytes) = hash_file(temporary.path())?;
     crate::safety::persist_file(temporary, &target)
         .map_err(|e| WorkbenchError::storage("Failed to publish package", e.error))?;
-    let (package_hash, bytes) = hash_file(&target)?;
     Ok(ExchangeReport {
         path: target.to_string_lossy().into_owned(),
         bytes,

@@ -1,8 +1,8 @@
 //! Declared-output checks, immutable adoption, and observed dependency evidence.
 
-use super::file_identity::{hash_regular_file, SNAPSHOT_BUDGET};
+use super::file_identity::hash_regular_file;
 use super::types::ExecutionProfile;
-use crate::workbench::research::blobs::copy_immutable_within;
+use crate::workbench::research::blobs::{copy_approved_input, copy_immutable_within};
 use crate::workbench::research::{new_id, now, open_connection};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::params;
@@ -195,12 +195,19 @@ pub(in crate::workbench::research) struct StagedFiles {
 /// Keeps what it can and reports the rest, so that nothing about one file can
 /// cost a finished run its logs and outcome. Each entry in `notRetained` says
 /// why; it carries the hash whenever the file could be read as itself.
-fn stage_files(store: &Store, cwd: &str, files: &[String], limit: u64) -> StagedFiles {
+fn stage_files(
+    store: &Store,
+    cwd: &str,
+    files: &[String],
+    limit: u64,
+    approved: Option<&Value>,
+) -> StagedFiles {
+    let mut remaining = limit;
     let mut copied = Vec::new();
     let mut not_retained = Vec::new();
-    for relative in files {
+    for (index, relative) in files.iter().enumerate() {
         let source = Path::new(cwd).join(relative);
-        if !source.is_file() {
+        if approved.is_none() && !source.is_file() {
             continue;
         }
         let (hash, size) = match hash_regular_file(&source) {
@@ -212,6 +219,18 @@ fn stage_files(store: &Store, cwd: &str, files: &[String], limit: u64) -> Staged
                 continue;
             }
         };
+        if let Some(manifest) = approved {
+            let entry = &manifest["files"][index];
+            if entry["path"].as_str() != Some(relative.as_str())
+                || entry["contentHash"].as_str() != Some(hash.as_str())
+                || entry["sizeBytes"] != size
+                || size > remaining
+            {
+                not_retained.push(json!({"path":relative,"reason":"Declared inputs changed after authorization or exceed the snapshot budget."}));
+                break;
+            }
+            remaining -= size;
+        }
         if size > limit {
             not_retained.push(json!({"path":relative,"contentHash":hash,"sizeBytes":size,"reason":format!("Larger than the {} MiB limit for kept files", limit / (1024 * 1024))}));
             continue;
@@ -225,7 +244,12 @@ fn stage_files(store: &Store, cwd: &str, files: &[String], limit: u64) -> Staged
             .root_path()
             .join("blobs")
             .join(format!("{hash}.{suffix}"));
-        match copy_immutable_within(&source, &destination, &hash, limit) {
+        let copy = if approved.is_some() {
+            copy_approved_input(&source, &destination, &hash, size)
+        } else {
+            copy_immutable_within(&source, &destination, &hash, limit)
+        };
+        match copy {
             Ok(()) => copied.push(Copied {
                 relative: relative.clone(),
                 hash,
@@ -292,6 +316,7 @@ pub(in crate::workbench::research) fn stage_execution_outputs(
         &profile.cwd,
         &profile.outputs,
         OUTPUT_RETENTION_LIMIT,
+        None,
     )
 }
 
@@ -299,12 +324,14 @@ pub(super) fn snapshot_execution_inputs(
     store: &Store,
     profile: &ExecutionProfile,
     execution_id: &str,
+    manifest: &Value,
+    budget: u64,
 ) -> Value {
-    stage_files(store, &profile.cwd, &profile.inputs, SNAPSHOT_BUDGET).record(
-        store,
-        &profile.workspace_id,
-        execution_id,
-    )
+    let staged = stage_files(store, &profile.cwd, &profile.inputs, budget, Some(manifest));
+    if !staged.not_retained.is_empty() {
+        return json!({"artifacts":[],"notRetained":staged.not_retained});
+    }
+    staged.record(store, &profile.workspace_id, execution_id)
 }
 
 /// TeX recorder observations are evidence of files opened on this run, not a closure.

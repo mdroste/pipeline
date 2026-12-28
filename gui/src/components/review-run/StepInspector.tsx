@@ -4,7 +4,6 @@ import Select from "../../ui/Select";
 import Tooltip from "../../ui/Tooltip";
 import { Icon } from "../../ui/icons";
 import useTabList from "../../hooks/useTabList";
-import { appClient } from "../../lib/appClient";
 import { copyToClipboard } from "../../lib/clipboard";
 import { fmtTokens, sessionName } from "../../lib/consolePresentation";
 import {
@@ -23,6 +22,7 @@ import "./reviewRun.css";
 import { StatusDot } from "../PipelineProgress";
 import ActivityLog from "./ActivityLog";
 import Elapsed from "./Elapsed";
+import { StopStepButton, StopStepNotice, type StepStops } from "./StopStep";
 
 type Tab = "output" | "activity" | "request";
 const TAB_LABELS: Record<Tab, string> = {
@@ -82,17 +82,16 @@ export function BackToNow({
  * from it when the review moves on.
  */
 export default function StepInspector({
-  runKey,
+  stopFor,
   selection,
   stage,
   item,
   activity,
   passTimes,
   runActive,
-  allowPassCancellation,
   onBack,
 }: {
-  runKey: string;
+  stopFor: StepStops;
   selection: Extract<RunSelection, { kind: "pass" | "stage" }>;
   stage: DisplayStage;
   item: DisplaySubitem | null;
@@ -100,7 +99,6 @@ export default function StepInspector({
   passTimes: Record<string, PassTiming>;
   /** The review is still running, so a response may still be streaming. */
   runActive: boolean;
-  allowPassCancellation: boolean;
   onBack: () => void;
 }) {
   const label = item?.label ?? stage.label;
@@ -141,7 +139,7 @@ export default function StepInspector({
   const response = call?.response;
   const streaming = runActive && response?.state === "streaming";
 
-  const [stopping, setStopping] = useState(false);
+  const stop = status === "running" ? stopFor(passKey) : null;
   const [source, setSource] = useState(false);
   const [copied, setCopied] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -192,22 +190,9 @@ export default function StepInspector({
           <h2 className="min-w-0 text-ui-title font-semibold leading-6 text-ink">
             {label}
           </h2>
-          {status === "running" && passKey && allowPassCancellation && (
-            <Button
-              size="sm"
-              disabled={stopping}
-              onClick={() => {
-                setStopping(true);
-                void appClient
-                  .cancelPass({ passKey, runKey })
-                  .catch(() => setStopping(false));
-              }}
-            >
-              <Icon name="stop" className="h-3.5 w-3.5" />
-              {stopping ? "Stopping…" : "Stop step"}
-            </Button>
-          )}
+          <StopStepButton request={stop} />
         </div>
+        <StopStepNotice request={stop} label={label} />
         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
           <span
             className={`inline-flex items-center gap-1.5 ${

@@ -30,6 +30,9 @@ export default function useTranscriptReading(
   const followLatestRef = useRef(true);
   const {
     allRenderedItems,
+    locateMessage,
+    hasEarlier,
+    browsingHistory,
     renderedItems,
     transcriptStart,
     transcriptEnd,
@@ -78,7 +81,7 @@ export default function useTranscriptReading(
     items: allRenderedItems,
     olderCursor: snapshot?.olderCursor,
     loadingEarlier,
-    loadEarlier,
+    locateMessage,
     jumpToMessage,
     unmark: (id) =>
       setSelectedMessage((selected) => (selected === id ? null : selected)),
@@ -107,7 +110,8 @@ export default function useTranscriptReading(
   return {
     renderedItems,
     loadedItems: allRenderedItems,
-    totalItems: allRenderedItems.length,
+    hasEarlier,
+    totalItems: allRenderedItems.length + Number(browsingHistory),
     transcriptStart,
     transcriptEnd,
     loadingEarlier,

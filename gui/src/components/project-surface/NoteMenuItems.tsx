@@ -1,5 +1,5 @@
 // The one action list for a project note. The project context's note cards
-// and the Notes view show these items, in this order, on right-click. Each
+// and the Notes view show these items on the row and on right-click. Each
 // place passes the actions it can carry out, and the rest stay hidden.
 import { copyText } from "../../lib/clipboard";
 import { MenuGroups, MenuItem } from "../../ui";
@@ -15,9 +15,9 @@ export interface NoteMenuActions {
   restore?: () => void;
   /** The note's text, for Copy note text. */
   text?: string;
-  /** Pin in project brief, checked while the note is in the brief. */
+  /** Whether the note is pinned in the brief. */
   brief?: { checked: boolean; toggle: () => void };
-  /** Hide from the assistant, checked while it is hidden. */
+  /** Whether the note is hidden from the assistant. */
   hidden?: { checked: boolean; toggle: () => void };
 }
 
@@ -49,13 +49,17 @@ export default function NoteMenuItems({
         ],
         [
           brief && (
-            <MenuItem checked={brief.checked} onSelect={brief.toggle}>
-              Pin in project brief
+            <MenuItem onSelect={brief.toggle}>
+              {brief.checked
+                ? "Unpin from project brief"
+                : "Pin in project brief"}
             </MenuItem>
           ),
           hidden && (
-            <MenuItem checked={hidden.checked} onSelect={hidden.toggle}>
-              Hide from the assistant
+            <MenuItem onSelect={hidden.toggle}>
+              {hidden.checked
+                ? "Show to the assistant"
+                : "Hide from the assistant"}
             </MenuItem>
           ),
         ],

@@ -429,7 +429,8 @@ fn a_run_that_died_after_its_report_stops_showing_as_running() {
     )
     .unwrap();
 
-    assert!(!recover_resumable_run_dir(&run_dir, &mut manifest).unwrap());
+    assert!(recover_resumable_run_dir(&run_dir, &mut manifest).unwrap());
+    assert!(run_dir.join("report.md").is_file());
 
     let saved: RunManifest =
         serde_json::from_str(&fs::read_to_string(run_dir.join("manifest.json")).unwrap()).unwrap();
@@ -774,6 +775,9 @@ fn recovery_keeps_large_published_partial_reports() {
     }
     fs::write(dir.join("report.md"), "Delivered findings").unwrap();
     assert!(run_has_resume_files(dir, &manifest));
+    // The two publications stay intact. Recovery registers their missing
+    // entries and the next pass has no work.
+    assert!(recover_resumable_run_dir(dir, &mut manifest).unwrap());
     assert!(!recover_resumable_run_dir(dir, &mut manifest).unwrap());
     assert_eq!(
         fs::metadata(&path).unwrap().len(),
@@ -788,9 +792,20 @@ fn recovery_keeps_large_published_partial_reports() {
     assert!(!run_has_resume_files(dir, &manifest));
     assert!(!recover_resumable_run_dir(dir, &mut manifest).unwrap());
     assert_eq!(
-        fs::metadata(path).unwrap().len(),
+        fs::metadata(&path).unwrap().len(),
         MAX_REPORT_BYTES as u64 + 1
     );
+    fs::remove_file(dir.join("report.md")).unwrap();
+    let error = recover_resumable_run_dir(dir, &mut manifest).unwrap_err();
+    assert!(
+        error.contains("size limit") && error.contains("backup"),
+        "{error}"
+    );
+    assert_eq!(
+        fs::metadata(&path).unwrap().len(),
+        MAX_REPORT_BYTES as u64 + 1
+    );
+    assert!(!dir.join("report.md").exists());
 }
 
 #[test]
@@ -905,4 +920,65 @@ fn a_crashed_run_keeps_its_log() {
         .artifacts
         .iter()
         .any(|artifact| artifact.rel_path == "logs/run.log"));
+}
+
+#[test]
+fn restart_finishes_each_report_publication_once_without_replacing_existing_files() {
+    for markdown_written in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = stopped_run_with_a_checkpoint(temp.path(), "cancelled");
+        let first = fs::read(dir.join("manifest.json")).unwrap();
+        assert!(recover_stopped_run_dir(&dir).unwrap());
+        let json = fs::read(dir.join("report.json")).unwrap();
+        let markdown = dir.join("report.md");
+        fs::write(dir.join("manifest.json"), first).unwrap();
+        if markdown_written {
+            fs::write(&markdown, "First publication").unwrap();
+        } else {
+            fs::remove_file(&markdown).unwrap();
+        }
+        assert!(recover_stopped_run_dir(&dir).unwrap());
+        let rendered = fs::read_to_string(&markdown).unwrap();
+        if markdown_written {
+            assert_eq!(rendered, "First publication");
+        } else {
+            assert!(!rendered.is_empty());
+        }
+        let published = fs::read(dir.join("manifest.json")).unwrap();
+        let manifest: RunManifest = serde_json::from_slice(&published).unwrap();
+        assert_eq!(manifest.step_count, 1);
+        assert_eq!(manifest.status, "cancelled");
+        for name in [
+            "report.json",
+            "report.md",
+            "artifacts/checkpoints/wave_0000_technical.json",
+        ] {
+            assert_eq!(
+                manifest
+                    .artifacts
+                    .iter()
+                    .filter(|file| file.rel_path == name)
+                    .count(),
+                1
+            );
+        }
+        assert!(!recover_stopped_run_dir(&dir).unwrap());
+        assert_eq!(fs::read(dir.join("manifest.json")).unwrap(), published);
+        assert_eq!(fs::read(&markdown).unwrap(), rendered.as_bytes());
+        assert_eq!(fs::read(dir.join("report.json")).unwrap(), json);
+    }
+}
+
+#[test]
+fn an_unreadable_publication_is_preserved_and_reports_a_repair_action() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = stopped_run_with_a_checkpoint(temp.path(), "failed");
+    fs::write(dir.join("report.json"), "incomplete").unwrap();
+    let error = recover_stopped_run_dir(&dir).unwrap_err();
+    assert!(error.contains("backup"), "{error}");
+    assert_eq!(
+        fs::read_to_string(dir.join("report.json")).unwrap(),
+        "incomplete"
+    );
+    assert!(!dir.join("report.md").exists());
 }

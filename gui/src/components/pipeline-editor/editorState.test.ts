@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineConfig, StepConfig } from "../../lib/workflowTypes";
-import { prepareExtractionChange } from "./editorState";
+import { prepareExtractionChange, withoutStepReferences } from "./editorState";
 
 function reader(id: string, key: string): StepConfig {
   return {
@@ -31,6 +31,26 @@ const slots = (keys: string[]) =>
   keys.map((key) => ({ key, mode: "document" }));
 
 describe("renaming an extra input", () => {
+  it("keeps optional document choices through input and step edits", () => {
+    const step = reader("review", "guide");
+    step.context.attachments = false;
+    step.context.include.push({
+      kind: "step",
+      step: "check",
+      parts: ["report"],
+    });
+    const { config: next } = prepareExtractionChange(
+      config(["guide"], [step]),
+      {
+        extra_inputs: slots(["rubric"]),
+      },
+    );
+    expect(withoutStepReferences(next.steps[0], "check").context).toEqual({
+      include: [{ kind: "named_input", key: "rubric" }],
+      attachments: false,
+    });
+  });
+
   it("moves the readers of the renamed input only", () => {
     const { config: next, removedSelectors } = prepareExtractionChange(
       config(

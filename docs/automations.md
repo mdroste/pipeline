@@ -21,13 +21,16 @@ a question, or develop research proposals.
    the **Project conversation**. Under **What**, fill in the type's fields.
    Under **When**, choose when it runs. Under **Limits**, set how much work
    it may do.
-4. Choose **Review automation →**. Check where it runs, what it does, when it
-   repeats, and its limits, then choose **Start automation**. **Edit setup**
-   returns to your entries.
+4. Choose **Review automation →**. Check the project, conversation, steps,
+   schedule and spending limits. For a saved template, check any named inputs.
+   **Command access** shows file and network permissions for commands when
+   available. Choose **Edit setup** to make changes or **Start automation**
+   to begin.
 
-Setup replaces the automation list until you start, close, or choose **All
-automations** above the title. **Change type** returns to the starting
-points. Your entries are kept on this computer until you start or choose
+If you have saved templates, **Use a saved template** appears beside **New
+automation**. **Change type** returns to the starting points. **All
+automations** returns to the list. Pipeline keeps a separate draft on this
+computer for each type and saved template until you start or choose
 **Discard draft**. An automation you review but don't start waits under
 **Ready to start** on **Active**.
 
@@ -36,18 +39,19 @@ investigations, and discoveries. Each row shows the starting point it was made
 from as its type: **Review and revise**, **Follow-up**, **Wait for input**,
 **Custom steps**, **Investigation**, or **Discovery**. **Active** groups rows
 under **Needs you**, **Running**, **Waiting and scheduled**, and **Ready to
-start**, with the time each last changed. **History** says when each one
-finished or stopped. An automation that waits for your answer is under **Needs
-you**.
+start**. **History** lists finished and stopped runs. Hover over a row or
+focus it with the keyboard for the exact time it last changed.
 
 In the sidebar, click **Automations** to show or hide its choices. **All
 automations** opens **Active**, and **Schedules** lists recurring schedules.
 Below them, **Underway** lists up to three automations that need you or are
 running, those that need you first. Choose one to open its details.
 
-Selecting a row opens its details in the same order for every type: status
-and reason, then **Results**, then **Start**, **Pause**, **Resume**, **Stop**,
-**Open conversation**, and **Delete…**. **Results** lists what the automation
+Select a row to see its status and the reason for it. If a run needs you,
+the question or a link to the decision appears near the top. When you open
+a run with the keyboard, closing it returns you to the row.
+
+**Results** lists what the automation
 produced, such as a reply, a file, or a review, with **Open**, **Save as…**, or
 **Show in project**. **Run again** repeats a finished follow-up, review cycle,
 or custom automation. If its schedule still exists, that starts another run of
@@ -56,8 +60,12 @@ to check. **Technical
 details** at the bottom holds identifiers and **Copy diagnostic** for a support
 request.
 
-Every type uses the same status words, here and on the Dashboard. On
-**Active**, filter by **Needs you**, **Running**, **Waiting or paused**, or
+When the list has entries, search by name or open **Filters** to choose
+a project, type or status. Remove a single choice or use **Clear filters**
+to restore the whole list. To save a filtered view, open **Automation
+options** and choose **Add this list to Dashboard**.
+
+On **Active**, filter by **Needs you**, **Running**, **Waiting or paused**, or
 **Ready to start**. On **History**, filter by **Finished**, **Stopped**,
 **Failed**, or **Limit reached**.
 
@@ -136,8 +144,8 @@ change its details:
 
 The form says how it repeats, such as
 **Every weekday at 9:00 AM (America/New_York)**, and shows the next three run
-times. Each schedule in **Schedules** shows the same sentence and its
-project. **After an event** starts the automation after a build, a run,
+times. **Schedules** shows the next run with its time zone, or the event
+the schedule is waiting for. **After an event** starts the automation after a build, a run,
 a file change, or new commits in the project instead. See
 [Start after an event](#start-after-an-event).
 
@@ -146,17 +154,17 @@ first message goes out at its time, after whatever was said before then. If the
 conversation's permissions, research profile, or folder change, it asks for
 your attention instead.
 
-In **Schedules**, each schedule has these choices. Right-click it for the same
-ones:
+In **Schedules**, click a schedule’s name to change its steps, timing,
+name or limits. Workflows and checks keep the settings you approved.
+A run in progress keeps its old steps.
 
-- **Run now** starts a run without changing the schedule's own times.
-- **Pause** holds future runs.
-- **Edit** changes its name, steps, timing, and limits. The workflows and
-  checks it already used stay as you approved them. A run in progress keeps
-  its old steps.
-- **Last run** shows how the newest run ended. Click it for past runs.
-- **Delete schedule** stops future runs. Past runs stay in **History**, and a
-  run in progress keeps going.
+- **Pause** holds future runs. **Resume** turns the schedule back on.
+- **Last run** shows the latest status and opens past runs. If an earlier
+  run is holding up the next one, choose **Open previous run**.
+- Open the **⋯** menu or right-click the schedule for **Run now**, **Past
+  runs** and **Delete schedule…**. **Run now** leaves the schedule’s times
+  unchanged. Deleting a schedule stops future runs. Past runs stay in
+  **History**, and a run in progress keeps going.
 
 **If a run fails** decides what happens when a run needs your attention. **Wait
 for me** holds the next run until you retry or stop the failed one. **Start the
@@ -237,8 +245,11 @@ running, except when you quit from the Mac's Dock, log out, or shut down.
 
 ## Wait, pause, or stop
 
-When an automation waits for input, its question appears on the automation.
-Type your answer and choose **Provide input**. Waiting uses no model calls.
+Open a run under **Needs you** to see its question, any timeout and the run
+deadline. Use **Next question** and **Previous question** to switch between
+questions. Each keeps its own draft while the run is open. Choose
+**Provide input** to send the current answer. If sending fails, the answer
+stays in the field. Waiting uses no model calls.
 
 **Pause** lets the current step finish, then holds the next one. **Resume**
 keeps a **Later** automation's date and time. **Stop** cancels the current
@@ -497,8 +508,7 @@ A project keeps its to-do list under **Notes → Action items**. See
 ## Automation definitions (advanced)
 
 Every automation is a JSON definition. Open **Advanced** at the bottom of
-setup to choose from **My templates**, **Save as template**, **Copy
-definition**, or **Import automation…** from a file up to 0.25 MB. When a step
+setup for **Save as template**, **Copy definition**, or **Import automation…** from a file up to 0.25 MB. When a step
 reads a named input, such as one in an imported file, **Named inputs** appears
 there too, and each one needs a value before you can start. A started automation offers **Export definition…** under **Steps
 and limits**.

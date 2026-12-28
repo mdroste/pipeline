@@ -1,6 +1,7 @@
 //! Merges the reports several models wrote for one step into one report.
 //!
-//! This file groups the outputs, starts one task per group and collects them.
+//! This file groups borrowed outputs, prepares each merge only after
+//! acquiring a worker slot and collects each result, even after a group fails.
 //! `task` runs a group's call, and `unmerged` keeps the separate reports when
 //! that fails.
 
@@ -65,8 +66,8 @@ pub async fn close_merge_responses(
     }
 }
 
-fn group_outputs(outputs: Vec<StepOutput>) -> Vec<(String, Vec<StepOutput>)> {
-    let mut groups: Vec<(String, Vec<StepOutput>)> = Vec::new();
+fn group_outputs(outputs: &[StepOutput]) -> Vec<(String, Vec<&StepOutput>)> {
+    let mut groups: Vec<(String, Vec<&StepOutput>)> = Vec::new();
     let mut group_index: BTreeMap<String, usize> = BTreeMap::new();
     for output in outputs {
         // Non-merge outputs get a private key so even identical-looking IDs
@@ -106,7 +107,7 @@ fn group_outputs(outputs: Vec<StepOutput>) -> Vec<(String, Vec<StepOutput>)> {
 #[allow(clippy::too_many_arguments)]
 pub async fn merge_step_outputs(
     app: &crate::emit::EventBus,
-    outputs: Vec<StepOutput>,
+    outputs: &[StepOutput],
     merge_config: &MergeConfig,
     semaphore: &Arc<Semaphore>,
     run_artifact_dir: Option<&str>,
@@ -129,107 +130,62 @@ pub async fn merge_step_outputs(
     let shared_settings = Arc::new(settings.clone());
     let mut results: Vec<Option<StepOutput>> = vec![None; total];
     // Save original multi-agent outputs for fallback on merge failure
-    let mut originals: Vec<Option<Vec<StepOutput>>> = vec![None; total];
+    let mut originals: Vec<Option<Vec<&StepOutput>>> = vec![None; total];
     let mut tasks: JoinSet<Result<MergeSuccess, Box<MergeFailure>>> = JoinSet::new();
     // A task that panics returns no error of its own, so its group and pass
     // are found from its task id.
     let mut task_groups = std::collections::HashMap::<tokio::task::Id, (usize, String)>::new();
 
-    for (idx, (_base_id, group)) in groups.into_iter().enumerate() {
+    let mut errors = Vec::new();
+    for (idx, (base_id, group)) in groups.into_iter().enumerate() {
         if group.len() == 1 {
-            // Single agent — pass through unchanged
-            results[idx] = Some(group.into_iter().next().unwrap());
+            results[idx] = Some(group[0].clone());
             continue;
         }
 
-        // Save originals for fallback before building the merge task
-        originals[idx] = Some(group.clone());
-
-        // Multi-agent — build merge prompt and spawn task
-        let topic = group[0].step_label.clone();
-
-        let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES;
-        let mut agent_reports_text = String::new();
-        push_reports(&mut agent_reports_text, &group, limit, "Merge context")?;
-
-        let prompt = crate::safety::replace_all_limited(
-            &merge_config.prompt,
-            "{topic}",
-            &topic,
-            limit,
-            "Merge prompt",
-        )?;
-        let prompt = crate::safety::replace_all_limited(
-            &prompt,
-            "{agent_reports}",
-            &agent_reports_text,
-            limit,
-            "Merge prompt",
-        )?;
-        let base_id = group[0].merge_group.clone();
-        let output_schema = output_schemas
-            .iter()
-            .find(|(step_id, _)| {
-                base_id == **step_id
-                    || base_id
-                        .strip_prefix(step_id.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
-            .map(|(_, schema)| schema.clone());
-        let terminal_schema = output_schema
-            .clone()
-            .unwrap_or_else(crate::output::text_artifact_schema);
-        let mut prompt = prompt;
-        crate::safety::push_str_limited(&mut prompt, "\n\n", limit, "Merge prompt")?;
-        crate::safety::push_str_limited(
-            &mut prompt,
-            &if output_schema.is_some() {
-                structured_output_format(None)
-            } else {
-                text_artifact_output_format(None, "merged Markdown report")
-            },
-            limit,
-            "Merge prompt",
-        )?;
-        let original_calls: Vec<StepCallRecord> =
-            group.iter().flat_map(call_records_for_output).collect();
-        let (provider, selection, effort) = merge_config.call_policy(settings);
-        let agents_joined = group
-            .iter()
-            .map(|o| o.agent.clone())
-            .collect::<Vec<_>>()
-            .join("+");
-
-        let fan_out_item = group[0].fan_out_item.clone();
-        let merge_key = format!("merge/{}", base_id);
-
-        let job = MergeJob {
-            index: idx,
-            app: app.clone(),
-            base_id,
-            topic,
-            prompt,
-            output_schema,
-            terminal_schema,
-            original_calls,
-            provider,
-            selection,
-            effort,
-            agents_joined,
-            fan_out_item,
-            merge_key: merge_key.clone(),
-            run_artifact_dir: run_artifact_dir.map(str::to_string),
-            semaphore: semaphore.clone(),
-            timeout: settings.step_timeout_secs.max(60),
-            settings: shared_settings.clone(),
-            author_note: author_note.map(str::to_string),
+        // The task owns its permit until its prompt and schema are dropped.
+        // Even a late preparation error is a group failure: settle every
+        // already-started call, its usage, and the raw response journal.
+        let merge_key = format!("merge/{base_id}");
+        let permit = crate::cancellation::await_or_cancel(
+            semaphore.clone().acquire_owned(),
+            Some(&merge_key),
+        )
+        .await
+        .and_then(|permit| {
+            permit.map_err(|_| format!("Semaphore closed during merge for {base_id}"))
+        });
+        let job = permit.and_then(|permit| {
+            prepare_job(
+                idx,
+                app,
+                &group,
+                merge_config,
+                run_artifact_dir,
+                &shared_settings,
+                output_schemas,
+                author_note,
+                permit,
+            )
+        });
+        originals[idx] = Some(group);
+        let job = match job {
+            Ok(job) => job,
+            Err(error) => {
+                crate::pipeline::logging::emit_pass(app, &merge_key, "error");
+                errors.push(MergeFailure {
+                    index: idx,
+                    error,
+                    ..Default::default()
+                });
+                continue;
+            }
         };
         let task = crate::run_scope::spawn_in(&mut tasks, task::merge_group(job));
         task_groups.insert(task.id(), (idx, merge_key));
     }
 
     // Collect merge results
-    let mut errors = Vec::new();
     let mut responses = Vec::new();
     let mut stop_by = None;
     loop {
@@ -288,6 +244,101 @@ pub async fn merge_step_outputs(
     Ok(MergedOutputs {
         outputs: results.into_iter().flatten().collect(),
         responses,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_job(
+    idx: usize,
+    app: &crate::emit::EventBus,
+    group: &[&StepOutput],
+    merge_config: &MergeConfig,
+    run_artifact_dir: Option<&str>,
+    settings: &Arc<crate::settings::Settings>,
+    output_schemas: &BTreeMap<String, serde_json::Value>,
+    author_note: Option<&str>,
+    permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<MergeJob, String> {
+    let topic = group[0].step_label.clone();
+
+    let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES;
+    let mut agent_reports_text = String::new();
+    push_reports(&mut agent_reports_text, group, limit, "Merge context")?;
+
+    let prompt = crate::safety::replace_all_limited(
+        &merge_config.prompt,
+        "{topic}",
+        &topic,
+        limit,
+        "Merge prompt",
+    )?;
+    let prompt = crate::safety::replace_all_limited(
+        &prompt,
+        "{agent_reports}",
+        &agent_reports_text,
+        limit,
+        "Merge prompt",
+    )?;
+    let base_id = group[0].merge_group.clone();
+    let output_schema = output_schemas
+        .iter()
+        .find(|(step_id, _)| {
+            base_id == **step_id
+                || base_id
+                    .strip_prefix(step_id.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .map(|(_, schema)| schema.clone());
+    let terminal_schema = output_schema
+        .clone()
+        .unwrap_or_else(crate::output::text_artifact_schema);
+    let mut prompt = prompt;
+    crate::safety::push_str_limited(&mut prompt, "\n\n", limit, "Merge prompt")?;
+    crate::safety::push_str_limited(
+        &mut prompt,
+        &if output_schema.is_some() {
+            structured_output_format(None)
+        } else {
+            text_artifact_output_format(None, "merged Markdown report")
+        },
+        limit,
+        "Merge prompt",
+    )?;
+    let original_calls: Vec<StepCallRecord> = group
+        .iter()
+        .copied()
+        .flat_map(call_records_for_output)
+        .collect();
+    let (provider, selection, effort) = merge_config.call_policy(settings);
+    let agents_joined = group
+        .iter()
+        .map(|o| o.agent.clone())
+        .collect::<Vec<_>>()
+        .join("+");
+
+    let fan_out_item = group[0].fan_out_item.clone();
+    let merge_key = format!("merge/{}", base_id);
+
+    Ok(MergeJob {
+        index: idx,
+        app: app.clone(),
+        base_id,
+        topic,
+        prompt,
+        output_schema,
+        terminal_schema,
+        original_calls,
+        provider,
+        selection,
+        effort,
+        agents_joined,
+        fan_out_item,
+        merge_key,
+        run_artifact_dir: run_artifact_dir.map(str::to_string),
+        permit,
+        timeout: settings.step_timeout_secs.max(60),
+        settings: settings.clone(),
+        author_note: author_note.map(str::to_string),
     })
 }
 

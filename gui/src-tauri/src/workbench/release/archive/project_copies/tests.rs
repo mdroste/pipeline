@@ -662,7 +662,8 @@ fn an_uncommitted_restore_removes_only_its_new_copy_tree() {
     let db = f.store.connection().unwrap();
     let copies = stage(&f.store, &db, staging.path()).unwrap().copies;
     // Installation changes only this disposable database and destination tree.
-    let installed = install(&target, &copies, staging.path(), &db).unwrap();
+    let mut installed = super::super::recovery::Attempt::new(&target).unwrap();
+    install(&target, &copies, staging.path(), &db, &mut installed).unwrap();
     assert!(target.root_path().join("project-copies").exists());
     drop(installed);
     assert!(!target.root_path().join("project-copies").exists());
@@ -675,7 +676,8 @@ fn restore_never_overwrites_existing_private_working_files() {
     let staging = tempfile::tempdir().unwrap();
     let db = f.store.connection().unwrap();
     let copies = stage(&f.store, &db, staging.path()).unwrap().copies;
-    assert!(install(&f.store, &copies, staging.path(), &db).is_err());
+    let mut attempt = super::super::recovery::Attempt::new(&f.store).unwrap();
+    assert!(install(&f.store, &copies, staging.path(), &db, &mut attempt).is_err());
     assert_eq!(
         fs::read_to_string(f.copy.join("main.tex")).unwrap(),
         "original"
@@ -786,4 +788,208 @@ fn a_reclaimed_copy_does_not_block_backups_after_a_restore_elsewhere() {
     apply_and_reclaim(&f);
     let restored = restore(&f, &backup(&f));
     export(&restored, &f.temp.path().join("after-restore.pwrx")).unwrap();
+}
+
+#[test]
+fn interrupted_restore_reopens_before_or_after_the_database_commit() {
+    const ROOT: &str = "PIPELINE_TEST_RESTORE_ROOT";
+    const STEP: &str = "PIPELINE_TEST_RESTORE_INTERRUPT";
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = Path::new(&root);
+        let target = Store::open_at(&root.join("target")).unwrap();
+        let project = root
+            .join("research")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        release::import_archive(
+            &target,
+            release::ImportArchiveRequest {
+                path: root.join("backup.pwrx").to_string_lossy().into_owned(),
+                root_mappings: BTreeMap::from([(project.clone(), Some(project))]),
+            },
+        )
+        .unwrap();
+        panic!("Restore missed the requested interruption");
+    }
+
+    for step in [
+        "project-copies",
+        "conversations",
+        "before-copy",
+        "committed",
+    ] {
+        let f = fixture();
+        let session = f
+            .store
+            .create_session(crate::workbench::store::CreateSessionRequest {
+                workspace_id: Some(f.ws.clone()),
+                title: "With files".into(),
+                operation_id: "make-session".into(),
+            })
+            .unwrap()
+            .record
+            .id;
+        let relative = Path::new("jobs/conversations")
+            .join(&session)
+            .join("note.txt");
+        let original = f.store.root_path().join(&relative);
+        fs::create_dir_all(original.parent().unwrap()).unwrap();
+        fs::write(original, "saved").unwrap();
+        let archive = backup(&f);
+        let target = f.temp.path().join("target");
+        let test_name = crate::test_home::test_name(
+            module_path!(),
+            "interrupted_restore_reopens_before_or_after_the_database_commit",
+        );
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &test_name, "--nocapture"])
+            .env(ROOT, f.temp.path())
+            .env(STEP, step)
+            .env("TMPDIR", f.temp.path())
+            .env("TEMP", f.temp.path())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(92), "{step}");
+        assert!(target.join("project-copies").exists());
+        assert_eq!(target.join(&relative).exists(), step != "project-copies");
+        fs::write(target.join("untouched"), "my file").unwrap();
+        if step == "before-copy" {
+            fs::write(target.join("project-copies/extra"), "keep").unwrap();
+        }
+        let reopened = Store::open_at(&target).unwrap();
+        let project = f.store.workspace(&f.ws).unwrap().root.unwrap();
+        let request = release::ImportArchiveRequest {
+            path: archive.to_string_lossy().into_owned(),
+            root_mappings: BTreeMap::from([(project.clone(), Some(project))]),
+        };
+        if step == "committed" {
+            assert!(release::import_archive(&reopened, request).is_err());
+        } else {
+            assert!(!target.join("project-copies").exists());
+            assert!(!target.join("jobs/conversations").exists());
+            release::import_archive(&reopened, request).unwrap();
+        }
+        if step == "before-copy" {
+            let held = fs::read_dir(&target)
+                .unwrap()
+                .flatten()
+                .find(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .starts_with(".interrupted-restore-")
+                })
+                .unwrap();
+            assert_eq!(
+                fs::read_to_string(held.path().join("files/extra")).unwrap(),
+                "keep"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(target.join("untouched")).unwrap(),
+            "my file"
+        );
+        assert_eq!(fs::read_to_string(target.join(relative)).unwrap(), "saved");
+        assert!(reopened.session_snapshot(&session).is_ok());
+        assert!(project::session_task_root(&reopened, &f.ws, &f.cp)
+            .unwrap()
+            .join("main.tex")
+            .is_file());
+    }
+}
+
+#[test]
+fn remapped_history_requires_confirmation_and_matching_files_before_undo() {
+    for interrupted in [false, true] {
+        let f = fixture();
+        let id = apply_and_reclaim(&f);
+        if interrupted {
+            f.store.connection().unwrap().execute("UPDATE project_records SET revision=revision+1,body_json=json_set(body_json,'$.state','recovery_required') WHERE id=?1",[&id]).unwrap();
+        }
+        let archive = backup(&f);
+        let new_root = f.temp.path().join("research-clone");
+        copy_directory(&f.root, &new_root);
+        let store = Store::open_at(&f.temp.path().join("elsewhere")).unwrap();
+        let old = f.store.workspace(&f.ws).unwrap().root.unwrap();
+        let new = new_root
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        release::import_archive(
+            &store,
+            release::ImportArchiveRequest {
+                path: archive.to_string_lossy().into(),
+                root_mappings: BTreeMap::from([(old, Some(new.clone()))]),
+            },
+        )
+        .unwrap();
+        let preview = project::home(&store, &f.ws).unwrap().applications.remove(0);
+        assert_eq!(preview.body["revalidateIn"]["path"], new);
+        let identity = root_identity(&new_root).unwrap();
+        assert_eq!(preview.body["revalidateIn"]["identity"], identity);
+        let verify = ProjectAction::RevalidateApplication {
+            application_id: id.clone(),
+            expected_revision: preview.revision,
+            expected_root: new.clone(),
+            expected_identity: identity,
+        };
+        let restore = if interrupted {
+            ProjectAction::Recover {
+                application_id: id.clone(),
+            }
+        } else {
+            ProjectAction::Undo {
+                application_id: id.clone(),
+            }
+        };
+        let refuse = |action| {
+            let result = project::mutate(
+                &store,
+                ProjectMutation {
+                    workspace_id: f.ws.clone(),
+                    operation_id: release::new_id("test").unwrap(),
+                    action,
+                },
+            );
+            assert!(result.is_err(), "{result:?}");
+        };
+        refuse(restore.clone());
+        let path = new_root.join("main.tex");
+        assert_eq!(fs::read(&path).unwrap(), b"uncaptured edit");
+        fs::remove_file(&path).unwrap();
+        refuse(verify.clone());
+        fs::write(&path, "unrelated work").unwrap();
+        refuse(verify.clone());
+        assert_eq!(fs::read(&path).unwrap(), b"unrelated work");
+        fs::write(&path, "uncaptured edit").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            refuse(verify.clone());
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let mut stale = verify.clone();
+        if let ProjectAction::RevalidateApplication {
+            expected_identity, ..
+        } = &mut stale
+        {
+            *expected_identity = "wrong folder".into();
+        }
+        refuse(stale);
+        mutate(&store, &f.ws, verify);
+        assert!(project::home(&store, &f.ws).unwrap().applications[0]
+            .body
+            .get("revalidateIn")
+            .is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"uncaptured edit");
+        mutate(&store, &f.ws, restore);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert_eq!(
+            fs::read(f.root.join("main.tex")).unwrap(),
+            b"uncaptured edit"
+        );
+    }
 }

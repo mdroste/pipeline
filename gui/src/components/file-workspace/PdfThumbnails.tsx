@@ -7,6 +7,7 @@ import {
   type MouseEventHandler,
 } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { ReaderDocument } from "./pdfDocument";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { copyPageTextItem, usePageText } from "./PdfMenuItems";
@@ -17,6 +18,7 @@ const OVERSCAN = 3;
 
 function Thumbnail({
   pdf,
+  onRendered,
   page,
   label,
   active,
@@ -25,6 +27,7 @@ function Thumbnail({
   onKeyDown,
 }: {
   pdf: PDFDocumentProxy;
+  onRendered?: ReaderDocument["thumbnailRendered"];
   page: number;
   label: string;
   active: boolean;
@@ -40,7 +43,7 @@ function Thumbnail({
       | undefined;
     void pdf
       .getPage(page)
-      .then((p) => {
+      .then(async (p) => {
         if (!live || !canvas.current) return;
         const original = p.getViewport({ scale: 1 });
         const viewport = p.getViewport({
@@ -53,12 +56,16 @@ function Thumbnail({
         element.height = Math.floor(viewport.height * density);
         element.style.width = `${viewport.width}px`;
         element.style.height = `${viewport.height}px`;
-        task = p.render({
-          canvas: element,
-          viewport,
-          transform: [density, 0, 0, density, 0, 0],
-        });
-        return task.promise;
+        try {
+          task = p.render({
+            canvas: element,
+            viewport,
+            transform: [density, 0, 0, density, 0, 0],
+          });
+          await task.promise;
+        } finally {
+          onRendered?.(p);
+        }
       })
       .catch(() => {
         // A thumbnail failure must not prevent navigation or main-page rendering.
@@ -67,7 +74,7 @@ function Thumbnail({
       live = false;
       task?.cancel();
     };
-  }, [pdf, page]);
+  }, [pdf, page, onRendered]);
   return (
     <button
       type="button"
@@ -88,11 +95,13 @@ function Thumbnail({
 
 export default function PdfThumbnails({
   pdf,
+  onRendered,
   page,
   labels,
   onPage,
 }: {
   pdf: PDFDocumentProxy;
+  onRendered?: ReaderDocument["thumbnailRendered"];
   page: number;
   labels: string[];
   onPage: (page: number) => void;
@@ -188,6 +197,7 @@ export default function PdfThumbnails({
               >
                 <Thumbnail
                   pdf={pdf}
+                  onRendered={onRendered}
                   page={number}
                   label={labels[number - 1] ?? String(number)}
                   active={number === page}

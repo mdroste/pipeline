@@ -357,3 +357,25 @@ async fn an_edit_prepares_only_what_the_schedule_does_not_have() {
             .is_err()
     );
 }
+
+#[test]
+fn archived_attempt_time_survives_restart_and_caps_the_next_attempt() {
+    let (_temp, m) = coordinator_fixture();
+    let (mut r, _) = searching(&m, "retry-time");
+    r.progress.active_allowance = Some(60);
+    let failed = r.progress.receipts.get_mut("search").unwrap();
+    failed.state = RETRYING.into();
+    failed.started_at = 100;
+    failed.finished_at = Some(140);
+    failed.wake_at = Some(250);
+    let moved = r.progress.due_retries(250);
+    r.progress.archive_time(&moved, 60);
+    m.store.save(&mut r, "retry", "test").unwrap();
+    let mut r = m.store.get(&r.id).unwrap();
+    assert_eq!(r.progress.remaining_active(), 20);
+    let Advance::Ready(ready) = state::advance(&r.chain, &mut r.progress, &r.inputs) else {
+        panic!()
+    };
+    assert_eq!(ready[0].cutoff(&r.progress, 400, 250), 270);
+    assert!(r.progress.due_retries(300).is_empty());
+}

@@ -12,6 +12,7 @@ const LOOKBACK_DAYS = 90;
 const SERIES_STEPS = 20000;
 /** Keeps the whole calendar within the worker's time limit. */
 const CALENDAR_STEPS = 250000;
+const EVENT_LIMIT = 500;
 /** Repetition parts that a shift by whole weeks or days leaves unchanged. */
 const SHIFTABLE_PARTS: Record<string, string[]> = {
   DAILY: ["BYHOUR", "BYMINUTE", "BYSECOND"],
@@ -57,7 +58,14 @@ export type Meeting = {
   previous?: number;
   allDay: boolean;
 };
-export function meetings(text: string, now: number, busy: boolean): Meeting[] {
+type Truncation = "series" | "calendar" | "events";
+export type CalendarRead = { events: Meeting[]; truncated: Truncation[] };
+export function meetings(
+  text: string,
+  now: number,
+  busy: boolean,
+  budget = CALENDAR_STEPS,
+): CalendarRead {
   const cal = new ICAL.Component(ICAL.parse(text));
   if (cal.name !== "vcalendar") throw Error("Expected iCalendar");
   for (const zone of cal.getAllSubcomponents("vtimezone"))
@@ -67,15 +75,18 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
   const exceptions = new Map<string, typeof events>();
   const series = new Set<string>();
   for (const c of events)
-    if (c.hasProperty("recurrence-id"))
-      exceptions.set(uidOf(c), [...(exceptions.get(uidOf(c)) ?? []), c]);
-    else series.add(uidOf(c));
+    if (c.hasProperty("recurrence-id")) {
+      const uid = uidOf(c);
+      const group = exceptions.get(uid) ?? [];
+      group.push(c);
+      exceptions.set(uid, group);
+    } else series.add(uidOf(c));
   const until = now + 60 * DAY,
     lookback = now - LOOKBACK_DAYS * DAY,
     results: Meeting[] = [];
+  const truncated = new Set<Truncation>();
   let total = 0;
-  for (const c of events) {
-    if (total > CALENDAR_STEPS) break;
+  calendar: for (const c of events) {
     // An invitation to one date of someone else's series comes without the
     // series, so it is an event of its own.
     const alone = c.hasProperty("recurrence-id") && !series.has(uidOf(c));
@@ -98,8 +109,12 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
     let steps = 0;
     let overflow = false;
     for (let occurrence = iter.next(); occurrence; occurrence = iter.next()) {
-      total++;
+      if (++total > budget) {
+        truncated.add("calendar");
+        break calendar;
+      }
       if (++steps > SERIES_STEPS) {
+        truncated.add("series");
         overflow = true;
         break;
       }
@@ -135,5 +150,9 @@ export function meetings(text: string, now: number, busy: boolean): Meeting[] {
       previous = item.start;
     }
   }
-  return results.sort((a, b) => a.start - b.start).slice(0, 500);
+  if (results.length > EVENT_LIMIT) truncated.add("events");
+  return {
+    events: results.sort((a, b) => a.start - b.start).slice(0, EVENT_LIMIT),
+    truncated: [...truncated],
+  };
 }

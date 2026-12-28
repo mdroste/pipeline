@@ -35,6 +35,7 @@ const document = (
     documentType: kind,
     archived,
     pinned: false,
+    revision: 1,
     currentRevisionId: `${id}-2`,
     updatedAt: "2026-11-16T12:00:00Z",
     createdAt: "2026-11-01T12:00:00Z",
@@ -117,7 +118,7 @@ it("lists the documents on the page, filters them and opens the chosen one", asy
   expect(
     within(table).queryByRole("button", { name: "Main paper" }),
   ).toBeNull();
-  expect(within(table).getAllByRole("button")).toHaveLength(2);
+  expect(within(table).getAllByRole("row")).toHaveLength(3);
   fireEvent.change(
     screen.getByRole("searchbox", { name: "Search documents" }),
     {
@@ -132,6 +133,31 @@ it("lists the documents on the page, filters them and opens the chosen one", asy
   await waitFor(() =>
     expect(api.documentVersions).toHaveBeenLastCalledWith("ws", "conference"),
   );
+});
+it("shows the same actions from the row menu and keyboard without opening the document", async () => {
+  render(<ListHarness />);
+  const action = screen.getByRole("button", { name: "Actions for Main paper" });
+  fireEvent.click(action);
+  const menu = screen.getByRole("menu", { name: "Actions for Main paper" });
+  expect(within(menu).getByRole("menuitem", { name: "Read" })).toBeVisible();
+  fireEvent.keyDown(menu, { key: "Escape" });
+  const title = screen.getByRole("button", { name: "Main paper" });
+  fireEvent.keyDown(title, { key: "F10", shiftKey: true });
+  expect(
+    screen.getByRole("menuitem", { name: "Archive document" }),
+  ).toBeVisible();
+  expect(screen.getByRole("table")).toBeVisible();
+});
+it("clears a search without changing the archived scope", () => {
+  render(<ListHarness />);
+  fireEvent.click(screen.getByRole("radio", { name: "Archived" }));
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "no such title" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(
+    screen.getByRole("button", { name: "Last year's talk" }),
+  ).toBeVisible();
 });
 it("offers Clear filters when nothing matches", () => {
   render(<ListHarness />);
@@ -184,9 +210,13 @@ it("keeps document identity while reading an old version and selecting it as cur
       expect.objectContaining({
         paperId: "seminar",
         currentRevisionId: "seminar-1",
-        documentType: "slides",
+        expectedRevision: docs[1].paper.revision,
       }),
     ),
+  );
+  expect(api.updateDocument.mock.calls[0][0]).not.toHaveProperty("title");
+  expect(api.updateDocument.mock.calls[0][0]).not.toHaveProperty(
+    "documentType",
   );
   expect(api.updateDocument.mock.calls[0][0].paperId).not.toBe("paper");
 });
@@ -206,7 +236,7 @@ it("edits title and document type without creating a new document or revision", 
         paperId: "seminar",
         title: "Response to referees",
         documentType: "response",
-        expectedUpdatedAt: docs[1].paper.updatedAt,
+        expectedRevision: docs[1].paper.revision,
       }),
     ),
   );
@@ -418,9 +448,12 @@ it("locks the archived talks in a collection of 20 imported decks with one write
     fireEvent.change(screen.getByLabelText("Search documents"), {
       target: { value: "Talk" },
     });
-    fireEvent.click(screen.getByLabelText("Archived"));
+    fireEvent.click(screen.getByRole("radio", { name: "Archived" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Lock multiple outputs…" }),
+      screen.getByRole("button", { name: "Document list actions" }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
     );
     const dialog = within(
       screen.getByRole("dialog", { name: "Lock multiple outputs" }),
@@ -473,7 +506,10 @@ it("keeps imported decks with a shared source independently selectable", async (
     ),
   );
   fireEvent.click(
-    screen.getByRole("button", { name: "Lock multiple outputs…" }),
+    screen.getByRole("button", { name: "Document list actions" }),
+  );
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
   );
   const dialog = within(
     screen.getByRole("dialog", { name: "Lock multiple outputs" }),
@@ -520,7 +556,10 @@ it("resolves source-only and PDF-only imports in one lookup while omitting unimp
   try {
     openImportedOutputs(talks);
     fireEvent.click(
-      screen.getByRole("button", { name: "Lock multiple outputs…" }),
+      screen.getByRole("button", { name: "Document list actions" }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
     );
     const dialog = within(
       screen.getByRole("dialog", { name: "Lock multiple outputs" }),
@@ -578,7 +617,10 @@ it("lets the user retry a failed pair lookup before locking a manually imported 
   try {
     openImportedOutputs([talk]);
     fireEvent.click(
-      screen.getByRole("button", { name: "Lock multiple outputs…" }),
+      screen.getByRole("button", { name: "Document list actions" }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Lock multiple outputs…" }),
     );
     const dialog = within(
       screen.getByRole("dialog", { name: "Lock multiple outputs" }),

@@ -58,10 +58,9 @@
   color: var(--nav-strong);
   font-weight: 500;
 }
-/* Open beside the current page, such as the conversation next to a project
-   view: named, with a lighter fill than the page itself. */
+
 .nav-child[aria-current="true"] {
-  background: color-mix(in srgb, var(--nav-active) 55%, transparent);
+  /* Keep the open chat readable without marking a second page selected. */
   color: var(--nav-strong);
   font-weight: 500;
 }
@@ -200,6 +199,11 @@
   display: grid;
   gap: 0.0625rem;
   min-width: 0;
+}
+.nav-project-sections {
+  margin-left: var(--ui-space-2);
+  padding-left: var(--ui-space-1-5);
+  border-left: 1px solid var(--nav-line);
 }
 .nav-label {
   display: flex;

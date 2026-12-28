@@ -37,8 +37,9 @@ pub(super) async fn cmd_run(args: RunArgs) -> i32 {
         .as_deref()
         .map(absolutize)
         .transpose()
-        .and_then(|input| absolutize_inputs(args.extra_inputs).map(|extra| (input, extra)))
-    {
+        .and_then(|input| {
+            absolutize_inputs(args.extra_inputs, args.attachments).map(|extra| (input, extra))
+        }) {
         Ok((input, extra)) => (input.unwrap_or_default(), extra),
         Err(error) => {
             eprintln!("Error: {error}");
@@ -109,8 +110,9 @@ pub(super) async fn cmd_check(args: CheckArgs) -> i32 {
         .as_deref()
         .map(absolutize)
         .transpose()
-        .and_then(|input| absolutize_inputs(args.extra_inputs).map(|extra| (input, extra)))
-    {
+        .and_then(|input| {
+            absolutize_inputs(args.extra_inputs, args.attachments).map(|extra| (input, extra))
+        }) {
         Ok((input, extra)) => (input.unwrap_or_default(), extra),
         Err(error) => {
             eprintln!("Error: {error}");
@@ -219,25 +221,26 @@ pub(super) async fn cmd_batch(args: BatchArgs) -> i32 {
         }
     };
 
-    let files = match commands::scan_input_files(&args.input_dir).and_then(|files| {
-        files
-            .iter()
-            .map(|file| absolutize(file))
-            .collect::<Result<Vec<_>, _>>()
-    }) {
-        Ok(files) if !files.is_empty() => files,
-        Ok(_) => {
-            eprintln!(
-                "No PDF, TeX, DOCX, or PPTX files found directly inside {}",
-                args.input_dir
-            );
-            return 2;
-        }
-        Err(error) => {
-            eprintln!("Error: {error}");
-            return 2;
-        }
-    };
+    let files =
+        match commands::scan_input_files(&args.input_dir, &args.attachments).and_then(|files| {
+            files
+                .iter()
+                .map(|file| absolutize(file))
+                .collect::<Result<Vec<_>, _>>()
+        }) {
+            Ok(files) if !files.is_empty() => files,
+            Ok(_) => {
+                eprintln!(
+                    "No PDF, TeX, DOCX, or PPTX files found directly inside {}",
+                    args.input_dir
+                );
+                return 2;
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                return 2;
+            }
+        };
 
     let output_paths = match prepare_batch_outputs(args.out_dir.as_deref(), &files, args.force) {
         Ok(paths) => paths,
@@ -247,7 +250,7 @@ pub(super) async fn cmd_batch(args: BatchArgs) -> i32 {
         }
     };
 
-    let extra_inputs = match absolutize_inputs(args.extra_inputs) {
+    let extra_inputs = match absolutize_inputs(args.extra_inputs, args.attachments) {
         Ok(extra) => extra,
         Err(error) => {
             eprintln!("Error: {error}");

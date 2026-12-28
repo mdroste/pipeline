@@ -283,6 +283,7 @@ it("shows who the message is for and returns to the first model on request", () 
     name: "Message",
   }) as HTMLTextAreaElement;
   expect(screen.getByText("To Claude")).toBeVisible();
+  expect(screen.getByText(/· Read only/)).toBeVisible();
   expect(field.placeholder).toBe("Ask Claude…");
   fireEvent.click(screen.getByRole("button", { name: "Send to ChatGPT only" }));
   expect(model.setRecipient).toHaveBeenLastCalledWith(null);
@@ -295,6 +296,7 @@ it("shows who the message is for and returns to the first model on request", () 
   expect(screen.queryByRole("listbox")).toBeNull();
   page.rerender(view({ second: second({ recipient: "both" }), draft: "" }));
   expect(screen.getByText("To ChatGPT and Claude")).toBeVisible();
+  expect(screen.getByText(/Claude is read only/)).toBeVisible();
 });
 
 it("offers the same choice from a button for the pointer", () => {

@@ -73,7 +73,7 @@ function useProjectName(projectId?: string) {
 }
 
 const TRAIL_LINK =
-  "shrink-0 rounded-sm text-ui-label text-ink-muted transition-colors hover:text-ink";
+  "rounded-sm text-ui-label text-ink-muted transition-colors hover:text-ink";
 
 /**
  * Where the report sits: "<Project> › Reviews ›" when it was opened from a
@@ -102,20 +102,25 @@ function ReportLocation({
       destination,
     });
   return (
-    <nav aria-label="Location" className="flex min-w-0 items-center gap-1.5">
+    <nav
+      aria-label="Location"
+      className="flex max-w-full shrink-0 items-center gap-1.5"
+    >
       {projectId ? (
         <>
-          <button
-            type="button"
-            className={`${TRAIL_LINK} max-w-48 truncate`}
-            onClick={() => project("overview")}
-          >
-            {projectName}
-          </button>
+          <Tooltip label={projectName}>
+            <button
+              type="button"
+              className={`${TRAIL_LINK} min-w-0 max-w-48 truncate`}
+              onClick={() => project("overview")}
+            >
+              {projectName}
+            </button>
+          </Tooltip>
           {separator}
           <button
             type="button"
-            className={TRAIL_LINK}
+            className={`${TRAIL_LINK} shrink-0`}
             onClick={() => project("reviews")}
           >
             Reviews
@@ -165,7 +170,11 @@ export default function ReportHeader({
     (report?.quality?.unverified_evidence ?? 0);
   return (
     <header className="flex min-h-[52px] shrink-0 items-center gap-3 border-b border-line px-[var(--ui-page-gutter)] py-2">
-      <div className="flex min-w-0 shrink items-center gap-1.5">
+      {/* Let the project trail take its own line when it cannot sit beside
+          the title. The status and report actions stay in the same row. */}
+      <div
+        className={`flex min-w-0 shrink items-center gap-x-1.5 ${projectId ? "flex-wrap" : ""}`}
+      >
         <ReportLocation projectId={projectId} onBack={onBack} />
         <h1
           title={title}

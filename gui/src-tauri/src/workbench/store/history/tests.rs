@@ -223,3 +223,43 @@ fn an_empty_conversation_does_not_inherit_another_sessions_activity() {
     );
     assert!(store.conversation_snapshot("missing").is_err());
 }
+
+#[test]
+fn message_windows_seek_both_ways_and_skip_tool_bodies() {
+    let (_dir, store, id) = fixture();
+    let mut connection = store.connection().unwrap();
+    let tx = connection.transaction().unwrap();
+    for i in 0..1000 {
+        let kind = if i % 2 == 0 {
+            "agentMessage"
+        } else {
+            "commandExecution"
+        };
+        tx.execute("INSERT INTO transcript_items(id,binding_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES(?1,'binding',?1,?2,'{}',1,'now','now')",params![format!("item-{i:04}"),kind]).unwrap();
+    }
+    tx.commit().unwrap();
+    for missing in ["missing", "item-0001"] {
+        assert!(store
+            .message_window(&id, Some(missing), None, None)
+            .unwrap()
+            .items
+            .is_empty());
+    }
+    let page = store
+        .message_window(&id, Some("item-0004"), None, None)
+        .unwrap();
+    assert_eq!(page.items.len(), PAGE_ITEMS);
+    assert_eq!(page.items[0].id, "item-0004");
+    assert!(page.items.iter().all(|i| i.item_kind == "agentMessage"));
+    let next = store
+        .message_window(&id, None, None, page.next_cursor.as_ref())
+        .unwrap();
+    assert_eq!(next.items[0].id, "item-0404");
+    let start = TranscriptCursor {
+        created_at: "now".into(),
+        id: "item-0004".into(),
+    };
+    let earlier = store.message_window(&id, None, Some(&start), None).unwrap();
+    assert_eq!(earlier.items.len(), 2);
+    assert_eq!(earlier.items[1].id, "item-0002");
+}

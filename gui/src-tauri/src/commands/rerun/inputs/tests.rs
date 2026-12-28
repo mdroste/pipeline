@@ -100,3 +100,68 @@ fn missing_captured_named_input_preserves_required_and_optional_admission() {
     assert!(writer.artifacts().is_empty());
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn optional_folder_restores_without_reopening_the_original_and_requires_its_inventory() {
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = crate::runs::RunWriter::create_in(root.path(), "parent").unwrap();
+    let dir = writer.dir().to_owned();
+    let selected = tempfile::tempdir().unwrap();
+    std::fs::write(selected.path().join("main.py"), "original").unwrap();
+    let key = "attachment-01-folder";
+    let source = crate::pipeline::extract::ScopedSourceContext {
+        source_path: Some(selected.path().into()),
+        read_root: Some(selected.path().into()),
+    };
+    crate::commands::reuse_artifacts::retain_named_source(key, &source, &mut writer).unwrap();
+    writer
+        .record_extra_input_source(key, selected.path().to_str().unwrap())
+        .unwrap();
+    let rel = "context/inputs/00_attachment-01-folder.txt";
+    writer
+        .add_text(rel, "Inventory", "context", "main.py")
+        .unwrap();
+    writer.record_extra_input(key, rel).unwrap();
+    let mut parent = writer
+        .finish(crate::runs::RunFinishMeta {
+            extra_input_sources: HashMap::from([(
+                key.into(),
+                selected.path().to_string_lossy().into_owned(),
+            )]),
+            ..Default::default()
+        })
+        .unwrap();
+    drop(selected);
+    let config = crate::pipeline_config::workflow_template().unwrap().config;
+    assert_eq!(
+        crate::commands::rerun_extra_input_sources(&config, &parent.extra_input_sources),
+        parent.extra_input_sources
+    );
+    let input_dir = tempfile::tempdir().unwrap();
+    let mut child = crate::runs::RunWriter::create_in(root.path(), "child").unwrap();
+    let restored = restore_named_inputs(&dir, &parent, &config, &input_dir, &mut child).unwrap();
+    assert!(restored.planning_inputs.is_empty());
+    let copy = std::path::Path::new(&restored.runtime_extra_sources[key]);
+    assert_eq!(
+        std::fs::read_to_string(copy.join("main.py")).unwrap(),
+        "original"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&restored.resolved_inputs[key]).unwrap(),
+        "main.py"
+    );
+    parent.extra_inputs.clear();
+    let error = restore_named_inputs(&dir, &parent, &config, &input_dir, &mut child)
+        .err()
+        .unwrap();
+    assert!(error.contains("not fully captured"));
+
+    // Rebuilding a lost manifest can clear both maps, while the captured
+    // folder is still on disk. It must not become a review with no context.
+    parent.extra_input_sources.clear();
+    parent.artifacts.clear();
+    let error = restore_named_inputs(&dir, &parent, &config, &input_dir, &mut child)
+        .err()
+        .unwrap();
+    assert!(error.contains("lost its list of optional documents"));
+}

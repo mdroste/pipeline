@@ -87,6 +87,34 @@ fn a_review_model_reaches_every_stage_that_inherits_the_default() {
 }
 
 #[test]
+fn optional_pdfs_show_the_extraction_model_without_a_primary_document() {
+    let settings = Settings {
+        pdf_extractor: "llm".into(),
+        ..settings_with_exceptions()
+    };
+    let mut review = step("review", Phase::Sequential, &["claude"]);
+    review.context.attachments = Some(true);
+    let mut config = workflow(vec![review]);
+    for mode in ["folder", "none"] {
+        config.extraction.input_mode = mode.into();
+        let roster = |path: &str| {
+            let inputs = std::collections::HashMap::from([(
+                crate::pipeline::attachments::key(1, false),
+                path.to_string(),
+            )]);
+            model_roster_for_inputs(&settings, &config, &config, None, false, Some(&inputs))
+        };
+        assert_eq!(
+            find(&roster("appendix.PDF"), "extraction").provider,
+            "codex"
+        );
+        assert!(roster("analysis.do")
+            .iter()
+            .all(|entry| entry.stage != "extraction"));
+    }
+}
+
+#[test]
 fn paper_review_uses_medium_for_inherited_chatgpt_orientation_only() {
     let mut raw = workflow(vec![
         step("technical", Phase::Parallel, &[]),

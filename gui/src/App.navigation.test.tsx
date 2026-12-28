@@ -376,7 +376,7 @@ describe("App navigation", () => {
 
       if (page === "project-index") {
         await user.click(
-          await screen.findByRole("button", { name: "Browse conversations" }),
+          await screen.findByRole("tab", { name: "Conversations" }),
         );
         await user.click(
           await screen.findByRole("button", { name: "New conversation" }),
@@ -543,7 +543,7 @@ describe("App navigation", () => {
     );
     // Activity is a destination now; the leave guard runs before it opens.
     await user.click(screen.getByRole("button", { name: "Activity" }));
-    await user.click(screen.getByRole("button", { name: "See all activity" }));
+    await user.click(screen.getByRole("button", { name: "All activity" }));
 
     expect(confirmDialog).toHaveBeenCalledWith(
       expect.any(String),
@@ -560,7 +560,7 @@ describe("App navigation", () => {
 
     await waitFor(() => expect(onCloseRequested).toHaveBeenCalledTimes(1));
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "Designer" }));
+    await user.click(screen.getByRole("button", { name: "Workflow designer" }));
     await user.click(
       await screen.findByRole("button", { name: "Make workflow dirty" }),
     );

@@ -67,6 +67,10 @@ export default function ArtifactExplorer({
 }: ArtifactExplorerProps) {
   const {
     fileTab,
+    visit,
+    previews,
+    canRetry,
+    setFailedPdf,
     setFileTab,
     manifest,
     manifestError,
@@ -360,6 +364,10 @@ export default function ArtifactExplorer({
               manifest={manifest}
               place={paper.current}
               selected={selected}
+              visit={visit}
+              previews={previews}
+              canRetry={canRetry}
+              onPdfFailure={setFailedPdf}
               hidden={place.kind !== "paper"}
               onSelect={showArtifact}
             >

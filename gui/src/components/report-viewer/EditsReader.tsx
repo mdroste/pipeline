@@ -32,7 +32,7 @@ import {
 import type { ReportNavigationEntry } from "../../lib/reportNavigation";
 import type { DocumentEdit, EditChange, EditSet } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
-import Notice from "../../ui/Notice";
+import DecisionNotice from "./DecisionNotice";
 import Spinner from "../../ui/Spinner";
 import useFindingNotes from "../report-workspace/useFindingNotes";
 import { InlineMathText } from "./CompactMarkdown";
@@ -375,6 +375,7 @@ interface Props {
   loadSource?: LoadSource;
   /** Opens the paragraph of an edit there. */
   onSource?: (edit: DocumentEdit) => void;
+  initialEditId?: string;
   latexControl?: ReactNode;
 }
 
@@ -409,7 +410,7 @@ function EditList({ set, runId, onOpen, notice }: Props) {
   const [active, setActive] = useState<string | null>(null);
 
   const notes = useFindingNotes(runId);
-  const { annotations, setVerdicts, setChoice, error } = notes;
+  const { annotations, setVerdicts, setChoice } = notes;
   const verdictOf = (id: string): EditVerdict => {
     const status = annotations[id]?.status;
     return status === "accept" || status === "reject" ? status : "";
@@ -609,25 +610,7 @@ function EditList({ set, runId, onOpen, notice }: Props) {
           }
         >
           {notice}
-          {error && (
-            <Notice
-              tone="error"
-              role="alert"
-              className="mb-4"
-              title={
-                error.operation === "load"
-                  ? "Couldn't load your decisions."
-                  : "Couldn't save your decisions."
-              }
-              action={
-                <Button size="sm" onClick={notes.retry}>
-                  Retry
-                </Button>
-              }
-            >
-              {error.message}
-            </Notice>
-          )}
+          <DecisionNotice notes={notes} />
           {!marks && repeats}
           {edits.length === 0 && (
             <p className="text-ink-muted">

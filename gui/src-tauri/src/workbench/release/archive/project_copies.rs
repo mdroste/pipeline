@@ -146,6 +146,19 @@ struct Listing {
     refused: Vec<String>,
 }
 
+/// Older backups can contain an interrupted placement. A missing path must
+/// never become an accepted deletion, and local journals are not portable.
+fn check_placement(path: &str) -> WorkbenchResult<()> {
+    if path
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.starts_with(".pipeline-apply-editor_"))
+    {
+        return Err(err(format!("An interrupted save left {path} in this edit. Recover the original copy before using it. Keep the backup for recovery.")));
+    }
+    Ok(())
+}
+
 /// A complete bounded walk, including empty directories and generated files.
 fn listing(root: &Path, git_worktree: bool) -> WorkbenchResult<Listing> {
     let mut directories = Vec::new();
@@ -179,6 +192,7 @@ fn listing(root: &Path, git_worktree: bool) -> WorkbenchResult<Listing> {
                     "Private project copy exceeds the archive file/depth limit",
                 ));
             }
+            check_placement(&path)?;
             let meta = fs::symlink_metadata(entry.path()).map_err(err)?;
             if meta.file_type().is_symlink() || (!meta.is_file() && !meta.is_dir()) {
                 return Err(err(format!("Copy contains a link or unsupported file: {path}. Remove it before backing up.")));
@@ -367,6 +381,15 @@ pub(super) fn validate(
     staging: &Path,
     expected: &mut HashSet<String>,
 ) -> WorkbenchResult<()> {
+    // A refresh may already have removed its claim and still need the
+    // operation record to roll back a placement or deletion.
+    let interrupted: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM project_operations WHERE operation_id GLOB 'copy-save-*-editor_*')",
+        [], |row| row.get(0),
+    ).map_err(err)?;
+    if interrupted {
+        return Err(err("This backup contains an interrupted edit. Keep it for recovery. Open the original copy in Pipeline and back it up again."));
+    }
     let mut owners = HashSet::new();
     let mut names = PortablePaths::default();
     let mut entries = 0usize;
@@ -400,6 +423,7 @@ pub(super) fn validate(
             if !super::safe_archive_name(&file.path) {
                 return Err(err("Invalid copy file path"));
             }
+            check_placement(&file.path)?;
             let name = copy.archive_path(file);
             names.insert(&name)?;
             if !expected.insert(name.clone()) {
@@ -416,28 +440,15 @@ pub(super) fn validate(
     Ok(())
 }
 
-pub(super) struct Installed(Option<PathBuf>);
-impl Installed {
-    pub(super) fn commit(&mut self) {
-        self.0 = None;
-    }
-}
-impl Drop for Installed {
-    fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = fs::remove_dir_all(path);
-        }
-    }
-}
-
 pub(super) fn install(
     store: &Store,
     copies: &[CopyManifest],
     staging: &Path,
     db: &Connection,
-) -> WorkbenchResult<Installed> {
+    attempt: &mut super::recovery::Attempt,
+) -> WorkbenchResult<()> {
     if copies.is_empty() {
-        return Ok(Installed(None));
+        return Ok(());
     }
     let destination = store.root_path().join("project-copies");
     if destination.try_exists().map_err(err)? {
@@ -472,8 +483,7 @@ pub(super) fn install(
             }
         }
     }
-    crate::safety::rename_retrying(temp.path(), &destination).map_err(err)?;
-    let installed = Installed(Some(destination));
+    attempt.publish(temp, super::recovery::Tree::Copies)?;
     for copy in copies {
         let root = store.root_path().join(copy.relative_root());
         let identity = root_identity(&root)?;
@@ -489,7 +499,7 @@ pub(super) fn install(
             params![copy.workspace_id, copy.checkpoint_id],
         ).map_err(err)?;
     }
-    Ok(installed)
+    Ok(())
 }
 
 #[cfg(test)]

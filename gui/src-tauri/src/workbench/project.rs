@@ -118,8 +118,8 @@ pub use studio::{
 pub use studio::{capture_context, SourceContextRequest};
 pub(crate) use studio::{execution_preview, refresh_manuscript_inputs};
 pub use task_pages::{search_task_page, TaskCursor, TaskPage};
-pub(in crate::workbench) use tasks::is_settled;
 pub(crate) use tasks::reopen_partly_accepted;
+pub(in crate::workbench) use tasks::{is_settled, prepare_backup};
 pub use tasks::{session_task_root, task_session, Author, Checkpoint, ResearchTask};
 #[cfg(test)]
 pub use tasks::{Application, AppliedFile};

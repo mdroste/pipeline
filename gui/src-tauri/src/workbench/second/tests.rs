@@ -173,6 +173,24 @@ fn an_independent_answer_does_not_see_the_first_models_answer() {
     assert!(!context.contains("cluster at the firm level"));
     assert!(context.contains("you have not seen that answer"));
 
+    let binding = store
+        .conversation_snapshot(&id)
+        .unwrap()
+        .active_binding
+        .unwrap();
+    say(
+        &store,
+        &binding.id,
+        "thread",
+        "tool-result",
+        "toolCall",
+        json!({"status":"completed","input":"first hypothesis","output":"first evidence"}),
+    );
+    let results = history::recent_results(&store, &id, 65536, Some(&independent)).unwrap();
+    assert!(!results.contains("first hypothesis") && !results.contains("first evidence"));
+    assert!(history::recent_results(&store, &id, 65536, None)
+        .unwrap()
+        .contains("first evidence"));
     // A reply sees everything, with each assistant named.
     let mut reply = turn(SecondKind::Reply);
     prepare(&store, &id, "second-reply-1", "Why?", &mut reply).unwrap();

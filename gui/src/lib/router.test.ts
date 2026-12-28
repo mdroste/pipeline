@@ -22,6 +22,8 @@ it("serializes and parses every destination round-trip", () => {
     { page: "main", runKey: "run-1730000000000-3" },
     { page: "project-index" },
     { page: "project-index", conversations: "unfiled" },
+    { page: "project-index", conversations: "all" },
+    { page: "project-index", conversations: "archived" },
     { page: "workspace" },
     {
       page: "workspace",
@@ -65,6 +67,7 @@ it("serializes and parses every destination round-trip", () => {
     { page: "pipeline" },
     { page: "gallery" },
     { page: "batch" },
+    { page: "batch", batchId: "batch/one" },
     { page: "projects" },
     { page: "projects", collectionId: "collection/α%?#" },
     { page: "history" },
@@ -265,12 +268,21 @@ describe("file routes", () => {
 });
 
 it("opens old Conversations links and saved locations in Projects", () => {
-  expect(parseRoute("#/conversations")).toEqual({ page: "project-index" });
+  expect(parseRoute("#/conversations")).toEqual({
+    page: "project-index",
+    conversations: "all",
+  });
   localStorage.setItem("pipeline.ui.route", "#/conversations");
-  expect(restoreRoute(localStorage)).toEqual({ page: "project-index" });
+  expect(restoreRoute(localStorage)).toEqual({
+    page: "project-index",
+    conversations: "all",
+  });
   localStorage.removeItem("pipeline.ui.route");
   localStorage.setItem("pipeline.ui.page", "conversations");
-  expect(restoreRoute(localStorage)).toEqual({ page: "project-index" });
+  expect(restoreRoute(localStorage)).toEqual({
+    page: "project-index",
+    conversations: "all",
+  });
 });
 
 it("preserves a selected designer stage and its return to setup", () => {

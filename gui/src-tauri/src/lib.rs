@@ -226,6 +226,7 @@ pub fn run() {
             commands::rerun::rerun_requirements,
             commands::run_queue::commands::enqueue_run,
             commands::run_queue::commands::enqueue_batch,
+            commands::run_queue::commands::cancel_review_batch,
             commands::run_queue::commands::enqueue_rerun,
             commands::run_queue::commands::list_run_queue,
             commands::run_queue::commands::set_paddle_paused,
@@ -666,7 +667,7 @@ fn stop_runtimes() {
     tauri::async_runtime::block_on(workbench::claude::shutdown());
     tauri::async_runtime::block_on(workbench::api::shutdown());
     tauri::async_runtime::block_on(local_models::lm_studio::shutdown());
-    local_models::engine::stop();
+    tauri::async_runtime::block_on(local_models::engine::shutdown());
     tauri::async_runtime::block_on(workbench::research::jobs::shutdown());
     tauri::async_runtime::block_on(pipeline::codex_server::shutdown());
     tauri::async_runtime::block_on(workbench::runtime::stop_codex_runtime());

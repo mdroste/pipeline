@@ -4,6 +4,7 @@
 // so a step reads the same in both places.
 
 import { reviewStepLabel } from "../../lib/autoReview";
+import { readsAttachments } from "../../lib/callsModel";
 import { reviewStage, reviewStages } from "../../lib/reviewStages";
 import type { PipelineConfig, StepConfig } from "../../lib/workflowTypes";
 
@@ -49,6 +50,23 @@ export function selectorLabel(
     case "step":
       return stepResults.get(selector.step) ?? `${selector.step} results`;
   }
+}
+
+/** A prepared review lists the actual inputs. Before launch the workflow
+ *  describes what it could read if the researcher adds documents. */
+export function stepReads(
+  step: StepConfig,
+  stepResults: Map<string, string>,
+  attached?: boolean,
+): string[] {
+  const reads = step.context.include.map((selector) =>
+    selectorLabel(selector, stepResults),
+  );
+  if (attached !== false && readsAttachments(step))
+    reads.push(
+      attached ? "Optional documents" : "Optional documents, if attached",
+    );
+  return reads.length ? reads : ["Nothing from the document"];
 }
 
 /** What a step produces, in one short phrase. */

@@ -108,6 +108,7 @@ function AdvancedStepOptions({
   const hasAny = !!(
     step.system_prompt ||
     step.context.include.length ||
+    step.context.attachments != null ||
     step.after?.length ||
     step.run_if ||
     step.for_each

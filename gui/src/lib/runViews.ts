@@ -40,6 +40,62 @@ export const LOG_MAX = 10000;
 /** When truncating, keep this many entries. */
 const LOG_KEEP = 8000;
 
+// A batch can retain its rows for much longer than the native report cache.
+// Count UTF-16 text in the live console independently of each run's line cap.
+const logSizes = new WeakMap<LogEntry[], number>();
+function lineBytes({ line, request, response }: LogEntry) {
+  return (
+    2 *
+    (line.length +
+      (response?.text.length ?? 0) +
+      (request?.prompt?.length ?? 0) +
+      (request?.system_prompt?.length ?? 0) +
+      (request?.shared_context?.length ?? 0))
+  );
+}
+
+/** Keep the open and running reviews first, then the newest finished reviews. */
+export function limitRunLogs(
+  views: Record<string, RunView>,
+  selected: string | null,
+  bytes = 64 * 1024 * 1024,
+  entries = 100_000,
+) {
+  const keys = Object.keys(views).reverse();
+  const order = [
+    ...(selected && keys.includes(selected) ? [selected] : []),
+    ...keys.filter((key) => key !== selected && !views[key].terminal),
+    ...keys.filter((key) => key !== selected && views[key].terminal),
+  ];
+  let next = views;
+  for (const key of order) {
+    const view = views[key];
+    const logs = view.logs;
+    if (!logs.length) continue;
+    let size = logSizes.get(logs);
+    if (size === undefined) {
+      size = logs.reduce((sum, entry) => sum + lineBytes(entry), 0);
+      logSizes.set(logs, size);
+    }
+    if (size <= bytes && logs.length <= entries) {
+      bytes -= size;
+      entries -= logs.length;
+      continue;
+    }
+    let start = logs.length;
+    while (entries && start > 0) {
+      const cost = lineBytes(logs[start - 1]);
+      if (cost > bytes) break;
+      bytes -= cost;
+      entries--;
+      start--;
+    }
+    if (next === views) next = { ...views };
+    next[key] = { ...view, logs: logs.slice(start) };
+  }
+  return next;
+}
+
 function emptyTotals(): TokenTotals {
   return {
     input: 0,

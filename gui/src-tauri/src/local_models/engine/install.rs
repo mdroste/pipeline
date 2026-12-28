@@ -111,6 +111,7 @@ pub async fn install() -> Result<(), String> {
     let archive = archive()
         .ok_or("Pipeline can’t run models itself on this computer. Use LM Studio or Ollama.")?;
     let root = root().ok_or("Pipeline couldn’t find its data folder.")?;
+    let _owner = super::record::acquire()?;
     let handle = Handle::default();
     {
         let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());

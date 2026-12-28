@@ -16,7 +16,7 @@ import {
 import { SummaryRow } from "../RunUsageEstimate";
 import Button from "../../ui/Button";
 import {
-  selectorLabel,
+  stepReads,
   stepOutputLabel,
   stepResultLabels,
   toolLabels,
@@ -93,9 +93,6 @@ function modelLine(step: StepConfig): string {
 function stepFacts(step: StepConfig, config: PipelineConfig): Facts {
   const stage = reviewStage(step);
   const results = stepResultLabels(config.steps);
-  const reads = step.context.include.map((selector) =>
-    selectorLabel(selector, results),
-  );
   const tools = toolLabels(step.tools);
   const facts: [string, string][] = [
     ["Model", modelLine(step)],
@@ -103,9 +100,7 @@ function stepFacts(step: StepConfig, config: PipelineConfig): Facts {
       "Reads",
       step.kind === "analyzer"
         ? "The document, on this computer"
-        : reads.length > 0
-          ? reads.join(" · ")
-          : "Nothing from the document",
+        : stepReads(step, results).join(" · "),
     ],
   ];
   if (tools.length > 0) facts.push(["Tools", tools.join(", ")]);

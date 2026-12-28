@@ -58,6 +58,10 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
     currentScale = 1;
     page = 1;
     bus: Bus;
+    get eventBus() {
+      return this.bus;
+    }
+    pdfDocument: unknown;
     viewer: HTMLElement;
     scroll = vi.fn();
     constructor(options: {
@@ -84,6 +88,7 @@ vi.mock("pdfjs-dist/legacy/web/pdf_viewer.mjs", () => {
       this.bus.dispatch("pagechanging", {});
     }
     setDocument = vi.fn((document: unknown) => {
+      this.pdfDocument = document;
       if (document === null) {
         this.viewer.replaceChildren();
         return;
@@ -220,6 +225,43 @@ it("reveals tools on demand and restores focus after closing search", async () =
   fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
   fireEvent.click(screen.getByRole("radio", { name: "Outline" }));
   expect(screen.getByRole("button", { name: "Introduction" })).toBeVisible();
+});
+
+it("hands sidebar and comparison previews to the same live viewer", async () => {
+  const preview = {
+    pageNumber: 1,
+    getViewport: () => ({ width: 80, height: 120 }),
+    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+  };
+  const pdf = { ...pdfDocument(1), getPage: async () => preview };
+  mocks.getDocument.mockReturnValue({
+    promise: Promise.resolve(pdf),
+    destroy: mocks.destroy,
+  });
+  const opened = vi.fn();
+  const { unmount } = render(
+    <PdfReader
+      documentKey="thumb"
+      title="Paper"
+      load={async () => "JVBERg=="}
+      onDocument={opened}
+    />,
+  );
+  await screen.findByText("of 1");
+  const reader = opened.mock.calls[0][0];
+  const rendered = () =>
+    mocks.events.filter((event) => event.name === "thumbnailrendered");
+  fireEvent.click(screen.getByRole("button", { name: "Document sidebar" }));
+  await waitFor(() => expect(rendered()).toHaveLength(1));
+  expect(rendered()[0].value).toMatchObject({
+    pdfPage: preview,
+    pageNumber: 1,
+  });
+  reader.thumbnailRendered(preview);
+  expect(rendered()).toHaveLength(2);
+  unmount();
+  reader.thumbnailRendered(preview);
+  expect(rendered()).toHaveLength(2);
 });
 
 it("windows thumbnails while scrolling and follows page jumps in long documents", async () => {

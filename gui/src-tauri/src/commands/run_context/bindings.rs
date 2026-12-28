@@ -109,7 +109,9 @@ pub(in crate::commands) fn validate_runtime_bindings(
         .map(|slot| slot.key.as_str())
         .collect::<std::collections::HashSet<_>>();
     for key in extra_inputs.keys() {
-        if !declared_inputs.contains(key.as_str()) {
+        if !declared_inputs.contains(key.as_str())
+            && crate::pipeline::attachments::kind(key).is_none()
+        {
             return Err(format!("Run supplied undeclared named input '{key}'"));
         }
     }
@@ -176,7 +178,7 @@ pub(in crate::commands) fn rerun_variables(
     Ok(variables)
 }
 
-/// The parent's named inputs whose slot the workflow still declares.
+/// The parent's optional documents and any named inputs still declared.
 pub(in crate::commands) fn rerun_extra_input_sources(
     config: &PipelineConfig,
     parent_sources: &std::collections::HashMap<String, String>,
@@ -184,11 +186,12 @@ pub(in crate::commands) fn rerun_extra_input_sources(
     parent_sources
         .iter()
         .filter(|(key, _)| {
-            config
-                .extraction
-                .extra_inputs
-                .iter()
-                .any(|slot| &slot.key == *key)
+            crate::pipeline::attachments::kind(key).is_some()
+                || config
+                    .extraction
+                    .extra_inputs
+                    .iter()
+                    .any(|slot| &slot.key == *key)
         })
         .map(|(key, path)| (key.clone(), path.clone()))
         .collect()

@@ -13,6 +13,10 @@ import {
   type AppNotice,
 } from "../lib/appNotifications";
 import { taskClient } from "../lib/taskClient";
+import {
+  readOptionalPreference,
+  writeOptionalPreference,
+} from "../lib/optionalPreference";
 
 const SIGN_IN_NOTICE_KEY = "pipeline-claude-sign-in-notice";
 /** Pipeline can stay open for days after its last connection check. */
@@ -82,11 +86,11 @@ export function useAppNotifications(
       const focused =
         document.hasFocus() && document.visibilityState === "visible";
       if (
-        localStorage.getItem(SIGN_IN_NOTICE_KEY) === notice.id ||
+        readOptionalPreference(SIGN_IN_NOTICE_KEY) === notice.id ||
         !notificationsAllowed(notice.kind, readAppPreferences(), focused)
       )
         return;
-      localStorage.setItem(SIGN_IN_NOTICE_KEY, notice.id);
+      writeOptionalPreference(SIGN_IN_NOTICE_KEY, notice.id);
       deliver(notice);
     };
     announce();

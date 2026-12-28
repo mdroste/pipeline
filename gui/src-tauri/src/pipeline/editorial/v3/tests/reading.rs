@@ -91,6 +91,11 @@ fn options() -> Value {
 }
 
 fn read(source: &str, answers: Vec<Value>, test: Option<Value>) -> Verdicts {
+    read_within(source, answers, test, 20)
+}
+
+/// `read`, when the second reader's step makes at most `calls` calls.
+fn read_within(source: &str, answers: Vec<Value>, test: Option<Value>, calls: usize) -> Verdicts {
     let parts = run(FIND, &options(), source, None, &[], Some(8)).unwrap();
     let name = parts["parts"][0]["id"].as_str().unwrap().to_string();
     assert_eq!(parts["parts"][1]["id"], TEST);
@@ -99,7 +104,8 @@ fn read(source: &str, answers: Vec<Value>, test: Option<Value>) -> Verdicts {
         upstream(Some(&name), json!({ "paragraphs": answers })),
     ];
     reports.extend(test.map(|test| upstream(Some(TEST), test)));
-    serde_json::from_value(run(VERDICTS, &Value::Null, source, None, &reports, Some(20)).unwrap())
+    let limit = Some(calls);
+    serde_json::from_value(run(VERDICTS, &Value::Null, source, None, &reports, limit).unwrap())
         .unwrap()
 }
 
@@ -262,48 +268,60 @@ fn the_paragraphs_to_edit_come_with_numbered_sentences_and_their_copies() {
     assert!(!text.contains("The effect is largest") && !text.contains("much too short"));
 }
 
-#[test]
-fn only_so_many_paragraphs_are_edited_and_the_front_goes_first() {
-    let body = |count: usize| format!("{FILLER} {FILLER}\n\n").repeat(count);
-    let source = format!(
-        "## 1. Introduction\n\n{}## 2. Results\n\n{}## 3. Conclusion\n\n{}",
-        body(3),
-        body(60),
-        body(2)
-    );
-    let total = passages::read(&source).len();
-    let verdicts = read(
-        &source,
-        (1..=total).map(|paragraph| row(paragraph, 90.0)).collect(),
-        Some(tested(0, 0)),
-    );
-    let sent: Vec<usize> = verdicts
+/// The paragraphs each call of the second reader gets.
+fn sent(verdicts: &Verdicts) -> Vec<Vec<usize>> {
+    let number = |row: &str| {
+        let number = row.trim_start_matches("[P").split(']').next().unwrap();
+        number.parse().unwrap()
+    };
+    verdicts
         .batches
         .iter()
-        .flat_map(|batch| {
-            batch[ITEM_TEXT_KEY]
-                .as_str()
-                .unwrap()
-                .split("\n\n[P")
-                .map(str::to_string)
-                .collect::<Vec<_>>()
+        .map(|batch| {
+            let text = batch[ITEM_TEXT_KEY].as_str().unwrap();
+            text.split("\n\n[P").map(number).collect()
         })
-        .map(|text| {
-            text.trim_start_matches("[P")
-                .split(']')
-                .next()
-                .unwrap()
-                .parse()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(sent.len(), 40);
-    assert_eq!(sent[..3], [1, 2, 3]);
-    assert_eq!(sent[38..], [total - 1, total]);
-    assert_eq!(sent[3..38], (4..39).collect::<Vec<_>>());
-    assert!(verdicts.reading_notes[0].starts_with(&format!(
-        "Suggestions were written for 40 of the {total} paragraphs"
-    )));
+        .collect()
+}
+
+#[test]
+fn every_paragraph_that_reads_as_ai_is_edited_and_the_back_gives_way_first() {
+    let body = |count: usize| format!("{FILLER} {FILLER}\n\n").repeat(count);
+    let source = format!(
+        "## 1. Introduction\n\n{}## 2. Results\n\n{}## 3. Conclusion\n\n{}## Appendix A. Data\n\n{}",
+        body(3),
+        body(60),
+        body(2),
+        body(5)
+    );
+    let total = passages::read(&source).len();
+    assert_eq!(total, 70);
+    let read = |calls: usize| {
+        let rows = (1..=total).map(|paragraph| row(paragraph, 90.0)).collect();
+        read_within(&source, rows, Some(tested(0, 0)), calls)
+    };
+    let sizes = |calls: &[Vec<usize>]| calls.iter().map(Vec::len).collect::<Vec<_>>();
+
+    // The workflow's twenty calls take the whole paper, ten paragraphs each.
+    let whole = read(20);
+    let calls = sent(&whole);
+    assert_eq!(sizes(&calls), [10; 7]);
+    assert_eq!(calls.concat(), (1..=total).collect::<Vec<_>>());
+    assert!(whole.reading_notes.is_empty(), "{:?}", whole.reading_notes);
+
+    // Fewer calls take more each before any paragraph is left out.
+    let fuller = sent(&read(5));
+    assert_eq!(sizes(&fuller), [14; 5]);
+    assert_eq!(fuller.concat().len(), total);
+
+    // Four calls of fifteen leave ten out: the appendix, then the body's end.
+    let short = read(4);
+    let calls = sent(&short);
+    assert_eq!(sizes(&calls), [15; 4]);
+    let kept: Vec<usize> = (1..=58).chain([64, 65]).collect();
+    assert_eq!(calls.concat(), kept);
+    assert!(short.reading_notes[0]
+        .starts_with("Suggestions were written for 60 of the 70 paragraphs that read as AI"));
 }
 
 #[test]

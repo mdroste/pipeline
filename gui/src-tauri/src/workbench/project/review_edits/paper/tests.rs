@@ -174,6 +174,19 @@ fn a_paragraph_is_read_from_the_paper_the_review_read() {
     let made = source(None).unwrap();
     assert_eq!(place(&made), (None, None));
     assert_eq!((made.text, made.reason), (None, Some(Reason::NotFound)));
+    // Put another way, it is still opened, in the draft that comes closest.
+    let near = "Most pupils in the region go to small schools \\citep{lee-2020}. To see why, we follow them for ten years.\n";
+    std::fs::write(f.root.join("draft/sections/intro.tex"), near).unwrap();
+    std::fs::create_dir(f.root.join("old")).unwrap();
+    std::fs::write(f.root.join("old/schools.tex"), paper("Nothing alike.")).unwrap();
+    let made = source(None).unwrap();
+    assert_eq!(made.root.as_deref(), Some("draft/schools.tex"));
+    assert_eq!(
+        place(&made),
+        (Some("draft/sections/intro.tex".to_string()), Some(1))
+    );
+    assert_eq!(made.near, Some(Near::Reworded));
+    assert_eq!((made.text, made.reason), (None, Some(Reason::NotFound)));
     let empty = fixture();
     let prepared = prepare(&empty.store, &empty.ws).unwrap();
     let made = paragraph_source(&prepared, passage, "schools.pdf", None, false).unwrap();

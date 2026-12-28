@@ -333,6 +333,7 @@ export default function ConversationPane({
         draft={{
           store: conversation.draftStore,
           onChange: persistence.editDraft,
+          beginQueue: persistence.beginQueue,
           editable: loaded && !submitting && !contextBusy && !projectDeleted,
           sendable:
             loaded &&

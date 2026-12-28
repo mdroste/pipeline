@@ -3,6 +3,7 @@ import { beforeEach, describe, it, expect, vi } from "vitest";
 import stepEditing from "../../../tests/fixtures/workflow/step-editing.json";
 import { useWorkflowEditor } from "./useWorkflowEditor";
 import { useProfileOperations } from "./useProfileOperations";
+import { useWorkflowShortcuts } from "./useWorkflowShortcuts";
 const stepIds = stepEditing.step_ids;
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -179,7 +180,8 @@ it("gives an imported step a unique id the backend accepts", async () => {
       };
     if (cmd === "get_active_profile") return "A";
     if (cmd === "list_profiles") return [];
-    if (cmd === "import_item") return { type: "step", data: step(base) };
+    if (cmd === "import_item")
+      return { type: "step", data: step(base), providerAttempts: 600 };
     throw new Error(cmd);
   });
   const { result } = renderHook(() => {
@@ -188,6 +190,10 @@ it("gives an imported step a unique id the backend accepts", async () => {
   });
   await waitFor(() => expect(result.current.ops.loading).toBe(false));
   await act(async () => await result.current.ops.handleImport());
+  expect(mocks.confirm).toHaveBeenCalledWith(
+    expect.stringContaining("Maximum provider attempts from this step: 600"),
+    expect.anything(),
+  );
   expect(result.current.editor.config?.steps.map((item) => item.id)).toEqual([
     ...taken,
     id,
@@ -347,7 +353,9 @@ describe("workflow draft recovery", () => {
     );
     return renderHook(() => {
       const editor = useWorkflowEditor();
-      return { editor, ops: useProfileOperations(editor, null) };
+      const ops = useProfileOperations(editor, null);
+      useWorkflowShortcuts(editor, ops);
+      return { editor, ops };
     });
   };
   const dirty = (result: ReturnType<typeof setup>["result"]) =>
@@ -357,6 +365,48 @@ describe("workflow draft recovery", () => {
     });
 
   beforeEach(() => localStorage.clear());
+
+  it.each(["read", "recovery"])(
+    "keeps edits made during the destination %s and blocks shortcuts",
+    async (stage) => {
+      const { result, unmount } = setup();
+      await waitFor(() => expect(result.current.ops.loading).toBe(false));
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => (release = resolve));
+      if (stage === "read")
+        mocks.invoke.mockImplementationOnce(() =>
+          pending.then(() => config("B saved")),
+        );
+      else {
+        localStorage.setItem(key("B"), JSON.stringify(config("B unsaved")));
+        mocks.confirm.mockImplementationOnce(() => pending.then(() => true));
+      }
+      let switching!: Promise<void>;
+      await act(async () => {
+        switching = result.current.ops.handleSwitchProfile("B");
+      });
+      expect(result.current.ops.profileMutationPending).toBe(true);
+      dirty(result);
+      act(() => {
+        for (const key of ["s", "z"])
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", { key, metaKey: true }),
+          );
+      });
+      expect(result.current.editor.config?.merge.prompt).toBe("A edited");
+      expect(result.current.ops.saving).toBe(false);
+      await act(async () => {
+        release();
+        await switching;
+      });
+      expect(result.current.editor.activeProfile).toBe("A");
+      expect(localStorage.getItem(key("A"))).toContain("A edited");
+      unmount();
+      const next = setup();
+      await waitFor(() => expect(next.result.current.ops.loading).toBe(false));
+      expect(next.result.current.editor.config?.merge.prompt).toBe("A edited");
+    },
+  );
 
   it("does not offer edits discarded by switching, on the next visit", async () => {
     const first = setup();

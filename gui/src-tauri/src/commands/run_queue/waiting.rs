@@ -18,8 +18,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 const FOLDER: &str = "waiting-reviews";
 /// The extension of a list still being written.
 const UNFINISHED: &str = "tmp";
-/// Far more than any real queue. A larger file is not one of ours.
-const MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// The reader and writer share this ceiling, including for older pretty-printed lists.
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,13 +73,35 @@ fn folder() -> Result<PathBuf, String> {
     Ok(crate::storage::local_root()?.join(FOLDER))
 }
 
+/// Admission and publication always take the record lock before the queue lock.
+/// Persist the combined waiting list before exposing the new work. A concurrent
+/// completion or cancellation will publish its smaller list under this same lock.
+pub(super) fn admit(bus: crate::emit::EventBus, entries: Vec<super::Entry>) -> Result<(), String> {
+    let mut record = lock_record();
+    if record.closing {
+        return Err("Pipeline is closing. Open it again to queue reviews.".into());
+    }
+    let mut rows = super::waiting_reviews(&super::lock_queue());
+    rows.extend(super::waiting_rows(&entries));
+    record.save(&folder()?, rows).map_err(|e| {
+        format!("Could not queue reviews. The waiting list could not be saved: {e}")
+    })?;
+    let mut queue = super::lock_queue();
+    queue.bus = Some(bus);
+    queue.entries.extend(entries);
+    Ok(())
+}
+
 /// Bring the list up to date after the queue changed. `waiting` is read under
 /// the record's lock, so an older view of the queue never replaces a newer one.
 pub(super) fn update(waiting: impl FnOnce() -> Vec<WaitingReview>) {
     let mut record = lock_record();
+    if record.closing {
+        return;
+    }
     let waiting = waiting();
     // Most queue changes are progress in a running review.
-    if record.closing || waiting == record.saved {
+    if waiting == record.saved {
         return;
     }
     let result = folder().and_then(|dir| record.save(&dir, waiting));
@@ -90,7 +112,14 @@ pub(super) fn update(waiting: impl FnOnce() -> Vec<WaitingReview>) {
 
 /// Pipeline is closing. Keep the list as it stands while the queue empties.
 pub(crate) fn keep_for_next_launch() {
-    lock_record().keep();
+    let mut record = lock_record();
+    let rows = super::waiting_reviews(&super::lock_queue());
+    if !record.closing && rows != record.saved {
+        if let Err(error) = folder().and_then(|dir| record.save(&dir, rows)) {
+            eprintln!("Could not save waiting reviews at shutdown: {error}");
+        }
+    }
+    record.keep();
 }
 
 /// Whether the list was handed to the next launch, so nothing on it may start.
@@ -98,23 +127,41 @@ pub(super) fn closing() -> bool {
     lock_record().closing
 }
 
+/// Shutdown copies the waiting list with these same two locks in this order.
+/// Hand the queue to the scheduler only while it is still open. The caller
+/// releases it after selecting one row, before any publication or I/O.
+pub(super) fn for_start() -> Option<MutexGuard<'static, super::Queue>> {
+    let record = lock_record();
+    (!record.closing).then(super::lock_queue)
+}
+
 impl Record {
     fn save(&mut self, dir: &Path, waiting: Vec<WaitingReview>) -> Result<(), String> {
-        // Not written again until the queue changes, even if this fails.
-        self.saved = waiting;
-        if self.saved.is_empty() {
-            if let Some((path, lock)) = self.file.take() {
-                // Windows can't remove a file that is open.
-                drop(lock);
-                remove(&path);
+        if waiting.is_empty() {
+            if let Some((path, _)) = &self.file {
+                match fs::remove_file(path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.to_string()),
+                }
             }
-            return Ok(());
+            if let Some((path, lock)) = self.file.take() {
+                drop(lock);
+                let _ = fs::remove_file(path.with_extension("lock"));
+            }
+        } else if let Some((path, _)) = &self.file {
+            write(path, &waiting)?;
+        } else {
+            let (path, lock) = claim(dir)?;
+            if let Err(error) = write(&path, &waiting) {
+                drop(lock);
+                let _ = fs::remove_file(path.with_extension("lock"));
+                return Err(error);
+            }
+            self.file = Some((path, lock));
         }
-        if self.file.is_none() {
-            self.file = Some(claim(dir)?);
-        }
-        let (path, _) = self.file.as_ref().expect("claimed above");
-        write(path, &self.saved)
+        self.saved = waiting;
+        Ok(())
     }
 
     fn keep(&mut self) {
@@ -139,7 +186,6 @@ fn claim(dir: &Path) -> Result<(PathBuf, fs::File), String> {
 
 fn write(path: &Path, waiting: &[WaitingReview]) -> Result<(), String> {
     let dir = path.parent().ok_or("the list has no folder")?;
-    let json = serde_json::to_vec_pretty(waiting).map_err(|e| e.to_string())?;
     // Named after its list, so a crash here leaves a file whose owner is known.
     let list = path.file_stem().unwrap_or_default().to_string_lossy();
     let mut file = tempfile::Builder::new()
@@ -147,9 +193,30 @@ fn write(path: &Path, waiting: &[WaitingReview]) -> Result<(), String> {
         .suffix(&format!(".{UNFINISHED}"))
         .tempfile_in(dir)
         .map_err(|e| e.to_string())?;
-    file.write_all(&json).map_err(|e| e.to_string())?;
+    write_rows(file.as_file_mut(), waiting, MAX_BYTES)?;
     crate::safety::persist_file(file, path).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// A failed or oversized write only touches the temporary file.
+fn write_rows(out: impl std::io::Write, rows: &[WaitingReview], limit: u64) -> Result<(), String> {
+    let mut out = std::io::BufWriter::new(out);
+    let mut left = limit;
+    let mut write = |bytes: &[u8]| -> Result<(), String> {
+        left = left
+            .checked_sub(bytes.len() as u64)
+            .ok_or("Too many waiting reviews. Try a smaller batch.")?;
+        out.write_all(bytes).map_err(|e| e.to_string())
+    };
+    write(b"[")?;
+    for (i, row) in rows.iter().enumerate() {
+        if i != 0 {
+            write(b",")?;
+        }
+        write(&serde_json::to_vec(row).map_err(|e| e.to_string())?)?;
+    }
+    write(b"]")?;
+    out.flush().map_err(|e| e.to_string())
 }
 
 /// Clear what a crash left of a write: the unfinished copy and, when that was
@@ -206,8 +273,7 @@ struct ClosedList {
     waiting: Vec<WaitingReview>,
 }
 
-/// The lists of Pipelines that have closed. One that can't be read holds
-/// nothing to offer, so it is removed instead of failing at every launch.
+/// Leave unreadable lists in place. A later launch may be able to read them.
 fn closed_lists(dir: &Path) -> Vec<ClosedList> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -226,8 +292,6 @@ fn closed_lists(dir: &Path) -> Vec<ClosedList> {
                 }),
                 Err(error) => {
                     eprintln!("Could not read a list of waiting reviews: {error}");
-                    drop(lock);
-                    remove(&path);
                     None
                 }
             }
@@ -389,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn damaged_lists_are_dropped_and_missing_documents_are_named() {
+    fn damaged_lists_survive_and_missing_documents_are_named() {
         let dir = tempfile::tempdir().unwrap();
         assert!(keys(&dir.path().join("never-created")).is_empty());
         fs::write(dir.path().join("damaged.json"), "[{\"key\":").unwrap();
@@ -409,7 +473,7 @@ mod tests {
             .map(|left| left.input_missing)
             .collect();
         assert_eq!(missing, [false, true, false]);
-        assert!(!dir.path().join("damaged.json").exists());
+        assert!(dir.path().join("damaged.json").exists());
     }
 
     #[test]
@@ -437,6 +501,48 @@ mod tests {
         assert_eq!(keys(dir.path()), ["a"]);
         dismiss(dir.path(), None).unwrap();
         assert_eq!(files(dir.path()), 0);
+    }
+
+    #[test]
+    fn large_waiting_lists_round_trip_and_the_writer_checks_the_exact_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut record = Record::default();
+        let rows: Vec<_> = (0..15_000)
+            .map(|n| {
+                let mut r = review(&format!("review-{n}"), n);
+                r.input_path = format!("/papers/{}/paper-{n}.tex", "a".repeat(150));
+                r
+            })
+            .collect();
+        record.save(dir.path(), rows.clone()).unwrap();
+        let path = record.file.as_ref().unwrap().0.clone();
+        assert!(path.metadata().unwrap().len() > 4 * 1024 * 1024);
+        drop(record);
+        assert_eq!(read(&path).unwrap(), rows);
+        let data = &rows[..2];
+        let length = serde_json::to_vec(data).unwrap().len() as u64;
+        assert!(write_rows(Vec::new(), data, length - 1).is_err());
+        write_rows(Vec::new(), data, length).unwrap();
+        write_rows(Vec::new(), data, length + 1).unwrap();
+    }
+
+    #[test]
+    fn failed_commit_is_retried_and_unreadable_lists_can_recover() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocked = dir.path().join("blocked");
+        fs::write(&blocked, "no directory").unwrap();
+        let mut record = Record::default();
+        let rows = vec![review("again", 1)];
+        assert!(record.save(&blocked, rows.clone()).is_err());
+        assert!(record.saved.is_empty());
+        record.save(dir.path(), rows.clone()).unwrap();
+        let path = record.file.as_ref().unwrap().0.clone();
+        drop(record);
+        fs::write(&path, "[").unwrap();
+        assert!(left(dir.path()).is_empty());
+        assert!(path.is_file());
+        write(&path, &rows).unwrap();
+        assert_eq!(keys(dir.path()), ["again"]);
     }
 
     #[test]

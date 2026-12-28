@@ -69,12 +69,15 @@ pub enum ArtifactSelector {
     },
 }
 
-/// The complete readable context for one step. The allow-list is explicit:
-/// an empty list is an intentionally isolated step.
+/// The readable context for one step. Empty context keeps a step isolated.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StepContext {
     #[serde(default)]
     pub include: Vec<ArtifactSelector>,
+    /// Run-specific optional documents. Omission follows primary input access
+    /// and keeps existing workflows' serialized form and fingerprint intact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<bool>,
 }
 
 /// Success requirements evaluated after dependency steps reach a terminal
@@ -278,6 +281,17 @@ impl Default for StepConfig {
 }
 
 impl StepConfig {
+    /// Model steps that read any part of the primary input can also consult
+    /// optional documents unless the workflow explicitly changes that choice.
+    pub fn reads_attachments(&self) -> bool {
+        self.kind.is_model()
+            && self.context.attachments.unwrap_or_else(|| {
+                self.context.include.iter().any(
+                    |selector| matches!(selector, ArtifactSelector::Primary { parts } if !parts.is_empty()),
+                )
+            })
+    }
+
     /// Editorial (Declaude) stages run one editor each: fan-out or merged
     /// agents would lose the identity of each edit.
     pub fn is_editorial(&self) -> bool {

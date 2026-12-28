@@ -1,3 +1,4 @@
+use super::super::recovery::Attempt;
 use super::super::{
     export_archive, import_archive, inspect_archive, ArchiveReport, ExportArchiveRequest,
     ImportArchiveRequest,
@@ -7,6 +8,7 @@ use crate::researcher::{self, Note};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::path::PathBuf;
 use zip::write::SimpleFileOptions;
 
 /// A research data folder: the store in `workbench`, About you beside it.
@@ -506,7 +508,8 @@ fn originals_are_left_out_first_when_the_backup_is_short_of_room() {
     // A backup without that original still restores, with the paper's text.
     validate(&staged.files, staging.path(), &mut HashSet::new()).unwrap();
     let target = home();
-    let mut installed = install(&target.store, &staged.files, staging.path()).unwrap();
+    let mut installed = Attempt::new(&target.store).unwrap();
+    install(&target.store, &staged.files, staging.path(), &mut installed).unwrap();
     installed.commit();
     assert_eq!(
         researcher::samples(&target.folder).unwrap(),
@@ -534,7 +537,8 @@ fn a_restore_that_fails_later_takes_back_only_what_it_wrote() {
 
     let target = home();
     researcher::save_note(&target.folder, Note::About, "Local background.").unwrap();
-    let installed = install(&target.store, &staged.files, staging.path()).unwrap();
+    let mut installed = Attempt::new(&target.store).unwrap();
+    install(&target.store, &staged.files, staging.path(), &mut installed).unwrap();
     assert!(target.folder.join("style.md").is_file());
     assert!(target
         .folder
@@ -548,6 +552,101 @@ fn a_restore_that_fails_later_takes_back_only_what_it_wrote() {
     assert_eq!(fs::read_dir(&target.folder).unwrap().count(), 1);
 
     let empty = home();
-    drop(install(&empty.store, &staged.files, staging.path()).unwrap());
+    let mut pending = Attempt::new(&empty.store).unwrap();
+    install(&empty.store, &staged.files, staging.path(), &mut pending).unwrap();
+    drop(pending);
     assert!(!empty.folder.exists());
+}
+
+#[test]
+fn interrupted_about_you_follows_the_database_commit_and_preserves_edits() {
+    const ROOT: &str = "PIPELINE_TEST_ABOUT_RESTORE";
+    if let Some(dir) = std::env::var_os(ROOT) {
+        let store = Store::open_at(&Path::new(&dir).join("workbench")).unwrap();
+        import_archive(
+            &store,
+            ImportArchiveRequest {
+                path: std::env::var("PIPELINE_TEST_ABOUT_INPUT").unwrap(),
+                root_mappings: BTreeMap::new(),
+            },
+        )
+        .unwrap();
+        panic!("Restore missed the requested interruption");
+    }
+    let (source, paper, _) = written();
+    let name = crate::test_home::test_name(
+        module_path!(),
+        "interrupted_about_you_follows_the_database_commit_and_preserves_edits",
+    );
+    for (step, edit) in [
+        ("before-copy", false),
+        ("before-copy", true),
+        ("committed", false),
+    ] {
+        researcher::save_note(&source.folder, Note::About, "First archive").unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let folder = dest.path().join("researcher");
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &name, "--nocapture"])
+            .env("PIPELINE_TEST_ABOUT_INPUT", source.export().0)
+            .env("PIPELINE_TEST_RESTORE_INTERRUPT", step)
+            .env(ROOT, dest.path())
+            .env("TMPDIR", dest.path())
+            .env("TEMP", dest.path())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(92));
+        if edit {
+            // Both a replacement and an in-place edit must survive recovery.
+            researcher::save_note(&folder, Note::About, "Local background").unwrap();
+            fs::write(folder.join("style.md"), "Local style").unwrap();
+        }
+        let reopened = Store::open_at(&dest.path().join("workbench")).unwrap();
+        assert!(!reopened.root_path().join(".restore-pending.json").exists());
+        if step == "committed" {
+            assert_eq!(
+                researcher::background(&folder).as_deref(),
+                Some("First archive")
+            );
+            assert!(folder.join("style.md").is_file());
+            assert_eq!(
+                researcher::samples(&folder).unwrap(),
+                researcher::samples(&source.folder).unwrap()
+            );
+            assert!(researcher::read_sample(&folder, &paper.id, 0, 10).is_ok());
+        } else {
+            assert!(!folder.join("writing").exists());
+            if edit {
+                assert_eq!(
+                    fs::read_to_string(folder.join("style.md")).unwrap(),
+                    "Local style"
+                );
+            } else {
+                assert!(!folder.exists());
+            }
+            researcher::save_note(&source.folder, Note::About, "Second archive").unwrap();
+            let report = import_archive(
+                &reopened,
+                ImportArchiveRequest {
+                    path: source.export().0.to_string_lossy().into(),
+                    root_mappings: BTreeMap::new(),
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                researcher::background(&folder).as_deref(),
+                Some(if edit {
+                    "Local background"
+                } else {
+                    "Second archive"
+                })
+            );
+            assert_eq!(
+                report
+                    .portability_note
+                    .contains("notes on this computer were kept"),
+                edit
+            );
+        }
+    }
 }

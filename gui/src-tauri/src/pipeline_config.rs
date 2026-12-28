@@ -33,6 +33,7 @@ mod declaude;
 mod inputs;
 mod legacy;
 mod migrations;
+pub(crate) mod order;
 mod persistence;
 mod profile;
 mod profiles;

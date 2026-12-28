@@ -1,9 +1,13 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { EditSet } from "../../lib/reviewTypes";
 import type { ReviewEditPlan } from "../../lib/studioClient";
 import ApplyEdits from "./ApplyEdits";
+import {
+  forgetReportDraft,
+  publishDecisions,
+} from "../../lib/reportDraftRecovery";
 
 const invoke = vi.hoisted(() => vi.fn());
 const stage = vi.hoisted(() => vi.fn());
@@ -186,6 +190,32 @@ it("asks for a decision first when nothing is accepted", async () => {
     "workbench_review_edit_plan",
     expect.anything(),
   );
+});
+
+it("plans unsaved wording and invalidates that plan on rejection", async () => {
+  const runId = `run-${run + 1}`;
+  const base = { text: "{}" };
+  publishDecisions(
+    runId,
+    { c: { status: "accept", text: "Rewrite.", note: "" } },
+    base,
+  );
+  const { dialog } = await open();
+  expect(await within(dialog).findByText(/^2 changes in/)).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith(
+    "workbench_review_edit_plan",
+    expect.objectContaining({ accepted: [{ edit: "c", text: "Rewrite." }] }),
+  );
+  act(() =>
+    publishDecisions(runId, { c: { status: "reject", note: "" } }, base),
+  );
+  expect(
+    await screen.findByText("Accept the edits you want first."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Propose changes" }),
+  ).toBeDisabled();
+  forgetReportDraft(runId);
 });
 
 it("keeps the dialog open and plans again when the files moved on", async () => {

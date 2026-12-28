@@ -5,6 +5,15 @@
 // A report can unmount while its final write is pending. Keep the latest
 // unacknowledged snapshot and serialize writes across successive table mounts.
 import type { Issue } from "../../lib/issues";
+import { useEffect, useState } from "react";
+import {
+  forgetReportDraft,
+  observeDecisions,
+  recoverReportDraft,
+  reportDraft,
+  retainReportDraft,
+  type DecisionBase,
+} from "../../lib/reportDraftRecovery";
 import { inForce, notOffered } from "../../lib/reading";
 import { reviewHistoryClient } from "../../lib/reviewHistoryClient";
 import type { EditChoice, EditSet } from "../../lib/reviewTypes";
@@ -51,25 +60,33 @@ export function previousDecision(
   }
 }
 
-export interface DecisionBase {
-  text: string;
+/** Refresh an open consumer on edits and discards, never on a save of the
+ *  revision already on screen. */
+export function useDecisionRevision(runId?: string | null) {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!runId) return;
+    return observeDecisions((changed) => {
+      if (runId === changed) setRevision((n) => n + 1);
+    });
+  }, [runId]);
+  return revision;
 }
-export const pendingDecisions = new Map<
+
+const decisionWrites = new Map<
   string,
-  { content: string; base: DecisionBase }
+  { value: Annotations; request: Promise<void> }
 >();
-const decisionWrites = new Map<string, Promise<void>>();
 
 export function enqueueSave(
   runId: string,
   value: Annotations,
   base: DecisionBase,
 ) {
+  const previous = decisionWrites.get(runId);
+  if (previous?.value === value) return previous.request;
   const content = JSON.stringify(value);
-  const draft = { content, base };
-  pendingDecisions.set(runId, draft);
-  const previous = decisionWrites.get(runId) ?? Promise.resolve();
-  const request = previous
+  const request = (previous?.request ?? Promise.resolve())
     .catch(() => undefined)
     .then(async () => {
       await reviewHistoryClient.saveAnnotations({
@@ -80,37 +97,50 @@ export function enqueueSave(
       // Advance only this reader's base, after the previous write completed.
       base.text = content;
     });
-  decisionWrites.set(runId, request);
+  decisionWrites.set(runId, { value, request });
   void request.then(
     () => {
-      if (decisionWrites.get(runId) === request) {
+      if (decisionWrites.get(runId)?.request === request)
         decisionWrites.delete(runId);
-        if (pendingDecisions.get(runId) === draft)
-          pendingDecisions.delete(runId);
-      }
+      if (reportDraft(runId)?.value === value) forgetReportDraft(runId);
+      else retainReportDraft(runId);
     },
     () => {
-      if (decisionWrites.get(runId) === request) decisionWrites.delete(runId);
+      if (decisionWrites.get(runId)?.request === request)
+        decisionWrites.delete(runId);
+      retainReportDraft(runId);
     },
   );
   return request;
 }
 
-/** The saved notes, or the newest unsaved ones this window still holds. */
+/** Reopening the editor can wait for the previous editor's final write so
+ *  successful saves aren't mistaken for recovered failures. Export and Apply
+ *  always read the current revision immediately. */
+export async function openNotes(runId: string) {
+  const writing = decisionWrites.get(runId);
+  if (writing) await writing.request.catch(() => undefined);
+  return readNotes(runId);
+}
+
+/** Read the live revision without waiting for an older write. */
 export async function readNotes(runId: string): Promise<{
   text: string;
   recovered: boolean;
   base?: DecisionBase;
+  value?: Annotations;
 }> {
-  const writing = decisionWrites.get(runId);
-  if (writing) await writing.catch(() => undefined);
-  const draft = pendingDecisions.get(runId);
-  return draft === undefined
-    ? {
-        text: await reviewHistoryClient.annotations({ runId }),
-        recovered: false,
-      }
-    : { text: draft.content, recovered: true, base: draft.base };
+  const draft = reportDraft(runId) ?? recoverReportDraft(runId);
+  if (draft)
+    return {
+      text: JSON.stringify(draft.value),
+      recovered: true,
+      base: draft.base,
+      value: draft.value as Annotations,
+    };
+  const text = await reviewHistoryClient.annotations({ runId });
+  if (reportDraft(runId)) return readNotes(runId);
+  return { text, recovered: false };
 }
 
 /** Parse saved notes; a file that is not a JSON object is an error. */
@@ -155,6 +185,13 @@ export function findingMarkdown(issue: Issue, labels?: ArtifactLabels): string {
     ? `\n\n**Evidence:** ${issue.evidence.map((item) => evidenceCitation(item, labels)).join("; ")}`
     : "";
   return `## ${issue.title}${issue.severity ? ` _(${issue.severity})_` : ""}\n\n${issue.body}${evidence}`;
+}
+
+/** Both export routes include the whole report, even in a filtered list. */
+export function findingsExportLabel(total: number): string {
+  return total === 1
+    ? "1 finding with notes"
+    : `All ${total} findings with notes`;
 }
 
 /** Every finding in report order, numbered, with any earlier decision and

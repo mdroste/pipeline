@@ -2,38 +2,39 @@ import useAction from "../../hooks/useAction";
 import WorkspaceMenu from "../WorkspaceMenu";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Button from "../../ui/Button";
+import { Icon } from "../../ui/icons";
 import { taskClient } from "../../lib/taskClient";
-import { stateLabel, taskTime } from "../../lib/taskPresentation";
+import { stateLabel } from "../../lib/taskPresentation";
 import { type Schedule } from "../../lib/taskTypes";
 import { confirmDialog } from "../DialogService";
 import PastRuns from "./PastRuns";
 import ScheduleEditor from "./ScheduleEditor";
-import { describeTrigger, scheduledTime } from "./schedulePresentation";
+import {
+  occurrenceTime,
+  scheduledTime,
+  scheduleTiming,
+} from "./schedulePresentation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+import "./ScheduleCard.css";
 
 /** The one action list for a schedule: its ⋯ menu and its right-click menu
  * show these items, in this order. */
 function ScheduleMenuItems({
   schedule,
   busy,
-  onOpenPrevious,
+  showRuns,
   onRunNow,
   onPastRuns,
-  onToggle,
-  onEdit,
   onUseConversation,
   onDelete,
 }: {
   schedule: Schedule;
   busy: boolean;
-  /** Shown while the schedule waits for its previous run. */
-  onOpenPrevious?: () => void;
+  showRuns: boolean;
   onRunNow: () => void;
   onPastRuns: () => void;
-  onToggle: () => void;
-  /** Absent while the schedule is open for editing. */
-  onEdit?: () => void;
   onUseConversation: () => void;
   onDelete: () => void;
 }) {
@@ -41,30 +42,31 @@ function ScheduleMenuItems({
     <MenuGroups
       groups={[
         [
-          onOpenPrevious && (
-            <MenuItem onSelect={onOpenPrevious}>Open previous run</MenuItem>
-          ),
           <MenuItem
             disabled={busy || !!schedule.blockingRun}
+            description={
+              schedule.blockingRun
+                ? "The previous run is still open."
+                : undefined
+            }
             onSelect={onRunNow}
           >
             Run now
           </MenuItem>,
-          <MenuItem onSelect={onPastRuns}>Past runs</MenuItem>,
+          <MenuItem onSelect={onPastRuns}>
+            {showRuns ? "Hide past runs" : "Past runs"}
+          </MenuItem>,
         ],
         [
-          <MenuItem disabled={busy} onSelect={onToggle}>
-            {schedule.enabled ? "Pause" : "Resume"}
-          </MenuItem>,
-          onEdit && (
-            <MenuItem disabled={busy} onSelect={onEdit}>
-              Edit
-            </MenuItem>
-          ),
           schedule.scope.sessionId && (
             <MenuItem
               disabled={busy}
-              description="Later runs use this conversation's current permissions, folder, and reviews. A changed connection needs a new schedule."
+              description={
+                <span className="block max-w-72 whitespace-normal">
+                  Updates permissions, folder and review settings for future
+                  runs. A different connection needs a new schedule.
+                </span>
+              }
               onSelect={onUseConversation}
             >
               Use current conversation settings
@@ -95,8 +97,13 @@ export default function ScheduleCard({
   /** Whether leaving would lose edits to this schedule. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const editButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
+  const closeEditor = () => {
+    setEditing(false);
+    editButton.current?.focus();
+  };
   const { busy, run } = useAction(onError);
   const act = (action: () => Promise<unknown>) =>
     run(async () => {
@@ -136,36 +143,27 @@ export default function ScheduleCard({
       window.removeEventListener("focus", refresh);
     };
   }, [schedule.enabled, schedule.nextDueAt, schedule.blockingRun]);
-  const nextTime =
-    schedule.trigger.kind === "calendar" && schedule.nextDueAt != null
-      ? `${scheduledTime(schedule.nextDueAt, schedule.trigger.timezone)} · ${schedule.trigger.timezone}`
-      : taskTime(schedule.nextDueAt);
-  const watching = schedule.trigger.kind === "event" ? schedule.trigger : null;
-  // An event schedule with nothing waiting has no next run to hold.
-  const held =
-    schedule.enabled &&
-    schedule.blockingRun &&
-    (!watching || schedule.pendingEvent) &&
-    (schedule.nextDueAt ?? 0) * 1000 <= clock
-      ? schedule.blockingRun
-      : null;
-  const openRun = (id: string) => {
-    void Promise.resolve(onOpenRun?.(id)).catch((e) =>
-      onError(workbenchErrorMessage(e)),
-    );
+  const { description, next, held, pending, zone } = scheduleTiming(
+    schedule,
+    clock,
+  );
+  const openRun = async (id: string) => {
+    try {
+      await onOpenRun?.(id);
+    } catch (cause) {
+      onError(workbenchErrorMessage(cause));
+    }
   };
-  const openPrevious = held && onOpenRun ? () => openRun(held.id) : undefined;
   const last = schedule.lastRun;
+  const toggleRuns = () => setShowRuns((visible) => !visible);
   const menu = useContextMenu<Schedule>();
   const items = (
     <ScheduleMenuItems
       schedule={schedule}
       busy={busy}
-      onOpenPrevious={openPrevious}
+      showRuns={showRuns}
       onRunNow={runNow}
-      onPastRuns={() => setShowRuns(true)}
-      onToggle={() => void update(!schedule.enabled)}
-      onEdit={editing ? undefined : () => setEditing(true)}
+      onPastRuns={toggleRuns}
       onUseConversation={() => void update(schedule.enabled, true)}
       onDelete={() => void remove()}
     />
@@ -177,76 +175,82 @@ export default function ScheduleCard({
         onContextMenu={menu.onContextMenu(schedule)}
       >
         <div
-          className="task-section-heading"
+          className="schedule-summary"
           onKeyDown={(event) => menu.onMenuKey(schedule, event)}
         >
-          <div>
-            <h3>{schedule.name}</h3>
-            <p className="task-muted">
-              {describeTrigger(schedule.trigger, schedule.scope.projectName)}
-              {!watching && schedule.scope.projectName
-                ? ` · ${schedule.scope.projectName}`
-                : ""}
-            </p>
-            {(!watching ||
-              held ||
-              !schedule.enabled ||
-              schedule.pendingEvent) && (
-              <p className="task-muted">
-                {held
-                  ? `Waiting for the previous run · ${stateLabel(held.state)}`
-                  : !schedule.enabled
-                    ? "Paused"
-                    : watching && schedule.pendingEvent
-                      ? `Next run ${nextTime} · ${schedule.pendingEvent.summary}`
-                      : `Next run ${nextTime}`}
-              </p>
-            )}
-            {last && (
-              <button
-                type="button"
-                className="ui-button ui-button--link ui-button--sm"
-                aria-expanded={showRuns}
-                onClick={() => setShowRuns(!showRuns)}
+          <div className="schedule-identity">
+            <h3 aria-label={schedule.name}>
+              <Button
+                ref={editButton}
+                className="schedule-name"
+                size="sm"
+                variant="quiet"
+                align="start"
+                aria-label={`Edit ${schedule.name}`}
+                aria-expanded={editing}
+                tooltip={editing ? undefined : "Edit schedule"}
+                disabled={busy}
+                onClick={() => setEditing(true)}
               >
-                Last run {taskTime(last.updatedAt)} · {stateLabel(last.state)}
-              </button>
+                <span>{schedule.name}</span>
+                <Icon
+                  size="sm"
+                  name={editing ? "chevron-down" : "chevron-right"}
+                />
+              </Button>
+            </h3>
+            {description && (
+              <span className="schedule-meta">{description}</span>
             )}
           </div>
-          <div className="task-actions">
-            {openPrevious && (
-              <button
-                className="ui-button ui-button--sm"
-                onClick={openPrevious}
+          <div className="schedule-timing">
+            <span className="schedule-next">
+              {held ? `${next} · ${stateLabel(held.state)}` : next}
+            </span>
+            {pending && (
+              <span className="schedule-meta">{pending.summary}</span>
+            )}
+            {held && onOpenRun && (
+              <Button
+                className="schedule-previous"
+                size="sm"
+                align="start"
+                variant="link"
+                onClick={() => void openRun(held.id)}
               >
                 Open previous run
-              </button>
+              </Button>
             )}
-            {!schedule.blockingRun && (
-              <button
-                className="ui-button ui-button--sm"
-                disabled={busy}
-                onClick={runNow}
+            {last && last.id !== held?.id && (
+              <Button
+                className="schedule-last"
+                size="sm"
+                align="start"
+                variant="quiet"
+                aria-expanded={showRuns}
+                tooltip={`${showRuns ? "Hide" : "Show"} past runs · ${occurrenceTime(last.updatedAt, zone)}`}
+                onClick={toggleRuns}
               >
-                Run now
-              </button>
+                Last run {scheduledTime(last.updatedAt, zone)} ·{" "}
+                {stateLabel(last.state)}
+              </Button>
             )}
-            <button
-              className="ui-button ui-button--sm"
+            {!last && !held && (
+              <span className="schedule-meta">
+                {schedule.blockingRun
+                  ? `Last run · ${stateLabel(schedule.blockingRun.state)}`
+                  : "No runs yet"}
+              </span>
+            )}
+          </div>
+          <div className="schedule-actions">
+            <Button
+              size="sm"
               disabled={busy}
               onClick={() => void update(!schedule.enabled)}
             >
               {schedule.enabled ? "Pause" : "Resume"}
-            </button>
-            {!editing && (
-              <button
-                className="ui-button ui-button--sm"
-                disabled={busy}
-                onClick={() => setEditing(true)}
-              >
-                Edit
-              </button>
-            )}
+            </Button>
             <WorkspaceMenu label={`Actions for ${schedule.name}`}>
               {items}
             </WorkspaceMenu>
@@ -263,10 +267,10 @@ export default function ScheduleCard({
           <ScheduleEditor
             schedule={schedule}
             onSaved={() => {
-              setEditing(false);
+              closeEditor();
               onUpdated();
             }}
-            onClose={() => setEditing(false)}
+            onClose={closeEditor}
             onDirtyChange={onDirtyChange}
           />
         )}

@@ -122,6 +122,7 @@ export interface Scope {
   conversationTitle?: string;
   projectName?: string;
   connectionId?: string | null;
+  permissionProfile?: string;
   reviewModels?: Record<string, import("./reviewModelTypes").RosterEntry[]>;
   sessionId: string | null;
   workspaceId: string | null;

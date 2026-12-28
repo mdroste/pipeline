@@ -5,6 +5,8 @@ import type { PdfPosition } from "./PdfReader";
 const mocks = vi.hoisted(() => ({
   getDocument: vi.fn(),
   destroy: vi.fn(),
+  rendered: vi.fn(),
+  paint: vi.fn(),
   sizes: [] as number[][],
 }));
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
@@ -31,8 +33,13 @@ vi.mock("./PdfReader", () => ({
     useEffect(() => {
       let active = true;
       const task = mocks.getDocument({ data: capture });
-      void task.promise.then((doc: unknown) => {
-        if (active) onDocument?.(doc);
+      void task.promise.then((pdf: unknown) => {
+        if (active)
+          onDocument?.({
+            pdf,
+            thumbnailRendered: (page: { pageNumber: number }) =>
+              mocks.rendered(capture, page.pageNumber),
+          });
       });
       return () => {
         active = false;
@@ -60,6 +67,7 @@ import PdfComparison from "./PdfComparison";
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.sizes = [];
+  mocks.paint.mockResolvedValue(undefined);
   vi.stubGlobal("crypto", {
     subtle: {
       digest: async (_algorithm: string, pixels: Uint8ClampedArray) =>
@@ -79,6 +87,7 @@ beforeEach(() => {
     promise: Promise.resolve({
       numPages: 2,
       getPage: async (page: number) => ({
+        pageNumber: page,
         getViewport: ({ scale }: { scale: number }) => ({
           width: 100 * scale,
           height: 10000 * scale,
@@ -88,7 +97,7 @@ beforeEach(() => {
           canvas.dataset.pixel = String(
             page === 2 && data === "after" ? 3 : page,
           );
-          return { promise: Promise.resolve() };
+          return { promise: mocks.paint() };
         },
         cleanup: vi.fn(),
       }),
@@ -118,6 +127,10 @@ it("links navigation and finds changed pages with bounded canvases", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Find changed pages" }));
   await screen.findByText(/2 pages at thumbnail resolution; 1 pages differ/);
   expect(mocks.sizes).toHaveLength(4);
+  expect(mocks.rendered).toHaveBeenCalledTimes(4);
+  for (const id of ["before", "after"])
+    for (const page of [1, 2])
+      expect(mocks.rendered).toHaveBeenCalledWith(id, page);
   for (const [width, height] of mocks.sizes) {
     expect(width).toBeLessThanOrEqual(320);
     expect(height).toBeLessThanOrEqual(480);
@@ -127,6 +140,30 @@ it("links navigation and finds changed pages with bounded canvases", async () =>
   expect(mocks.destroy).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("checkbox"));
   expect(screen.getByLabelText("After")).toHaveTextContent("independent");
+});
+it("returns both in-flight renders after stopping a comparison", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  mocks.paint.mockReturnValue(pending);
+  render(
+    <PdfComparison
+      workspaceId="w"
+      primary={{ id: "before", title: "Before" }}
+      secondary={{ id: "after", title: "After" }}
+    />,
+  );
+  const start = screen.getByRole("button", { name: "Find changed pages" });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(mocks.paint).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button", { name: "Stop comparison" }));
+  expect(mocks.rendered).not.toHaveBeenCalled();
+  finish();
+  await waitFor(() => expect(mocks.rendered).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("Comparison stopped.")).toBeInTheDocument();
+  expect(mocks.paint).toHaveBeenCalledTimes(2);
 });
 it("refuses an oversized comparison without reporting a partial scan as complete", async () => {
   mocks.getDocument.mockReturnValue({

@@ -38,8 +38,12 @@ const WINDOWS: [u64; 3] = [32_768, 16_384, 8_192];
 const PROMPT_MEMORY_MIB: u64 = 1_024;
 
 struct Running {
+    // Outlives Drop, including cleanup of this owner's loaded.json.
+    _owner: record::Ownership,
     child: Child,
     model: String,
+    file: std::path::PathBuf,
+    eyes: Option<std::path::PathBuf>,
     window: u64,
     address: String,
     key: String,
@@ -61,6 +65,10 @@ impl Drop for Running {
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+// A replacement wakes pending callers even when the value remains false.
+// Only shutdown permanently closes admission.
+static STOP: LazyLock<tokio::sync::watch::Sender<bool>> =
+    LazyLock::new(|| tokio::sync::watch::channel(false).0);
 static LOADING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Why Pipeline last took a model away while it was in use.
 static TAKEN: LazyLock<Mutex<Option<(Instant, String)>>> = LazyLock::new(Default::default);
@@ -151,7 +159,28 @@ pub fn make_room() {
 
 /// Unloads the model at the researcher's word, or when Pipeline quits.
 pub fn stop() {
+    STOP.send_modify(|_| {});
     unload(|_| true);
+}
+
+/// A load may already own a child during its health check. Wait until that
+/// future has dropped its child and released the engine lock before returning.
+pub async fn stop_and_wait() {
+    stop();
+    let _turn = LOADING.lock().await;
+}
+
+pub async fn shutdown() {
+    STOP.send_replace(true);
+    stop_and_wait().await;
+}
+
+pub async fn remove() -> Result<(), String> {
+    stop();
+    let _turn = LOADING.lock().await;
+    let _owner = record::acquire()?;
+    install::remove();
+    Ok(())
 }
 
 /// Adds the reason when Pipeline itself took the model away.
@@ -167,15 +196,30 @@ pub fn explain(error: String) -> String {
 pub async fn ready(wanted: &Wanted) -> Result<Ready, String> {
     let wanted = wanted.clone();
     // A stopped review must not leave a load half done and unwatched.
-    tokio::spawn(async move { ready_now(wanted).await })
-        .await
-        .map_err(|_| "Loading the model stopped unexpectedly.".to_owned())?
+    let stop = STOP.subscribe();
+    if *stop.borrow() {
+        return Err("Pipeline is closing.".into());
+    }
+    tokio::spawn(async move {
+        let _turn = LOADING.lock().await;
+        if stop.has_changed().unwrap_or(true) {
+            return Err("The model was unloaded.".into());
+        }
+        ready_now(wanted, stop).await
+    })
+    .await
+    .map_err(|_| "Loading the model stopped unexpectedly.".to_owned())?
 }
 
-async fn ready_now(wanted: Wanted) -> Result<Ready, String> {
-    let _turn = LOADING.lock().await;
+async fn ready_now(
+    wanted: Wanted,
+    mut guard: tokio::sync::watch::Receiver<bool>,
+) -> Result<Ready, String> {
     let model = wanted.model.clone();
-    let stored = crate::run_scope::blocking(move || store::find(&model)).await;
+    let stored = tokio::select! {
+        _ = guard.changed() => return Err("The model was unloaded.".into()),
+        found = crate::run_scope::blocking(move || store::find(&model)) => found,
+    };
     let stored = stored.ok_or(
         "This model’s file is no longer on this computer. Choose another in Settings → Models.",
     )?;
@@ -184,11 +228,24 @@ async fn ready_now(wanted: Wanted) -> Result<Ready, String> {
     if let Some((model, window)) = loaded() {
         // Used by something else, it stays as it is even if a larger window
         // was chosen since.
-        let in_use = running().as_ref().is_some_and(|own| own.claims > 0);
-        if model == wanted.model && (in_use || chosen.is_none_or(|chosen| chosen <= window)) {
+        // A model keeps its public name across updates. Never give a new
+        // caller a server loaded from an older revision of that name.
+        let (in_use, same_files) = running().as_ref().map_or((false, false), |own| {
+            (
+                own.claims > 0,
+                own.file == stored.file && own.eyes == stored.eyes,
+            )
+        });
+        if model == wanted.model
+            && same_files
+            && (in_use || chosen.is_none_or(|chosen| chosen <= window))
+        {
             return claim().ok_or_else(|| "The model was unloaded. Try again.".to_owned());
         }
         if in_use {
+            if model == wanted.model {
+                return Err("The previous version of this model is still in use. Wait for it to finish before using the update.".into());
+            }
             return Err(format!(
                 "Pipeline runs one model at a time, and {model} is in use. Wait for it to finish, or use one model for the whole review."
             ));
@@ -197,7 +254,8 @@ async fn ready_now(wanted: Wanted) -> Result<Ready, String> {
         // The system takes a moment to give the memory back.
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    record::check()?;
+    let owner = record::acquire()?;
+    record::check(&owner)?;
     let programs = install::installed()
         .ok_or("Set up Pipeline’s engine in Settings → Models to run this model.")?;
     let windows = match chosen {
@@ -206,11 +264,28 @@ async fn ready_now(wanted: Wanted) -> Result<Ready, String> {
     };
     let mut refused = None;
     for window in windows {
-        let needed = measure::needed(&programs, &stored, window, PROMPT_MEMORY_MIB).await?;
+        // The probe runs on a blocking worker. Dropping its future would leave
+        // it running after the engine lock was released. Let it stop and reap.
+        let measured =
+            measure::needed(&programs, &stored, window, PROMPT_MEMORY_MIB, guard.clone()).await;
+        if guard.has_changed().unwrap_or(true) {
+            return Err("The model was unloaded.".into());
+        }
+        let needed = measured?;
         match memory::now().allows(needed) {
             Ok(()) => {
-                let own = load(&programs, &stored, window).await?;
-                *running() = Some(own);
+                let own = tokio::select! {
+                    biased;
+                    _ = guard.changed() => return Err("The model was unloaded.".into()),
+                    result = load(&programs, &stored, window, owner) => result?,
+                };
+                {
+                    let mut loaded = running();
+                    if guard.has_changed().unwrap_or(true) {
+                        return Err("The model was unloaded.".into());
+                    }
+                    *loaded = Some(own);
+                }
                 watch();
                 return claim().ok_or_else(|| "The model was unloaded. Try again.".to_owned());
             }
@@ -279,6 +354,7 @@ async fn load(
     programs: &install::Programs,
     model: &Stored,
     window: u64,
+    owner: record::Ownership,
 ) -> Result<Running, String> {
     let port = std::net::TcpListener::bind(("127.0.0.1", 0))
         .and_then(|listener| listener.local_addr())
@@ -310,8 +386,11 @@ async fn load(
     static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     // From here on, giving up drops `own`, which ends the process.
     let mut own = Running {
+        _owner: owner,
         child,
         model: model.id.clone(),
+        file: model.file.clone(),
+        eyes: model.eyes.clone(),
         window,
         address: format!("http://127.0.0.1:{port}/v1"),
         key,

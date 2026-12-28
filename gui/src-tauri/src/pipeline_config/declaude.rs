@@ -69,6 +69,7 @@ fn screen(id: &str, label: &str, analyzer: &str, producers: &[&str]) -> StepConf
             include: vec![ArtifactSelector::Primary {
                 parts: vec![PrimaryArtifactPart::Text],
             }],
+            ..Default::default()
         },
         ..Default::default()
     };

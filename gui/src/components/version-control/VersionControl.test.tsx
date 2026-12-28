@@ -166,6 +166,11 @@ it("commits the checked files with the summary and clears the box", async () => 
   page("commits-checked-files");
   expect(await screen.findByText("new line")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: "Include notes.txt" }));
+  const notes = screen.getByRole("button", { name: /^New\s*notes\.txt$/ });
+  fireEvent.click(notes);
+  expect(notes).toHaveAttribute("aria-current", "true");
+  expect(screen.getByLabelText("Include notes.txt")).not.toBeChecked();
+  expect(screen.getByLabelText("Include all files")).toBePartiallyChecked();
   const commit = screen.getByRole("button", { name: "Commit 1 file to main" });
   expect(commit).toBeDisabled();
   fireEvent.change(screen.getByRole("textbox", { name: "Commit summary" }), {

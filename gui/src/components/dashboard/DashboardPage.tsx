@@ -41,6 +41,7 @@ import Customize, { type PanelFocus, type PanelTab } from "./Customize";
 import type { SectionEnv } from "./Section";
 import { usePlan } from "./plan";
 import { useFeeds } from "./feeds";
+import { useWeeklySetup } from "./useWeeklySetup";
 import Sources from "./Sources";
 import ViewTabs from "./ViewTabs";
 import "./dashboard.css";
@@ -81,6 +82,7 @@ export default function DashboardPage(props: Navigation) {
 
 const copyOf = (view: View): View => ({
   ...view,
+  fitContent: undefined,
   id: crypto.randomUUID(),
   name: view.name.slice(0, 43) + " copy",
   tiles: view.tiles.map((t) => ({ ...t, id: crypto.randomUUID() })),
@@ -113,6 +115,7 @@ function Dashboard({
   });
   const [error, setError] = useState("");
   const [draft, setDraft] = useState<Layout | null>(null);
+  const { start, recovery } = useWeeklySetup(storageKey, setLayout, setDraft);
   const [selected, setSelected] = useState<string | null>(null);
   const [panelTab, setPanelTab] = useState<PanelTab>("section");
   const [focus, setFocus] = useState<PanelFocus>({ target: "tabs", n: 0 });
@@ -190,7 +193,9 @@ function Dashboard({
       (d) =>
         d && {
           ...d,
-          views: d.views.map((v) => (v.id === d.active ? fn(v) : v)),
+          views: d.views.map((v) =>
+            v.id === d.active ? fn({ ...v, fitContent: undefined }) : v,
+          ),
         },
     );
   function change(id: string, patch: Partial<Tile>) {
@@ -285,6 +290,7 @@ function Dashboard({
     connections,
     onConversation,
     change,
+    setup: (item, session) => start(board.id, item, session),
   };
   const grid = (
     <Board
@@ -416,6 +422,7 @@ function Dashboard({
               </Notice>
             ),
         )}
+        {recovery}
         {planning.reset && (
           <div>
             <button
@@ -444,20 +451,26 @@ function Dashboard({
             in Customize.
           </Notice>
         )}
-        {!index.loading && !index.error && !projects.length && !editing && (
-          <EmptyState
-            title="No projects yet."
-            description="Open a project to see its work here."
-            action={
-              <Button
-                size="sm"
-                onClick={() => void router.navigate({ page: "project-index" })}
-              >
-                All projects
-              </Button>
-            }
-          />
-        )}
+        {!index.loading &&
+          !index.error &&
+          !projects.length &&
+          !editing &&
+          !missing.length && (
+            <EmptyState
+              title="No projects yet."
+              description="Open a project to see its conversations and action items here."
+              action={
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void router.navigate({ page: "project-index" })
+                  }
+                >
+                  All projects
+                </Button>
+              }
+            />
+          )}
         {editing ? (
           <div className="dash-arrange">
             {grid}

@@ -74,7 +74,8 @@ function Harness() {
 it("replaces the primary reader when another document is chosen during a comparison", async () => {
   render(<Harness />);
   await screen.findByText("rev-a");
-  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Compare" }));
   expect(screen.getAllByTestId("reader")).toHaveLength(1);
   fireEvent.click(
     screen.getByRole("button", { name: "Choose another version" }),
@@ -96,7 +97,8 @@ it("only shows comparison layout while comparing and saves the explicit choice",
   expect(
     screen.queryByRole("combobox", { name: "Comparison layout" }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Compare" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Comparison layout" }));
   fireEvent.click(screen.getByRole("option", { name: "Layout: Stacked" }));
   expect(saveLayout).toHaveBeenLastCalledWith({ layout: "stacked" });
@@ -112,10 +114,9 @@ it("shows every document after All documents and returns to the reader from a ro
   fireEvent.click(screen.getByRole("button", { name: "All documents" }));
   const table = screen.getByRole("table", { name: "Documents" });
   expect(screen.getByTestId("reader")).not.toBeVisible();
-  expect(screen.getByRole("button", { name: "All documents" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(
+    screen.getByRole("button", { name: "Return to document" }),
+  ).toBeVisible();
   fireEvent.click(within(table).getByRole("button", { name: "Draft B" }));
   await waitFor(() =>
     expect(screen.getByTestId("reader")).toHaveTextContent("rev-b"),

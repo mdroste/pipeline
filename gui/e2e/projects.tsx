@@ -251,6 +251,7 @@ if (documentPreview) {
         documentType: kind as "paper" | "slides" | "appendix",
         pinned: id === "seminar",
         archived: false,
+        revision: 1,
         currentRevisionId: revision.id,
         createdAt: time,
         updatedAt: time,
@@ -369,6 +370,7 @@ Object.assign(window, {
           (document) => document.paper.id === args.request.paperId,
         )!;
         Object.assign(item.paper, args.request, {
+          revision: item.paper.revision + 1,
           updatedAt: new Date().toISOString(),
         });
         if (args.request.currentRevisionId)

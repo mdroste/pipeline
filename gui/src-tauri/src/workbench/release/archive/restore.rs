@@ -11,6 +11,9 @@ use super::inspection::{
     open_archived_database, validate_database, validate_manifest, verify_retired, verify_schema,
 };
 use super::omissions::clear_omitted_references;
+use super::recovery::require_empty;
+#[cfg(test)]
+use super::recovery::NOT_EMPTY;
 use super::{
     about_you, conversation_files, copy_entry, hash_reader, local_state, now, project_copies,
     safe_archive_name, unsafe_entry, validate_absolute_file,
@@ -200,28 +203,6 @@ fn remap_execution_paths(
     Ok(())
 }
 
-/// The refusal a researcher sees when the destination already holds data.
-pub(super) const NOT_EMPTY: &str = "This research data folder already has projects, conversations (including deleted ones), saved settings, or files in Trash under Disk use, and restoring a backup would replace them. To restore, open Settings → Data & Storage → Research data folder, choose an empty folder, restart Pipeline, and restore there.";
-
-/// Restore replaces the whole database, so anything a researcher saved here
-/// refuses it: settings such as conversation titles and Dropbox sync, and files
-/// in Trash, whose records the restore would drop. Timing samples are
-/// diagnostics, not research, and do not count.
-fn require_empty(store: &Store) -> WorkbenchResult<()> {
-    let current = store.connection()?;
-    let occupied: i64 = current
-        .query_row(
-            "SELECT (SELECT COUNT(*) FROM workspaces)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM workspace_configs)+(SELECT COUNT(*) FROM presets)+(SELECT COUNT(*) FROM recipe_definitions)+(SELECT COUNT(*) FROM research_evaluations)+(SELECT COUNT(*) FROM preferences)+(SELECT COUNT(*) FROM sync_config)+(SELECT COUNT(*) FROM storage_trash WHERE state='trashed')",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(|error| WorkbenchError::storage("Failed to check import collisions", error))?;
-    if occupied > 0 {
-        return Err(WorkbenchError::invalid(NOT_EMPTY));
-    }
-    Ok(())
-}
-
 /// The app's store gate only excludes writers in this process. Start SQLite's
 /// destination write transaction without copying a page, then read the last
 /// committed state on a separate connection. The backup holds the writer lock
@@ -274,19 +255,29 @@ pub fn import_archive(
     verify_retired(&imported)?;
     adopt_retained_references(&imported, store.root_path())?;
     record_location(&imported, store.root_path())?;
-    let mut installed_copies =
-        project_copies::install(store, &manifest.project_copies, staging, &imported)?;
-    let mut installed = conversation_files::install(store, &manifest.conversation_files, staging)?;
-    let mut installed_about_you = about_you::install(store, &manifest.about_you, staging)?;
+    let mut attempt = super::recovery::Attempt::new(store)?;
+    project_copies::install(
+        store,
+        &manifest.project_copies,
+        staging,
+        &imported,
+        &mut attempt,
+    )?;
+    conversation_files::install(store, &manifest.conversation_files, staging, &mut attempt)?;
+    let installed_about_you =
+        about_you::install(store, &manifest.about_you, staging, &mut attempt)?;
+    attempt.mark(&imported)?;
+    #[cfg(test)]
+    super::recovery::interrupt("before-copy");
     copy_database(&backup)
         .map_err(|error| WorkbenchError::storage("Failed to restore archive database", error))?;
+    #[cfg(test)]
+    super::recovery::interrupt("committed");
+    attempt.commit();
     drop(backup);
     installed_blobs.0.clear();
-    installed.commit();
-    installed_copies.commit();
-    installed_about_you.commit();
     let mut portability_note = manifest.portability_note;
-    if let Some(about_you) = installed_about_you.note.take() {
+    if let Some(about_you) = installed_about_you {
         portability_note.push_str("\n\n");
         portability_note.push_str(&about_you);
     }

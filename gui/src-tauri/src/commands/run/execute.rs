@@ -258,7 +258,7 @@ pub(in crate::commands) async fn execute_review(
             profile_id: &settings.active_profile,
             source: &completion.workflow_source,
         };
-        revision_diff(app, &completion.input_identity, &workflow, &mut report).await
+        revision_diff(app, &completion.input_identity, &workflow, &mut report).await?
     } else {
         None
     };
@@ -290,7 +290,7 @@ async fn revision_diff(
     identity: &crate::runs::InputIdentity,
     workflow: &crate::runs::WorkflowIdentity<'_>,
     report: &mut crate::models::PipelineReport,
-) -> Option<String> {
+) -> Result<Option<String>, String> {
     let handoffs = match identity.review_handoff_id.clone() {
         Some(id) => crate::workbench::store::run_store(move |store| {
             crate::workbench::release::paper_handoffs(&store, &id)
@@ -302,10 +302,10 @@ async fn revision_diff(
     let prior =
         handoffs.and_then(|handoffs| crate::runs::load_prior_report(identity, &handoffs, workflow));
     let compared = match prior {
-        Ok(crate::runs::PriorReport::None) => return None,
+        Ok(crate::runs::PriorReport::None) => return Ok(None),
         Ok(crate::runs::PriorReport::OtherWorkflow) => {
             report.quality.limitations.push("Only other workflows have reviewed this document before, so this report has no comparison with an earlier one.".into());
-            return None;
+            return Ok(None);
         }
         Ok(crate::runs::PriorReport::Same(prior)) => {
             match crate::pipeline::budget::review::check() {
@@ -315,11 +315,15 @@ async fn revision_diff(
         }
         Err(error) => Err(error),
     };
+    if is_cancelled() {
+        return Err("Pipeline cancelled".into());
+    }
     match compared {
-        Ok(diff) => Some(diff),
+        Ok(diff) => Ok(Some(diff)),
+        Err(error) if crate::cancellation::is_pipeline_cancellation_error(&error) => Err(error),
         Err(error) => {
             record_failed_revision_diff(app, report, &error);
-            None
+            Ok(None)
         }
     }
 }
@@ -331,6 +335,16 @@ fn record_failed_revision_diff(
 ) {
     crate::pipeline::logging::emit(app, format!("WARNING: revision diff failed: {error}"));
     report.quality.limitations.push(if crate::pipeline::budget::review::stopped(error) {
+        let label = "Revision comparison";
+        report.quality.status = "partial".into();
+        report.quality.failed_steps.push(label.into());
+        report.failed_steps.push(crate::models::StepFailure {
+            step_id: "reconciliation".into(),
+            step_label: label.into(),
+            phase: "reconciliation".into(),
+            error: error.into(),
+            ..Default::default()
+        });
         format!("Revision comparison stopped because the review limit was reached; this report has no revision diff. {error}")
     } else {
         "The comparison with the previous Review of this paper could not be completed, so this report has no revision diff.".to_string()
@@ -372,6 +386,8 @@ mod revision_diff_tests {
             &crate::settings::Settings::default(),
         );
         assert!(markdown.contains("no revision diff"), "{markdown}");
+        assert!(report.failed_steps.is_empty());
+        assert_eq!(report.quality.status, "done");
         assert!(lines.payloads().iter().any(|line| line["line"]
             .as_str()
             .unwrap()
@@ -382,6 +398,10 @@ mod revision_diff_tests {
             &mut report,
             "Not started: this Review reached its limit of 2 model calls (2 made or reserved)",
         );
+        assert_eq!(report.quality.status, "partial");
+        assert_eq!(report.failed_steps.len(), 1);
+        assert_eq!(report.failed_steps[0].step_id, "reconciliation");
+        assert_eq!(report.quality.failed_steps, ["Revision comparison"]);
         assert!(report
             .quality
             .limitations

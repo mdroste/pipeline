@@ -40,6 +40,7 @@ const ConversationArtifacts = lazy(() => import("./ConversationArtifacts"));
 const WorkspaceHarnessEditor = lazy(() => import("./WorkspaceHarnessEditor"));
 
 function WorkspacePage({
+  titleActions,
   onAllProjects,
   onOpenConversation,
   onSaveHandlerChange,
@@ -51,6 +52,7 @@ function WorkspacePage({
   onReviewHandoff,
   onTasks,
 }: {
+  titleActions?: HTMLDivElement | null;
   onAllProjects?: () => void;
   /** Opens any conversation, including one in another project. */
   onOpenConversation?: (sessionId: string) => void;
@@ -149,6 +151,7 @@ function WorkspacePage({
     setError,
   ]);
 
+  const [switcherVisible, setSwitcherVisible] = useState(false);
   const { rail, dismissRail } = useWorkspaceRail(
     workspaceId,
     currentWorkspace?.name ?? null,
@@ -233,6 +236,8 @@ function WorkspacePage({
         createPortal(
           <WorkspaceRailNavigation
             key={workspaceId ?? "unfiled"}
+            compact={rail.slot.dataset.compact === "true"}
+            onSwitcherVisible={setSwitcherVisible}
             project={currentWorkspace}
             projects={workspaces}
             destination={destination}
@@ -297,6 +302,13 @@ function WorkspacePage({
           key={workspaceId ?? "unfiled"}
           workspaceId={workspaceId}
           projectName={currentWorkspace?.name}
+          titleActions={
+            workspaceId && destination === "files" && !harnessEditor
+              ? titleActions
+              : null
+          }
+          switcherVisible={switcherVisible}
+          onNewProject={() => chrome.setProjectDialog(true)}
           toolsDisabled={contextBusy || harnessEditor}
           attentionCount={
             activity.requests.length +

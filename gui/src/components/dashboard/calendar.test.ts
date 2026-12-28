@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { meetings } from "./calendar";
+import { meetings, type Meeting } from "./calendar";
 import { issues } from "./feeds";
 const calendar = `BEGIN:VCALENDAR
 VERSION:2.0
@@ -25,13 +25,13 @@ DTEND:20260514T130000Z
 END:VEVENT
 END:VCALENDAR`;
 it("expands meetings with exclusions and cancellations and remembers the previous meeting", () => {
-  const list = meetings(calendar, Date.parse("2026-05-10"), false);
+  const { events: list } = meetings(calendar, Date.parse("2026-05-10"), false);
   expect(list.map((m) => new Date(m.start).getUTCDate())).toEqual([14, 15, 29]);
   expect(list[1].previous).toBe(Date.parse("2026-05-01T15:00Z"));
   expect(list[2].previous).toBe(list[1].start);
   expect(list[0].title).toBe("Lunch");
   expect(
-    meetings(calendar, Date.parse("2026-05-10"), true).every(
+    meetings(calendar, Date.parse("2026-05-10"), true).events.every(
       (m) => m.title === "Busy",
     ),
   ).toBe(true);
@@ -57,8 +57,24 @@ const wrap = (...parts: string[]) =>
   ["BEGIN:VCALENDAR", "VERSION:2.0", zone, ...parts, "END:VCALENDAR"].join(
     "\n",
   );
-const first = (list: ReturnType<typeof meetings>, series: string) =>
+const first = (list: Meeting[], series: string) =>
   list.find((m) => m.series === series);
+it("marks a linked calendar incomplete only above the row or step limit", () => {
+  const when = Date.parse("2026-12-16T12:00Z");
+  const rows = Array.from({ length: 501 }, (_, i) =>
+    event("event" + i, "DTSTART:20261217T150000Z"),
+  );
+  const full = meetings(wrap(...rows.slice(0, 500)), when, false);
+  expect(full.events).toHaveLength(500);
+  expect(full.truncated).toEqual([]);
+  const capped = meetings(wrap(...rows), when, true);
+  expect(capped.events).toHaveLength(500);
+  expect(capped.events.every((e) => e.title === "Busy")).toBe(true);
+  expect(capped.truncated).toEqual(["events"]);
+  const short = meetings(wrap(...rows.slice(0, 3)), when, false, 2);
+  expect(short.events).toHaveLength(2);
+  expect(short.truncated).toEqual(["calendar"]);
+});
 it("reads a calendar with years of repeating meetings", () => {
   // Ten daily series of fifteen years exceed the old shared step budget.
   const daily = Array.from({ length: 10 }, (_, i) =>
@@ -78,7 +94,11 @@ it("reads a calendar with years of repeating meetings", () => {
       "DTSTART;TZID=America/New_York:20110307T100000\nDTEND;TZID=America/New_York:20110307T110000\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH",
     ),
   );
-  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+  const { events: list } = meetings(
+    text,
+    Date.parse("2026-12-16T12:00Z"),
+    false,
+  );
 
   expect(first(list, "daily9")).toMatchObject({
     start: Date.parse("2026-12-16T15:00Z"),
@@ -102,7 +122,12 @@ it("leaves out a series too long to expand and keeps the rest", () => {
     ),
     event("lunch", "DTSTART:20261217T120000Z\nDTEND:20261217T130000Z"),
   );
-  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+  const { events: list, truncated } = meetings(
+    text,
+    Date.parse("2026-12-16T12:00Z"),
+    false,
+  );
+  expect(truncated).toEqual(["series"]);
   expect(list.map((m) => m.series)).toEqual(["lunch"]);
 });
 it("lists an invitation to one date of someone else's series", () => {
@@ -124,7 +149,11 @@ it("lists an invitation to one date of someone else's series", () => {
       "RECURRENCE-ID:20261221T150000Z\nDTSTART:20261221T180000Z\nDTEND:20261221T190000Z",
     ),
   );
-  const list = meetings(text, Date.parse("2026-12-16T12:00Z"), false);
+  const { events: list } = meetings(
+    text,
+    Date.parse("2026-12-16T12:00Z"),
+    false,
+  );
   expect(list.map((m) => [m.series, m.start])).toEqual([
     ["seminar", Date.parse("2026-12-21T18:00Z")],
     ["committee", Date.parse("2026-12-22T16:00Z")],

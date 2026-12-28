@@ -352,19 +352,7 @@ pub(super) fn note_kept_apart(outputs: &mut [StepOutput]) {
     }
 }
 
-/// A step's dispatch-time output schema, with any live `x-pipeline-schema`
-/// contract reference resolved. Saved profiles keep only the reference.
-pub(super) fn effective_output_schema(
-    step: &StepConfig,
-) -> Result<Option<serde_json::Value>, String> {
-    step.output_schema
-        .as_ref()
-        .map(|schema| {
-            crate::pipeline::structured::resolve_schema_reference(schema)
-                .map_err(|error| format!("Step '{}' output schema is invalid: {error}", step.id))
-        })
-        .transpose()
-}
+pub(super) use crate::pipeline_config::order::effective_output_schema;
 
 #[cfg(test)]
 mod unopened_tests {

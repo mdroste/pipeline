@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DepsReport, Settings } from "../lib/settingsTypes";
 import type { ModelCatalog, RunModelOverrides } from "../lib/reviewModelTypes";
 import {
@@ -22,6 +22,11 @@ import { followsSeed } from "../lib/reviewDraft";
 import { workbenchErrorMessage } from "../lib/workbenchError";
 import { Icon } from "../ui/icons";
 import ReviewModels from "./review-setup/ReviewModels";
+import {
+  columnAliases,
+  modelColumns,
+  type ColumnAliases,
+} from "./review-setup/modelColumns";
 import ReviewSettingsRow from "./review-setup/ReviewSettingsRow";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
 import Button from "../ui/Button";
@@ -41,10 +46,10 @@ interface Props {
   /** The starting models last copied from Settings into `value`, as JSON. */
   seed?: string | null;
   onSeed?: (seed: string | null) => void;
-  /** Rows shown above the models, such as the workflow. */
-  leading?: ReactNode;
   /** Focuses the model control each time this changes. */
   focusModelsKey?: number;
+  /** Reuse the grid's duplicate names in the prepared plan summary. */
+  onColumnAliases?: (aliases: ColumnAliases) => void;
 }
 
 /** The starting models for `settings`, as the seed compares them. */
@@ -53,7 +58,7 @@ const startingSeed = (
   catalogs: Record<string, ModelCatalog>,
 ) => JSON.stringify(primaryReview(settings, null, catalogs));
 
-/** New review's Settings card: the workflow, the review's models, and the
+/** New review's Settings card: the review's models and the
  *  limits. The models start as a copy of the ones in Settings. */
 export default function RunModelChoice({
   value,
@@ -66,8 +71,8 @@ export default function RunModelChoice({
   onChange,
   seed = null,
   onSeed,
-  leading,
   focusModelsKey = 0,
+  onColumnAliases,
 }: Props) {
   const [limitsOpen, setLimitsOpen] = useState(false);
   const card = useRef<HTMLElement>(null);
@@ -121,6 +126,30 @@ export default function RunModelChoice({
       (provider) =>
         providerAvailability(provider, settings, dependencies) === "missing",
     );
+  useEffect(() => {
+    if (!onColumnAliases) return;
+    onColumnAliases(
+      settings &&
+        config &&
+        value?.added_models?.length &&
+        !modelFree &&
+        !noModelsConnected
+        ? columnAliases(
+            value,
+            gridStages(config, value),
+            modelColumns(value, settings, catalogs),
+          )
+        : null,
+    );
+  }, [
+    settings,
+    config,
+    catalogs,
+    value,
+    modelFree,
+    noModelsConnected,
+    onColumnAliases,
+  ]);
   // A request to show the models focuses their control once it exists.
   const pendingFocus = useRef(false);
   useEffect(() => {
@@ -149,7 +178,6 @@ export default function RunModelChoice({
         className="review-setup-card review-settings-card"
       >
         <h2>Settings</h2>
-        <div className="review-settings-rows">{leading}</div>
         {loadError ? (
           <Notice
             tone="error"
@@ -312,7 +340,6 @@ export default function RunModelChoice({
         </Notice>
       )}
       <div className="review-settings-rows">
-        {leading}
         {modelFree ? null : noModelsConnected ? (
           <div role="alert" className="review-model-empty">
             <p>No models connected.</p>

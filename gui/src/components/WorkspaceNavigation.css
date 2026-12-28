@@ -167,6 +167,12 @@
   flex: 1;
   min-width: 0;
 }
+.search-result-context {
+  display: block;
+  font-size: var(--ui-text-meta);
+  color: var(--ui-muted);
+  font-weight: 400;
+}
 .search-empty {
   display: flex;
   flex-wrap: wrap;

@@ -183,7 +183,7 @@ export default function ComparisonModelControl({
       )}
       <p className="mt-1 text-ui-meta text-ink-muted">
         Sends both reports and saved model outputs. Uses one additional model
-        call.
+        call. API charges may apply.
       </p>
     </div>
   );

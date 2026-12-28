@@ -27,7 +27,7 @@ pub(super) async fn cmd_models(args: ModelsArgs) -> i32 {
 
 async fn list(json: bool) -> Result<(), String> {
     let settings = crate::settings::load_persisted_required()?;
-    let all = commands::local_models_overview(settings.local_base_url).await;
+    let all = commands::local_models_overview(settings.local_base_url).await?;
     if json {
         let text = serde_json::to_string_pretty(&all).map_err(|error| error.to_string())?;
         emit_stdout(&text);
@@ -113,9 +113,10 @@ async fn install(model: &str, version: Option<&str>) -> Result<(), String> {
     let mut said = 0;
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        let all = library::list();
+        let all = library::list()?;
         let own = all
             .iter()
+            .rev()
             .find(|one| one.item.model == id && one.item.label == label);
         let own = own.ok_or("The download was removed.")?;
         match own.item.state {

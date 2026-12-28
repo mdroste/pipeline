@@ -23,6 +23,7 @@ import useQueuedMessages, {
   type QueueOptions,
 } from "../../hooks/workspace/useQueuedMessages";
 import { Icon } from "../../ui/icons";
+import Button from "../../ui/Button";
 import Tooltip from "../../ui/Tooltip";
 import { useWorkspacePaneVisible } from "../workspacePaneVisibility";
 import { handleComposerKey } from "./composerKeys";
@@ -43,6 +44,7 @@ import {
 export interface ConversationDraft {
   store: DraftStore;
   onChange: (text: string) => void;
+  beginQueue?: (sent: string) => ((accepted: boolean) => void) | undefined;
   /** Editing is independent of whether a turn can be submitted. */
   editable: boolean;
   /** A message can be sent now. */
@@ -63,7 +65,7 @@ export interface ComposerParts {
 export default function ConversationComposer({
   sessionId,
   snapshot,
-  draft: { store, onChange: onDraft, editable, sendable, fieldRef },
+  draft: { store, onChange: onDraft, beginQueue, editable, sendable, fieldRef },
   parts: { menu, contextTray, controls, voiceChat, dropState = "idle" },
   progress,
   assistantName,
@@ -105,7 +107,11 @@ export default function ConversationComposer({
   const visible = useWorkspacePaneVisible();
   const draft = useDraft(store, sessionId);
   const canWrite = editable && !closed;
-  const idle = sendable && !active && !submitting;
+  // The response can finish while a follow-up is being saved. Don't offer
+  // Send for the same draft until the queue has acknowledged it.
+  const [queueingIn, setQueueingIn] = useState<string | null>(null);
+  const queueing = queueingIn !== null && queueingIn === sessionId;
+  const idle = sendable && !active && !submitting && !queueing;
   const appendToDraft = (text: string) => {
     onDraft(addParagraph(draft, text));
     focusDraftEnd(fieldRef);
@@ -169,24 +175,35 @@ export default function ConversationComposer({
       joinable: queue.joinable && !second?.live,
     },
   });
-  const [queueing, setQueueing] = useState(false);
   const canQueue =
-    Boolean(queue) && active && canWrite && !second?.recipient && !queueing;
+    Boolean(queue) &&
+    snapshot?.session.id === sessionId &&
+    active &&
+    canWrite &&
+    !second?.recipient &&
+    !queueing &&
+    !queued.working;
   const queueDraft = async () => {
     const text = draft.trim();
-    if (!text) return;
-    setQueueing(true);
+    if (!canQueue || !text) return;
+    setQueueingIn(sessionId);
     try {
-      if (!(await queued.enqueue(text))) return;
+      const finish = beginQueue?.(draft);
+      const accepted = await queued.enqueue(text);
+      if (finish) return finish(accepted);
+      if (!accepted) return;
       // Keep what was typed while the message was being saved.
       const now = writer.current;
-      if (now.sessionId !== sessionId || now.draft === draft) onDraft("");
+      if (now.sessionId !== sessionId) return;
+      if (now.draft === draft) onDraft("");
       else if (now.draft.startsWith(draft))
         onDraft(now.draft.slice(draft.length).trimStart());
     } finally {
-      setQueueing(false);
+      setQueueingIn(null);
     }
   };
+  const enqueue =
+    canQueue && draft.trim() ? () => void queueDraft() : undefined;
   // WebKit ends an input-method composition before the Enter keydown that
   // confirms it, so that keydown alone does not report isComposing.
   const composing = useRef(false);
@@ -313,10 +330,7 @@ export default function ConversationComposer({
                 onClearAddress: () => second?.setRecipient(null),
                 sendShortcut,
                 onSend: idle && draft.trim() ? onSend : undefined,
-                onQueue:
-                  canQueue && draft.trim()
-                    ? () => void queueDraft()
-                    : undefined,
+                onQueue: enqueue,
                 onStop:
                   active && !starting && !stopping && stopOnEscape
                     ? onStop
@@ -353,8 +367,21 @@ export default function ConversationComposer({
               !second?.recipient &&
               dropState === "idle" &&
               voiceChat}
-            {draft && !active && (
+            {draft && !active && !queueing && (
               <span className="workspace-composer-hint">{lineHint}</span>
+            )}
+            {enqueue && (
+              <Button
+                size="sm"
+                className="workspace-queue-button"
+                tooltip={`Queue for ${firstName} after this response · ${shortcut}`}
+                onClick={() => {
+                  fieldRef.current?.focus({ preventScroll: true });
+                  enqueue();
+                }}
+              >
+                Queue
+              </Button>
             )}
             {/* One control in one place: Send when idle, Stop while working. */}
             <Tooltip
@@ -362,16 +389,14 @@ export default function ConversationComposer({
                 starting
                   ? "Sending…"
                   : active
-                    ? canQueue
-                      ? `Stop the response (Esc). ${shortcut} queues your next message.`
-                      : "Stop the response (Esc)"
+                    ? "Stop the response (Esc)"
                     : `Send · ${shortcut}. Shift+Enter adds a line.`
               }
             >
               <button
                 type="button"
                 disabled={
-                  active ? starting || stopping : !sendable || !draft.trim()
+                  active ? starting || stopping : !idle || !draft.trim()
                 }
                 onClick={() => (active ? onStop() : onSend())}
                 className="workspace-send-button"

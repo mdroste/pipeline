@@ -460,9 +460,11 @@ impl<'a> Blanked<'a> {
                 end
             }
             "appendix" => {
-                // As long as the command, so it has no space after the mark.
+                // The optional star stays blank. Keep the following text at
+                // its original byte offset in either form.
+                let marker = b"#Appendix";
                 self.cut(at..end);
-                self.copy[at..end].copy_from_slice(b"#Appendix");
+                self.copy[at..at + marker.len()].copy_from_slice(marker);
                 self.after_heading(end)
             }
             // A run-in title is a heading, not a sentence.

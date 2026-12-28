@@ -3,7 +3,6 @@
  * ordinary Automations in a conversation the researcher chooses, with a cap
  * on API spending and actions; they appear and can be changed or deleted in
  * Automations. A tile keeps only the schedule's ID. */
-import { taskClient } from "../../lib/taskClient";
 import type { Chain, Trigger } from "../../lib/taskTypes";
 
 const limits = {
@@ -76,21 +75,6 @@ export const weekly = (weekday: number, hour: number): Trigger => ({
   minute: 0,
   weekdays: [weekday],
 });
-/** Create the Automation and start its schedule; the schedule takes the
- * prepared run's ID. */
-export async function setUp(chain: Chain, sessionId: string, trigger: Trigger) {
-  const run = await taskClient.prepare(
-    chain,
-    sessionId,
-    {},
-    trigger,
-    `dashboard-${crypto.randomUUID()}`,
-    // Both only read and write a summary, so a bad week never stops the next.
-    "continue",
-  );
-  const started = await taskClient.control(run, "start");
-  return started.id;
-}
 /** The text a Workspace step answered with. */
 export function answer(output: unknown): string {
   const value = output as { answer?: unknown; finalText?: unknown } | null;

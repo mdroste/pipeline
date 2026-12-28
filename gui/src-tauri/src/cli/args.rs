@@ -35,6 +35,7 @@ pub(super) struct RunArgs {
     pub(super) workflow_path: Option<String>,
     pub(super) variables: HashMap<String, String>,
     pub(super) extra_inputs: HashMap<String, String>,
+    pub(super) attachments: Vec<String>,
     pub(super) out: Option<String>,
     pub(super) force: bool,
     pub(super) limits: LimitArgs,
@@ -223,6 +224,7 @@ pub(super) struct BatchArgs {
     pub(super) workflow_path: Option<String>,
     pub(super) variables: HashMap<String, String>,
     pub(super) extra_inputs: HashMap<String, String>,
+    pub(super) attachments: Vec<String>,
     pub(super) out_dir: Option<String>,
     pub(super) force: bool,
     pub(super) limits: LimitArgs,
@@ -238,6 +240,7 @@ pub(super) struct CheckArgs {
     pub(super) workflow_path: Option<String>,
     pub(super) variables: HashMap<String, String>,
     pub(super) extra_inputs: HashMap<String, String>,
+    pub(super) attachments: Vec<String>,
     pub(super) json: bool,
     pub(super) limits: LimitArgs,
     pub(super) model: ModelArgs,
@@ -386,6 +389,9 @@ fn parse_check(args: &[String]) -> Result<ParseAction, String> {
                 let value = next_value(args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
+            "--attach" => parsed
+                .attachments
+                .push(next_value(args, &mut index, "--attach")?),
             "--extra-input" => {
                 let value = next_value(args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;
@@ -437,6 +443,9 @@ fn parse_run(args: &[String]) -> Result<ParseAction, String> {
                 let value = next_value(args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
+            "--attach" => parsed
+                .attachments
+                .push(next_value(args, &mut index, "--attach")?),
             "--extra-input" => {
                 let value = next_value(args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;
@@ -491,6 +500,9 @@ fn parse_batch(args: &[String]) -> Result<ParseAction, String> {
                 let value = next_value(args, &mut index, "--var")?;
                 insert_assignment(&mut parsed.variables, &value, "--var", true)?;
             }
+            "--attach" => parsed
+                .attachments
+                .push(next_value(args, &mut index, "--attach")?),
             "--extra-input" => {
                 let value = next_value(args, &mut index, "--extra-input")?;
                 insert_assignment(&mut parsed.extra_inputs, &value, "--extra-input", false)?;

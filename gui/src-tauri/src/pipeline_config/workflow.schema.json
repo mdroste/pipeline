@@ -274,7 +274,13 @@
         "context": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "include": { "type": "array", "items": { "$ref": "#/$defs/selector" } } }
+          "properties": {
+            "include": { "type": "array", "items": { "$ref": "#/$defs/selector" } },
+            "attachments": {
+              "type": "boolean",
+              "description": "Allow this model step to read optional documents added to the review. By default, a model step can read them if it selects any part of the primary input."
+            }
+          }
         },
         "run_if": { "$ref": "#/$defs/condition" },
         "output_schema": {

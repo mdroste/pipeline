@@ -47,21 +47,34 @@ impl Store {
     }
 
     /// Finished runs past the retention age that nothing still depends on.
-    fn old_runs(&self, time: i64) -> Result<Vec<TaskRun>> {
+    pub(in crate::orchestration) fn old_pages(
+        &self,
+        time: i64,
+        budget: u64,
+    ) -> Result<Vec<Vec<String>>> {
         let c = self.connection()?;
-        let mut q=c.prepare("SELECT r.body FROM runs r WHERE r.state IN ('finished','cancelled','failed') AND r.updated_at<?1 AND NOT EXISTS(SELECT 1 FROM mission_children m WHERE m.task_id=r.id) AND NOT EXISTS(SELECT 1 FROM discovery_children d WHERE d.task_id=r.id) AND NOT EXISTS(SELECT 1 FROM schedules s WHERE s.id=r.id) AND (EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='seen') OR NOT EXISTS(SELECT 1 FROM json_each(json_extract(r.body,'$.progress.receipts')) j WHERE json_extract(j.value,'$.state')='completed')) ORDER BY r.updated_at,r.id LIMIT ?2").map_err(err)?;
-        let bodies = q
-            .query_map(params![time - KEEP_SECS, RUNS_PER_PASS], |r| {
-                r.get::<_, String>(0)
-            })
-            .map_err(err)?
-            .collect::<std::result::Result<Vec<_>, _>>()
+        let mut q=c.prepare("SELECT r.id,length(CAST(r.body AS BLOB)) FROM runs r WHERE json_valid(r.body) AND r.state IN ('finished','cancelled','failed') AND r.updated_at<?1 AND NOT EXISTS(SELECT 1 FROM mission_children m WHERE m.task_id=r.id) AND NOT EXISTS(SELECT 1 FROM discovery_children d WHERE d.task_id=r.id) AND NOT EXISTS(SELECT 1 FROM schedules s WHERE s.id=r.id) AND (EXISTS(SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='seen') OR NOT EXISTS(SELECT 1 FROM json_each(json_extract(r.body,'$.progress.receipts')) j WHERE json_extract(j.value,'$.state')='completed')) ORDER BY r.updated_at,r.id LIMIT ?2").map_err(err)?;
+        // Hold identifiers through delivery backfill. A single large record
+        // takes its own page. Unreadable records stay in the database.
+        let mut pages = Vec::new();
+        let mut page = Vec::new();
+        let mut used = 0u64;
+        let mut rows = q
+            .query(params![time - KEEP_SECS, RUNS_PER_PASS])
             .map_err(err)?;
-        // A record that can't be read stays where it is.
-        Ok(bodies
-            .iter()
-            .filter_map(|body| serde_json::from_str(body).ok())
-            .collect())
+        while let Some(row) = rows.next().map_err(err)? {
+            let size = row.get::<_, i64>(1).map_err(err)? as u64;
+            if !page.is_empty() && used.saturating_add(size) > budget {
+                pages.push(std::mem::take(&mut page));
+                used = 0;
+            }
+            page.push(row.get(0).map_err(err)?);
+            used = used.saturating_add(size);
+        }
+        if !page.is_empty() {
+            pages.push(page);
+        }
+        Ok(pages)
     }
 
     /// Journals of this run, including attempts that a Retry replaced.
@@ -242,7 +255,7 @@ impl Coordinator {
         let old = self
             .db(move |s| {
                 adapters::reconcile_abandoned_reviews(&s)?;
-                s.old_runs(time)
+                s.old_pages(time, 8 * 1024 * 1024)
             })
             .await?;
         let pending = if old.is_empty() {
@@ -260,44 +273,53 @@ impl Coordinator {
         if let Some(warning) = &pending.warning {
             eprintln!("Automation file recovery: {warning}");
         }
-        let old = self
-            .db(move |s| {
-                let mut eligible = Vec::new();
-                for run in old {
-                    if pending.pending_operations.is_empty()
-                        || !s
-                            .run_operations(&run)?
-                            .iter()
-                            .any(|op| pending.pending_operations.contains(op))
-                    {
-                        eligible.push(run);
+        let pending_operations = std::sync::Arc::new(pending.pending_operations);
+        let mut removed = 0;
+        for page in old {
+            let operations = pending_operations.clone();
+            let old = self
+                .db(move |s| {
+                    let mut eligible = Vec::new();
+                    for id in page {
+                        let Ok(run) = s.get(&id) else {
+                            continue;
+                        };
+                        if operations.is_empty()
+                            || !s
+                                .run_operations(&run)?
+                                .iter()
+                                .any(|op| operations.contains(op))
+                        {
+                            eligible.push(run);
+                        }
                     }
+                    Ok(eligible)
+                })
+                .await?;
+            for run in &old {
+                if run.schedule_id.is_none() {
+                    continue;
                 }
-                Ok(eligible)
-            })
-            .await?;
-        for run in &old {
-            if run.schedule_id.is_none() {
-                continue;
-            }
-            let Some(session) = run.scope.session_id.clone() else {
-                continue;
-            };
-            let operation = run.id.clone();
-            if let Err(error) = crate::workbench::store::run_store(move |s| {
-                if crate::workbench::tasks::owns_occurrence(&s, &operation, &session)? {
-                    crate::workbench::tasks::archive_occurrence(&s, &session)?;
+                let Some(session) = run.scope.session_id.clone() else {
+                    continue;
+                };
+                let operation = run.id.clone();
+                if let Err(error) = crate::workbench::store::run_store(move |s| {
+                    if crate::workbench::tasks::owns_occurrence(&s, &operation, &session)? {
+                        crate::workbench::tasks::archive_occurrence(&s, &session)?;
+                    }
+                    Ok(())
+                })
+                .await
+                {
+                    eprintln!("Automation conversation stays open: {}", error.message);
                 }
-                Ok(())
-            })
-            .await
-            {
-                eprintln!("Automation conversation stays open: {}", error.message);
             }
+            removed += self.db(move |s| s.remove_runs(&old)).await?;
         }
         self.db(move |s| {
             let unnamed = s.preference(BLOBS_UNNAMED)?.and_then(|v| v.as_i64());
-            if s.remove_runs(&old)? > 0 || unnamed.is_some() {
+            if removed > 0 || unnamed.is_some() {
                 s.sweep_blobs(pending.pending_digests)?;
             }
             // Every blob a deletion left was old enough to go this time.

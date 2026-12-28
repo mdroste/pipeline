@@ -34,6 +34,10 @@ pub(crate) fn inventory_cell(name: &str) -> String {
 
 /// Build a file-inventory context for a folder input.
 pub fn ingest_folder(root: &str) -> Result<ExtractionResult, String> {
+    folder_inventory(root, &root.replace('\\', "/"))
+}
+
+fn folder_inventory(root: &str, root_display: &str) -> Result<ExtractionResult, String> {
     let root_path = PathBuf::from(root);
     // The folder can be a project root the backend handed out in canonical form.
     let shown = crate::external_path::display_path(&root_path);
@@ -123,7 +127,6 @@ pub fn ingest_folder(root: &str) -> Result<ExtractionResult, String> {
     files.sort();
     let omissions = super::folder_snapshot::folder_omissions(&canonical_root);
 
-    let root_display = root.replace('\\', "/");
     let mut text = format!(
         "# Input folder inventory\n\nRoot: {root_display}\n\n{} files. File contents are NOT included here — use the Read tool with paths under the root to open any file you need.\n\n| File | Bytes |\n|---|---|\n",
         files.len()
@@ -228,6 +231,20 @@ pub async fn ingest_folder_async(root: &str) -> Result<ExtractionResult, String>
     crate::run_scope::spawn_blocking(move || ingest_folder(&root))
         .await
         .map_err(|e| format!("Folder ingestion task failed: {e}"))?
+}
+
+/// An attachment's saved inventory stays valid on Resume, when the private
+/// snapshot is in a different directory. Each step gets its own current root.
+pub(crate) async fn ingest_attached_folder(root: &str) -> Result<ExtractionResult, String> {
+    let root = root.to_string();
+    crate::run_scope::spawn_blocking(move || {
+        folder_inventory(
+            &root,
+            "use the folder path listed for this inventory in your artifact context.",
+        )
+    })
+    .await
+    .map_err(|e| format!("Folder ingestion task failed: {e}"))?
 }
 
 /// Context for a workflow that takes no input at all.

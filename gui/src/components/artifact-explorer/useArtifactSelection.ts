@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { artifactClient } from "../../lib/artifactClient";
 import type {
   ArtifactContent,
+  ArtifactEntry,
   ArtifactExplorerProps,
   RunManifest,
 } from "../../lib/artifactTypes";
@@ -12,8 +13,17 @@ import {
   pageSelection,
   selectedPage,
 } from "./navigation";
-import { FILES, PAPER, isView, paperPdf, paperSelection } from "./sources";
+import {
+  FILES,
+  PAPER,
+  isView,
+  pagePreview,
+  paperPdf,
+  paperSelection,
+} from "./sources";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+// The checked raw PDF read in runs/artifacts.rs has this same budget.
+const RAW_PDF_LIMIT = 32 * 1024 * 1024;
 export default function useArtifactSelection({
   runId,
   preload = null,
@@ -27,7 +37,30 @@ export default function useArtifactSelection({
   const [manifest, setManifest] = useState<RunManifest | null>(null);
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [manifestAttempt, setManifestAttempt] = useState(0);
-  const [selected, setSelected] = useState("");
+  const [target, setSelected] = useState("");
+  const [visit, setVisit] = useState(0);
+  const [failedPdf, setFailedPdf] = useState<ArtifactEntry | null>(null);
+  const pdf = useMemo(
+    () => (!compact && manifest ? paperPdf(manifest) : null),
+    [compact, manifest],
+  );
+  const previews = !!pdf && (pdf.bytes > RAW_PDF_LIMIT || failedPdf === pdf);
+  const page = selectedPage(target);
+  const paperTarget =
+    target === PAPER || target === pdf?.rel_path || page !== null;
+  const selected = useMemo(
+    () =>
+      manifest && previews && paperTarget
+        ? (pagePreview(manifest, page) ?? target)
+        : target,
+    [manifest, previews, paperTarget, page, target],
+  );
+  const missingPage =
+    previews &&
+    paperTarget &&
+    (selected === PAPER ||
+      selected === pdf?.rel_path ||
+      (selectedPage(selected) ?? 0) > (manifest?.page_artifacts?.count ?? 0));
   const [selectionHistory, setSelectionHistory] = useState<string[]>([]);
   const [content, setContent] = useState<ArtifactContent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -55,6 +88,7 @@ export default function useArtifactSelection({
     // previous run's selection.
     appliedRequestKey.current = null;
     setManifest(null);
+    setFailedPdf(null);
     setManifestError(null);
     setSelected("");
     setSelectionHistory([]);
@@ -91,9 +125,8 @@ export default function useArtifactSelection({
     setContent(null);
     setLoadError(null);
     // A list reads its own content, and the PDF reader draws its own pages.
-    if (isView(selected)) return;
-    const paper = compact ? null : paperPdf(manifest);
-    if (paper && selectedPage(selected) !== null) return;
+    if (missingPage || isView(selected) || (pdf && !previews && paperTarget))
+      return;
     const compactPage = manifest.page_artifacts ? selectedPage(selected) : null;
     const preloadedReadable =
       preload?.runId === runId && selected === "context/document.md"
@@ -118,7 +151,16 @@ export default function useArtifactSelection({
     return () => {
       live = false;
     };
-  }, [compact, manifest, preload, runId, selected]);
+  }, [
+    manifest,
+    preload,
+    runId,
+    selected,
+    missingPage,
+    pdf,
+    previews,
+    paperTarget,
+  ]);
 
   const artifactsByPath = useMemo(
     () =>
@@ -133,6 +175,7 @@ export default function useArtifactSelection({
   const selectArtifact = useCallback(
     (next: string) => {
       setSelectionNotice(null);
+      setVisit((n) => n + 1);
       if (!next || next === selected) return;
       if (selected) {
         setSelectionHistory((history) => [...history.slice(-99), selected]);
@@ -226,6 +269,7 @@ export default function useArtifactSelection({
       if (!earlier) return;
       setSelectionHistory((history) => history.slice(0, index));
       setSelectionNotice(null);
+      setVisit((n) => n + 1);
       setSelected(earlier);
     },
     [selectionHistory],
@@ -251,6 +295,10 @@ export default function useArtifactSelection({
 
   return {
     fileTab,
+    visit,
+    previews,
+    canRetry: !!pdf && failedPdf === pdf,
+    setFailedPdf,
     setFileTab,
     manifest,
     manifestError,
@@ -259,12 +307,16 @@ export default function useArtifactSelection({
     selectionHistory,
     selectionNotice,
     content,
-    loadError,
+    loadError: missingPage
+      ? page
+        ? `The PDF couldn’t be opened and page ${page} has no saved preview.`
+        : "The PDF couldn’t be opened and this review has no saved page previews."
+      : loadError,
     navigationOpen,
     setNavigationOpen,
     selectArtifact,
     goBackTo,
     entry,
-    quote: requestedQuote?.selection === selected ? requestedQuote : null,
+    quote: requestedQuote?.selection === target ? requestedQuote : null,
   };
 }

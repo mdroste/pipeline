@@ -580,13 +580,15 @@ fn a_live_log_holds_back_a_character_still_arriving() {
     let e = finished_run(&f, "exit 0");
     let page = |offset| research::jobs::log_page(&f.store, &f.ws, &e.id, "stdout", offset).unwrap();
     let euro = "€".as_bytes();
-    research::jobs::append_log(&e.id, "stdout", b"ab");
-    research::jobs::append_log(&e.id, "stdout", &euro[..2]);
+    let generation = research::jobs::start_log(&e.id);
+    research::jobs::append_log(&e.id, generation, "stdout", b"ab");
+    research::jobs::append_log(&e.id, generation, "stdout", &euro[..2]);
     let first = page(0);
     assert_eq!((first.text.as_str(), first.next_offset), ("ab", 2));
-    research::jobs::append_log(&e.id, "stdout", &euro[2..]);
+    research::jobs::append_log(&e.id, generation, "stdout", &euro[2..]);
     let second = page(first.next_offset);
     assert_eq!((second.text.as_str(), second.next_offset), ("€", 5));
+    research::jobs::forget_artifact_log(&e.id);
 }
 
 /// A job row owned by another instance, in the given state.

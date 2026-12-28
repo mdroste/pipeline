@@ -579,7 +579,9 @@ export default function ChangesPane({
             <Checkbox
               label="Include all files"
               hideLabel
-              checked={allIncluded}
+              checked={allIncluded && committable.length > 0}
+              disabled={!committable.length}
+              indeterminate={included.length > 0 && !allIncluded}
               onChange={() => void toggleAll()}
             />
           )}

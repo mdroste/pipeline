@@ -79,26 +79,49 @@ pub(super) async fn reconcile(
             .await
             .map_err(|error| RequestError::unavailable(error.message))?;
     let located = unreconciled(client, thread_id, &projected).await?;
-    if located.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut pending = fetch_full(client, thread_id, &located).await?;
-    // Oldest first, the order in which `thread/read` replayed turns.
-    pending.reverse();
-    let running = pending
-        .iter()
-        .filter(|turn| !is_terminal(turn_status(turn)))
-        .filter_map(turn_id)
-        .map(str::to_string)
-        .collect();
-    let binding_id = binding_id.to_string();
-    let thread_id = thread_id.to_string();
-    crate::workbench::store::run_store(move |store| {
-        project_turns(&store, &binding_id, &thread_id, epoch, &pending)
+    let mut running = Vec::new();
+    // Commit oldest first. Only one full response can be resident here,
+    // regardless of the number of turns or images since the last connection.
+    replay(client, thread_id, &located, |turn| {
+        if !is_terminal(turn_status(&turn)) {
+            if let Some(id) = turn_id(&turn) {
+                running.push(id.to_string());
+            }
+        }
+        let binding_id = binding_id.to_string();
+        let thread_id = thread_id.to_string();
+        async move {
+            crate::workbench::store::run_store(move |store| {
+                project_turns(&store, &binding_id, &thread_id, epoch, &[turn])
+            })
+            .await
+            .map_err(|error| RequestError::unavailable(error.message))
+        }
     })
-    .await
-    .map_err(|error| RequestError::unavailable(error.message))?;
+    .await?;
     Ok(running)
+}
+
+async fn replay<F, Fut>(
+    client: &AppServerClient,
+    thread_id: &str,
+    located: &[Located],
+    mut project: F,
+) -> Result<(), RequestError>
+where
+    F: FnMut(Value) -> Fut,
+    Fut: std::future::Future<Output = Result<(), RequestError>>,
+{
+    for target in located.iter().rev() {
+        // A new turn can move the page between the status and detail reads.
+        // Retry the walk before a newer terminal row can hide this gap.
+        let turn = fetch_full(client, thread_id, std::slice::from_ref(target))
+            .await?
+            .pop()
+            .ok_or_else(|| RequestError::unavailable("Codex history changed during recovery"))?;
+        project(turn).await?;
+    }
+    Ok(())
 }
 
 /// Re-reads one ended turn and projects the finished items the store missed
@@ -119,12 +142,15 @@ pub(super) async fn repair(
         false
     })
     .await?;
-    let Some(located) = found else {
-        return Ok(());
-    };
-    let Some(turn) = fetch_full(client, thread_id, &[located]).await?.pop() else {
-        return Ok(());
-    };
+    let located = found
+        .ok_or_else(|| RequestError::unavailable("Codex history did not contain the ended turn"))?;
+    let turn = fetch_full(client, thread_id, &[located])
+        .await?
+        .pop()
+        .filter(|turn| is_terminal(turn_status(turn)))
+        .ok_or_else(|| {
+            RequestError::unavailable("The ended turn is not yet available in Codex history")
+        })?;
     let binding_id = binding_id.to_string();
     let thread_id = thread_id.to_string();
     let turn_id = turn_id.to_string();

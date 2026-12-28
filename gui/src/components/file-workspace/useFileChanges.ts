@@ -6,12 +6,12 @@ import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import { CHANGED_ON_DISK, isDirty, type Buffer } from "./useFileBuffers";
 
 import { MISSING_FILE, MISSING_WITH_DRAFT } from "./draftOfMissingFile";
-import { pollFiles } from "./filePolling";
+import { pollFiles, pollPage } from "./filePolling";
 /** A clean buffer still showing text older than the disk; it must reload. */
 const outdated = (buffer: Buffer) => buffer.stale === true && !isDirty(buffer);
-const MAX_PATHS = 64;
 
 export default function useFileChanges({
+  activePath,
   adapter,
   root,
   latest,
@@ -19,6 +19,7 @@ export default function useFileChanges({
   update,
   release,
 }: {
+  activePath?: string;
   adapter: FileAdapter;
   root: RefObject<HTMLElement | null>;
   latest: RefObject<Record<string, Buffer>>;
@@ -31,6 +32,9 @@ export default function useFileChanges({
   release: (file: Buffer["file"] | undefined) => void;
 }) {
   const running = useRef(false);
+  const cursor = useRef(0);
+  const priority = useRef(activePath);
+  priority.current = activePath;
   useEffect(() => {
     let live = true;
     const stat = adapter.stat;
@@ -53,7 +57,11 @@ export default function useFileChanges({
       running.current = true;
       try {
         const stamps = await readStamps(
-          open.slice(0, MAX_PATHS).map((b) => b.file.path),
+          pollPage(
+            open.map((b) => b.file.path),
+            cursor,
+            priority.current,
+          ),
         );
         if (!live) return;
         const changed = stamps.filter(({ path, stamp, unavailable }) => {

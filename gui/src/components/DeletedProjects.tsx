@@ -15,11 +15,11 @@ export default function DeletedProjects() {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return (
-    <div className="project-picker-chats">
+    <div className="project-deleted">
       <button
         ref={toggle}
         type="button"
-        className="project-picker-chat-toggle"
+        className="project-deleted-toggle"
         aria-expanded={open}
         aria-controls="deleted-projects"
         onClick={() => setOpen(!open)}

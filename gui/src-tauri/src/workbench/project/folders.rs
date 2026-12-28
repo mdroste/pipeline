@@ -91,7 +91,7 @@ pub fn of_edit(store: &Store, project: &str, edit: &str) -> WorkbenchResult<Opti
         .map_err(err)
 }
 
-const OPEN_COPIES: &str = "SELECT id,body_json FROM project_records WHERE workspace_id=?1 AND kind='checkpoint' AND json_valid(body_json) AND json_extract(body_json,'$.state') IN ('isolated','review')";
+const OPEN_COPIES: &str = "SELECT id,body_json FROM project_records WHERE workspace_id=?1 AND kind='checkpoint' AND COALESCE(json_extract(body_json,'$.state'),'isolated') IN ('isolated','review')";
 const UNFINISHED_EDITS: &str = "SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND kind='application' AND json_extract(body_json,'$.state') IN ('applying','recovery_required'))";
 
 /// Gives back the folder's copies that hold no change, before another
@@ -139,18 +139,26 @@ pub(crate) fn holds_unfinished_work(
 /// Refuses while a copy of the folder may hold work nobody has reviewed. A
 /// conversation's own copy that nobody changed is given back.
 pub fn ensure_settled(store: &Store, folder: &str) -> WorkbenchResult<()> {
-    for copy in records(store, folder, "checkpoint")? {
-        if ["isolated", "review"].contains(&copy.body["state"].as_str().unwrap_or("")) {
-            conversation_copy::settle_unchanged_copy(store, folder, &copy.id).map_err(|error| {
-                if error.code == "storage_conflict" {
-                    WorkbenchError::conflict(
-                        "Accept or discard the assistant's edits in this folder before removing it.",
-                    )
-                } else {
-                    error
-                }
-            })?;
-        }
+    // Page limits on history must never decide whether the folder is safe
+    // to detach. Release the read connection before settling a copy.
+    let ids = {
+        let connection = store.connection()?;
+        let mut statement = connection.prepare(OPEN_COPIES).map_err(err)?;
+        let rows = statement
+            .query_map([folder], |row| row.get::<_, String>(0))
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)?
+    };
+    for id in ids {
+        conversation_copy::settle_unchanged_copy(store, folder, &id).map_err(|error| {
+            if error.code == "storage_conflict" {
+                WorkbenchError::conflict(
+                    "Accept or discard the assistant's edits in this folder before removing it.",
+                )
+            } else {
+                error
+            }
+        })?;
     }
     let unfinished: bool = store
         .connection()?

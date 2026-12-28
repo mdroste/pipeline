@@ -66,7 +66,7 @@ pub fn run(args: Vec<String>) -> ! {
         let code = dispatch(command).await;
         crate::pipeline::codex_server::shutdown().await;
         crate::local_models::lm_studio::shutdown().await;
-        crate::local_models::engine::stop();
+        crate::local_models::engine::shutdown().await;
         // After the runtimes that read its token.
         crate::agent_runtime::codex::chatgpt::shutdown().await;
         code

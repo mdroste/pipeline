@@ -180,7 +180,7 @@ it("switches to Overview even when the next project last showed only chat", asyn
   );
   expect(
     screen.getAllByRole("button", { name: "Switch project: Trade flows" }),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 });
 
 it("streams a reply without rendering the project pane again", async () => {

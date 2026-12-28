@@ -35,7 +35,7 @@ export function useConversationActions({
   const stopCurrent = async () => {
     const id = sessionRef.current;
     const turn = activeRef.current;
-    if (!id || !turn) return;
+    if (!id || !turn || id !== sessionId) return;
     const request = key(id, turn);
     if (stops.current.has(request)) return;
     stops.current.add(request);

@@ -208,7 +208,7 @@ impl AppServerSupervisor {
         if self.projector.is_routed(&thread_id, &binding_id) {
             return;
         }
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, rx) = projection::channel();
         let worker = tokio::spawn(projection::project_thread(
             self.native.client.clone(),
             binding_id.clone(),

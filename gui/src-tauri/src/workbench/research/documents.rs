@@ -54,11 +54,11 @@ pub(crate) fn invalidate_superseded_evidence(
 pub struct UpdateDocumentRequest {
     pub workspace_id: String,
     pub paper_id: String,
-    pub expected_updated_at: String,
-    pub title: String,
-    pub document_type: String,
-    pub pinned: bool,
-    pub archived: bool,
+    pub expected_revision: i64,
+    pub title: Option<String>,
+    pub document_type: Option<String>,
+    pub pinned: Option<bool>,
+    pub archived: Option<bool>,
     pub current_revision_id: Option<String>,
     pub operation_id: String,
 }
@@ -69,8 +69,14 @@ pub fn update_document(
 ) -> WorkbenchResult<PaperWithRevision> {
     validate_id("workspace id", &request.workspace_id)?;
     validate_id("document id", &request.paper_id)?;
-    validate_document_type(&request.document_type)?;
-    let title = validate_text("Document title", &request.title, 500)?;
+    if let Some(kind) = &request.document_type {
+        validate_document_type(kind)?;
+    }
+    let title = request
+        .title
+        .as_deref()
+        .map(|value| validate_text("Document title", value, 500))
+        .transpose()?;
     let mut connection = open_connection(store)?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -86,14 +92,29 @@ pub fn update_document(
             ));
         }
     }
-    // Nanosecond precision makes two metadata edits distinguishable even within a millisecond.
+    // Sync resolves activity dates independently of content. Only the
+    // local revision can tell whether the row the user edited is current.
     let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
-    let changed = tx.execute(
-        "UPDATE papers SET title=?4,document_type=?5,role=?6,pinned=?7,archived=?8,current_revision_id=COALESCE(?9,current_revision_id),updated_at=?10 WHERE id=?1 AND workspace_id=?2 AND updated_at=?3",
-        params![request.paper_id, request.workspace_id, request.expected_updated_at, title,
-            request.document_type, document_role(&request.document_type), request.pinned,
-            request.archived, request.current_revision_id, timestamp],
-    ).map_err(|e| WorkbenchError::storage("Failed to save document", e))?;
+    let changed = tx
+        .execute(
+            "UPDATE papers SET title=COALESCE(?4,title),document_type=COALESCE(?5,document_type),
+         role=COALESCE(?6,role),pinned=COALESCE(?7,pinned),archived=COALESCE(?8,archived),
+         current_revision_id=COALESCE(?9,current_revision_id),updated_at=?10,revision=revision+1
+         WHERE id=?1 AND workspace_id=?2 AND revision=?3",
+            params![
+                request.paper_id,
+                request.workspace_id,
+                request.expected_revision,
+                title,
+                request.document_type,
+                request.document_type.as_deref().map(document_role),
+                request.pinned,
+                request.archived,
+                request.current_revision_id,
+                timestamp
+            ],
+        )
+        .map_err(|e| WorkbenchError::storage("Failed to save document", e))?;
     if changed != 1 {
         return Err(WorkbenchError::conflict(
             "The document changed; refresh and try again",

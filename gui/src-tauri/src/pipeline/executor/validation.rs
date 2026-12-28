@@ -6,35 +6,18 @@ use super::finding_lineage::{
 };
 use super::step_call::{StepCallFailure, StepCallResult};
 use crate::models::StepOutput;
-use crate::pipeline::structured::{
-    FINDINGS_TAXONOMY_KEY, PRESERVE_FINDINGS_KEY, SCHEMA_REFERENCE_KEY,
+use crate::pipeline::structured::{FINDINGS_TAXONOMY_KEY, PRESERVE_FINDINGS_KEY};
+use crate::pipeline_config::{
+    run_limits::{batches_enabled, GROUP_SIZE, MAX_BATCHES},
+    StepConfig,
 };
-use crate::pipeline_config::{ArtifactSelector, StepConfig};
 use serde_json::{json, Value};
-
-const GROUP_SIZE: usize = 8;
-pub(super) const MAX_BATCHES: usize = 40_usize.div_ceil(GROUP_SIZE);
 
 pub(super) const EVIDENCE_RULE: &str = "\n\nThis validation runs unattended. Do not ask the user for instructions or permission. \
 Go directly to the cited pages and reuse evidence already inspected. If a read, image or tool limit prevents a required check, \
 keep independently supported findings and finish the decision record. For each unresolved finding use deferred_manual_review \
 and omit it from the surviving findings. In the reason, identify the claim, the pages or assets still needed and the check to make. \
 A limit alone does not refute a claim. Never substitute extracted equations or independent calculations for required visual inspection.";
-
-/// Only the designated automatic validation stage with its single synthesis
-/// input has this batching contract. Other designs may need joint decisions.
-pub(super) fn batches_enabled(step: &StepConfig) -> bool {
-    step.id == "auto_validate"
-        && step.prompt.contains("{last_output}")
-        && step.output_schema.as_ref().is_some_and(|s| {
-            s[PRESERVE_FINDINGS_KEY] == "auto_synthesis"
-                && (crate::findings::paper::is_validation(s)
-                    || s[SCHEMA_REFERENCE_KEY] == "findings-v2-validation")
-        })
-        && step.context.include.iter().all(|selector| {
-            !matches!(selector, ArtifactSelector::Step {step, ..} if step != "auto_synthesis")
-        })
-}
 
 pub(super) struct Plan<'a> {
     schema: &'a Value,

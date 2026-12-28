@@ -45,6 +45,47 @@ const config: PipelineConfig = {
 };
 
 describe("RunPreview", () => {
+  it("lists optional documents once and identifies the steps that can consult them", () => {
+    const [analysis, synthesis] = config.steps;
+    render(
+      <RunPreview
+        config={{
+          ...config,
+          steps: [
+            {
+              ...analysis,
+              context: { ...analysis.context, attachments: false },
+            },
+            {
+              ...synthesis,
+              context: { ...synthesis.context, attachments: true },
+            },
+          ],
+        }}
+        inputPath="/papers/draft.pdf"
+        attachments={["/private/appendix.pdf", "/replication"]}
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+        }}
+        batchCount={2}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByText("appendix.pdf")).toBeVisible();
+    expect(screen.getByText("replication")).toBeVisible();
+    expect(screen.getByText(/Every review in the batch/)).toHaveTextContent(
+      /estimate excludes/,
+    );
+    expect(
+      screen.getByText("Reads: Analysis results · Optional documents"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Reads: Document text, visuals · Document overview"),
+    ).toBeInTheDocument();
+  });
   it("summarizes the run and keeps per-step access in a disclosure", async () => {
     const user = userEvent.setup();
     render(
@@ -126,6 +167,46 @@ describe("RunPreview", () => {
       "Claude, Gemini · 4–12 calls",
     );
     expect(screen.queryByText(/default provider/i)).not.toBeInTheDocument();
+  });
+
+  it("uses the specialists’ assigned model while keeping the first reviewer's file access", () => {
+    render(
+      <RunPreview
+        config={{
+          ...config,
+          orientation_schema: { "x-pipeline-contract": "auto-review-v2" },
+        }}
+        inputPath="/draft.pdf"
+        attachments={["/code"]}
+        plan={{
+          profileId: "review",
+          inputMode: "document",
+          inputInterpretation: "document",
+          stages: [],
+          modelRoster: [
+            {
+              stage: "adaptive",
+              label: "Subject and method specialists",
+              step_ids: [],
+              step_labels: [],
+              provider: "codex",
+              transport: "cli",
+              model: { mode: "automatic" },
+              effort: "high",
+              source: "review",
+              note: null,
+            },
+          ],
+        }}
+        onCancel={() => {}}
+      />,
+    );
+    const row = screen.getByText("ChatGPT · 2–6 calls").closest("li");
+    expect(row).toHaveTextContent("Subject and method specialists");
+    expect(row).toHaveTextContent(
+      "Document text, visuals · Document overview · Optional documents",
+    );
+    expect(screen.getByText("About 4–16 model calls")).toBeVisible();
   });
 
   it("warns when the usage-limit backup couldn't run", () => {

@@ -22,7 +22,7 @@ pub fn folder() -> Option<PathBuf> {
     place().filter(|folder| folder.is_dir())
 }
 
-pub fn scan(root: &Path) -> Vec<Found> {
+pub fn scan(root: &Path, preferred: &HashSet<PathBuf>) -> Vec<Found> {
     let mut found = Vec::new();
     let (models, _) = super::inside(root, &mut super::MOST_ENTRIES.clone());
     for model in models {
@@ -32,12 +32,20 @@ pub fn scan(root: &Path) -> Vec<Found> {
         };
         let name = name.rsplit("--").next().unwrap_or(name);
         // Two versions usually share their files, so each counts once.
+        let mut versions: Vec<_> = folders_with_files(&model.join("snapshots"))
+            .into_iter()
+            .flat_map(|(_, files)| gguf_models(name, &files))
+            .collect();
+        // Identical headers can belong to different revisions. Prefer a
+        // completed download before the fingerprint filter drops copies.
+        versions.sort_by_key(|one| {
+            !one.file
+                .as_ref()
+                .is_some_and(|file| preferred.contains(file))
+        });
         let mut seen = HashSet::new();
-        for (_, files) in folders_with_files(&model.join("snapshots")) {
-            let mut models = gguf_models(name, &files);
-            models.retain(|one| one.fingerprints.iter().all(|print| seen.insert(*print)));
-            found.extend(models);
-        }
+        versions.retain(|one| one.fingerprints.iter().all(|print| seen.insert(*print)));
+        found.extend(versions);
     }
     found
 }

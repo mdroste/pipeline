@@ -49,7 +49,7 @@ pub(super) fn queries(c: &Connection) -> WorkbenchResult<(String, String)> {
           OR EXISTS(SELECT 1 FROM turns GROUP BY binding_id,COALESCE(provider_turn_id,id) HAVING count(*)>1)",
         [],|r|r.get::<_,bool>(0)).map_err(err)? {
         return Ok((
-            "SELECT t.id,b.session_id,t.state,t.error_json,t.created_at,t.terminal_at FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE t.terminal_at IS NOT NULL ORDER BY t.id".into(),
+            "SELECT t.id,b.session_id,t.state,t.error_json,t.created_at,t.terminal_at,t.client_submission_id FROM turns t JOIN session_bindings b ON b.id=t.binding_id WHERE t.terminal_at IS NOT NULL ORDER BY t.id".into(),
             "SELECT i.id,b.session_id,i.turn_id,i.item_kind,i.payload_json,i.created_at FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id LEFT JOIN turns t ON t.id=i.turn_id WHERE i.is_final=1 AND (i.turn_id IS NULL OR t.terminal_at IS NOT NULL) ORDER BY i.id".into()
         ));
     }
@@ -71,7 +71,7 @@ WITH portable_turns AS (
 "#;
 
 pub fn turns() -> String {
-    format!("{TURNS} SELECT portable_id,session_id,state,error_json,first_created_at,first_terminal_at FROM portable_turns WHERE latest=1 AND terminal_at IS NOT NULL ORDER BY portable_id")
+    format!("{TURNS} SELECT portable_id,session_id,state,error_json,first_created_at,first_terminal_at,(SELECT client_submission_id FROM turns WHERE id=portable_id) FROM portable_turns WHERE latest=1 AND terminal_at IS NOT NULL ORDER BY portable_id")
 }
 pub fn messages() -> String {
     format!(

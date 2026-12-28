@@ -5,6 +5,7 @@ import {
   MAX_REVIEW_GROUPS,
 } from "../../lib/reviewStages";
 import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
+import { readsAttachments } from "../../lib/callsModel";
 import type {
   PipelineConfig,
   PrimaryArtifactPart,
@@ -78,6 +79,7 @@ function inputDescriptions(step: StepConfig, config: PipelineConfig): string[] {
     }
   }
 
+  if (readsAttachments(step)) descriptions.push("any optional documents");
   return descriptions;
 }
 

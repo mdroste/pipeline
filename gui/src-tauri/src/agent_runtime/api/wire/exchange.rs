@@ -122,6 +122,22 @@ pub(crate) async fn exchange(
     }
     // Provider error bodies can echo credentials or research text; do not journal them.
     if !status.is_success() {
+        // Only a definite parameter refusal permits another local call.
+        // Never pass a server-supplied error string to the retry decision.
+        if local && matches!(status.as_u16(), 400 | 422) && body["reasoning_effort"] == "none" {
+            if let Ok(response) = serde_json::from_slice::<Value>(&bytes) {
+                let error = &response["error"];
+                if matches!(
+                    error["param"].as_str(),
+                    Some("reasoning_effort" | "max_completion_tokens")
+                ) && matches!(
+                    error["code"].as_str(),
+                    Some("unsupported_parameter" | "unsupported_value" | "unknown_parameter")
+                ) {
+                    return Err(super::QUICK_OPTIONS_REFUSED.into());
+                }
+            }
+        }
         if output_limit_refused(connection.provider, status, &bytes) {
             return Err(OUTPUT_LIMIT_REFUSED.into());
         }

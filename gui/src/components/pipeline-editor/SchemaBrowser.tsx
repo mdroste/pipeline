@@ -60,11 +60,13 @@ export function SchemaBrowser({
   config,
   selected,
   onSelect,
+  busy,
   children,
 }: {
   config: PipelineConfig;
   selected: string | null;
   onSelect: (id: string) => void;
+  busy?: boolean;
   children: ReactNode;
 }) {
   const [root, width] = useContainerWidth<HTMLDivElement>();
@@ -80,6 +82,7 @@ export function SchemaBrowser({
   return (
     <div
       ref={root}
+      inert={busy}
       className="designer-body"
       data-compact={compact || undefined}
     >

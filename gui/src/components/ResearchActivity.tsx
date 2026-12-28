@@ -44,6 +44,7 @@ interface ActivityRow {
   stop?: () => Promise<void>;
   /** Acknowledges a job whose outcome can no longer be known. */
   dismiss?: () => Promise<void>;
+  approval?: boolean;
   details?: ReactNode;
 }
 const groups: { key: WorkGroup; label: string }[] = [
@@ -250,11 +251,26 @@ export default function ResearchActivity({
     queue.filter(isQueueRow).flatMap((run) => (run.runId ? [run.runId] : [])),
   );
   const savedReviews = reviews.filter((review) => !inQueue.has(review.run_id));
+  // Match the tray by session. Older requests may identify only the thread.
+  const requestsByTurn = new Map<string, Activity["pendingRequests"]>();
+  let unmatched = 0;
+  for (const request of activity?.pendingRequests ?? []) {
+    const owner = activity?.turns.find((turn) =>
+      request.sessionId
+        ? turn.sessionId === request.sessionId
+        : !!turn.threadId && request.params?.threadId === turn.threadId,
+    );
+    if (!owner) {
+      unmatched++;
+      continue;
+    }
+    const list = requestsByTurn.get(owner.sessionId) ?? [];
+    list.push(request);
+    requestsByTurn.set(owner.sessionId, list);
+  }
   const rows: ActivityRow[] = [
     ...(activity?.turns ?? []).map((turn): ActivityRow => {
-      const requests = activity!.pendingRequests.filter(
-        (request) => request.params?.threadId === turn.threadId,
-      );
+      const requests = requestsByTurn.get(turn.sessionId) ?? [];
       return {
         id: `turn:${turn.sessionId}:${turn.turnId}`,
         title: turn.title,
@@ -268,6 +284,7 @@ export default function ResearchActivity({
               await refresh();
             }
           : undefined,
+        approval: requests.length > 0,
         details: requests.length ? (
           <div className="space-y-3">
             {requests.map((request, index) => (
@@ -316,6 +333,9 @@ export default function ResearchActivity({
       title: automation.name,
       kind: `Automation · ${automationTypeLabel(automation)}`,
       state: automation.state,
+      approval: /^(awaiting|waitingfor)approval$/i.test(
+        automation.state.replace(/[_ -]/g, ""),
+      ),
       project: automation.projectName ?? undefined,
       reason: automation.reason || undefined,
       updated: automation.updatedAt,
@@ -340,14 +360,10 @@ export default function ResearchActivity({
     })),
   ];
   const ready = !loading && !reviewsLoading;
-  const requests = activity?.pendingRequests.length ?? 0;
   const failures = [error, reviewError].filter(Boolean);
   return (
-    <aside aria-label="Activity" className="ui-page ui-page--index">
-      <PageHeader
-        title="Activity"
-        description="What is running, waiting, and recently finished across conversations, reviews, and automations."
-      />
+    <aside aria-label="All activity" className="ui-page ui-page--index">
+      <PageHeader title="All activity" variant="compact" />
       {!ready && <Skeleton label="Loading activity…" lines={4} />}
       {failures.length > 0 && (
         <Notice
@@ -381,11 +397,11 @@ export default function ResearchActivity({
           {actionError}
         </Notice>
       )}
-      {requests > 0 && (
+      {unmatched > 0 && (
         <Notice tone="warning" className="mb-4">
           <p>
-            {requests} conversation{" "}
-            {requests === 1 ? "request is" : "requests are"} waiting for your
+            {unmatched} conversation{" "}
+            {unmatched === 1 ? "request is" : "requests are"} waiting for your
             answer.
           </p>
         </Notice>
@@ -413,7 +429,16 @@ export default function ResearchActivity({
               >
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="min-w-0 flex-1 basis-48">
-                    <h3 className="break-words">{item.title}</h3>
+                    <h3 className="break-words">
+                      <button
+                        type="button"
+                        className="text-left font-medium hover:underline"
+                        onClick={item.open}
+                        aria-label={`Open ${item.title}`}
+                      >
+                        {item.title}
+                      </button>
+                    </h3>
                     <p className="text-ui-meta text-ink-muted">
                       {item.kind}
                       {item.project ? ` · ${item.project}` : ""}
@@ -434,13 +459,15 @@ export default function ResearchActivity({
                     </p>
                   </div>
                   <WorkStatus state={item.state} />
-                  <Button
-                    size="sm"
-                    onClick={item.open}
-                    aria-label={`Open ${item.title}`}
-                  >
-                    Open
-                  </Button>
+                  {item.approval && (
+                    <Button
+                      size="sm"
+                      onClick={item.open}
+                      aria-label={`Review request in ${item.title}`}
+                    >
+                      Review request
+                    </Button>
+                  )}
                   {(item.stop || item.dismiss) && (
                     <WorkspaceMenu label={`Actions for ${item.title}`}>
                       <ActivityMenuItems

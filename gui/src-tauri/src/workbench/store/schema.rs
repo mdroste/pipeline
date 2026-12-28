@@ -238,6 +238,14 @@ const MIGRATIONS: [(&str, &str); CURRENT_SCHEMA_VERSION as usize] = [
         include_str!("../migrations/049_edit_authors.sql"),
         "Failed to record who made each edit",
     ),
+    (
+        include_str!("../migrations/050_sync_outbox.sql"),
+        "Failed to index pending Dropbox revisions",
+    ),
+    (
+        include_str!("../migrations/051_paper_revision.sql"),
+        "Failed to version document edits",
+    ),
 ];
 
 fn apply_migrations(transaction: &Transaction<'_>, from: u32, through: u32) -> WorkbenchResult<()> {

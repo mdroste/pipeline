@@ -644,7 +644,7 @@ export default function WorkspaceExchangePanel({
                 });
                 if (!saved) return;
                 setNotice(
-                  `Saved the draft review “${draft.name}”. Import it from Reviews → Designer to check and preview it.`,
+                  `Saved the draft review “${draft.name}”. Import it from Reviews → Workflow designer to check and preview it.`,
                 );
               })
             }

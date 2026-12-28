@@ -52,11 +52,13 @@ export function routeLocation(
     case "dashboard":
       return place("Dashboard");
     case "activity":
-      return place("Activity");
+      return place("All activity");
     case "project-index":
       return route.conversations === "unfiled"
         ? place("Unfiled conversations", "Projects")
-        : place("Projects");
+        : route.conversations
+          ? place("Conversations", "Projects")
+          : place("Projects");
     case "workspace": {
       if (context.inProject === false) return place("Conversation");
       const destination =
@@ -87,10 +89,13 @@ export function routeLocation(
         title: "Review collections",
       };
     case "pipeline":
-      return { trail: ["Reviews", "Designer"], title: "Workflow designer" };
+      return {
+        trail: ["Reviews", "Workflow designer"],
+        title: "Workflow designer",
+      };
     case "gallery":
       return {
-        trail: ["Reviews", "Designer", "Gallery"],
+        trail: ["Reviews", "Workflow designer", "Gallery"],
         title: "Workflow gallery",
       };
     case "settings":
@@ -123,8 +128,6 @@ export function navigationKey(route: AppRoute, context: LocationContext = {}) {
       ].join("|");
     case "main":
       return `${route.page}|${route.runKey ?? ""}`;
-    case "project-index":
-      return `${route.page}|${route.conversations ?? ""}`;
     default:
       return route.page;
   }

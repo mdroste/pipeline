@@ -105,7 +105,12 @@ export default function useTranscriptFollow({
     const node = transcriptRef.current;
     if (!anchor || !node || loadingEarlier) return;
     paging.current = null;
-    if (anchor.start === start && anchor.end === end && anchor.total === total)
+    if (
+      anchor.start === start &&
+      anchor.end === end &&
+      anchor.total === total &&
+      anchor.lastId === lastId
+    )
       return;
     const found = anchor.anchorId
       ? node.ownerDocument.getElementById(anchor.anchorId)

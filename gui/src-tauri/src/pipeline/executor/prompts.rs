@@ -318,6 +318,30 @@ pub(super) fn expand_template(
     )
 }
 
+// Write only the reports the template actually requests. A last-answer
+// reference need not fit the entire history into the prompt.
+fn append_reports(
+    out: &mut String,
+    prior_outputs: &[StepOutput],
+    limit: usize,
+) -> Result<(), String> {
+    for (index, output) in prior_outputs
+        .iter()
+        .filter(|output| !output.skipped)
+        .enumerate()
+    {
+        if index > 0 {
+            crate::safety::push_str_limited(out, "\n\n---\n\n", limit, "Prior-step context")?;
+        }
+        crate::safety::push_str_limited(out, "## ", limit, "Prior-step context")?;
+        crate::safety::push_str_limited(out, &output.step_label, limit, "Prior-step context")?;
+        crate::safety::push_str_limited(out, "\n\n", limit, "Prior-step context")?;
+        crate::safety::push_str_limited(out, &output.raw_text, limit, "Prior-step context")?;
+    }
+
+    Ok(())
+}
+
 pub(super) fn expand_template_with_context(
     template: &str,
     prior_outputs: &[StepOutput],
@@ -341,36 +365,6 @@ pub(super) fn expand_template_with_context(
     };
 
     let limit = crate::safety::MAX_EXPANDED_PROMPT_BYTES;
-    let mut prior_text = String::new();
-    for (index, output) in prior_outputs
-        .iter()
-        .filter(|output| !output.skipped)
-        .enumerate()
-    {
-        if index > 0 {
-            crate::safety::push_str_limited(
-                &mut prior_text,
-                "\n\n---\n\n",
-                limit,
-                "Prior-step context",
-            )?;
-        }
-        crate::safety::push_str_limited(&mut prior_text, "## ", limit, "Prior-step context")?;
-        crate::safety::push_str_limited(
-            &mut prior_text,
-            &output.step_label,
-            limit,
-            "Prior-step context",
-        )?;
-        crate::safety::push_str_limited(&mut prior_text, "\n\n", limit, "Prior-step context")?;
-        crate::safety::push_str_limited(
-            &mut prior_text,
-            &output.raw_text,
-            limit,
-            "Prior-step context",
-        )?;
-    }
-
     let last_output_text = prior_outputs
         .iter()
         .rev()
@@ -386,10 +380,8 @@ pub(super) fn expand_template_with_context(
     // `{step:<id>}` references resolve exact composite ids ("technical/claude")
     // or base ids (joining all agents' outputs); unknown ids become a
     // parenthesized notice so the prompt stays readable.
-    let replacements: [(&str, &str); 9] = [
+    let replacements: [(&str, &str); 7] = [
         ("{orientation}", orientation_ref.as_str()),
-        ("{prior_outputs}", prior_text.as_str()),
-        ("{referee_reports}", prior_text.as_str()),
         ("{last_output}", last_output_text),
         ("{editor_synthesis}", last_output_text),
         ("{paper_path}", paper_text_path),
@@ -402,7 +394,13 @@ pub(super) fn expand_template_with_context(
     while let Some(start) = rest.find('{') {
         crate::safety::push_str_limited(&mut out, &rest[..start], limit, "Sequential prompt")?;
         let candidate = &rest[start..];
-        if let Some((needle, value)) = replacements
+        if let Some(tail) = candidate
+            .strip_prefix("{prior_outputs}")
+            .or_else(|| candidate.strip_prefix("{referee_reports}"))
+        {
+            append_reports(&mut out, prior_outputs, limit)?;
+            rest = tail;
+        } else if let Some((needle, value)) = replacements
             .iter()
             .find(|(needle, _)| candidate.starts_with(needle))
         {

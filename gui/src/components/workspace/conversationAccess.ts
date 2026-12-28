@@ -14,8 +14,6 @@ export type AccessMode = "inspect" | "edit";
 export interface AccessOption {
   level: AccessLevel;
   label: string;
-  /** The first word, for a narrow message box. */
-  short: string;
   description: string;
 }
 
@@ -30,7 +28,6 @@ export function accessOptions(
   const read: AccessOption = {
     level: "read",
     label: "Read only",
-    short: "Read",
     description: reviews
       ? "Reads project files and asks before anything else."
       : "Reads project files and explains what it finds.",
@@ -38,13 +35,11 @@ export function accessOptions(
   const free: AccessOption = {
     level: "free",
     label: "Work freely",
-    short: "Work",
     description: "Edits files and runs allowed commands without asking.",
   };
   const ask: AccessOption = {
     level: "ask",
     label: "Ask before changes",
-    short: "Ask",
     description:
       "Asks before changing project files or running commands you haven’t tested. Edits to a review copy aren’t asked about, because you review them afterwards.",
   };
@@ -55,7 +50,6 @@ export function accessOptions(
     {
       level: "review",
       label: "Automatic review",
-      short: "Review",
       description: `Edits files without asking. ${assistant} reviews requests to run commands and allows the ones it judges safe.`,
     },
     free,

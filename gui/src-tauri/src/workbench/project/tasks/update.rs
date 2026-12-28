@@ -165,76 +165,114 @@ pub(in crate::workbench::project) fn bring_up_to_date(
             "Capture task changes before bringing them up to date",
         ));
     }
-    let stale = stale_files(store, ws, &c)?;
-    if stale.is_empty() {
-        return Ok(EditUpdate {
-            record: r,
-            conflicts: Vec::new(),
-        });
-    }
-    let git = Git::open(&root(store, ws)?).ok_or_else(|| {
-        WorkbenchError::invalid(
-            "Bringing an edit up to date needs Git, and Pipeline couldn't find it on this computer. Install Git, or ask for the edit again.",
-        )
-    })?;
-    let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
-    research::jobs::ensure_copy_free(ws, &task_root)?;
-    let copy = files::SafeRoot::open(&task_root)?;
-    for file in &stale {
+    let mut workspace = None;
+    let mut conflicts = Vec::new();
+    let mut replacements = Vec::new();
+    let mut preview_left = 2 * 1024 * 1024usize;
+    let mut staged_left = crate::workbench::project::MAX_CAPTURE;
+    visit_stale(store, ws, &c, |file| {
+        let (git, copy, staging) = match &workspace {
+            Some(ready) => ready,
+            None => {
+                let git = Git::open(&root(store, ws)?).ok_or_else(|| {
+                    WorkbenchError::invalid(
+                        "Bringing an edit up to date needs Git, and Pipeline couldn't find it on this computer. Install Git, or ask for the edit again.",
+                    )
+                })?;
+                let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
+                research::jobs::ensure_copy_free(ws, &task_root)?;
+                let copy = files::SafeRoot::open(&task_root)?;
+                &*workspace.insert((git, copy, tempfile::tempdir().map_err(err)?))
+            }
+        };
         if copy.optional_read(&file.path)?.as_deref().map(hash) != Some(hash(&file.proposed))
             || copy.executable(&file.path)? != c.proposed[&file.path].executable
         {
-            return Err(WorkbenchError::conflict(format!(
-                "This edit's copy of {} changed since its changes were last checked. Choose Check for changes, then try again.",
+            return Err(WorkbenchError::conflict(format!("This edit's copy of {} changed since its changes were last checked. Choose Check for changes, then try again.",file.path)));
+        }
+        let bytes = match merge(git, &file, &mut preview_left)? {
+            Ok(bytes) => bytes,
+            Err(found) => {
+                conflicts.push(FileConflicts {
+                    path: file.path,
+                    conflicts: found,
+                });
+                return Ok(());
+            }
+        };
+        if !conflicts.is_empty() {
+            return Ok(());
+        }
+        if bytes.len() as u64 > crate::workbench::project::MAX_FILE {
+            return Err(WorkbenchError::invalid(format!(
+                "The merged {} exceeds 32 MiB. Split the file and try again.",
                 file.path
             )));
         }
-    }
-    let mut merged = Vec::new();
-    let mut conflicts = Vec::new();
-    for file in &stale {
-        match merge(&git, file)? {
-            Ok(bytes) => merged.push(bytes),
-            Err(found) => conflicts.push(FileConflicts {
-                path: file.path.clone(),
-                conflicts: found,
-            }),
-        }
-    }
-    if !conflicts.is_empty() {
-        return Ok(EditUpdate {
-            record: r,
-            conflicts,
-        });
-    }
-    let mut replacements = Vec::new();
-    for (file, bytes) in stale.iter().zip(&merged) {
+        staged_left = staged_left.checked_sub(bytes.len() as u64).ok_or_else(|| {
+            WorkbenchError::invalid(
+                "The merged files exceed 256 MiB. Split the edit and try again.",
+            )
+        })?;
         let before = c.base[&file.path].clone();
         let after = c.proposed[&file.path].clone();
-        // An edit that set the executable bit keeps it; otherwise the folder's wins.
         let executable = if after.executable != before.executable {
             after.executable
         } else {
             file.current_executable
         };
-        let base = blob(store, ws, &file.current, checkpoint_id)?;
-        let proposal = blob(store, ws, bytes, checkpoint_id)?;
+        let claim = id("update")?;
+        std::fs::write(staging.path().join(&claim), &bytes).map_err(err)?;
         replacements.push(Replacement {
-            path: file.path.clone(),
-            claim: id("update")?,
+            path: file.path,
+            claim,
             base: FileEntry {
-                hash: Some(base),
+                hash: Some(hash(&file.current)),
                 size: file.current.len() as u64,
                 executable: file.current_executable,
                 ..before
             },
             proposal: FileEntry {
-                hash: Some(proposal),
+                hash: Some(hash(&bytes)),
                 size: bytes.len() as u64,
                 executable,
                 ..after
             },
         });
+        Ok(())
+    })?;
+    if !conflicts.is_empty() || replacements.is_empty() {
+        return Ok(EditUpdate {
+            record: r,
+            conflicts,
+        });
+    }
+    let (_, copy, staging) =
+        workspace.ok_or_else(|| WorkbenchError::conflict("Missing staged merges"))?;
+    let source = original(store, ws, &c.root_identity)?;
+    for change in &replacements {
+        let current = source.optional_read(&change.path)?.ok_or_else(|| {
+            WorkbenchError::conflict(format!("{} disappeared during the merge.", change.path))
+        })?;
+        if Some(hash(&current)) != change.base.hash
+            || source.executable(&change.path)? != change.base.executable
+            || copy.optional_read(&change.path)?.as_deref().map(hash)
+                != c.proposed[&change.path].hash
+            || copy.executable(&change.path)? != c.proposed[&change.path].executable
+        {
+            return Err(WorkbenchError::conflict(format!(
+                "{} changed during the merge. Check for changes and try again.",
+                change.path
+            )));
+        }
+        let bytes = std::fs::read(staging.path().join(&change.claim)).map_err(err)?;
+        if Some(hash(&bytes)) != change.proposal.hash {
+            return Err(WorkbenchError::conflict(
+                "The staged merge changed. Try again.",
+            ));
+        }
+        blob(store, ws, &current, checkpoint_id)?;
+        blob(store, ws, &bytes, checkpoint_id)?;
     }
     store.connection()?.execute(
         "INSERT INTO project_copy_updates(checkpoint_id,workspace_id,revision,files_json) VALUES(?1,?2,?3,?4)",
@@ -250,9 +288,14 @@ pub(in crate::workbench::project) fn bring_up_to_date(
 
 /// The edit's changed files that differ in the folder from the edit's base.
 /// Only text both sides changed can be merged; anything else is refused.
-fn stale_files(store: &Store, ws: &str, c: &Checkpoint) -> WorkbenchResult<Vec<Stale>> {
+fn visit_stale(
+    store: &Store,
+    ws: &str,
+    c: &Checkpoint,
+    mut visit: impl FnMut(Stale) -> WorkbenchResult<()>,
+) -> WorkbenchResult<()> {
     let source = original(store, ws, &c.root_identity)?;
-    let mut stale = Vec::new();
+
     for path in changed(c) {
         let before = c.base.get(&path);
         let current = source.optional_read(&path)?;
@@ -285,14 +328,18 @@ fn stale_files(store: &Store, ws: &str, c: &Checkpoint) -> WorkbenchResult<Vec<S
                 file.path
             )));
         }
-        stale.push(file);
+        visit(file)?;
     }
-    Ok(stale)
+    Ok(())
 }
 
 /// The three-way merge of one file: the merged bytes, or where both sides
 /// changed the same lines.
-fn merge(git: &Git, file: &Stale) -> WorkbenchResult<Result<Vec<u8>, Vec<Conflict>>> {
+fn merge(
+    git: &Git,
+    file: &Stale,
+    preview_left: &mut usize,
+) -> WorkbenchResult<Result<Vec<u8>, Vec<Conflict>>> {
     let folder = tempfile::tempdir().map_err(err)?;
     let mut paths = Vec::new();
     for (name, bytes) in [
@@ -331,7 +378,7 @@ fn merge(git: &Git, file: &Stale) -> WorkbenchResult<Result<Vec<u8>, Vec<Conflic
     // Git exits with the number of conflicts, at most 127, and otherwise fails.
     match exit.code {
         Some(0) => Ok(Ok(exit.stdout)),
-        Some(1..=127) => Ok(Err(conflicts(&exit.stdout))),
+        Some(1..=127) => Ok(Err(conflicts(&exit.stdout, preview_left)?)),
         _ => Err(WorkbenchError::invalid(format!(
             "Git could not merge {}: {}",
             file.path,
@@ -341,7 +388,15 @@ fn merge(git: &Git, file: &Stale) -> WorkbenchResult<Result<Vec<u8>, Vec<Conflic
 }
 
 /// The conflicts `git merge-file --diff3` marked in its output.
-fn conflicts(merged: &[u8]) -> Vec<Conflict> {
+fn conflicts(merged: &[u8], preview_left: &mut usize) -> WorkbenchResult<Vec<Conflict>> {
+    let mut charge = |bytes| {
+        *preview_left = preview_left.checked_sub(bytes).ok_or_else(|| {
+            WorkbenchError::invalid(
+                "These conflicts are too large to display. Resolve the files in smaller groups.",
+            )
+        })?;
+        Ok::<_, WorkbenchError>(())
+    };
     fn marker(line: &str, sign: char) -> bool {
         let line = line.trim_end_matches(['\n', '\r']);
         let rest = line.trim_start_matches(sign);
@@ -363,6 +418,7 @@ fn conflicts(merged: &[u8]) -> Vec<Conflict> {
             Part::Folder if marker(line, '|') => Part::Base,
             Part::Folder | Part::Base if marker(line, '=') => Part::Edit,
             Part::Edit if marker(line, '>') => {
+                charge(std::mem::size_of::<Conflict>())?;
                 found.push(Conflict {
                     folder: std::mem::take(&mut folder),
                     edit: std::mem::take(&mut edit),
@@ -370,17 +426,19 @@ fn conflicts(merged: &[u8]) -> Vec<Conflict> {
                 Part::Outside
             }
             Part::Folder => {
+                charge(line.len())?;
                 folder.push_str(line);
                 Part::Folder
             }
             Part::Edit => {
+                charge(line.len())?;
                 edit.push_str(line);
                 Part::Edit
             }
             other => other,
         };
     }
-    found
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -397,12 +455,15 @@ mod tests {
             long('='),
             long('>'),
         );
+        let mut remaining = 14 + std::mem::size_of::<Conflict>();
         assert_eq!(
-            conflicts(merged.as_bytes()),
+            conflicts(merged.as_bytes(), &mut remaining).unwrap(),
             vec![Conflict {
                 folder: "mine\r\n".into(),
                 edit: "theirs\n".into(),
             }]
         );
+        assert_eq!(remaining, 1);
+        assert!(conflicts(merged.as_bytes(), &mut remaining).is_err());
     }
 }

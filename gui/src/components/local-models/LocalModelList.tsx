@@ -49,6 +49,14 @@ function need(source: LocalSource): string {
   }
 }
 
+function installedVersions(downloads: LocalDownload[]) {
+  return JSON.stringify(
+    downloads
+      .filter((d) => d.state === "done")
+      .map((d) => [d.model, d.label, d.revision, d.job]),
+  );
+}
+
 /** The download a model in Pipeline's list came from, if Pipeline made it. */
 function ownDownload(model: LocalModel, downloads: LocalDownload[]) {
   return downloads.find(
@@ -152,9 +160,11 @@ export default function LocalModelList({
     try {
       const found = await localModelsClient.overview(serverUrl);
       if (latest.current !== request) return;
+      setError((previous) =>
+        previous?.startsWith("Couldn’t look for models.") ? null : previous,
+      );
       setOverview(found);
       report.current?.(found.sources);
-      setError(null);
     } catch (cause) {
       if (latest.current !== request) return;
       setError(
@@ -174,29 +184,48 @@ export default function LocalModelList({
   const downloads = overview?.downloads ?? [];
   const moving =
     (engine?.received ?? null) !== null ||
-    downloads.some((item) => ["waiting", "downloading"].includes(item.state));
-  // While something downloads, only the moving parts are asked for again.
+    downloads.some(
+      (item) =>
+        item.cancelling || ["waiting", "downloading"].includes(item.state),
+    );
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
+  const completed = installedVersions(downloads);
+  const installed = engine?.installed;
   useEffect(() => {
     if (!moving) return;
+    let live = true;
+    let polling = false;
     const timer = window.setInterval(async () => {
+      if (polling) return;
+      polling = true;
+      const request = latest.current;
       const [nextEngine, nextDownloads] = await localModelsClient
         .progress()
         .catch(() => [null, null] as const);
-      if (!nextEngine || !nextDownloads) return;
-      const finished = (items: LocalDownload[]) =>
-        items.filter((item) => item.state === "done").length;
-      setOverview((old) => {
-        if (!old) return old;
-        if (
-          finished(nextDownloads) !== finished(old.downloads) ||
-          nextEngine.installed !== old.engine.installed
-        )
-          void load();
-        return { ...old, engine: nextEngine, downloads: nextDownloads };
-      });
+      polling = false;
+      if (!live || latest.current !== request || !nextEngine || !nextDownloads)
+        return;
+      if (
+        installedVersions(nextDownloads) !== completed ||
+        installed !== nextEngine.installed
+      ) {
+        polling = true;
+        await load();
+        polling = false;
+        if (live || latest.current === request + 1) refresh.current();
+        return;
+      }
+      setOverview(
+        (old) =>
+          old && { ...old, engine: nextEngine, downloads: nextDownloads },
+      );
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [moving, load]);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [moving, load, completed, installed]);
 
   /** Does one thing, then shows the lists as they are after it. */
   const act = async (work: () => Promise<unknown>) => {
@@ -229,14 +258,15 @@ export default function LocalModelList({
     const sure =
       item.received === 0 ||
       (await confirmDialog(
-        `This deletes ${formatBytes(item.received)} that Pipeline downloaded. You can download it again.`,
+        `Pipeline will remove its own files for this download (${formatBytes(item.received)} received). Shared files and files of uncertain origin will stay on disk.`,
         {
           title: `Remove ${item.model} ${item.label}?`,
           confirmLabel: "Remove",
           destructive: true,
         },
       ));
-    if (sure) void act(() => localModelsClient.remove(item.model, item.label));
+    if (sure)
+      void act(() => localModelsClient.remove(item.job, item.state === "done"));
   };
 
   const start = async (source: LocalSource) => {
@@ -345,12 +375,8 @@ export default function LocalModelList({
       )}
       <Downloads
         downloads={downloads}
-        onPause={(item) =>
-          void act(() => localModelsClient.pause(item.model, item.label))
-        }
-        onResume={(item) =>
-          void act(() => localModelsClient.resume(item.model, item.label))
-        }
+        onPause={(item) => void act(() => localModelsClient.pause(item.job))}
+        onResume={(item) => void act(() => localModelsClient.resume(item.job))}
         onRemove={(item) => void removeDownload(item)}
       />
       {(checking || note) && (

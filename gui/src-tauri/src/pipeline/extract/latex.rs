@@ -12,6 +12,7 @@ use crate::latex_text::{
 use std::path::Path;
 
 mod expand;
+mod graphics;
 mod references;
 mod staging;
 
@@ -29,10 +30,6 @@ pub(super) struct LatexReference {
     target: String,
     default_extensions: &'static [&'static str],
     recursive: bool,
-    /// The `\includegraphics` argument as written. The bundle looks figures
-    /// up at the project root by that name, so staging records a root-level
-    /// alias for graphicspath rewrites and chapter-file references.
-    alias: Option<String>,
     lookup: Lookup,
 }
 

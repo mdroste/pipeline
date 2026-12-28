@@ -1,4 +1,4 @@
-import AddToDashboard from "../dashboard/AddToDashboard";
+import { addToDashboard } from "../dashboard/AddToDashboard";
 import CollectionToolbar from "./CollectionToolbar";
 import {
   readOptionalPreference,
@@ -7,20 +7,14 @@ import {
 import { useProjectEnvironment } from "../../lib/projectEnvironment";
 import { useState, useEffect, useRef } from "react";
 import { useComposerRequest } from "./composerRequest";
+import { Button, Fold, IconButton, Menu, TextField } from "../../ui";
+import { Icon } from "../../ui/icons";
 import EmptyState from "../../ui/EmptyState";
 import Skeleton from "../../ui/Skeleton";
 import Select from "../../ui/Select";
 import { type ProjectRecord, type ResearchTask } from "../../lib/projectClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import {
-  TASK_STATUSES,
-  button,
-  input,
-  muted,
-  linkButton,
-  isOpenTask,
-  type SurfaceApi,
-} from "./shared";
+import { TASK_STATUSES, isOpenTask, type SurfaceApi } from "./shared";
 import ReportIssueLink from "../ReportIssueLink";
 import { copyText } from "../../lib/clipboard";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
@@ -31,6 +25,49 @@ const STATUS_OPTIONS = TASK_STATUSES.map(([value, label]) => ({
   value,
   label,
 }));
+
+function ListActions({
+  workspaceId,
+  query,
+}: {
+  workspaceId: string;
+  query: string;
+}) {
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <IconButton
+        ref={anchor}
+        label="Action item list options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        size="sm"
+        onClick={() => setOpen(!open)}
+      >
+        <Icon name="more" />
+      </IconButton>
+      <Menu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchor}
+        label="Action item list options"
+      >
+        <MenuItem
+          onSelect={() =>
+            void addToDashboard({
+              kind: "actions",
+              scope: workspaceId,
+              query: query.trim(),
+            })
+          }
+        >
+          Add to Dashboard
+        </MenuItem>
+      </Menu>
+    </>
+  );
+}
 
 /** An action item's row actions, then copying it, then its status. */
 function ActionItemMenuItems({
@@ -90,7 +127,9 @@ function mergeFirstPage(history: Task[], page: Task[]): Task[] {
   ];
 }
 
-export default function ProjectActionItems(props: SurfaceApi) {
+export default function ProjectActionItems(
+  props: SurfaceApi & { onStartEdit?: () => void },
+) {
   const { projectClient, embeddedDialogs } = useProjectEnvironment();
   const {
     data,
@@ -105,6 +144,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
   const [objective, setObjective] = useState("");
   const [creating, setCreating] = useState(false);
   // Overview's Add → Action item opens this form and puts the cursor in it.
+  const addButton = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   useComposerRequest(workspaceId, "action-item", () => {
@@ -127,6 +167,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
   const generation = useRef(0);
   const [expectedOutputs, setExpectedOutputs] = useState("");
   const [expectedChecks, setExpectedChecks] = useState("");
+  const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState(data.tasks);
   const [cursor, setCursor] = useState(data.tasksCursor);
   const [pageError, setPageError] = useState("");
@@ -230,6 +271,7 @@ export default function ProjectActionItems(props: SurfaceApi) {
     canEdit && isOpenTask(task.body.status)
       ? () => {
           setTaskId(task.id, task);
+          props.onStartEdit?.();
           setTab("edits");
         }
       : undefined;
@@ -241,10 +283,45 @@ export default function ProjectActionItems(props: SurfaceApi) {
       status,
     });
   const menu = useContextMenu<Task>();
+  const closeForm = () => {
+    setCreating(false);
+    setObjective("");
+    setExpectedOutputs("");
+    setExpectedChecks("");
+    addButton.current?.focus();
+  };
+  const save = async () => {
+    if (!objective.trim() || saving) return;
+    setSaving(true);
+    try {
+      await run(async () => {
+        const lines = (text: string) =>
+          text
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean);
+        const task = await projectClient.mutate<ResearchTask>(workspaceId, {
+          action: "createTask",
+          objective,
+          anchorId: null,
+          expectedOutputs: lines(expectedOutputs),
+          expectedChecks: lines(expectedChecks),
+        });
+        setTaskId(task.id);
+        closeForm();
+        setAttempt((v) => v + 1);
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
-    <section className="space-y-3">
+    <section aria-label="Action items" className="project-collection space-y-3">
       <CollectionToolbar
         label="Action items"
+        composing={creating}
+        addRef={addButton}
+        defaultFilter="open"
         query={query}
         onQuery={setQuery}
         filter={filter}
@@ -258,16 +335,13 @@ export default function ProjectActionItems(props: SurfaceApi) {
         action={
           !embeddedDialogs &&
           filter === "open" && (
-            <AddToDashboard
-              item={{
-                kind: "actions",
-                scope: workspaceId,
-                query: query.trim(),
-              }}
-            />
+            <ListActions workspaceId={workspaceId} query={query} />
           )
         }
-        onAdd={() => setCreating(!creating)}
+        onAdd={() => {
+          setCreating(!creating);
+          if (!creating) setFocusRequest((n) => n + 1);
+        }}
         filters={[
           { value: "open", label: "Open" },
           { value: "all", label: "All" },
@@ -275,74 +349,61 @@ export default function ProjectActionItems(props: SurfaceApi) {
           { value: "rejected", label: "Rejected" },
         ]}
       />
-      <div hidden={!creating}>
-        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-          <textarea
+      {creating && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <TextField
             ref={composer}
-            aria-label="New action item"
+            multiline
+            hideLabel
+            label="New action item"
             value={objective}
-            onChange={(e) => setObjective(e.target.value)}
+            onChange={(event) => setObjective(event.target.value)}
+            disabled={saving}
             rows={2}
-            className={input}
             placeholder="What needs doing?"
           />
-          <button
-            className={button}
-            disabled={!objective.trim()}
-            onClick={() =>
-              void run(async () => {
-                const task = await projectClient.mutate<ResearchTask>(
-                  workspaceId,
-                  {
-                    action: "createTask",
-                    objective,
-                    anchorId: null,
-                    expectedOutputs: expectedOutputs
-                      .split("\n")
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                    expectedChecks: expectedChecks
-                      .split("\n")
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                  },
-                );
-                setTaskId(task.id);
-                setObjective("");
-                setExpectedOutputs("");
-                setExpectedChecks("");
-                setCreating(false);
-                setAttempt((v) => v + 1);
-              })
-            }
-          >
-            Save action item
-          </button>
-        </div>
-        <details>
-          <summary className={`cursor-pointer ${muted}`}>
-            Intended outputs and checks (optional)
-          </summary>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            <textarea
-              aria-label="Intended outputs"
-              value={expectedOutputs}
-              onChange={(e) => setExpectedOutputs(e.target.value)}
-              className={input}
-              rows={3}
-              placeholder="Files or results this action item should produce, one per line"
-            />
-            <textarea
-              aria-label="Checks to run"
-              value={expectedChecks}
-              onChange={(e) => setExpectedChecks(e.target.value)}
-              className={input}
-              rows={3}
-              placeholder="How to check the result, one per line"
-            />
+          <Fold title="Intended outputs and checks (optional)">
+            <div className="project-action-criteria">
+              <TextField
+                multiline
+                label="Intended outputs"
+                value={expectedOutputs}
+                disabled={saving}
+                onChange={(event) => setExpectedOutputs(event.target.value)}
+                rows={3}
+                placeholder="Files or results, one per line"
+              />
+              <TextField
+                multiline
+                label="Checks to run"
+                value={expectedChecks}
+                disabled={saving}
+                onChange={(event) => setExpectedChecks(event.target.value)}
+                rows={3}
+                placeholder="How to check the result, one per line"
+              />
+            </div>
+          </Fold>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button disabled={saving} onClick={closeForm}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={saving || !objective.trim()}
+            >
+              {saving ? "Saving…" : "Save action item"}
+            </Button>
           </div>
-        </details>
-      </div>
+        </form>
+      )}
       {loading && <Skeleton label="Loading action items…" lines={2} />}
       {!loading && !pageError && !listed.length && (
         <EmptyState
@@ -354,37 +415,39 @@ export default function ProjectActionItems(props: SurfaceApi) {
           }
         />
       )}
-      {listed.map((t) => (
-        <div
-          key={t.id}
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-3"
-          onContextMenu={menu.onContextMenu(t)}
-        >
-          <span
-            className={`min-w-0 flex-1 text-sm ${isOpenTask(t.body.status) ? "" : "text-ink-muted line-through decoration-gray-300"}`}
+      <div className="project-action-rows">
+        {listed.map((t) => (
+          <div
+            key={t.id}
+            className="project-action-row"
+            onContextMenu={menu.onContextMenu(t)}
           >
-            {t.body.objective}
-          </span>
-          {t.body.anchorId && (
-            <button className={linkButton} onClick={passageOf(t)}>
-              Show passage
-            </button>
-          )}
-          {editFor(t) && (
-            <button className={linkButton} onClick={editFor(t)}>
-              Start an edit
-            </button>
-          )}
-          <Select
-            label={`Status: ${t.body.objective}`}
-            size="sm"
-            align="end"
-            value={t.body.status}
-            onChange={(status) => setStatus(t, status)}
-            options={STATUS_OPTIONS}
-          />
-        </div>
-      ))}
+            <span
+              className={`project-action-text ${isOpenTask(t.body.status) ? "" : "text-ink-muted line-through"}`}
+            >
+              {t.body.objective}
+            </span>
+            {t.body.anchorId && (
+              <Button size="sm" variant="link" onClick={passageOf(t)}>
+                Show passage
+              </Button>
+            )}
+            {editFor(t) && (
+              <Button size="sm" variant="link" onClick={editFor(t)}>
+                Start an edit
+              </Button>
+            )}
+            <Select
+              label={`Status: ${t.body.objective}`}
+              size="sm"
+              align="end"
+              value={t.body.status}
+              onChange={(status) => setStatus(t, status)}
+              options={STATUS_OPTIONS}
+            />
+          </div>
+        ))}
+      </div>
       <ContextMenu
         menu={menu}
         label={`Actions for ${menu.target?.body.objective ?? "action item"}`}
@@ -402,19 +465,13 @@ export default function ProjectActionItems(props: SurfaceApi) {
         <p role="alert">
           {pageError}
           <ReportIssueLink />
-          <button className={button} onClick={() => setAttempt((v) => v + 1)}>
-            Retry
-          </button>
+          <Button onClick={() => setAttempt((v) => v + 1)}>Retry</Button>
         </p>
       )}
       {cursor && (
-        <button
-          className={button}
-          disabled={loading}
-          onClick={() => void earlier()}
-        >
+        <Button disabled={loading} onClick={() => void earlier()}>
           {loading ? "Loading older action items…" : "Show older action items"}
-        </button>
+        </Button>
       )}
     </section>
   );

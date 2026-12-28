@@ -39,3 +39,13 @@
 .file-browser-slot[hidden] {
   display: none;
 }
+.file-workspace-body[data-browsing] > .file-browser-slot {
+  flex: 1;
+  max-width: none;
+}
+.file-workspace-body[data-browsing] .file-browser {
+  --file-row: var(--ui-control-height);
+  padding: var(--ui-space-2);
+  border-right: none;
+  background: var(--ui-surface);
+}

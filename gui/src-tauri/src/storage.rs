@@ -15,6 +15,10 @@ use std::sync::OnceLock;
 
 static STORAGE: OnceLock<Result<Storage, String>> = OnceLock::new();
 
+/// Workspace and About you share a backup. Restore takes the write guard
+/// while publishing both the database and the files beside it.
+pub(crate) static RESEARCH_DATA_GATE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {

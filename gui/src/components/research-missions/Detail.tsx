@@ -1,5 +1,5 @@
 /** An investigation's detail pane, in the order every automation type
- * shares: status, name and reason; Results; Start, Pause, Resume, Stop, Open
+ * shares: status, name and reason; pending decisions; Results; Start, Pause, Resume, Stop, Open
  * conversation and Delete; the investigation's views; Technical details. */
 import useAction from "../../hooks/useAction";
 import { Icon } from "../../ui/icons";
@@ -20,7 +20,15 @@ import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
 import MissionPlan from "./MissionPlan";
 import ClaimAssessment from "../tasks/ClaimAssessment";
 import { RecordedUsage } from "../tasks/Budget";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import {
   missionClient,
   type Mission,
@@ -39,22 +47,24 @@ function Answer({
   question,
   terminal,
   onUpdated,
-  onError,
+  inputRef,
 }: {
+  inputRef?: Ref<HTMLTextAreaElement>;
   terminal: boolean;
   missionId: string;
   question: MissionQuestion;
   onUpdated: (m: Mission) => void;
-  onError: (error: string) => void;
 }) {
   const [answer, setAnswer] = useState("");
-  const { busy, run } = useAction(onError);
+  const { busy, error, setError, run } = useAction();
   const op = useRef(crypto.randomUUID());
   return (
     <form
       className="mission-question"
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy || !answer.trim() || terminal || question.answer !== null)
+          return;
         void run(async () =>
           onUpdated(
             await missionClient.answer(
@@ -80,16 +90,23 @@ function Answer({
       ) : (
         <>
           <textarea
+            ref={inputRef}
             className="ui-input"
             id={`mission-answer-${question.id}`}
             rows={3}
             disabled={busy}
             value={answer}
             onChange={(e) => {
+              setError("");
               setAnswer(e.target.value);
               op.current = crypto.randomUUID();
             }}
           />
+          {error && (
+            <Notice tone="error" role="alert">
+              {error} <ReportIssueLink />
+            </Notice>
+          )}
           <Button type="submit" size="sm" disabled={busy || !answer.trim()}>
             {busy ? "Saving…" : "Send research input"}
           </Button>
@@ -117,6 +134,18 @@ export default function MissionDetail({
   onTask?: (id: string) => void | Promise<void>;
 }) {
   const [tab, setTab] = useState<MissionTab>("agenda");
+  const firstAnswer = useRef<HTMLTextAreaElement>(null);
+  const [decisionJump, setDecisionJump] = useState(0);
+  // The tabs mount only the active view. Wait for the field, and move
+  // focus only on a requested jump, including a repeat on Decisions.
+  useLayoutEffect(() => {
+    if (!decisionJump) return;
+    firstAnswer.current?.focus({ preventScroll: true });
+    firstAnswer.current?.form?.scrollIntoView?.({
+      block: "nearest",
+      behavior: scrollBehavior(),
+    });
+  }, [decisionJump]);
   const { busy, error, setError, run } = useAction();
   const activity = useMissionActivity(
     m.id,
@@ -178,7 +207,9 @@ export default function MissionDetail({
     m.state === "waiting" &&
     m.rounds[m.rounds.length - 1]?.plan.disposition !== "waitForChange";
   const shown = retrying ? "retrying" : asking ? "awaitingInput" : m.state;
-  const unanswered = m.questions.filter((q) => q.answer === null).length;
+  const pending = m.questions.filter((q) => q.answer === null);
+  const unanswered = pending.length;
+  const needsAnswer = asking && unanswered > 0;
   // Readable names for evidence, numbered in the order the record lists it.
   const evidenceNames = new Map<string, string>();
   const evidenceName = (id: string) => {
@@ -212,16 +243,38 @@ export default function MissionDetail({
         <div>
           <Status state={shown} />
           <StatusDetail state={shown} kind="research" />
-          <h2>{m.definition.name}</h2>
+          <h2 tabIndex={-1}>{m.definition.name}</h2>
         </div>
         <IconButton label="Close investigation details" onClick={onClose}>
           <Icon name="close" />
         </IconButton>
       </div>
-      <p>{m.definition.objective}</p>
+      {!needsAnswer && <p>{m.definition.objective}</p>}
       <p className="mission-reason" role="status">
         {m.reason}
       </p>
+      {needsAnswer && (
+        <div className="task-actions">
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              setTab("decisions");
+              setDecisionJump((n) => n + 1);
+            }}
+          >
+            {unanswered === 1
+              ? "Answer question"
+              : `Answer ${unanswered} questions`}
+          </Button>
+          {m.deadlineAt != null && (
+            <span className="task-muted">
+              Deadline {taskTime(m.deadlineAt)}
+            </span>
+          )}
+        </div>
+      )}
+      {needsAnswer && <p>{m.definition.objective}</p>}
       <Results
         projectId={m.workspaceId}
         items={[
@@ -271,8 +324,8 @@ export default function MissionDetail({
       </div>
       {m.deadlineAt && (
         <p className="task-muted">
-          Deadline: {taskTime(m.deadlineAt)} · {m.attentionCount} interruptions
-          requiring attention
+          {!needsAnswer && <>Deadline: {taskTime(m.deadlineAt)} · </>}
+          {m.attentionCount} interruptions requiring attention
         </p>
       )}
       {m.state === "draft" && <MissionPlan mission={m} />}
@@ -300,9 +353,14 @@ export default function MissionDetail({
           </Button>
         )}
         {retrying && (
-          <Button disabled={busy} onClick={() => void control("tryNow")}>
-            Try now
-          </Button>
+          <>
+            <span className="task-muted">
+              Next retry {taskTime(m.retryAt!)}
+            </span>
+            <Button disabled={busy} onClick={() => void control("tryNow")}>
+              Try now
+            </Button>
+          </>
         )}
         {["queued", "running", "waiting"].includes(m.state) && (
           <Button disabled={busy} onClick={() => void control("pause")}>
@@ -584,9 +642,9 @@ export default function MissionDetail({
                   key={q.id}
                   missionId={m.id}
                   question={q}
-                  terminal={terminal}
+                  terminal={terminal || m.state === "stopping"}
                   onUpdated={onUpdated}
-                  onError={setError}
+                  inputRef={q === pending[0] ? firstAnswer : undefined}
                 />
               ))
             ) : (

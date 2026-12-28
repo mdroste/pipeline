@@ -1084,7 +1084,7 @@ fn every_form_of_includegraphics_names_its_figure() {
     source.source_path = project.path().join("main.tex").display().to_string();
     let run = tempfile::tempdir().unwrap();
     let copied = copy_tex_assets(&source, run.path()).unwrap();
-    assert_eq!(copied.len(), 6, "{copied:?}");
+    assert_eq!(copied.files.len(), 6, "{:?}", copied.files);
 }
 
 #[test]

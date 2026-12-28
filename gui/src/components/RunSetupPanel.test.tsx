@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import RunSetupPanel from "./RunSetupPanel";
@@ -20,12 +19,11 @@ vi.mock("./PaperSelector", () => ({
     <p>Shown input: {selection?.paths.join(", ") ?? "none"}</p>
   ),
 }));
-vi.mock("./WorkflowPanel", () => ({ default: () => null }));
+vi.mock("./WorkflowPanel", () => ({ default: () => <p>Workflow selector</p> }));
 vi.mock("./RunPlanPreview", () => ({ default: () => null }));
 vi.mock("./ReviewPdfOptions", () => ({ default: () => null }));
-// The settings card carries the workflow row and optional inputs.
 vi.mock("./RunModelChoice", () => ({
-  default: ({ leading }: { leading?: ReactNode }) => leading ?? null,
+  default: () => <p>Model choices</p>,
 }));
 vi.mock("./RunPreview", () => ({
   default: ({ onRun }: { onRun?: () => void }) => (
@@ -156,6 +154,67 @@ function renderPanel(props: Partial<Parameters<typeof RunSetupPanel>[0]> = {}) {
 }
 
 describe("RunSetupPanel", () => {
+  it("puts the workflow before the document, then the model", () => {
+    renderPanel();
+    const input = screen.getByRole("region", { name: "Review document" });
+    expect(
+      screen.getByText("Workflow selector").compareDocumentPosition(input) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      input.compareDocumentPosition(screen.getByText("Model choices")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("explains workflows with no document instead of asking for a file", () => {
+    renderPanel({ inputMode: "none", paperPath: null, inputSelection: null });
+    expect(
+      screen.getByText("This workflow runs without a source document."),
+    ).toBeVisible();
+    expect(screen.queryByText(/Shown input:/)).not.toBeInTheDocument();
+  });
+
+  it("offers optional documents only to workflows with a reader", async () => {
+    const withStep = (step: object) => {
+      const config = {
+        steps: [{ enabled: true, ...step }],
+      } as unknown as PipelineConfig;
+      const reads = {
+        config: () => Promise.resolve(config),
+        workflow: () =>
+          Promise.resolve([config, [], "review"] as [
+            PipelineConfig,
+            ProfileSummary[],
+            string,
+          ]),
+      };
+      return (
+        <ReviewSetupReads.Provider value={reads}>
+          {panel({ onAttachmentsChange: vi.fn() })}
+        </ReviewSetupReads.Provider>
+      );
+    };
+    const { rerender } = render(
+      withStep({
+        context: { include: [{ kind: "primary", parts: ["text"] }] },
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Add files…" }),
+    ).toBeVisible();
+    rerender(withStep({ context: { include: [], attachments: false } }));
+    expect(
+      await screen.findByText(/To share optional documents/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Add files…" })).toBeNull();
+    rerender(withStep({ kind: "analyzer", context: { include: [] } }));
+    await waitFor(() =>
+      expect(screen.queryByText(/To share optional documents/)).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: "Add files…" })).toBeNull();
+  });
+
   it("hides the instructions when no model reads them, but never text already typed", async () => {
     const step = {
       id: "package",
@@ -356,6 +415,17 @@ it("keeps review updates errors separate from workflow errors and retains diagno
 });
 
 describe("summary bar", () => {
+  it("flags files left out of the estimate before a one-click start", () => {
+    const snapshot = {
+      ...prepared.snapshot,
+      attachments: ["/code", "/guide.pdf"],
+    };
+    renderPanel({ summary: summary({ prepared: { ...prepared, snapshot } }) });
+    expect(
+      screen.getByRole("region", { name: "This review" }),
+    ).toHaveTextContent("Estimate excludes 2 optional documents");
+  });
+
   it("states the estimate, models and limits, and starts from the bar", () => {
     const onStart = vi.fn();
     renderPanel({ summary: summary({ prepared }), onStart });

@@ -39,6 +39,7 @@ pub(in crate::workbench::project) fn discard_copy(
     }
     let task_root = task_root_path(store, ws, checkpoint_id, &c)?;
     fs::remove_dir_all(&task_root).map_err(err)?;
+    super::refresh::forget(checkpoint_id);
     Ok(())
 }
 /// Removes the copy of a settled conversation edit that its conversation has
@@ -77,6 +78,7 @@ pub(in crate::workbench::project) fn reclaim_replaced_copy(
     }
     if holds_only_reviewed_files(&c, &task_root)? {
         fs::remove_dir_all(&task_root).map_err(err)?;
+        super::refresh::forget(checkpoint_id);
     }
     Ok(())
 }

@@ -127,6 +127,83 @@ it("starts the normalized note that Review details showed", async () => {
   );
 });
 
+it("excludes attached references when discovering papers in a batch folder", async () => {
+  const { result } = await setupReview();
+  const attachments = ["/papers/appendix.pdf"];
+  client.inputFiles.mockResolvedValueOnce(["/papers/a.pdf", "/papers/b.pdf"]);
+  act(() => {
+    result.current.setup.setInputSelection({
+      paths: ["/papers"],
+      interpretation: "batch",
+      selectionKind: "folder",
+    });
+    result.current.setup.setAttachments(attachments);
+  });
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  expect(client.inputFiles).toHaveBeenCalledWith("/papers", attachments);
+  expect(
+    client.executionPlan.mock.calls.map(([plan]) => plan.paperPath),
+  ).toEqual(["/papers/a.pdf", "/papers/b.pdf"]);
+});
+
+it.each([false, true])(
+  "shares optional documents across planning and launch (batch=%s)",
+  async (batch) => {
+    const { result } = await setupReview();
+    const attachments = ["/supplement.pdf", "/scripts"];
+    act(() => {
+      if (batch)
+        result.current.setup.setInputSelection({
+          paths: ["/a.pdf", "/b.pdf"],
+          interpretation: "batch",
+          selectionKind: "file",
+        });
+      result.current.setup.setAttachments(attachments);
+    });
+    await act(async () => {
+      await result.current.launch.handleStart();
+    });
+    expect(client.executionPlan).toHaveBeenCalledTimes(batch ? 2 : 1);
+    for (const [request] of client.executionPlan.mock.calls) {
+      expect(request.attachments).toEqual(attachments);
+      expect(request.extraInputs).toBeNull();
+    }
+    expect(
+      result.current.launch.summary.prepared?.snapshot.attachments,
+    ).toEqual(attachments);
+    await act(async () => {
+      await result.current.launch.startPreparedLaunch();
+    });
+    expect(batch ? queue.enqueueBatch : queue.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ attachments }),
+    );
+    await act(async () => {
+      await result.current.launch.handleNewRun();
+    });
+    expect(result.current.setup.attachments).toEqual([]);
+  },
+);
+
+it("invalidates a quiet estimate when a reference is removed", async () => {
+  const { result } = await setupReview();
+  act(() => result.current.setup.setAttachments(["/notes.md"]));
+  await act(async () => result.current.launch.summary.onEstimate());
+  expect(result.current.launch.summary.prepared?.snapshot.attachments).toEqual([
+    "/notes.md",
+  ]);
+  act(() => result.current.setup.setAttachments([]));
+  expect(result.current.launch.summary.prepared).toBeNull();
+  await act(async () => {
+    await result.current.launch.startPreparedLaunch();
+  });
+  expect(queue.enqueue).not.toHaveBeenCalled();
+  expect(client.executionPlan.mock.lastCall?.[0]).not.toHaveProperty(
+    "attachments",
+  );
+});
+
 it("prepares again instead of starting a plan the draft no longer matches", async () => {
   const { result } = await setupReview();
   await act(async () => {
@@ -274,19 +351,24 @@ it("does not fall back to workflow models when primary defaults cannot be loaded
 
 it("rebuilds an edited preview while retaining entered workflow options", async () => {
   const { result } = await setupReview();
+  act(() => result.current.setup.setAttachments(["/code"]));
   client.runSetup.mockResolvedValue({
     profileId: "paper",
     profileConfigSnapshotId: "config",
     inputMode: "document",
     variables: [{ key: "audience" }],
-    inputSlots: [],
+    inputSlots: [{ key: "rubric" }],
   });
   await act(async () => {
     await result.current.launch.handleStart();
   });
   const pending = result.current.setup.pendingRun!;
   await act(async () => {
-    await result.current.launch.launch(pending, { audience: "economists" });
+    await result.current.launch.launch(
+      pending,
+      { audience: "economists" },
+      { rubric: "/guide.pdf" },
+    );
   });
   act(() => result.current.launch.summary.onEditAuthorNote());
   expect(result.current.launch.summary.detailsOpen).toBe(false);
@@ -299,6 +381,8 @@ it("rebuilds an edited preview while retaining entered workflow options", async 
     expect.objectContaining({
       authorNote: "Focus on assumptions",
       variables: { audience: "economists" },
+      extraInputs: { rubric: "/guide.pdf" },
+      attachments: ["/code"],
     }),
   );
 });
@@ -336,6 +420,31 @@ it("copies the note and preview fingerprint into a batch and resets for New revi
   expect(result.current.setup.authorNote).toBe("");
 });
 
+it("opens the batch returned by the queue, even with another batch still running", async () => {
+  const { result } = await setupReview();
+  queue.enqueueBatch.mockResolvedValueOnce([
+    { key: "a", batchId: "latest" },
+    { key: "b", batchId: "latest" },
+  ]);
+  act(() =>
+    result.current.setup.setInputSelection({
+      paths: ["/a.pdf", "/b.pdf"],
+      interpretation: "batch",
+      selectionKind: "file",
+    }),
+  );
+  await act(async () => {
+    await result.current.launch.handleStart();
+  });
+  await act(async () => {
+    await result.current.launch.startPreparedLaunch();
+  });
+  expect(router.apply).toHaveBeenCalledWith({
+    page: "batch",
+    batchId: "latest",
+  });
+});
+
 it("retains a note after a queue failure, and blocks overlong drafts", async () => {
   const { result } = await setupReview();
   queue.enqueue.mockRejectedValueOnce(new Error("Queue unavailable"));
@@ -357,6 +466,7 @@ it("retains a note after a queue failure, and blocks overlong drafts", async () 
 
 it("keeps a Workspace handoff's identity through review preview and queuing", async () => {
   const { result } = await setupReview();
+  act(() => result.current.setup.setAttachments(["/previous.pdf"]));
   await act(async () => {
     await result.current.launch.handleWorkspaceReviewHandoff({
       version: 1,
@@ -384,6 +494,8 @@ it("keeps a Workspace handoff's identity through review preview and queuing", as
       reviewHandoffId: "review_handoff_a",
     }),
   );
+  expect(queue.enqueue.mock.lastCall?.[0]).not.toHaveProperty("attachments");
+  expect(result.current.setup.attachments).toEqual([]);
 });
 
 it("leaves the review setup alone when the page cannot be left", async () => {

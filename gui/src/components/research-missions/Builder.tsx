@@ -69,7 +69,10 @@ function recover(sessionId?: string | null): {
       typeof saved.operationId === "string"
     ) {
       // An earlier version saved the defaults on open: that is no draft.
-      if (JSON.stringify(saved.definition) === JSON.stringify(newMission()))
+      if (
+        !saved.edited &&
+        JSON.stringify(saved.definition) === JSON.stringify(newMission())
+      )
         clearAutomationDraft(draftKey);
       // The conversation it was opened from outranks an earlier draft's.
       else
@@ -101,7 +104,7 @@ export default function MissionBuilder({
   onClose,
 }: {
   initialSessionId?: string | null;
-  onChooseType?: () => void;
+  onChooseType?: (edited: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onStarted: (m: Mission) => void;
   onClose: () => void;
@@ -147,7 +150,7 @@ export default function MissionBuilder({
       live = false;
     };
   }, [setError]);
-  const draftError = useAutomationDraft(draftKey, draft, edited);
+  const draftError = useAutomationDraft(draftKey, { ...draft, edited }, edited);
   // A saved draft survives leaving. Only an unsaved draft or a preparation in
   // flight would be lost.
   const dirty = Boolean(draftError) || busy || starting.busy;
@@ -275,6 +278,8 @@ export default function MissionBuilder({
       <BuilderHeading
         title="Investigate a question"
         headingRef={heading}
+        dirty={dirty}
+        edited={edited}
         onChangeType={onChooseType}
       />
       <DraftStatus

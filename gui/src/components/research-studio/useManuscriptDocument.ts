@@ -1,6 +1,13 @@
 /** Owns draft identity, persistence, external changes and save/discard races.
  * Build and PDF navigation call document intents; they never mutate draft refs. */
-import { useMemo, useState, useRef, useEffect } from "react";
+import {
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+} from "react";
 import { manuscriptDraftStorage } from "../../lib/manuscriptDraftStorage";
 import {
   listFileDraftPaths,
@@ -10,6 +17,7 @@ import {
   subscribeFileDrafts,
   projectFileScope,
   removeFileDraft,
+  type SharedFileDraft,
 } from "../../lib/sharedFileDrafts";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { useDraftFlush } from "../../hooks/useDraftFlush";
@@ -61,6 +69,8 @@ export function useManuscriptDocument({
   const [draft, setDraft] = useState("");
   const [recoveredDraft, setRecoveredDraft] = useState<string | null>(null);
   const draftOwner = useRef({});
+  const pendingOpen = useRef<(() => void) | null>(null);
+  const activeSubscription = useRef<(() => void) | null>(null);
   // How the file on disk relates to the text the open draft started from.
   const [fileState, setFileState] = useState<
     "current" | "changed" | "compared" | "missing"
@@ -82,14 +92,18 @@ export function useManuscriptDocument({
       },
       draftOwner.current,
     );
-  useEffect(
-    () =>
-      subscribeFileDrafts(
-        projectFileScope(workspaceId, checkpoint),
+  // Switch this listener with draftState itself. Waiting for React to render
+  // the new checkpoint would leave the previous copy listening on its behalf.
+  const followDraft = useCallback(
+    (copy: string | null) => {
+      activeSubscription.current?.();
+      activeSubscription.current = subscribeFileDrafts(
+        projectFileScope(workspaceId, copy),
         (value, source) => {
           const current = draftState.current.file;
           if (
             !current ||
+            current.checkpointId !== copy ||
             source === draftOwner.current ||
             current.path !== value.file.path
           )
@@ -108,9 +122,19 @@ export function useManuscriptDocument({
           // Files read or wrote the file, so this draft starts from it now.
           if (next.file.hash !== current.hash) setFileState("current");
         },
-      ),
-    [workspaceId, checkpoint],
+      );
+    },
+    [workspaceId],
   );
+  useLayoutEffect(() => {
+    followDraft(draftState.current.file?.checkpointId ?? null);
+    return () => {
+      activeSubscription.current?.();
+      activeSubscription.current = null;
+      pendingOpen.current?.();
+      pendingOpen.current = null;
+    };
+  }, [followDraft]);
   const editDraft = (text: string) => {
     const current = draftState.current.file;
     draftState.current = { file: current, draft: text };
@@ -144,14 +168,43 @@ export function useManuscriptDocument({
       throw new Error("Save your draft before opening another file.");
   };
   const openFile = async (target: string, inCopy: string) => {
+    if (!activeSubscription.current) return;
     onOpen();
+    pendingOpen.current?.();
+    const scope = projectFileScope(workspaceId, inCopy);
+    // Files may edit or save the target before this editor has subscribed to
+    // it. A save clears the recovery entry, so remember the new base as well.
+    const changes: { clean?: SharedFileDraft } = {};
+    const stop = subscribeFileDrafts(scope, (value) => {
+      if (value.file.path === target)
+        changes.clean = value.draft === value.file.text ? value : undefined;
+    });
+    pendingOpen.current = stop;
+    let result: EditorFile | undefined;
+    let failure: unknown;
+    try {
+      result = await studioClient.editor(workspaceId, target, inCopy || null);
+    } catch (cause) {
+      failure = cause;
+    }
+    if (pendingOpen.current !== stop) return;
+    stop();
+    pendingOpen.current = null;
     const legacy = draftStorage.readFile(inCopy, target) ?? cached.current;
-    const shared = readFileDraft(projectFileScope(workspaceId, inCopy), target);
+    const shared = readFileDraft(scope, target) ?? changes.clean;
     let gone = false;
     let next: EditorFile;
-    try {
-      next = await studioClient.editor(workspaceId, target, inCopy || null);
-    } catch (cause) {
+    if (shared && shared.draft === shared.file.text) {
+      const { hash, text } = shared.file;
+      next = {
+        path: target,
+        checkpointId: inCopy || null,
+        hash,
+        content: text,
+      };
+    } else if (result) {
+      next = result;
+    } else {
       // The file went while its draft was closed. The draft still opens.
       const checkpointId = inCopy || null;
       const kept =
@@ -162,7 +215,7 @@ export function useManuscriptDocument({
       const base = shared
         ? { hash: shared.file.hash, content: shared.file.text }
         : kept;
-      if (!isFileMissing(cause) || !base) throw cause;
+      if (!isFileMissing(failure) || !base) throw failure;
       gone = true;
       next = { path: target, checkpointId, ...base };
     }
@@ -195,7 +248,11 @@ export function useManuscriptDocument({
             ? "current"
             : "changed",
       );
-      setNotice("Restored unsaved draft");
+      setNotice(
+        retained.draft === retained.file.content
+          ? ""
+          : "Restored unsaved draft",
+      );
     } else {
       setFile(next);
       setDraft(next.content);
@@ -208,6 +265,7 @@ export function useManuscriptDocument({
         ? retained
         : { file: next, draft: next.content };
     draftState.current = restored;
+    followDraft(restored.file.checkpointId);
     share(restored.file, restored.draft);
     // Migrate a matching legacy draft once; a differing legacy copy stays recoverable.
     if (legacy?.draft === restored.draft) {

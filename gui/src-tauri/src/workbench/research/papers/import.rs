@@ -139,7 +139,7 @@ pub(crate) fn import_paper_with_source(
         // role given now, and its other revisions stop being current evidence.
         transaction
             .execute(
-                "UPDATE papers SET title = ?2, role = ?3, current_revision_id = ?4, updated_at = ?5, document_type = ?6 WHERE id = ?1",
+                "UPDATE papers SET title = ?2, role = ?3, current_revision_id = ?4, updated_at = ?5, document_type = ?6, revision = revision + 1 WHERE id = ?1",
                 params![paper_id, title, role, existing, timestamp, document_type],
             )
             .map_err(|error| WorkbenchError::storage("Failed to select paper revision", error))?;
@@ -165,7 +165,7 @@ pub(crate) fn import_paper_with_source(
             .map_err(|error| WorkbenchError::storage("Failed to commit paper import", error))?;
         return paper_with_revision(store, &request.workspace_id, &paper_id, Some(&existing));
     }
-    transaction.execute("INSERT INTO papers (id, workspace_id, title, role, created_at, updated_at, document_type) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET title = excluded.title, role = excluded.role, updated_at = excluded.updated_at, document_type = excluded.document_type WHERE workspace_id = excluded.workspace_id", params![paper_id, request.workspace_id, title, role, timestamp, document_type]).map_err(|error| WorkbenchError::storage("Failed to create or update paper", error))?;
+    transaction.execute("INSERT INTO papers (id, workspace_id, title, role, created_at, updated_at, document_type) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6) ON CONFLICT(id) DO UPDATE SET title = excluded.title, role = excluded.role, updated_at = excluded.updated_at, document_type = excluded.document_type, revision = papers.revision + 1 WHERE workspace_id = excluded.workspace_id", params![paper_id, request.workspace_id, title, role, timestamp, document_type]).map_err(|error| WorkbenchError::storage("Failed to create or update paper", error))?;
     transaction.execute("INSERT OR IGNORE INTO artifacts (id, workspace_id, content_hash, media_kind, size_bytes, origin, storage_reference, original_path, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 'paper_import', ?6, ?7, ?8)", params![artifact_id, request.workspace_id, captured.content_hash, captured.kind, captured.size as i64, captured.storage_reference.to_string_lossy(), captured.entrypoint, timestamp]).map_err(|error| WorkbenchError::storage("Failed to register paper artifact", error))?;
     transaction.execute("INSERT INTO paper_revisions (id, paper_id, input_kind, entrypoint, dependency_manifest_json, content_hash, text_reference, extraction_json, capture_complete, captured_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", params![revision_id, paper_id, captured.kind, captured.entrypoint, serde_json::to_string(&captured.manifest).unwrap_or_default(), captured.content_hash, text_reference, serde_json::to_string(&captured.extraction).unwrap_or_default(), captured.manifest.get("complete").and_then(Value::as_bool).unwrap_or(false), timestamp]).map_err(|error| WorkbenchError::storage("Failed to create paper revision", error))?;
     transaction

@@ -47,6 +47,14 @@ impl RunCompletion {
             specialist_catalog_revision: self.specialist_catalog_revision.clone(),
             provider: settings.preferred_provider.clone(),
             variables: self.variables.clone(),
+            // Record all intended attachments before extraction. An interrupted
+            // capture cannot silently resume with only a subset of them.
+            extra_input_sources: self
+                .extra_input_sources
+                .iter()
+                .filter(|(key, _)| crate::pipeline::attachments::kind(key).is_some())
+                .map(|(key, path)| (key.clone(), path.clone()))
+                .collect(),
             parent_run_id: self.parent_run_id.clone(),
             ..Default::default()
         }
@@ -213,7 +221,7 @@ pub struct HeadlessCheckReport {
     pub budget: crate::pipeline_config::run_limits::RunBudgetEstimate,
     /// Rough calls, tokens, and API list-price range with the limits in force.
     pub usage_estimate: crate::pipeline::executor::estimate::UsageEstimate,
-    /// Files in the selected folders that won't fit in the Review's copy.
+    /// Limits on folder capture and on the time and usage estimates.
     pub input_notices: Vec<String>,
     /// Flatten the historical dependency report so existing `ready`/`deps`
     /// JSON consumers keep working as planning metadata is added.
@@ -327,6 +335,16 @@ pub async fn check_headless_plan(
         &options.extra_inputs,
     )
     .await;
+    if options
+        .extra_inputs
+        .keys()
+        .any(|key| crate::pipeline::attachments::kind(key).is_some())
+    {
+        input_notices.push(
+            "The estimate excludes optional documents. Reading them may add time and API costs."
+                .into(),
+        );
+    }
     input_notices
         .extend(super::local_advice::notices(&snapshot.settings, &config, &usage_estimate).await);
     let mut stages = executor::execution_plan(&config)?;

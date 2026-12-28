@@ -505,7 +505,7 @@ fn acceptances(
     };
     let interrupted = "json_extract(a.body_json,'$.state') IN ('applying','recovery_required')";
     let assistant = "COALESCE(json_extract(c.body_json,'$.origin'),'assistant')='assistant'";
-    selected(
+    let mut applications = selected(
         tx,
         workspace_id,
         &[
@@ -515,7 +515,32 @@ fn acceptances(
         ]
         .map(|which| query(&which))
         .join(" UNION ALL "),
-    )
+    )?;
+    // Derive this at read time, including for backups restored before
+    // verification was available and for projects reconnected later.
+    if !applications.is_empty() {
+        let (path, identity): (Option<String>, Option<String>) = tx
+            .query_row(
+                "SELECT root,root_identity FROM workspaces WHERE id=?1",
+                [workspace_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(err)?;
+        for record in &mut applications {
+            if let Some(body) = record.body.as_object_mut() {
+                body.remove("revalidateIn");
+                if identity.is_none()
+                    || body.get("rootIdentity").and_then(Value::as_str) != identity.as_deref()
+                {
+                    body.insert(
+                        "revalidateIn".into(),
+                        json!({"path":path,"identity":identity}),
+                    );
+                }
+            }
+        }
+    }
+    Ok(applications)
 }
 
 fn selected(

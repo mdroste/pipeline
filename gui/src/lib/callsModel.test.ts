@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { callsModel, makesOverview } from "./callsModel";
+import {
+  acceptsAttachments,
+  callsModel,
+  makesOverview,
+  readsAttachments,
+} from "./callsModel";
 import type { StepConfig } from "./workflowTypes";
 
 const step = (patch: Partial<StepConfig>): StepConfig => ({
@@ -14,6 +19,38 @@ const step = (patch: Partial<StepConfig>): StepConfig => ({
   ...patch,
 });
 const check = step({ id: "check", kind: "analyzer" });
+
+describe("optional documents", () => {
+  const primary = step({
+    context: { include: [{ kind: "primary", parts: ["structure"] }] },
+  });
+
+  it("follows primary access unless a model step opts in or out", () => {
+    expect(readsAttachments(primary)).toBe(true);
+    expect(readsAttachments(step({}))).toBe(false);
+    expect(
+      readsAttachments(step({ context: { include: [{ kind: "survey" }] } })),
+    ).toBe(false);
+    expect(
+      readsAttachments(
+        step({ context: { ...primary.context, attachments: false } }),
+      ),
+    ).toBe(false);
+    expect(
+      readsAttachments(step({ context: { include: [], attachments: true } })),
+    ).toBe(true);
+  });
+
+  it("requires at least one enabled model step that can read them", () => {
+    const steps = [
+      { ...check, context: primary.context },
+      { ...primary, enabled: false },
+      step({}),
+    ];
+    expect(acceptsAttachments({ steps })).toBe(false);
+    expect(acceptsAttachments({ steps: [...steps, primary] })).toBe(true);
+  });
+});
 
 describe("callsModel", () => {
   it("is false only when every enabled step is a Pipeline check", () => {

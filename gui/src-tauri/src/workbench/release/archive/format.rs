@@ -17,8 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub(super) const ARCHIVE_FORMAT_VERSION: u32 = 4;
-pub(super) const MAX_ARCHIVE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-pub(super) const MAX_ARCHIVE_ENTRIES: usize = 20_000;
+pub(super) use super::recovery::{MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES};
 pub(super) const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 pub(super) const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 

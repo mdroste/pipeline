@@ -255,10 +255,8 @@ fn list_projects_from(dir: &Path) -> Result<ProjectsResponse, String> {
     ensure_projects_dir(dir)?;
     let mut projects = Vec::new();
     let mut warnings = Vec::new();
-    for entry in fs::read_dir(dir)
-        .map_err(|error| format!("Failed to list projects: {error}"))?
-        .flatten()
-    {
+    for entry in fs::read_dir(dir).map_err(|error| format!("Failed to list projects: {error}"))? {
+        let entry = entry.map_err(|error| format!("Failed to inspect a project: {error}"))?;
         let path = entry.path();
         if path.extension().and_then(|value| value.to_str()) != Some("json") {
             continue;
@@ -269,7 +267,7 @@ fn list_projects_from(dir: &Path) -> Result<ProjectsResponse, String> {
         match load_project_from(dir, id) {
             Ok(project) => projects.push(project),
             // Deleted while listing: it is simply gone.
-            Err(_) if !path.exists() => {}
+            Err(_) if matches!(path.try_exists(), Ok(false)) => {}
             Err(error) => warnings.push(error),
         }
     }
@@ -356,10 +354,12 @@ fn set_project_run_in(
     require_run: bool,
 ) -> Result<Project, String> {
     crate::runs::validate_run_id(run_id)?;
+    let _lock = lock_projects(dir)?;
     if require_run {
+        // Retention also takes this lock before moving a run. A late
+        // association must not succeed after the run has already moved.
         crate::runs::load_manifest(run_id)?;
     }
-    let _lock = lock_projects(dir)?;
     let mut project = load_project_from(dir, project_id)?;
     if project.revision_list.is_some() {
         return Err(REVISION_LIST_RUNS.to_string());
@@ -377,6 +377,12 @@ fn set_project_run_in(
     project.updated = chrono::Local::now().to_rfc3339();
     write_project_to(dir, &project)?;
     Ok(project)
+}
+
+/// Keep collection membership stable through the final protection check
+/// and move to Trash. The caller does the expensive file walk beforehand.
+pub(crate) fn lock_membership() -> Result<fs::File, String> {
+    lock_projects(&projects_dir()?)
 }
 
 /// Every project, read in the calling thread.

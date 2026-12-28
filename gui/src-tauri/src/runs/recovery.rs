@@ -85,51 +85,14 @@ pub(super) fn run_has_resume_files(dir: &Path, manifest: &RunManifest) -> bool {
         .is_some_and(|metadata| metadata.len() > 0 && metadata.len() <= MAX_REPORT_BYTES as u64)
 }
 
-/// Turn the durable pieces of an unfinished run into the same structured
-/// report consumed by the normal resume path. Returns true only when recovery
-/// wrote a report; completed/unsupported runs are left untouched.
-pub(super) fn recover_resumable_run_dir(
-    dir: &Path,
-    manifest: &mut RunManifest,
-) -> Result<bool, String> {
-    if !matches!(
-        manifest.status.as_str(),
-        "running" | "partial" | "failed" | "cancelled" | "interrupted" | "done" | "degraded"
-    ) {
-        return Ok(false);
-    }
-    let artifact_count_before = manifest.artifacts.len();
-    register_recovered_directory(manifest, dir, "artifacts/agent-responses", "agent_response");
-    let recovered_response_index = manifest.artifacts.len() > artifact_count_before;
-    // Published reports may legitimately exceed the reader's limit. Recovery
-    // only creates missing reports, never replaces an existing publication.
-    let report_exists = match fs::symlink_metadata(dir.join("report.json")) {
-        Ok(_) => true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-        Err(error) => return Err(format!("Cannot inspect published report: {error}")),
-    };
-    if matches!(manifest.status.as_str(), "done" | "degraded") || report_exists {
-        // The report can be durable while the final manifest never was.
-        let interrupted = manifest.status == "running";
-        if interrupted {
-            manifest.status = "interrupted".to_string();
-        }
-        if recovered_response_index || interrupted {
-            write_manifest(dir, manifest)?;
-        }
-        return Ok(recovered_response_index);
-    }
-    // A re-run always starts from the captured document. If it was never
-    // written, this job stopped before there was a safe restart point. It
-    // still stopped: History must not keep showing it as running.
-    if let Err(error) = captured_document_rel_path(dir, manifest) {
-        if manifest.status == "running" {
-            manifest.status = "interrupted".to_string();
-            write_manifest(dir, manifest)?;
-        }
-        return Err(error);
-    }
+struct RecoveredSteps {
+    checkpoints: Vec<std::path::PathBuf>,
+    outputs: Vec<crate::models::StepOutput>,
+    checkpoint_failures: Vec<crate::models::StepFailure>,
+    damaged: usize,
+}
 
+fn checkpoint_paths(dir: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let checkpoint_dir = dir.join("artifacts").join("checkpoints");
     let mut checkpoints = Vec::new();
     if let Ok(entries) = fs::read_dir(&checkpoint_dir) {
@@ -160,45 +123,54 @@ pub(super) fn recover_resumable_run_dir(
         }
     }
     checkpoints.sort();
+    Ok(checkpoints)
+}
 
+fn recover_checkpoints(dir: &Path) -> Result<RecoveredSteps, String> {
+    let checkpoints = checkpoint_paths(dir)?;
     let mut outputs = Vec::new();
     let mut checkpoint_failures = Vec::new();
     let mut completed = std::collections::HashSet::<String>::new();
-    for path in &checkpoints {
+    // Read published waves first so provisional outputs never duplicate an
+    // entire wave in memory. Only a successfully verified wave proves completion.
+    let mut remaining = super::waves::RECOVERY_BYTES;
+    let mut damaged = 0;
+    let is_wave = |path: &&std::path::PathBuf| {
+        path.file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("wave_"))
+    };
+    for path in checkpoints.iter().filter(is_wave) {
+        match super::waves::read(path, &mut remaining) {
+            Ok((steps, wave)) => {
+                completed.extend(steps);
+                outputs.extend(wave);
+            }
+            Err(_) => damaged += 1,
+        }
+    }
+    let mut provisional = Vec::new();
+    for path in checkpoints.iter().filter(|path| !is_wave(path)) {
         let Ok(json) = read_utf8_at_most(path, MAX_RECOVERY_CONTEXT_BYTES, "Step checkpoint")
         else {
             continue;
         };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&json) else {
-            continue;
-        };
-        if value
-            .get("checkpointVersion")
-            .and_then(serde_json::Value::as_u64)
-            == Some(1)
-        {
-            if let (Ok(steps), Ok(wave)) = (
-                serde_json::from_value::<Vec<String>>(value["steps"].clone()),
-                serde_json::from_value::<Vec<crate::models::StepOutput>>(value["outputs"].clone()),
-            ) {
-                outputs.retain(|o: &crate::models::StepOutput| {
-                    !steps
-                        .iter()
-                        .any(|s| o.step_id.split('/').next() == Some(s.as_str()))
-                });
-                completed.extend(steps);
-                outputs.extend(wave);
+        #[derive(serde::Deserialize)]
+        struct Failure {
+            failure: crate::models::StepFailure,
+        }
+        if let Ok(record) = serde_json::from_str::<Failure>(&json) {
+            checkpoint_failures.push(record.failure);
+        } else if let Ok(output) = serde_json::from_str::<crate::models::StepOutput>(&json) {
+            if !completed.contains(output.step_id.split('/').next().unwrap_or_default())
+                && json.len() as u64 <= remaining
+            {
+                remaining -= json.len() as u64;
+                provisional.push(output);
             }
-        } else if let Some(failure) = value
-            .get("failure")
-            .cloned()
-            .and_then(|failure| serde_json::from_value(failure).ok())
-        {
-            checkpoint_failures.push(failure);
-        } else if let Ok(output) = serde_json::from_value::<crate::models::StepOutput>(value) {
-            outputs.push(output);
         }
     }
+    provisional.append(&mut outputs);
+    let outputs = provisional;
 
     // Legacy and provisional checkpoints are valuable evidence, but cannot
     // prove a logical step completed. Rerun that entire step conservatively.
@@ -223,6 +195,90 @@ pub(super) fn recover_resumable_run_dir(
         });
     }
 
+    Ok(RecoveredSteps {
+        checkpoints,
+        outputs,
+        checkpoint_failures,
+        damaged,
+    })
+}
+
+/// Turn the durable pieces of an unfinished run into the same structured
+/// report consumed by the normal resume path. An interrupted publication may
+/// already have either report file. Never replace an existing publication.
+pub(super) fn recover_resumable_run_dir(
+    dir: &Path,
+    manifest: &mut RunManifest,
+) -> Result<bool, String> {
+    if !matches!(
+        manifest.status.as_str(),
+        "running" | "partial" | "failed" | "cancelled" | "interrupted" | "done" | "degraded"
+    ) {
+        return Ok(false);
+    }
+    let artifact_count_before = manifest.artifacts.len();
+    register_recovered_directory(manifest, dir, "artifacts/agent-responses", "agent_response");
+    let recovered_response_index = manifest.artifacts.len() > artifact_count_before;
+    let published = match fs::symlink_metadata(dir.join("report.json")) {
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(format!("Cannot inspect published report: {error}")),
+    };
+    if matches!(manifest.status.as_str(), "done" | "degraded") {
+        if recovered_response_index {
+            write_manifest(dir, manifest)?;
+        }
+        return Ok(recovered_response_index);
+    }
+    if let Some(publication) = published {
+        let interrupted = manifest.status == "running";
+        if interrupted {
+            manifest.status = "interrupted".into();
+        }
+        let mut repair = || -> Result<bool, String> {
+            let indexed = |name: &str| manifest.artifacts.iter().any(|item| item.rel_path == name);
+            if !interrupted && indexed("report.json") && indexed("report.md") && has_markdown(dir)?
+            {
+                return Ok(false);
+            }
+            if !publication.is_file() || publication.len() > MAX_REPORT_BYTES as u64 {
+                return Err("The saved report cannot be read within the report size limit".into());
+            }
+            let json =
+                read_utf8_at_most(&dir.join("report.json"), MAX_REPORT_BYTES, "Saved report")?;
+            let report = serde_json::from_str(&json)
+                .map_err(|error| format!("Cannot read the saved report: {error}"))?;
+            drop(json);
+            let checkpoints = checkpoint_paths(dir)?;
+            publish_recovered(dir, manifest, &report, checkpoints)?;
+            Ok(true)
+        };
+        // Even an unreadable report must not leave a dead run marked active.
+        let result = repair();
+        if !matches!(result, Ok(true)) && (interrupted || recovered_response_index) {
+            write_manifest(dir, manifest)?;
+        }
+        return result.map(|changed| changed || recovered_response_index).map_err(|error| {
+            format!("{error}. The saved report was preserved. Check the run files or restore a backup, then refresh History.")
+        });
+    }
+    // A re-run always starts from the captured document. If it was never
+    // written, this job stopped before there was a safe restart point. It
+    // still stopped: History must not keep showing it as running.
+    if let Err(error) = captured_document_rel_path(dir, manifest) {
+        if manifest.status == "running" {
+            manifest.status = "interrupted".to_string();
+            write_manifest(dir, manifest)?;
+        }
+        return Err(error);
+    }
+
+    let RecoveredSteps {
+        checkpoints,
+        outputs,
+        checkpoint_failures,
+        damaged,
+    } = recover_checkpoints(dir)?;
     let orientation = read_utf8_at_most(
         &dir.join("context").join("orientation.json"),
         MAX_RECOVERY_CONTEXT_BYTES,
@@ -268,8 +324,12 @@ pub(super) fn recover_resumable_run_dir(
             .unwrap_or_default()
             .to_string(),
     };
+    if damaged > 0 {
+        report.quality.limitations.push(format!("{damaged} completion checkpoint(s) were unreadable, incomplete or over the recovery limit. Their work may need to run again."));
+    }
     if let Some(config) = captured_workflow_config(dir) {
         let config = execution_config(config, &report.orientation);
+        crate::pipeline_config::order::order_recovered_outputs(&config, &mut report.step_outputs);
         report.products = crate::findings::build_run_products(&config, &report.step_outputs);
     } else {
         crate::findings::ensure_legacy_products(&mut report);
@@ -288,22 +348,45 @@ pub(super) fn recover_resumable_run_dir(
     );
     let report_json = super::serialize_report(&report)?;
     write_text_atomic(dir, "report.json", &report_json)?;
-    let settings = crate::review_run::settings::load();
-    let markdown = crate::output::render_markdown(
-        &report,
-        &manifest.profile_name,
-        None,
-        std::time::Duration::from_secs(manifest.duration_secs),
-        &settings,
-    );
-    match fs::symlink_metadata(dir.join("report.md")) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            write_text_atomic(dir, "report.md", markdown.as_bytes())?;
-        }
-        Err(error) => return Err(format!("Cannot inspect published Markdown: {error}")),
-        Ok(_) => {}
-    }
+    manifest
+        .artifacts
+        .retain(|item| item.rel_path != "report.json");
+    publish_recovered(dir, manifest, &report, checkpoints)?;
+    Ok(true)
+}
 
+fn has_markdown(dir: &Path) -> Result<bool, String> {
+    match fs::symlink_metadata(dir.join("report.md")) {
+        Ok(metadata) if metadata.is_file() => Ok(true),
+        Ok(_) => Err("The saved Markdown report is not a regular file".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(format!("Cannot inspect published Markdown: {error}")),
+    }
+}
+
+/// Finish only the writes that are missing. The manifest is the last one,
+/// so a later recovery can retry any part of this publication.
+fn publish_recovered(
+    dir: &Path,
+    manifest: &mut RunManifest,
+    report: &crate::models::PipelineReport,
+    checkpoints: Vec<std::path::PathBuf>,
+) -> Result<(), String> {
+    if !has_markdown(dir)? {
+        let settings = crate::review_run::settings::load();
+        let markdown = crate::output::render_markdown(
+            report,
+            &manifest.profile_name,
+            None,
+            std::time::Duration::from_secs(manifest.duration_secs),
+            &settings,
+        );
+        write_text_atomic(dir, "report.md", markdown.as_bytes())?;
+        // A removed Markdown file may have been indexed by an earlier run.
+        manifest
+            .artifacts
+            .retain(|item| item.rel_path != "report.md");
+    }
     register_recovered_artifact(manifest, dir, "report.md", "Recovered report", "report");
     register_recovered_artifact(
         manifest,
@@ -374,7 +457,7 @@ pub(super) fn recover_resumable_run_dir(
     if manifest.status == "running" {
         manifest.status = "interrupted".to_string();
     }
-    manifest.step_count = report.step_outputs.len() as u32;
+    manifest.step_count = report.output_count() as u32;
     for failure in &report.failed_steps {
         if !manifest
             .failed_steps
@@ -384,8 +467,7 @@ pub(super) fn recover_resumable_run_dir(
             manifest.failed_steps.push(failure.step_label.clone());
         }
     }
-    write_manifest(dir, manifest)?;
-    Ok(true)
+    write_manifest(dir, manifest)
 }
 
 /// Recover one run that has already stopped, so it can be re-run while other

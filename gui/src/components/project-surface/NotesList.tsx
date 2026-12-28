@@ -1,5 +1,5 @@
 // The one notes list. The Notes page shows it in full; the Overview's project
-// context shows it compact, with condensed cards and the brief first. Both
+// context shows it compact, with condensed rows and the brief first. Both
 // have the same search, filters, actions and state words (noteStateLabel), and
 // both read and write the same project notes. A note the researcher adds is
 // Saved at once; the assistant's proposals stay Suggested until accepted.
@@ -15,7 +15,10 @@ import {
 } from "../../ui/ContextMenu";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
-import Checkbox from "../../ui/Checkbox";
+import IconButton from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import TextField from "../../ui/TextField";
+import { keepsNativeMenu } from "../../lib/nativeContextMenu";
 import Notice from "../../ui/Notice";
 import Select from "../../ui/Select";
 import useRouteSnapshot from "../../hooks/useRouteSnapshot";
@@ -39,26 +42,38 @@ const FILTERS = [
 ];
 const BRIEF_FILTER = { value: "brief", label: "In brief" };
 
+type NoteTarget = NoteMenuActions & { id: string };
+
 function NoteCard({
   note,
   api,
   condensed = false,
   selected = false,
   menu,
+  grouped,
 }: {
   note: ResearchNote;
   api: SurfaceApi;
   condensed?: boolean;
   selected?: boolean;
   /** The list's right-click menu, opened with this note's actions. */
-  menu?: ContextMenuController<NoteMenuActions>;
+  menu: ContextMenuController<NoteTarget>;
+  grouped: boolean;
 }) {
   const { researchClient, projectClient } = useProjectEnvironment();
   const { data, run, saveSettings } = api;
   const brief = data.settings.body.briefNoteIds;
   const excluded = data.settings.body.excludedNoteIds;
   const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(!condensed || selected);
+  const [open, setExpanded] = useState(selected);
+  const expanded = !condensed || open;
+  const editButton = useRef<HTMLButtonElement>(null);
+  const finishEdit = () => {
+    setEditing(false);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) editButton.current?.focus();
+    });
+  };
   const opened = useRef(!condensed || selected);
   if (expanded) opened.current = true;
   useEffect(() => {
@@ -86,7 +101,7 @@ function NoteCard({
         body: body.trim(),
         operationId: op(),
       });
-      setEditing(false);
+      finishEdit();
     });
     setSaving(false);
   };
@@ -142,7 +157,8 @@ function NoteCard({
   const accepted = note.state === "accepted";
   const retire = () => void update({ state: "retired" });
   const restore = () => void update({ state: "accepted" });
-  const actions: NoteMenuActions = {
+  const actions: NoteTarget = {
+    id: note.id,
     edit: accepted && !editing ? startEdit : undefined,
     accept: proposed ? () => void update({ state: "accepted" }) : undefined,
     reject: proposed ? () => void update({ state: "rejected" }) : undefined,
@@ -161,27 +177,35 @@ function NoteCard({
       data-note-id={note.id}
       tabIndex={-1}
       aria-current={selected ? "location" : undefined}
-      className={`rounded-ui-md border border-line bg-surface p-3 ${selected && !condensed ? "ui-search-target" : ""}`}
-      onContextMenu={menu?.onContextMenu(actions)}
+      className={`project-note ${selected && !condensed ? "ui-search-target" : ""}`}
+      onContextMenu={menu.onContextMenu(actions)}
       onKeyDown={(event) => {
-        if (event.target === event.currentTarget)
-          menu?.onMenuKey(actions, event);
+        if (!keepsNativeMenu(event.target, document.getSelection()))
+          menu.onMenuKey(actions, event);
       }}
     >
-      <div className={`flex flex-wrap items-center gap-x-2 ${muted}`}>
-        <span className="font-medium">{noteKindLabel(note.kind)}</span>
-        <span>· {noteStateLabel(note.state)}</span>
+      <div className="project-note-meta">
+        <span className="font-medium text-ink">{noteKindLabel(note.kind)}</span>
+        {(!grouped || !accepted) && (
+          <span className={proposed ? "font-medium text-ink" : undefined}>
+            · {noteStateLabel(note.state)}
+          </span>
+        )}
         {note.importedStatus && <span>· Imported</span>}
-        {hidden && <span>· Hidden from assistant</span>}
-        {inBrief && <span>· In brief</span>}
+        {hidden && (
+          <span className="font-medium text-ink">· Hidden from assistant</span>
+        )}
+        {inBrief && <span>· In project brief</span>}
         {condensed ? (
-          <button
-            className="ui-button ui-button--quiet ui-button--sm ml-auto"
+          <Button
+            className="ml-auto"
+            size="sm"
+            variant="quiet"
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
           >
             {expanded ? "Close note" : "Open note"}
-          </button>
+          </Button>
         ) : (
           <span className="ml-auto">{formatDate(note.updatedAt)}</span>
         )}
@@ -192,63 +216,98 @@ function NoteCard({
         </p>
       )}
       {condensed && !expanded && (
-        <p className="my-1 line-clamp-2 text-ui-label">
-          {note.body.slice(0, 180)}
-        </p>
+        <p className="line-clamp-2 text-ui-label">{note.body.slice(0, 180)}</p>
       )}
       {opened.current && (
         <div hidden={!expanded}>
-          {editing ? (
-            <form
-              className="my-3 space-y-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void saveBody();
-              }}
-            >
-              <label className="block text-ui-label">
-                Edit note
-                <textarea
-                  className="ui-input mt-2"
+          <div className="project-note-line">
+            {editing ? (
+              <form
+                className="min-w-0 flex-1 space-y-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveBody();
+                }}
+              >
+                <TextField
+                  label="Edit note"
+                  multiline
                   rows={4}
                   disabled={saving}
                   value={body}
-                  onChange={(e) => setBody(e.target.value)}
+                  onChange={(event) => setBody(event.target.value)}
                   autoFocus
                 />
-              </label>
-              {changed && (
-                <Notice
-                  tone="warning"
-                  role="alert"
-                  title="This note changed while you were editing it."
+                {changed && (
+                  <Notice
+                    tone="warning"
+                    role="alert"
+                    title="This note changed while you were editing it."
+                  >
+                    <p className="whitespace-pre-wrap">{note.body}</p>
+                    <p>Choose Save changes again to replace this text.</p>
+                  </Notice>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={saving || !body.trim()}
+                  >
+                    {saving ? "Saving…" : "Save changes"}
+                  </Button>
+                  <Button size="sm" disabled={saving} onClick={finishEdit}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <p className="project-note-body">{note.body}</p>
+            )}
+            <div className="project-note-actions">
+              {actions.edit && (
+                <Button
+                  ref={editButton}
+                  aria-label="Edit note"
+                  variant="quiet"
+                  size="sm"
+                  onClick={actions.edit}
                 >
-                  <p className="whitespace-pre-wrap">{note.body}</p>
-                  <p>Choose Save changes again to replace this text.</p>
-                </Notice>
+                  Edit
+                </Button>
               )}
-              <div className="flex gap-2">
-                <button
-                  className="ui-button ui-button--primary"
-                  disabled={saving || !body.trim()}
+              {proposed && (
+                <>
+                  <Button size="sm" onClick={actions.accept}>
+                    Accept
+                  </Button>
+                  <Button size="sm" variant="quiet" onClick={actions.reject}>
+                    Decline
+                  </Button>
+                </>
+              )}
+              {actions.restore && (
+                <Button size="sm" onClick={actions.restore}>
+                  Make current again
+                </Button>
+              )}
+              {accepted && (
+                <IconButton
+                  size="sm"
+                  label={`Note actions for ${note.body.slice(0, 80)}`}
+                  tooltip="Note actions"
+                  aria-haspopup="menu"
+                  aria-expanded={menu.target?.id === note.id}
+                  onClick={(event) => menu.open(actions, event.currentTarget)}
                 >
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
-                <button
-                  type="button"
-                  className="ui-button"
-                  disabled={saving}
-                  onClick={() => setEditing(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <p className="my-2 whitespace-pre-wrap text-sm">{note.body}</p>
-          )}
+                  <Icon name="more" />
+                </IconButton>
+              )}
+            </div>
+          </div>
           {earlier.length > 0 && (
-            <details className={`my-2 ${muted}`}>
+            <details className={`mt-2 ${muted}`}>
               <summary className="cursor-pointer">Earlier wording</summary>
               {earlier.map((item, index) => (
                 <div key={index} className="mt-2">
@@ -260,53 +319,6 @@ function NoteCard({
               ))}
             </details>
           )}
-          {proposed && (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="ui-button ui-button--sm"
-                onClick={() => void update({ state: "accepted" })}
-              >
-                Accept
-              </button>
-              <button
-                type="button"
-                className="ui-button ui-button--sm"
-                onClick={() => void update({ state: "rejected" })}
-              >
-                Decline
-              </button>
-            </div>
-          )}
-          {accepted && (
-            <div className={`flex flex-wrap items-center gap-4 ${muted}`}>
-              {!editing && (
-                <>
-                  <Button variant="quiet" size="sm" onClick={startEdit}>
-                    Edit note
-                  </Button>
-                  <Button variant="quiet" size="sm" onClick={retire}>
-                    Mark no longer current
-                  </Button>
-                </>
-              )}
-              <Checkbox
-                label="Pin in project brief"
-                checked={inBrief}
-                onChange={(checked) => setInBrief(checked)}
-              />
-              <Checkbox
-                label="Hide from the assistant"
-                checked={hidden}
-                onChange={(checked) => setHidden(checked)}
-              />
-            </div>
-          )}
-          {note.state === "retired" && (
-            <Button size="sm" onClick={restore}>
-              Make current again
-            </Button>
-          )}
         </div>
       )}
     </div>
@@ -316,12 +328,14 @@ function NoteCard({
 /** Keeps a note mounted once shown, so an unsaved edit survives a filter. */
 function RetainedNote({
   visible,
+  heading,
   ...card
-}: Parameters<typeof NoteCard>[0] & { visible: boolean }) {
+}: Parameters<typeof NoteCard>[0] & { visible: boolean; heading?: string }) {
   const visited = useRef(false);
   if (visible) visited.current = true;
   return visited.current ? (
     <div hidden={!visible}>
+      {heading && <h3 className="project-note-group">{heading}</h3>}
       <NoteCard {...card} />
     </div>
   ) : null;
@@ -367,6 +381,7 @@ export default function NotesList(props: NotesListProps) {
   const [noteKind, setNoteKind] = useState<ResearchNote["kind"]>("question");
   const [composing, setComposing] = useState(false);
   // Overview's Add → Note opens the Notes page's form with the cursor in it.
+  const addButton = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   useComposerRequest(
@@ -381,15 +396,19 @@ export default function NotesList(props: NotesListProps) {
   useEffect(() => {
     if (focusRequest) composer.current?.focus();
   }, [focusRequest]);
-  const [filter, setFilter] = useState(compact ? "brief" : "current");
+  const defaultFilter = compact ? "brief" : "current";
+  const [filter, setFilter] = useState(defaultFilter);
   const [query, setQuery] = useState("");
   const notesRoot = useRef<HTMLElement>(null);
-  const noteMenu = useContextMenu<NoteMenuActions>();
+  const noteMenu = useContextMenu<NoteTarget>();
   const selectedId = props.selectedNoteId;
   const request = props.selectedNoteRequest;
   const found = data.notes.some((item) => item.id === selectedId);
   useEffect(() => {
-    if (selectedId) setFilter("all");
+    if (selectedId) {
+      setFilter("all");
+      setQuery("");
+    }
   }, [selectedId, request]);
   const followed = useRef<unknown>(null);
   useEffect(() => {
@@ -420,6 +439,18 @@ export default function NotesList(props: NotesListProps) {
         .includes(query.trim().toLocaleLowerCase())
     );
   });
+  // Keep one keyed list when grouping saved notes and suggestions. A search
+  // must not discard an edit when one of the headings disappears.
+  const visibleIds = new Set(visibleNotes.map((item) => item.id));
+  const suggested = visibleNotes.filter((item) => item.state === "proposed");
+  const firstSaved = visibleNotes.find((item) => item.state === "accepted");
+  const grouped = !compact && filter === "current";
+  const ordered = grouped
+    ? [...data.notes].sort(
+        (a, b) =>
+          Number(a.state === "proposed") - Number(b.state === "proposed"),
+      )
+    : data.notes;
   const add = () =>
     void run(async () => {
       await researchClient.createNote({
@@ -439,7 +470,8 @@ export default function NotesList(props: NotesListProps) {
     <section
       ref={notesRoot}
       aria-label="Notes"
-      className={`space-y-3 ${compact ? "overview-notes" : ""}`}
+      className="project-collection space-y-3"
+      data-compact={compact || undefined}
     >
       {selectedId && !compact && !found && (
         <Notice tone="warning" role="status">
@@ -449,13 +481,19 @@ export default function NotesList(props: NotesListProps) {
       )}
       <CollectionToolbar
         label="Notes"
+        composing={composing}
+        addRef={addButton}
+        defaultFilter={defaultFilter}
         query={query}
         onQuery={setQuery}
         filter={filter}
         onFilter={setFilter}
         count={visibleNotes.length}
         filters={compact ? [BRIEF_FILTER, ...FILTERS] : FILTERS}
-        onAdd={() => setComposing(!composing)}
+        onAdd={() => {
+          setComposing(!composing);
+          if (!composing) setFocusRequest((n) => n + 1);
+        }}
       />
       <form
         hidden={!composing}
@@ -465,38 +503,37 @@ export default function NotesList(props: NotesListProps) {
           if (noteBody.trim()) add();
         }}
       >
-        <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+        <div className="flex flex-wrap items-start gap-2">
           <Select
             label="Note type"
             value={noteKind}
             options={NOTE_KINDS.map(([value, label]) => ({ value, label }))}
             onChange={setNoteKind}
           />
-          <textarea
+          <TextField
+            multiline
+            hideLabel
             ref={composer}
-            aria-label="New note"
+            label="New note"
             value={noteBody}
             onChange={(e) => setNoteBody(e.target.value)}
             rows={2}
-            className="ui-input"
-            placeholder="Question, assumption, decision, next step, notation, or handoff…"
+            className="min-w-0 flex-[1_1_16rem]"
+            placeholder="Write a note…"
           />
         </div>
         <div className="flex justify-end gap-2">
-          <button
-            type="button"
-            className="ui-button"
-            onClick={() => setComposing(false)}
+          <Button
+            onClick={() => {
+              setComposing(false);
+              addButton.current?.focus();
+            }}
           >
             Cancel
-          </button>
-          <button
-            type="submit"
-            className="ui-button ui-button--primary"
-            disabled={!noteBody.trim()}
-          >
+          </Button>
+          <Button type="submit" variant="primary" disabled={!noteBody.trim()}>
             Save note
-          </button>
+          </Button>
         </div>
       </form>
       {!data.notes.length && (
@@ -510,14 +547,14 @@ export default function NotesList(props: NotesListProps) {
         <EmptyState
           compact
           title={
-            filter === "brief"
+            filter === "brief" && !query.trim()
               ? "Pin saved notes to compose your brief."
               : "No matches."
           }
         />
       )}
-      <div className={compact ? "overview-note-detail" : "space-y-2"}>
-        {data.notes.map((note) => (
+      <div className="project-note-list">
+        {ordered.map((note) => (
           <RetainedNote
             key={note.id}
             note={note}
@@ -525,7 +562,15 @@ export default function NotesList(props: NotesListProps) {
             menu={noteMenu}
             condensed={compact && filter !== "brief"}
             selected={note.id === selectedId}
-            visible={visibleNotes.includes(note)}
+            grouped={grouped}
+            heading={
+              grouped && note === firstSaved
+                ? "Saved"
+                : grouped && note === suggested[0]
+                  ? `Suggestions · ${suggested.length}`
+                  : undefined
+            }
+            visible={visibleIds.has(note.id)}
           />
         ))}
       </div>

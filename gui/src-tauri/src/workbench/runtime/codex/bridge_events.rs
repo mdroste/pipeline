@@ -17,15 +17,25 @@ pub(crate) struct BridgeEvents {
 }
 
 impl BridgeEvents {
-    /// `events` must be subscribed before this is called.
-    pub(crate) fn new(events: Receiver<NormalizedEvent>, requests: ServerRequestSink) -> Self {
-        Self {
+    /// Check the connection *after* subscribing. A close broadcast before
+    /// subscription will never arrive, and the reader itself keeps the sender
+    /// alive. If the close is already queued, deliver it in the usual order.
+    pub(super) fn after_subscription(
+        events: Receiver<NormalizedEvent>,
+        connected: bool,
+        request_sink: impl FnOnce() -> ServerRequestSink,
+    ) -> Option<Self> {
+        if !connected && events.is_empty() {
+            return None;
+        }
+        let requests = request_sink();
+        Some(Self {
             read: requests.emitted(),
             events,
             requests,
             waiting: None,
             ended: false,
-        }
+        })
     }
 
     /// `None` after the connection's last event. The bridge holds the

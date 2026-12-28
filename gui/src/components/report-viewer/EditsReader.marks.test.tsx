@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markedPieces } from "../../lib/editPresentation";
+import { flushDrafts } from "../../lib/flushDrafts";
 import type { DocumentEdit, EditSet } from "../../lib/reviewTypes";
 import { editDecisions } from "../report-workspace/findingNotes";
 import EditsReader from "./EditsReader";
@@ -133,7 +134,7 @@ describe("marked sentences", () => {
     );
     expect(card(1)).not.toHaveTextContent("Attendance");
     expect(await editDecisions(`marks-${run}`, set())).toMatchObject({
-      accepted: [],
+      accepted: [{ edit: "M1", version: "1" }],
     });
     await user.click(within(card(1)).getByRole("button", { name: "Change" }));
     await user.click(
@@ -237,6 +238,18 @@ describe("marked sentences", () => {
     expect(own(1)).not.toHaveFocus();
     expect(screen.queryByText(/decided/)).toBeNull();
     expect(card(1)).not.toHaveAttribute("data-verdict");
+  });
+
+  it("retains the active wording field on a quit before blur", async () => {
+    const user = await open();
+    await begin(user);
+    expect(own(2)).toHaveFocus();
+    act(flushDrafts);
+    const copy = localStorage.getItem(`pipeline.reportDraft.marks-${run}`);
+    expect(JSON.parse(copy!)).toMatchObject({
+      value: { M2: { draft: { text: "Larger schools respond" } } },
+      base: { text: "{}" },
+    });
   });
 
   it("saves nothing for a box nobody typed in", async () => {

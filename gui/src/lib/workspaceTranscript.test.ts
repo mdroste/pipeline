@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isMessage, payloadText, roleFor } from "./workspaceTranscript";
+import {
+  isMessage,
+  payloadText,
+  roleFor,
+  shownMessages,
+} from "./workspaceTranscript";
 import type { TranscriptItem } from "./workbench/sessionTypes";
 
 function item(
@@ -40,6 +45,16 @@ describe("transcript presentation", () => {
     expect(isMessage(item(null, "UserMessage"))).toBe(true);
     expect(isMessage(item(null, "agentMESSAGE"))).toBe(true);
     expect(isMessage(item(null, "functionCall"))).toBe(false);
+  });
+
+  it("shows oversized gaps without treating them as model answers", () => {
+    const gap = item(
+      { text: "A conversation item was too large to save." },
+      "pipelineOmission",
+    );
+    expect(isMessage(gap)).toBe(false);
+    expect(shownMessages([gap], [])).toEqual([gap]);
+    expect(roleFor(gap)).toBe("Pipeline");
   });
 
   it("keeps user identity ahead of the recorded assistant runtime", () => {

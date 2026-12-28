@@ -178,7 +178,9 @@ describe("findings", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Export findings" }),
+        screen.getByRole("button", {
+          name: "Export all 2 findings with notes",
+        }),
       ).toBeEnabled(),
     );
     return onOpenEvidence;

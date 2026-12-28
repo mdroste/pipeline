@@ -961,3 +961,19 @@ async fn the_step_limit_is_named_and_retry_allows_as_many_again() {
     let run = drive(&m, &run.id, "finished").await;
     assert_eq!(run.progress.actions, 2);
 }
+
+#[test]
+fn retention_pages_by_serialized_size_before_materializing_runs() {
+    let (_temp, m) = coordinator_fixture();
+    let mut ids = Vec::new();
+    for i in 0..4 {
+        ids.push(finished_run(&m, &format!("old-{i}"), true, 40 * 86400, &"a".repeat(64)).id);
+    }
+    let pages = m.store.old_pages(now(), 1).unwrap();
+    assert!(pages.iter().all(|p| p.len() == 1));
+    let mut actual: Vec<_> = pages.into_iter().flatten().collect();
+    actual.sort();
+    ids.sort();
+    assert_eq!(actual, ids);
+    assert_eq!(m.store.old_pages(now(), 1024 * 1024).unwrap().len(), 1);
+}

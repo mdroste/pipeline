@@ -214,13 +214,21 @@ export function ChainPreview({ chain }: { chain: Chain }) {
   return (
     <div>
       <p>
-        {lo}–{hi} actions to finish, depending on conditions and iteration
-        counts.{" "}
+        {lo === hi
+          ? lo === 1
+            ? "1 action before retries."
+            : lo + " actions before retries."
+          : lo +
+            "–" +
+            hi +
+            " actions to finish, depending on conditions and iteration counts."}{" "}
         {lo > chain.limits.maxActions
           ? "The minimum exceeds this run’s action limit."
           : hi > chain.limits.maxActions
             ? "Some paths can exceed the action limit."
-            : "The action limit covers this range before retries."}{" "}
+            : lo === hi
+              ? null
+              : "The action limit covers this range before retries."}{" "}
         {chain.limits.maxApiCostCents != null && (
           <>API allowance: {formatUsd(chain.limits.maxApiCostCents / 100)}.</>
         )}

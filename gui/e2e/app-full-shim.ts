@@ -6,8 +6,14 @@ import { version as appVersion } from "../package.json";
 import { aboutYouCommands } from "./aboutYouFixture";
 import { coreWorkspaceFixture } from "./coreWorkspaceFixture";
 import { dropboxSyncFixture } from "./dropboxSyncFixture";
+import { documentFixture } from "./fixtures/documentReader";
+import { reviewFixture } from "./fixtures/reviewSetup";
+import { automationFixture } from "./fixtures/automations";
+import { projectMapFixture } from "./projectMapFixture";
 import { projectFoldersFixture } from "./projectFoldersFixture";
+import { returningFixture } from "./fixtures/returning";
 import { dashboardFixture } from "./dashboardFixture";
+import { responseFixture, revisionFixture } from "./fixtures/revisions";
 import { finishedReviewCommands, reviewRuns } from "./fixtures/finishedReview";
 import { localModelsFixture } from "./localModelsFixture";
 
@@ -203,7 +209,7 @@ const note = (id: string, kind: string, body: string, state = "accepted") => ({
 const record = (id: string, kind: string, body: unknown, updatedAt = now) => ({ id, workspaceId: workspace.id, kind, revision: 1, body, updatedAt });
 const file = (path: string, hash: string) => ({ path, hash, size: 2048, status: "current", executable: false });
 const manuscript = {
-  paper: { id: "paper-minwage", workspaceId: workspace.id, title: "Minimum wages and county-pair employment", role: "manuscript", currentRevisionId: "rev-v8", createdAt: "2026-08-30T12:00:00Z", updatedAt: "2026-09-29T15:00:00Z" },
+  paper: { id: "paper-minwage", workspaceId: workspace.id, title: "Minimum wages and county-pair employment", role: "manuscript", revision: 1, currentRevisionId: "rev-v8", createdAt: "2026-08-30T12:00:00Z", updatedAt: "2026-09-29T15:00:00Z" },
   revision: { id: "rev-v8", paperId: "paper-minwage", inputKind: "source_tree", entrypoint: "/Users/mike/Papers/minwage/paper", dependencyManifest: {}, contentHash: "hash-v8", textReference: null, compiledArtifactId: null, extraction: { status: "complete" }, captureComplete: true, capturedAt: "2026-09-29T15:00:00Z" },
 };
 const emptyHome = {
@@ -229,7 +235,7 @@ const projectHome =
           tasks: [record("task-1", "task", { objective: "Add the commuting-zone robustness table to the appendix", anchorId: null, expectedOutputs: [], expectedChecks: [], status: "open" })],
           papers: [manuscript],
           executions: [
-            { id: "exec-1", workspaceId: workspace.id, sessionId: session.id, outcome: "completed", adapter: "stata", createdAt: "2026-09-29T16:00:00Z", startedAt: "2026-09-29T16:00:00Z", endedAt: "2026-09-29T16:20:00Z" },
+            { id: "exec-1", workspaceId: workspace.id, sessionId: session.id, outcome: "completed", command: ["stata", "-b", "do", "analysis/event_study.do"], adapter: "stata", createdAt: "2026-09-29T16:00:00Z", startedAt: "2026-09-29T16:00:00Z", endedAt: "2026-09-29T16:20:00Z" },
             { id: "exec-2", workspaceId: workspace.id, sessionId: session.id, outcome: "failed", adapter: "stata", createdAt: "2026-09-29T16:30:00Z", startedAt: "2026-09-29T16:30:00Z", endedAt: "2026-09-29T16:31:00Z" },
           ],
           ledger: { claims: [], evidence: [], staleClaims: ["claim-1", "claim-2"], unsupportedAcceptedClaims: [] },
@@ -248,11 +254,7 @@ if (projectKind === "rich")
     }),
   );
 else localStorage.removeItem(`pipeline.project.visit.${workspace.id}`);
-const response = (number: string, disposition: string, draft = "", resolvingCheck = "") =>
-  record(`resp-${number}`, "response", {
-    source: { kind: "report", revisionId: "rev-v7" }, flags: [],
-    decision: { number, category: "identification", severity: "medium", disposition, intendedResponse: "", taskId: null, manuscriptRevisionId: null, applicationId: null, executionId: null, evidenceAnchorIds: [], draft, rationale: "", disputedPremise: "", counterargument: "", resolvingCheck, reportsAnalysisAdded: false },
-  });
+const responses = responseFixture(workspace.id, now);
 const studioRecords: Record<string, unknown[]> = {
   build: [
     record("build-receipt", "build", {
@@ -264,14 +266,7 @@ const studioRecords: Record<string, unknown[]> = {
       pdf: null, mappingArtifactId: null, pageInspection: "", synchronization: "", sourceManifest: null,
     }, "2026-09-29T15:40:00Z"),
   ],
-  response: [
-    response("R1.1", "addressed", "We now report the event-study leads."),
-    response("R1.2", "addressed", "Clustering is at the commuting-zone level."),
-    response("R1.3", "investigating", "We agree and are re-estimating.", "Re-run Table 4 with commuting-zone clusters"),
-    response("R2.1", "open"),
-    response("R2.2", "open"),
-    response("R2.3", "deferred", "Outside the scope of this revision."),
-  ],
+  response: responses.records,
 };
 const coverage = (printed: string, state: string, reasons: string[]) => ({ record: record(`bind-${printed}`, "binding", { printed }), state, reasons, numericPassed: state === "current", expected: null, dependency: { state }, result: null, anchor: {} });
 
@@ -414,7 +409,11 @@ const commandData: Record<string, unknown> = {
   save_pipeline_config: true,
   list_profiles: profiles,
   get_active_profile: "auto-paper-review",
-  get_model_catalog: modelCatalog,
+  get_model_catalog: params.has("reviews") ? ({ provider }: { provider: string }) =>
+    provider === "codex" ? {
+      ...modelCatalog, provider, default_model: "gpt-5-codex",
+      models: [{ ...modelCatalog.models[0], id: "gpt-5-codex", display_name: "GPT-5 Codex" }],
+    } : modelCatalog : modelCatalog,
   ...localModelsFixture(params),
   get_model_roster: [],
   review_pdf_options: { method: "pdftotext" },
@@ -453,6 +452,14 @@ const commandData: Record<string, unknown> = {
   workbench_codex_model_catalog: workspaceModelCatalog,
   workbench_claude_model_catalog: { models: [{ id: "sonnet", model: "sonnet", displayName: "Sonnet", description: "Balanced reasoning and writing", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: efforts("low", "medium", "high") }, { id: "haiku", model: "haiku", displayName: "Haiku", description: "Fastest for quick answers", isDefault: false, defaultReasoningEffort: "", supportedReasoningEfforts: [] }] },
   workbench_project_home: projectHome,
+  workbench_detect_toolchains: {
+    platform: "macos", project: null, boundary: "Sample tools for guided setup.",
+    tools: [{
+      kind: "python", adapter: "python", label: "Python", path: "/usr/bin/python3",
+      source: "path", version: "3.12.4", versionText: "Python 3.12.4", versionSource: "probe",
+      sha256: null, sizeBytes: null, note: null,
+    }],
+  },
   workbench_project_review_links: [],
   workbench_project_index: [
     {
@@ -485,10 +492,7 @@ const commandData: Record<string, unknown> = {
   },
   workbench_project_tasks: { records: [], nextCursor: null },
   workbench_document_versions: [{...manuscript.revision}, {...manuscript.revision, id:"rev-v7", capturedAt:"2026-08-29T15:00:00Z"}],
-  workbench_document_read: (args: {revisionId:string; start:number}) => {
-    const text = "Minimum wages and county-pair employment\n\nWe compare adjacent counties across state borders to estimate employment effects.\n\nTable 4 reports the event-study coefficients and confidence intervals. We investigate spillovers and changes in commuting patterns.";
-    return {revision:{...manuscript.revision, id:args.revisionId}, title:manuscript.paper.title, text, start:args.start, end:text.length, totalBytes:text.length, pageCount:null, imageUrl:null, page:null};
-  },
+  ...documentFixture(manuscript, params.get("segments") === "1"),
   workbench_file_list: ({ request }: { request: { directory: string } }) => ({
     directory: request.directory, truncated: false,
     entries: request.directory ? [] : [
@@ -543,7 +547,7 @@ const commandData: Record<string, unknown> = {
       {
         id: "iss-1", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification",
         status: "open", note: "", created: "2026-09-27T16:40:00Z", updated: now, decision_updated: now,
-        occurrences: [{ key: "occ-1", run_id: "run-2026-09-28-a", issue_id: "iss-1", observed_at: now, profile_id: "auto-paper-review", profile_name: "Paper Review", input_name: "minwage_draft_v7.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification", body: "Event-study confidence bands widen before treatment; the no-anticipation claim in Section 5.2 overstates the evidence.", evidence: [] }],
+        occurrences: [{ key: "occ-1", run_id: "run-2026-09-28-a", issue_id: "f1", observed_at: now, profile_id: "auto-paper-review", profile_name: "Paper Review", input_name: "minwage_draft_v7.pdf", input_mode: "document", input_interpretation: "document", step_id: "auto_validate", step_label: "Validate Feedback", title: "Pre-trend widening two quarters before treatment", severity: "high", section: "Identification", body: "Event-study confidence bands widen before treatment; the no-anticipation claim in Section 5.2 overstates the evidence.", evidence: [] }],
       },
       {
         id: "iss-2", title: "Clustering level inconsistent between Tables 3 and 4", severity: "medium", section: "Inference",
@@ -568,6 +572,7 @@ const commandData: Record<string, unknown> = {
   workbench_research_object: (args: { object: { id: string; kind: string } }) => ({ object: args.object, title: sourceTitles[args.object.id] ?? args.object.id, text: "", provenance: "", access: "", completeness: "", truncated: false }),
   ...(projectKind === "rich"
     ? {
+        ...responses.commands,
         workbench_studio_records: (args: { kind: string }) => studioRecords[args.kind] ?? [],
         workbench_binding_coverage: [
           coverage("-0.042", "stale", ["Declared execution inputs changed"]),
@@ -660,9 +665,20 @@ const commandData: Record<string, unknown> = {
   ...finishedReviewCommands,
 };
 
+if (params.get("revisions") === "1") {
+  revisionFixture(commandData, workspace.id, now);
+}
+if (params.get("exhibits") === "1") {
+  const { map, checks } = projectMapFixture();
+  commandData.workbench_project_map = map;
+  commandData.workbench_project_checks = checks;
+}
+if (params.has("reviews")) Object.assign(commandData,reviewFixture(params, pipelineConfig, profiles, executionPlan));
 const misses = new Set<string>();
 Object.assign(commandData, dropboxSyncFixture(params.get("dropboxSync") === "1"));
 Object.assign(commandData, dashboardFixture(workspace.id, commandData.workbench_project_index as any[]));
+if (params.has("returning")) returningFixture(params.get("returning")!, commandData, workspace, session, projectHome);
+if (params.has("automations")) Object.assign(commandData, automationFixture(params.get("automations") === "empty", workspace, session));
 if (params.get("folders") === "1") Object.assign(commandData, projectFoldersFixture(workspace, projectHome, commandData));
 if (params.get("coreWorkspace") === "1") Object.assign(commandData, coreWorkspaceFixture(workspace.id));
 let callbackId = 1;
@@ -702,6 +718,8 @@ else localStorage.setItem("theme", "light");
 const page = params.get("page");
 const routePaths: Record<string, string> = {
   home: "#/home",
+  dashboard: "#/dashboard",
+  overview: "#/project/ws-minwage?surface=project&dest=overview",
   main: "#/reviews/new",
   workspace: "#/project",
   "project-index": "#/projects",

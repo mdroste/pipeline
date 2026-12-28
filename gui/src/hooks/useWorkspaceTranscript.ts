@@ -7,6 +7,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
+import useMessageWindow from "./useMessageWindow";
 import type { ConversationSnapshot } from "../lib/workbench/sessionTypes";
 import { conversationClient } from "../lib/workbench/conversationClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
@@ -71,9 +72,11 @@ export default function useWorkspaceTranscript(
   const loading = useRef(false);
   const current = useRef(snapshot);
   current.current = snapshot;
+  const search = useMessageWindow(snapshot, setError);
+  const rows = search.rows ?? snapshot?.items;
   const allRenderedItems = useMemo(
-    () => shownMessages(snapshot?.items ?? [], snapshot?.turns ?? []),
-    [snapshot?.items, snapshot?.turns],
+    () => shownMessages(rows ?? [], snapshot?.turns ?? []),
+    [rows, snapshot?.turns],
   );
   const total = allRenderedItems.length;
   // Messages that arrive while the reader is elsewhere join below. Otherwise
@@ -83,7 +86,7 @@ export default function useWorkspaceTranscript(
   if (newest !== seenNewest) {
     setSeenNewest(newest);
     const seen = allRenderedItems.findIndex((item) => item.id === seenNewest);
-    if (seen >= 0 && !followLatest.current)
+    if (seen >= 0 && !search.history && !followLatest.current)
       setView((old) => keepPlace(old, total - 1 - seen));
   }
   const fromEnd = Math.min(view.fromEnd, Math.max(0, total - 1));
@@ -99,9 +102,21 @@ export default function useWorkspaceTranscript(
     full: renderedItems.length >= view.size,
   };
   /** Shows the newest messages again, in one window. */
-  const showLatest = () => setView(LATEST);
+  const showLatest = () => {
+    search.reset();
+    setView(LATEST);
+  };
   /** Extends the window toward the newest message. */
-  const showNewer = () => setView(extendNewer);
+  const showNewer = () => {
+    if (!search.history || fromEnd > 0) {
+      setView(extendNewer);
+      return;
+    }
+    if (!search.history.newer) return showLatest();
+    void search.extend(false, (added) => {
+      setView((old) => extendNewer({ ...old, fromEnd: added }));
+    });
+  };
   /** Shows the window that holds the message at `index`. */
   const showAround = (index: number) => {
     if (index >= transcriptStart && index < transcriptEnd) return;
@@ -120,6 +135,20 @@ export default function useWorkspaceTranscript(
   ) => {
     if (source === "transcript" && viewRef.current.transcriptStart > 0) {
       setView(extendEarlier);
+      return;
+    }
+    if (search.history) {
+      if (search.history.earlier)
+        await search.extend(true, (added, removed) => {
+          setView((old) => {
+            const grown =
+              added && viewRef.current.full ? extendEarlier(old) : old;
+            return {
+              ...grown,
+              fromEnd: Math.max(0, grown.fromEnd - removed),
+            };
+          });
+        });
       return;
     }
     const before = snapshot?.olderCursor;
@@ -161,7 +190,7 @@ export default function useWorkspaceTranscript(
     }
   };
   // Tool activity alone shows nothing, so keep reading back to a message.
-  const olderCursor = snapshot?.olderCursor;
+  const olderCursor = search.history ? null : snapshot?.olderCursor;
   const nothingToShow = allRenderedItems.length === 0;
   useEffect(() => {
     if (nothingToShow && olderCursor) void loadEarlier();
@@ -175,6 +204,10 @@ export default function useWorkspaceTranscript(
     showNewer,
     showAround,
     loadEarlier,
-    loadingEarlier,
+    loadingEarlier: loadingEarlier || search.busy,
+    locateMessage: search.locate,
+    hasEarlier: search.history?.earlier ?? Boolean(olderCursor),
+    // A final step switches from the search cache to the current live tail.
+    browsingHistory: Boolean(search.history),
   };
 }

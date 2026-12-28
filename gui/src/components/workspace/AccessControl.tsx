@@ -106,25 +106,34 @@ export function AccessChoices({
   );
 }
 
+/** Both layouts show the full level, or just Access while it is unknown. */
+export function currentAccess({
+  assistant,
+  reviews,
+  approvalMode,
+  savedMode,
+  inheritedMode,
+}: Omit<AccessProps, "disabled">) {
+  const level = accessLevel(savedMode ?? inheritedMode, approvalMode, reviews);
+  return (
+    accessOptions(assistant, reviews).find((option) => option.level === level)
+      ?.label ?? "Access"
+  );
+}
+
 /** The Access chip under the message box and its menu. */
 export default function AccessControl(props: AccessProps) {
   const { onOpen, ...choices } = props;
-  const { assistant, reviews, approvalMode, savedMode, inheritedMode } =
-    choices;
+  const current = currentAccess(props);
   const chip = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useAccessOpened(open, onOpen);
-  const level = accessLevel(savedMode ?? inheritedMode, approvalMode, reviews);
-  const current = accessOptions(assistant, reviews).find(
-    (option) => option.level === level,
-  );
   return (
     <>
       <ComposerChip
         buttonRef={chip}
-        label={current ? `Access: ${current.label}` : "Access"}
-        text={current?.label ?? "Access"}
-        compact={current?.short ?? "Access"}
+        label={current === "Access" ? current : `Access: ${current}`}
+        text={current}
         fixed
         open={open}
         onClick={() => setOpen((value) => !value)}

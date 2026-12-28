@@ -514,6 +514,39 @@ it("closes only the thinking menu on Escape and restores its focus", () => {
   expect(screen.getByRole("combobox", { name: "Thinking" })).toHaveFocus();
 });
 
+it.each(["combined", "separate"] as const)(
+  "keeps full access visible before opening the %s selector, even while locked",
+  (layout) => {
+    const renderControls = (props: ReturnType<typeof access>) => (
+      <WorkspaceComposerControls
+        layout={layout}
+        models={models}
+        model=""
+        effort=""
+        disabled
+        onChange={vi.fn()}
+        access={props}
+      />
+    );
+    const { rerender } = render(renderControls(access()));
+    for (const [props, label] of [
+      [access(), "Ask before changes"],
+      [access({ savedMode: "inspect", approvalMode: "sandbox" }), "Read only"],
+      [access({ approvalMode: "auto" }), "Automatic review"],
+      [access({ approvalMode: "sandbox" }), "Work freely"],
+      [access({ inheritedMode: null, approvalMode: "sandbox" }), "Access"],
+    ] as const) {
+      rerender(renderControls(props));
+      const chip = screen.getByRole("button", {
+        name: new RegExp(`${label}$`),
+      });
+      expect(within(chip).getByText(label)).toBeVisible();
+      expect(screen.getByText("ChatGPT · Auto")).toBeVisible();
+      expect(chip).toHaveAttribute("aria-expanded", "false");
+    }
+  },
+);
+
 describe("separate selectors", () => {
   it("holds thinking inside the model selector and access in its own", () => {
     const change = vi.fn();

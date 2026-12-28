@@ -1,5 +1,5 @@
-import { displayPath } from "../lib/displayPath";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import ProjectLocation from "./ProjectLocation";
 import {
   workspaceSections,
   type WorkspaceDestination,
@@ -8,10 +8,6 @@ import type {
   WorkbenchSession,
   Workspace,
 } from "../lib/workbench/sessionTypes";
-import Badge from "../ui/Badge";
-import { Icon } from "../ui/icons";
-import { Menu, MenuItem, MenuSeparator } from "../ui/Menu";
-import { NavChild, NavMark } from "./nav-rail/NavRows";
 import RailConversations from "./nav-rail/RailConversations";
 import type { ConversationActions } from "./WorkspaceConversationActions";
 import WorkspaceProjectNavigation from "./WorkspaceProjectNavigation";
@@ -30,6 +26,8 @@ const projectSections = workspaceSections.filter(
  */
 export default function WorkspaceRailNavigation({
   project,
+  compact,
+  onSwitcherVisible,
   projects,
   destination,
   sessions,
@@ -49,6 +47,8 @@ export default function WorkspaceRailNavigation({
   conversationActions,
 }: {
   project: Workspace | null;
+  compact?: boolean;
+  onSwitcherVisible?: (visible: boolean) => void;
   projects: Workspace[];
   destination: WorkspaceDestination;
   sessions: WorkbenchSession[];
@@ -70,74 +70,54 @@ export default function WorkspaceRailNavigation({
   onAllProjects?: () => void;
   conversationActions: (session: WorkbenchSession) => ConversationActions;
 }) {
-  const [switching, setSwitching] = useState(false);
-  const switcher = useRef<HTMLButtonElement>(null);
+  const context = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(true);
+  // Keep the space occupied by the rail row even while it is out of sight.
+  // The desk takes over if the row scrolls away or the group is closed.
+  useLayoutEffect(() => {
+    if (!context.current || compact) return;
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            ([entry]) => {
+              setVisible(entry.intersectionRatio >= 0.9);
+            },
+            { threshold: 0.9 },
+          )
+        : null;
+    observer?.observe(context.current);
+    return () => observer?.disconnect();
+  }, [compact, project?.id]);
+  useLayoutEffect(() => {
+    onSwitcherVisible?.(!!project && !compact && visible);
+    return () => onSwitcherVisible?.(false);
+  }, [compact, project?.id, visible, onSwitcherVisible]);
   return (
     <>
       {project && (
         <>
-          <div className="nav-project-context">
-            <NavChild
-              ref={switcher}
-              strong
-              label={project.name}
-              // The mark of every project row, as under Projects → Recent.
-              leading={<NavMark icon="project" />}
-              ariaLabel={`Switch project: ${project.name}`}
-              title={
-                project.missingRootAt
-                  ? `${project.name} · Folder not found`
-                  : project.root
-                    ? `${project.name} · ${displayPath(project.root)}`
-                    : project.name
-              }
-              disabled={disabled}
-              aria-haspopup="menu"
-              aria-expanded={switching}
-              onClick={() => setSwitching((value) => !value)}
-              suffix={
-                project.missingRootAt ? (
-                  <Badge kind="attention" label="Folder not found" />
-                ) : (
-                  <Icon name="chevron-down" className="nav-switch-mark" />
-                )
-              }
-            />
-          </div>
-          <Menu
-            open={switching}
-            onClose={() => setSwitching(false)}
-            anchorRef={switcher}
-            label="Switch project"
-            side="right"
-            align="start"
-            width={256}
-          >
-            {projects
-              .filter((item) => !item.archivedAt)
-              .map((item) => (
-                <MenuItem
-                  key={item.id}
-                  checked={item.id === project.id}
-                  onSelect={() => onSelectProject(item.id)}
-                >
-                  {item.name}
-                </MenuItem>
-              ))}
-            <MenuSeparator />
-            <MenuItem onSelect={() => onAllProjects?.()}>All projects</MenuItem>
-            <MenuSeparator />
-            <MenuItem onSelect={onNewProject}>New project</MenuItem>
-            {onRenameProject && (
-              <MenuItem onSelect={() => onRenameProject(project.id)}>
-                Rename project…
-              </MenuItem>
-            )}
-            <MenuItem onSelect={() => onNavigate("project-settings")}>
-              Project settings
-            </MenuItem>
-          </Menu>
+          {compact ? (
+            <div className="nav-label truncate">{project.name}</div>
+          ) : (
+            <div ref={context} className="nav-project-context" inert={!visible}>
+              <ProjectLocation
+                projectId={project.id}
+                name={project.name}
+                disabled={disabled || !visible}
+                rail={{
+                  project,
+                  projects,
+                  onSelectProject,
+                  onNewProject,
+                  onRenameProject,
+                  onAllProjects,
+                  onNavigate,
+                }}
+              />
+            </div>
+          )}
           <WorkspaceProjectNavigation
+            projectName={project.name}
             key={project.id}
             sections={projectSections}
             // A conversation filling the page is the current place instead.

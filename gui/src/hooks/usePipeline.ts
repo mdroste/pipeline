@@ -13,6 +13,7 @@ import {
   completeRun,
   emptyRunView,
   syncWithQueue,
+  limitRunLogs,
   type RunView,
 } from "../lib/runViews";
 import {
@@ -44,6 +45,9 @@ export function usePipeline(selectedKey: string | null = null) {
   // wrote them even when they carry no pass key (extraction, orientation).
   const activeStages = useRef(new Map<string, string>());
   const queueGeneration = useRef(0);
+  const queueSequence = useRef<number | undefined>(undefined);
+  const selected = useRef(selectedKey);
+  selected.current = selectedKey;
 
   const updateView = useCallback(
     (key: string | undefined, update: (view: RunView) => RunView) => {
@@ -57,6 +61,13 @@ export function usePipeline(selectedKey: string | null = null) {
   );
 
   const applyQueue = useCallback((snapshot: RunQueueSnapshot) => {
+    if (
+      queueSequence.current !== undefined &&
+      (snapshot.sequence === undefined ||
+        snapshot.sequence <= queueSequence.current)
+    )
+      return;
+    queueSequence.current = snapshot.sequence;
     queueGeneration.current++;
     setQueue(snapshot);
     // The queue is authoritative: views of dismissed or pruned runs go.
@@ -71,6 +82,8 @@ export function usePipeline(selectedKey: string | null = null) {
       if (!live.has(key)) requestedResults.current.delete(key);
     for (const key of logBuffer.current.keys())
       if (!live.has(key)) logBuffer.current.delete(key);
+    for (const key of activeStages.current.keys())
+      if (!live.has(key)) activeStages.current.delete(key);
   }, []);
 
   useEffect(() => {
@@ -81,6 +94,7 @@ export function usePipeline(selectedKey: string | null = null) {
       if (!mounted || logBuffer.current.size === 0) return;
       const pending = logBuffer.current;
       logBuffer.current = new Map();
+      const currentKey = selected.current;
       setViews((previous) => {
         const next = { ...previous };
         for (const [key, lines] of pending)
@@ -88,7 +102,7 @@ export function usePipeline(selectedKey: string | null = null) {
             ...(next[key] ?? emptyRunView()),
             logs: appendLogs(next[key]?.logs ?? [], lines),
           };
-        return next;
+        return limitRunLogs(next, currentKey);
       });
     };
 
@@ -184,7 +198,12 @@ export function usePipeline(selectedKey: string | null = null) {
       appClient
         .runQueue()
         .then((snapshot) => {
-          if (mounted && queueGeneration.current === initialGeneration)
+          if (
+            mounted &&
+            (queueGeneration.current === initialGeneration ||
+              (snapshot.sequence !== undefined &&
+                queueSequence.current !== undefined))
+          )
             applyQueue(snapshot);
         })
         .catch((error: unknown) => {
@@ -247,10 +266,10 @@ export function usePipeline(selectedKey: string | null = null) {
   // must not repeatedly fetch a report whose read failed.
   useEffect(() => {
     for (const run of queue.runs) {
-      if (run.status !== "done" || !run.resultAvailable) continue;
+      if (run.status !== "done") continue;
       // Keep eager retrieval for older hosts which can evict the only copy.
-      if (!run.resultRetained || run.key === selectedKey) {
-        loadResult(run.key);
+      if (run.resultRetained === undefined || run.key === selectedKey) {
+        if (run.resultAvailable) loadResult(run.key);
       } else if (requestedResults.current.delete(run.key)) {
         // Drop only the heavy result. Keep stage history, usage and errors.
         setViews((old) => {

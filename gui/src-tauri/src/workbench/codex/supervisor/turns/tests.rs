@@ -337,3 +337,42 @@ fn reconciliation_restores_finished_items_missing_from_an_open_turn() {
     assert_eq!(items["item-d"].0["text"], "Robustness checks agree.");
     assert!(store.projected_turn_states(&binding.id).unwrap()["turn-1"]);
 }
+
+#[test]
+fn reconciliation_projects_oldest_first_and_does_not_prefetch_full_history() {
+    runtime().block_on(async {
+        let history = vec![
+            turn("third", "completed"),
+            turn("second", "completed"),
+            turn("first", "completed"),
+        ];
+        let (client, server) = serve(history, 100);
+        let located = unreconciled(&client, "streamed", &HashMap::new())
+            .await
+            .unwrap();
+        let mut order = Vec::new();
+        let result = replay(&client, "streamed", &located, |turn| {
+            order.push(turn["id"].clone());
+            let stop = order.len() == 2;
+            async move {
+                if stop {
+                    Err(RequestError::unavailable("stop"))
+                } else {
+                    Ok(())
+                }
+            }
+        })
+        .await;
+        assert!(result.is_err());
+        assert_eq!(order, [json!("first"), json!("second")]);
+        client.close_writer().await.unwrap();
+        let requests = server.await.unwrap();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r["params"]["itemsView"] == "full")
+                .count(),
+            2
+        );
+    });
+}

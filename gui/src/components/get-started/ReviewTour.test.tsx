@@ -228,7 +228,9 @@ it.each([false, true])(
     expect(screen.getByText("Tutorial complete")).toBeVisible();
     await user.click(screen.getByRole("tab", { name: /Findings/ }));
     expect(
-      screen.getByRole("button", { name: "Export findings" }),
+      screen.getByRole("button", {
+        name: /Export all \d+ findings with notes/,
+      }),
     ).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Export (example only)" }),

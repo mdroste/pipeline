@@ -167,21 +167,25 @@ function ReaderSettingsControls({
 /** Find and the reading settings, for a host's toolbar. */
 export function ReaderSettingsButtons({
   settings,
+  hideFind = false,
 }: {
   settings: ReaderSettings;
+  hideFind?: boolean;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <IconButton
-        label="Find in report"
-        tooltip={`Find in report (${isMac ? "⌘F" : "Ctrl+F"})`}
-        size="sm"
-        onClick={settings.requestFind}
-      >
-        <Icon name="search" />
-      </IconButton>
+      {!hideFind && (
+        <IconButton
+          label="Find in report"
+          tooltip={`Find in report (${isMac ? "⌘F" : "Ctrl+F"})`}
+          size="sm"
+          onClick={settings.requestFind}
+        >
+          <Icon name="search" />
+        </IconButton>
+      )}
       <IconButton
         ref={anchor}
         label="Reading settings"

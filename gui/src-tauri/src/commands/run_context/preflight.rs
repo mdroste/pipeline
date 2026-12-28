@@ -266,7 +266,16 @@ pub(in crate::commands) fn validate_named_input_paths(
     extra_inputs: &std::collections::HashMap<String, String>,
     require_required: bool,
 ) -> Result<(), String> {
-    for slot in &config.extraction.extra_inputs {
+    for slot in crate::pipeline::attachments::slots(config, extra_inputs) {
+        let attachment = crate::pipeline::attachments::kind(&slot.key).is_some();
+        if attachment
+            && !config
+                .steps
+                .iter()
+                .any(|step| step.enabled && step.reads_attachments())
+        {
+            return Err("No step in this workflow reads optional documents. Enable them for a model step in the Workflow designer or remove the documents.".into());
+        }
         let path = extra_inputs
             .get(&slot.key)
             .map(|path| path.trim())
@@ -287,20 +296,35 @@ pub(in crate::commands) fn validate_named_input_paths(
         } else {
             slot.label.as_str()
         };
-        let metadata = std::fs::metadata(path)
-            .map_err(|error| format!("Named input '{label}' is unavailable: {error}"))?;
+        let metadata = if attachment {
+            crate::commands::attachments::inspect(std::path::Path::new(path))?
+        } else {
+            std::fs::metadata(path)
+                .map_err(|error| format!("Named input '{label}' is unavailable: {error}"))?
+        };
+        let input = if attachment {
+            label.to_owned()
+        } else {
+            format!("Named input '{label}'")
+        };
         match slot.mode.as_str() {
             "folder" if !metadata.is_dir() => {
                 return Err(format!(
-                    "Named input '{label}' requires a folder, but the selected input is not a folder"
+                    "{input} requires a folder, but the selected input is not a folder"
                 ));
             }
             "document" if !metadata.is_file() => {
                 return Err(format!(
-                    "Named input '{label}' requires a document, but the selected input is not a regular file"
+                    "{input} requires a document, but the selected input is not a regular file"
                 ));
             }
             "document" => {
+                if attachment && crate::pipeline::attachments::research_text(path) {
+                    if metadata.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES as u64 {
+                        return Err(format!("{input} exceeds the 8 MiB limit for text files."));
+                    }
+                    continue;
+                }
                 let extension = std::path::Path::new(path)
                     .extension()
                     .and_then(|extension| extension.to_str())
@@ -311,8 +335,11 @@ pub(in crate::commands) fn validate_named_input_paths(
                     "pdf" | "tex" | "docx" | "pptx" | "md" | "markdown" | "txt"
                 );
                 if !supported {
+                    if attachment {
+                        return Err(format!("{input} must be a supported document, script, or text data file. To share a code folder, choose Add folders…"));
+                    }
                     return Err(format!(
-                        "Named input '{label}' must be a PDF, TeX, DOCX, PPTX, Markdown, or text document"
+                        "{input} must be a PDF, TeX, DOCX, PPTX, Markdown, or text document"
                     ));
                 }
                 if !slot.extensions.is_empty() && !slot.extensions.contains(&extension) {

@@ -189,6 +189,13 @@ it("keeps the inbox in place while adding findings and prepares an unsent review
   view.unmount();
   renderProject();
   fireEvent.click(
+    await screen.findByRole("button", { name: "Select revisions" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Work through these revisions (0)" }),
+  ).toBeDisabled();
+  click("Select all shown");
+  fireEvent.click(
     await screen.findByRole("button", {
       name: "Work through these revisions (2)",
     }),
@@ -223,7 +230,7 @@ it("keeps the inbox in place while adding findings and prepares an unsent review
 });
 it("opens discussion in Inspect mode and leaves the finding untouched", async () => {
   renderProject();
-  await screen.findByText("Missing mechanism");
+  fireEvent.click(await screen.findByText("Missing mechanism"));
   fireEvent.click(card("Missing mechanism").getByText("Discuss"));
   await waitFor(() =>
     expect(invoke).toHaveBeenCalledWith("workbench_update_session", {
@@ -240,7 +247,7 @@ it("opens discussion in Inspect mode and leaves the finding untouched", async ()
 });
 it("lets a dismissed finding return to the list and be marked addressed", async () => {
   renderProject();
-  await screen.findByText("Missing mechanism");
+  fireEvent.click(await screen.findByText("Missing mechanism"));
   fireEvent.click(card("Missing mechanism").getByText("Dismiss"));
   fireEvent.click(await screen.findByRole("button", { name: "Dismissed 1" }));
   click("Reopen");
@@ -315,7 +322,9 @@ it("keeps decisions and notes when a report goes to Trash, and shows each findin
     await screen.findByRole("button", { name: "Revision list 1" }),
   );
   expect(screen.getByText("Missing mechanism")).toBeVisible();
-  expect(screen.getByText("Check the appendix")).toBeVisible();
+  expect(screen.queryByDisplayValue("Check the appendix")).toBeNull();
+  fireEvent.click(screen.getByText("Missing mechanism"));
+  expect(screen.getByDisplayValue("Check the appendix")).toBeVisible();
   expect(screen.getByRole("button", { name: "Findings 2" })).toBeVisible();
   view.unmount();
 
@@ -350,8 +359,8 @@ it("keeps a finding whose only report is in Trash on its document's list, and op
   await screen.findByText("Missing mechanism");
   await user.click(filter());
   await user.click(screen.getByRole("option", { name: "Minimum wage paper" }));
-  expect(screen.getByText("Check the appendix")).toBeVisible();
   await user.click(screen.getByText("Missing mechanism"));
+  expect(screen.getByDisplayValue("Check the appendix")).toBeVisible();
   expect(
     screen.getByText(/Report moved to Trash or deleted · paper\.tex/),
   ).toBeVisible();
@@ -450,6 +459,31 @@ it("keeps an unsaved revision note when the filter changes", async () => {
   await user.click(screen.getByText("Missing mechanism"));
   expect(await note()).toHaveValue("Rewrite section 2");
 });
+
+it("keeps the local revision note when the editor's review pane is hidden and reopened", async () => {
+  const user = userEvent.setup();
+  const panel = (active: boolean) => (
+    <aside hidden={!active}>
+      <ProjectReviews workspaceId="ws" workspaceRoot={null} active={active} />
+    </aside>
+  );
+  const view = render(panel(true));
+  await user.click(await screen.findByText("Missing mechanism"));
+  const field = screen.getByLabelText("Revision note for Missing mechanism");
+  await user.type(field, "Compare assumptions");
+  view.rerender(panel(false));
+  expect(field).not.toBeVisible();
+  view.rerender(panel(true));
+  await waitFor(() =>
+    expect(
+      invoke.mock.calls.filter(
+        ([command]) => command === "sync_project_issue_ledger",
+      ),
+    ).toHaveLength(2),
+  );
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("Compare assumptions");
+});
 it("says findings are loading while the lists sync", async () => {
   let release = () => {};
   syncGate = new Promise((resolve) => (release = resolve));
@@ -520,3 +554,237 @@ it("limits the report's Work through these revisions to 60", async () => {
     screen.getByText(/work through up to 60 revisions at once/),
   ).toBeVisible();
 }, 15_000);
+
+it("keeps the next decision under focus through ten keyboard actions and reopens the original finding", async () => {
+  const user = userEvent.setup();
+  const template = ledgers.list[0];
+  ledgers.list = Array.from({ length: 10 }, (_, index) => {
+    const f = { ...findings[0], id: `f-${index}`, title: `Finding ${index}` };
+    return {
+      ...template,
+      id: f.id,
+      title: f.title,
+      occurrences: [occurrence(f)],
+    };
+  });
+  renderProject();
+  await screen.findByText("Finding 0");
+  const rowButton = (title: string) =>
+    card(title).getByRole("button", { name: "Add to revision list" });
+  rowButton("Finding 0").focus();
+  for (let i = 0; i < 10; i++) {
+    expect(rowButton(`Finding ${i}`)).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.queryByText(`Finding ${i}`)).toBeNull());
+  }
+  expect(
+    screen.getByRole("searchbox", { name: "Search findings" }),
+  ).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Revision list 10" }));
+  const toggle = (title: string) =>
+    card(title).getByRole("button", { expanded: false });
+  toggle("Finding 0").focus();
+  await user.keyboard("{ArrowDown}");
+  expect(toggle("Finding 1")).toHaveFocus();
+  await user.keyboard("{Enter}");
+  const link = card("Finding 1").getByRole("button", {
+    name: /Open finding · paper.tex/,
+  });
+  link.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(router.route).toMatchObject({
+      page: "history",
+      runId: "r1",
+      findingId: "f-1",
+      projectId: "ws",
+    }),
+  );
+});
+
+it("keeps evidence and each kind of note behind the title, with regressions and warnings in plain sight", async () => {
+  const user = userEvent.setup();
+  Object.assign(ledgers.list[0], {
+    status: "regressed",
+    note: "Revise the proof",
+  });
+  ledgers.list[0].occurrences[0].annotation_note = "Check page one";
+  const previous = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (command, args) => {
+    const result = await previous(command, args);
+    return command === "sync_project_issue_ledger"
+      ? { ...result, warnings: ["A review could not be read."] }
+      : result;
+  });
+  renderProject();
+  await screen.findByText("Missing mechanism");
+  const row = card("Missing mechanism");
+  expect(row.getAllByRole("button")).toHaveLength(2);
+  expect(row.getByText("Reported again")).toBeVisible();
+  expect(row.getByText("Mark addressed")).toBeVisible();
+  expect(row.queryByText("Discuss")).toBeNull();
+  expect(row.queryByText("Reason 0")).toBeNull();
+  expect(row.queryByText("Report note · Check page one")).toBeNull();
+  expect(row.queryByDisplayValue("Revise the proof")).toBeNull();
+  await user.click(screen.getByText("Some findings may be missing"));
+  expect(screen.getByText("A review could not be read.")).toBeVisible();
+  await user.click(row.getByText("Missing mechanism"));
+  expect(row.getByText("Reason 0")).toBeVisible();
+  expect(row.getByText("Report note · Check page one")).toBeVisible();
+  expect(row.getByDisplayValue("Revise the proof")).toBeVisible();
+  expect(row.getByText("Discuss")).toBeVisible();
+});
+
+it("limits a batch to checked findings, drops hidden picks and never auto-sends", async () => {
+  const user = userEvent.setup();
+  ledgers.list.forEach((issue) => {
+    issue.decision_updated = "today";
+  });
+  renderProject();
+  await screen.findByText("Missing mechanism");
+  expect(screen.queryByRole("button", { name: /Work through/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Select revisions" }));
+  await user.click(
+    screen.getByRole("checkbox", { name: "Select Missing mechanism" }),
+  );
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search findings" }),
+    "Unclear",
+  );
+  expect(
+    screen.getByRole("button", { name: "Work through these revisions (0)" }),
+  ).toBeDisabled();
+  await user.click(
+    screen.getByRole("checkbox", { name: "Select Unclear sample" }),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Work through these revisions (1)" }),
+  );
+  await waitFor(() =>
+    expect(invoke).toHaveBeenCalledWith(
+      "workbench_update_session",
+      expect.anything(),
+    ),
+  );
+  const request = invoke.mock.calls.find(
+    ([name]) => name === "workbench_update_session",
+  )![1].request;
+  expect(request.draft).toContain("Unclear sample");
+  expect(request.draft).not.toContain("Missing mechanism");
+  expect(
+    invoke.mock.calls.filter(([name]) => name.includes("submit")),
+  ).toHaveLength(0);
+});
+
+it("allows any sixty planned findings after showing more, and cancels without drafting", async () => {
+  ledgers.list = Array.from({ length: 61 }, (_, index) => {
+    const finding = {
+      ...findings[0],
+      id: `row-${index}`,
+      title: `Problem ${index}`,
+    };
+    return {
+      ...ledgers.list[0],
+      id: finding.id,
+      title: finding.title,
+      decision_updated: "today",
+      occurrences: [occurrence(finding)],
+    };
+  });
+  renderProject();
+  await screen.findByText("Problem 0");
+  click("Show more findings (1 remaining)");
+  click("Select revisions");
+  click("Select first 60");
+  const last = screen.getByRole("checkbox", { name: "Select Problem 60" });
+  expect(last).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Problem 0" }));
+  expect(last).toBeEnabled();
+  fireEvent.click(last);
+  expect(
+    screen.getByRole("button", { name: "Work through these revisions (60)" }),
+  ).toBeEnabled();
+  click("Cancel selection");
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith(
+    "workbench_create_session",
+    expect.anything(),
+  );
+});
+
+it("keeps an unsaved revision note and the decision when a conflicting save fails", async () => {
+  const user = userEvent.setup();
+  renderProject();
+  await user.click(await screen.findByText("Missing mechanism"));
+  await user.type(
+    screen.getByLabelText("Revision note for Missing mechanism"),
+    "Check the model",
+  );
+  ledgers.list[0].updated = "edited elsewhere";
+  await user.click(
+    card("Missing mechanism").getByRole("button", {
+      name: "Add to revision list",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "changed elsewhere",
+  );
+  await user.click(screen.getByText("Missing mechanism"));
+  expect(screen.getByText(/Unsaved note/)).toBeVisible();
+  await user.click(screen.getByText("Missing mechanism"));
+  expect(screen.getByDisplayValue("Check the model")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Revision list 0" })).toBeVisible();
+});
+
+it("shares the search row with one review starter and keeps it available in selection mode", async () => {
+  ledgers.list[0].decision_updated = "today";
+  const onStart = vi.fn();
+  const selecting = vi.fn();
+  const renderList = (documents?: PaperWithRevision[]) => (
+    <ProjectReviews
+      workspaceId="ws"
+      workspaceRoot={null}
+      documents={documents}
+      startReview={<button onClick={onStart}>Start a review</button>}
+      onSelectingChange={selecting}
+    />
+  );
+  const view = render(renderList());
+  const controls = await screen.findByRole("group", {
+    name: "Finding controls",
+  });
+  const starter = () => screen.getByRole("button", { name: "Start a review" });
+  expect(controls).toContainElement(starter());
+  click("Select revisions");
+  expect(selecting).toHaveBeenCalledWith(true);
+  fireEvent.click(starter());
+  expect(onStart).toHaveBeenCalledOnce();
+  click("Cancel selection");
+  expect(selecting).toHaveBeenLastCalledWith(false);
+  view.rerender(
+    renderList([
+      { paper: { id: "p1", title: "Paper" } },
+      { paper: { id: "p2", title: "Slides" } },
+    ] as PaperWithRevision[]),
+  );
+  expect(controls).not.toContainElement(starter());
+  expect(
+    screen.getByRole("combobox", { name: "Filter reviews by document" })
+      .parentElement,
+  ).toContainElement(starter());
+});
+
+it("keeps the review starter available when the document has no findings", async () => {
+  ledgers.list = [];
+  render(
+    <ProjectReviews
+      workspaceId="ws"
+      workspaceRoot={null}
+      startReview={<button>Start a review</button>}
+    />,
+  );
+  const past = await screen.findByRole("heading", { name: "Past reviews" });
+  expect(past.parentElement).toContainElement(
+    screen.getByRole("button", { name: "Start a review" }),
+  );
+});

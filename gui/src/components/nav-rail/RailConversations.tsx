@@ -13,7 +13,7 @@ import {
 } from "../WorkspaceConversationActions";
 import { NavChild } from "./NavRows";
 
-/** Conversations listed before "Show all"; the open one always stays listed. */
+/** Conversations listed before "All conversations"; the open one always stays listed. */
 const SHOWN_SESSIONS = 3;
 
 type Running = { sessionId: string; waiting: number };
@@ -31,7 +31,7 @@ const runningBadge = (running: readonly Running[]) => {
 /**
  * The sidebar's short list of conversations, under a project's sections or for
  * conversations with no project. It shows the most recent few and always the
- * open one. A project's "Show all" opens the project's conversation list;
+ * open one. A project's "All conversations" opens the project's conversation list;
  * without `onShowAll`, the list grows in place.
  */
 export default function RailConversations({
@@ -61,7 +61,7 @@ export default function RailConversations({
   onSelectSession: (id: string) => void;
   onCreateSession: () => void;
   onShowAll?: () => void;
-  /** The complete list that "Show all" opens is on screen. */
+  /** The complete list that "All conversations" opens is on screen. */
   showAllCurrent?: boolean;
   conversationActions: (session: WorkbenchSession) => ConversationActions;
 }) {
@@ -144,17 +144,20 @@ export default function RailConversations({
           ? (sessions.length > 0 || hasOlderSessions) && (
               <NavChild
                 quiet
-                label={`Show all ${total}`}
+                label={`All conversations · ${total}`}
                 current={showAllCurrent}
                 disabled={disabled}
                 onClick={onShowAll}
                 suffix={unlisted.length ? runningBadge(unlisted) : undefined}
               />
             )
-          : sessions.length > SHOWN_SESSIONS && (
+          : (listed.length < sessions.length ||
+              expanded ||
+              hasOlderSessions) && (
               <NavChild
                 quiet
-                label={expanded ? "Show fewer" : `Show all ${total}`}
+                label={expanded ? "Show fewer" : `Show more · ${total}`}
+                aria-expanded={expanded}
                 onClick={() => setExpanded((value) => !value)}
                 suffix={
                   !expanded && unlisted.length

@@ -86,7 +86,9 @@ describe("PipelinePage editor", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Use for a new review" }),
+    ).toBeEnabled();
   });
 
   it("adding a step marks the editor dirty and saving persists the config", async () => {
@@ -466,7 +468,9 @@ describe("PipelinePage editor", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(enabled).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Use for a new review" }),
+    ).toBeEnabled();
   });
 
   it("reports dirty state to the shell and can hide its local back control", async () => {
@@ -482,7 +486,9 @@ describe("PipelinePage editor", () => {
     );
     await screen.findAllByText("Technical");
 
-    expect(onDirtyChange).toHaveBeenCalledWith(false, "deep-review");
+    await waitFor(() =>
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false, "deep-review"),
+    );
     expect(
       screen.queryByRole("button", { name: "Back to review" }),
     ).not.toBeInTheDocument();
@@ -508,7 +514,10 @@ describe("PipelinePage editor", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("button", { name: "More workflow actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
     const toggle = screen.getByRole("switch", {
       name: "Reuse shared input context",
     });
@@ -563,7 +572,10 @@ describe("PipelinePage editor", () => {
     mockLoad(config);
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
-    await user.click(screen.getByRole("button", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("button", { name: "More workflow actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
     const choices = screen.getByRole("textbox", {
       name: "Variable Tone choices",
     });

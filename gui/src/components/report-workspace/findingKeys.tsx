@@ -44,8 +44,9 @@ export function handleFindingKey(
     return false;
   const target = event.target as Element;
   if (
+    !event.currentTarget.contains(target) ||
     target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=menu], [role=listbox], [role=combobox], [role=radiogroup]",
+      ".finding-toolbar, input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=menu], [role=listbox], [role=combobox], [role=radiogroup]",
     )
   )
     return false;
@@ -94,7 +95,7 @@ export function handleFindingKey(
   }
 }
 
-/** The visible list of keys, so the shortcuts are discoverable. */
+/** The keyboard help in the Findings toolbar. */
 export function FindingKeyHint({ revisions }: { revisions: boolean }) {
   return (
     <p className="finding-keys" aria-label="Keyboard shortcuts">

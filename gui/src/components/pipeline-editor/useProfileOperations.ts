@@ -28,7 +28,7 @@ import { normalizeConfig } from "./normalizeConfig";
 import type { WorkflowEditor } from "./useWorkflowEditor";
 export function useProfileOperations(
   editor: WorkflowEditor,
-  settings: Settings | null,
+  _settings: Settings | null,
   /** Called after any change to the workflow New review uses (the active
    *  profile). A save passes the saved configuration, so the run setup can
    *  keep an input that still fits. Opening another workflow in the designer
@@ -200,15 +200,26 @@ export function useProfileOperations(
 
   /** Open a workflow in the designer without making it New review's. */
   const switchProfileForMutation = async (id: string, request: number) => {
-    const previous = activeProfileRef.current;
+    // This closure holds the immutable draft the researcher agreed to leave.
+    // The request token alone doesn't notice a newer edit or undo.
+    const stillCurrent = () => {
+      if (!profileMutationIsCurrent(request)) return false;
+      if (
+        activeProfileRef.current === activeProfile &&
+        configRef.current === config
+      )
+        return true;
+      notify("The workflow changed while loading. Your edits are still open.");
+      return false;
+    };
     const newConfig = await workflowProfileClient.profileConfig({ id });
-    if (!profileMutationIsCurrent(request)) return false;
+    if (!stillCurrent()) return false;
     const normalized = normalizeConfig(newConfig);
     const draft = await offerStoredDraft(id, normalized);
-    if (!profileMutationIsCurrent(request)) return false;
+    if (!stillCurrent()) return false;
     // Every caller confirmed leaving the previous workflow and its edits, so
     // its recovery copy must not come back on the next visit.
-    if (previous !== id) forgetWorkflowDraft(previous);
+    if (activeProfile !== id) forgetWorkflowDraft(activeProfile);
     replaceDraft(draft ?? normalized, normalized, id, true);
     if (draft) setDirty(true);
     return true;
@@ -584,7 +595,12 @@ export function useProfileOperations(
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (!path) return;
-      const envelope = await workflowProfileClient.importItem({ path });
+      const envelope = await workflowProfileClient.importItem({
+        path,
+        mergeEnabled: config.merge.enabled,
+        cacheEnabled: !!config.context_cache?.enabled,
+      });
+      const attempts = envelope.providerAttempts ?? "unavailable";
       switch (envelope.type) {
         case "step": {
           const imported = envelope.data as StepConfig;
@@ -593,12 +609,9 @@ export function useProfileOperations(
             after: imported.after ?? [],
             context: imported.context ?? { include: [] },
           };
-          const agents = step.agents?.length || 1;
           const fanOut = step.for_each
             ? `; fan-out up to ${step.for_each.max} items`
             : "";
-          const logicalCalls = (step.for_each?.max ?? 1) * agents;
-          const attempts = logicalCalls * ((settings?.max_retries ?? 0) + 1);
           if (
             !(await confirmDialog(
               `Import step “${step.label}”?\n\n` +
@@ -630,22 +643,10 @@ export function useProfileOperations(
           const agents = [
             ...new Set(enabled.flatMap((step) => step.agents ?? [])),
           ];
-          const logicalCalls = enabled.reduce((total, step) => {
-            const agentCount = Math.max(1, step.agents?.length ?? 0);
-            return total + agentCount * (step.for_each?.max ?? 1);
-          }, 0);
-          const mergeCalls = envelope.merge?.enabled
-            ? enabled.reduce((total, step) => {
-                const agentCount = Math.max(1, step.agents?.length ?? 0);
-                return total + (agentCount > 1 ? (step.for_each?.max ?? 1) : 0);
-              }, 0)
-            : 0;
-          const maxAttempts =
-            logicalCalls * ((settings?.max_retries ?? 0) + 1) + mergeCalls;
           if (
             !(await confirmDialog(
               `Import workflow “${envelope.name}”? It opens here; New review keeps its current workflow until you choose this one.\n\n` +
-                `${enabled.length} enabled steps; up to ${maxAttempts} provider attempts per report (including retries and merges).\n` +
+                `${enabled.length} enabled steps. Estimated maximum provider attempts including retries and merges: ${attempts}.\n` +
                 `Tools: ${tools.join(", ") || "none"}\n` +
                 `Agents: ${agents.join(", ") || "review default"}\n\n` +
                 "Check the imported prompts in the designer before you start the review.",

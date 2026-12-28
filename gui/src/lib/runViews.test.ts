@@ -1,7 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { applyPass, applyStage, emptyRunView, syncWithQueue } from "./runViews";
+import {
+  applyPass,
+  applyStage,
+  emptyRunView,
+  syncWithQueue,
+  limitRunLogs,
+} from "./runViews";
 import type { RuntimeStage } from "./reviewRuntimeTypes";
 import { queuedRun } from "../test/queuedRunFixture";
+
+it("bounds preview text across a batch, giving the open report and live calls priority", () => {
+  const views = Object.fromEntries(
+    Array.from({ length: 25 }, (_, i) => [
+      String(i),
+      {
+        ...emptyRunView(),
+        terminal: i !== 2,
+        logs: [
+          {
+            line: "",
+            t: i,
+            level: "info",
+            label: null,
+            session: i,
+            response: { text: "x".repeat(100), state: "complete" as const },
+          },
+        ],
+      },
+    ]),
+  );
+  const limited = limitRunLogs(views, "0", 600);
+  expect(
+    Object.keys(limited).filter((key) => limited[key].logs.length),
+  ).toEqual(["0", "2", "24"]);
+  expect(views["1"].logs.length).toBe(1);
+  const entryLimited = limitRunLogs(views, "0", Infinity, 2);
+  expect(
+    Object.keys(entryLimited).filter((key) => entryLimited[key].logs.length),
+  ).toEqual(["0", "2"]);
+});
 
 describe("syncWithQueue", () => {
   it("places a failure seen only through the queue at its last stage", () => {

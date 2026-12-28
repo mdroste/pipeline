@@ -4,6 +4,7 @@
 }
 .document-toolbar {
   flex: none;
+  padding-top: var(--ui-space-2);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -12,8 +13,64 @@
 }
 .document-picker-trigger {
   min-width: 0;
-  flex: 1 1 12rem;
-  justify-content: space-between;
+  flex: 1 1 8rem;
+  height: auto;
+  padding: var(--ui-space-1) var(--ui-space-1-5);
+  justify-content: flex-start;
+  gap: var(--ui-space-1-5);
+}
+.document-toolbar[data-reading],
+.document-find,
+.document-list-page .document-toolbar {
+  --ui-control-height-sm: var(--ui-space-6);
+  --ui-control-height: var(--ui-space-6);
+  gap: var(--ui-space-1);
+}
+.document-toolbar[data-reading] {
+  min-height: var(--ui-space-8);
+  margin: 0;
+  padding-block: var(--ui-space-1);
+}
+.document-toolbar[data-reading] .document-picker-trigger {
+  flex-basis: 7rem;
+  padding-block: 0;
+}
+.document-toolbar[data-reading] .document-toolbar-actions {
+  gap: var(--ui-space-1);
+  margin-inline-start: auto;
+}
+.document-toolbar[data-reading] .ui-segmented,
+.document-list-page .ui-segmented {
+  padding: 1px;
+}
+.document-toolbar[data-reading] .ui-segmented > button,
+.document-list-page .ui-segmented > button,
+.document-find :is(.ui-input, .ui-select-trigger, .ui-button),
+.document-list-page
+  .document-toolbar
+  :is(.ui-input, .ui-select-trigger, .ui-button) {
+  padding: 0 var(--ui-space-1-5);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-snug);
+}
+.document-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: none;
+  padding-block: var(--ui-space-1);
+  border-bottom: 1px solid var(--ui-border);
+}
+.document-find :is(.ui-select-trigger, .ui-button) {
+  gap: var(--ui-space-1);
+  white-space: nowrap;
+}
+.document-list-page .document-toolbar {
+  --ui-control-height-sm: 1.625rem;
+  --ui-control-height: 1.625rem;
+  padding-top: var(--ui-space-1-5);
+  gap: var(--ui-space-1-5);
+  margin-bottom: var(--ui-space-1-5);
 }
 .document-layout-choice {
   display: inline-flex;
@@ -22,6 +79,26 @@
 /* All documents: a quiet table, one hairline per row. */
 .document-list-page {
   min-width: 0;
+}
+.document-list-filters {
+  display: flex;
+  align-items: center;
+  flex: 1 1 18rem;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+.document-list-compact {
+  display: none;
+}
+@container document-reader (max-width: 49rem) {
+  .document-list-filters {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .document-list-filters .document-list-search {
+    max-width: none;
+  }
 }
 .document-list-search {
   flex: 1 1 12rem;
@@ -80,9 +157,15 @@
   outline-offset: 2px;
 }
 @container document-reader (max-width: 36rem) {
+  .document-list-compact {
+    display: inline;
+  }
   .document-list-optional {
     display: none;
   }
+}
+.project-document-panes[hidden] {
+  display: none;
 }
 .project-document-panes {
   display: flex;
@@ -119,13 +202,16 @@
   min-width: 0;
 }
 @container document-reader (max-width: 42rem) {
-  .document-picker-trigger {
+  .document-toolbar:not([data-reading]) .document-picker-trigger {
     flex-basis: 100%;
   }
-  .document-toolbar-actions {
+  .document-toolbar:not([data-reading])
+    .document-toolbar-actions:not(.document-list-actions) {
     width: 100%;
   }
-  .document-toolbar-actions > button {
+  .document-toolbar:not([data-reading])
+    .document-toolbar-actions:not(.document-list-actions)
+    > button {
     flex: 1 1 0;
     min-width: 0;
     white-space: normal;

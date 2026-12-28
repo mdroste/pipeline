@@ -81,6 +81,7 @@ export interface TranscriptReading {
   /** Every message read so far, on screen or not. */
   loadedItems: TranscriptItem[];
   totalItems: number;
+  hasEarlier?: boolean;
   transcriptStart: number;
   transcriptEnd: number;
   loadingEarlier: boolean;
@@ -179,7 +180,7 @@ export default function ConversationTranscript({
   } = transcript;
   const { active, submitting, starting = false, stopping = false } = progress;
   const { sources = NO_SOURCES, access, onNewConversation } = start;
-  const hasEarlier = Boolean(snapshot?.olderCursor);
+  const hasEarlier = transcript.hasEarlier ?? Boolean(snapshot?.olderCursor);
   const visible = useWorkspacePaneVisible();
   const { answerBubbles } = useAppPreferences();
   const streaming = useSyncExternalStore(streamStore.subscribe, () =>
@@ -521,6 +522,7 @@ export default function ConversationTranscript({
             {!atLatest && (
               <TranscriptPager
                 direction="newer"
+                loading={loadingEarlier}
                 root={transcriptRef}
                 position={transcriptEnd}
                 onLoad={() => {

@@ -59,8 +59,12 @@ export const workflowProfileClient = {
     invoke<unknown>("export_profile", args),
   exportBundle: (args: { suggestedName: string }) =>
     invoke<unknown>("export_bundle", args),
-  importItem: (args: { path: string }) =>
-    invoke<ExportEnvelope>("import_item", args),
+  importItem: (args: {
+    path: string;
+    mergeEnabled: boolean;
+    cacheEnabled: boolean;
+  }) =>
+    invoke<ExportEnvelope & { providerAttempts?: number }>("import_item", args),
   importProfile: (args: { path: string }) =>
     invoke<ProfileSummary>("import_profile", args),
   importBundle: (args: { path: string }) =>

@@ -5,44 +5,10 @@ import { Badge, Button, IconButton } from "../../ui";
 import { Icon } from "../../ui/icons";
 import ConnectionsStep from "./ConnectionsStep";
 import ReadyStep from "./ReadyStep";
-import {
-  connectionRows,
-  fullParserInstalled,
-  pdfMethodStatus,
-  readyConnections,
-  type Tone,
-} from "./guide";
+import { setupSummary, type Tone } from "./guide";
 import type { GuideStatus } from "./useGuideStatus";
 
-export const GET_STARTED_STEPS = ["Connect a model", "You’re ready"] as const;
-
-/** Where each step stands, for its pill: the same tones as its rows. */
-function stepTones(
-  status: GuideStatus,
-  dependencies: DepsReport | null,
-  dependenciesLoading: boolean,
-): [Tone, Tone] {
-  const rows = connectionRows({
-    dependencies,
-    dependenciesLoading,
-    account: status.account,
-    accountError: status.accountError,
-    apiCheck: status.apiCheck,
-    settings: status.settings,
-  });
-  const model: Tone = readyConnections(rows).length
-    ? "ok"
-    : rows.some((row) => row.state === "checking")
-      ? "idle"
-      : "attention";
-  const pdf = pdfMethodStatus({
-    settings: status.settings,
-    parserInstalled:
-      status.parserInstalled ?? fullParserInstalled(dependencies),
-    parserDamaged: status.parserDamaged,
-  });
-  return [model, model === "ok" && pdf.tone === "ok" ? "ok" : pdf.tone];
-}
+export const GET_STARTED_STEPS = ["Connect a model", "Setup summary"] as const;
 
 const TONE_WORDS: Record<Tone, string> = {
   ok: "done",
@@ -81,11 +47,17 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
   const titleId = useId();
   const headingId = useId();
   const dialogRef = useModalDialog<HTMLDivElement>(onClose, true, true);
-  const tones = stepTones(
-    status,
-    props.dependencies,
-    props.dependenciesLoading,
-  );
+  const summary = setupSummary({
+    dependencies: props.dependencies,
+    dependenciesLoading: props.dependenciesLoading,
+    account: status.account,
+    accountError: status.accountError,
+    apiCheck: status.apiCheck,
+    settings: status.settings,
+    parserInstalled: status.parserInstalled,
+    parserDamaged: status.parserDamaged,
+  });
+  const tones = [summary.model.tone, summary.summaryTone];
   const previousStep = useRef(step);
   useEffect(() => {
     if (previousStep.current === step) return;
@@ -163,8 +135,7 @@ export default function GetStartedSheet(props: GetStartedSheetProps) {
             />
           ) : (
             <ReadyStep
-              dependencies={props.dependencies}
-              dependenciesLoading={props.dependenciesLoading}
+              summary={summary}
               status={status}
               onStepChange={onStepChange}
               onCheckDependencies={props.onCheckDependencies}

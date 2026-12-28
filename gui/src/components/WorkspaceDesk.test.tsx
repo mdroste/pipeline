@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceDesk, { dockZone } from "./WorkspaceDesk";
 import { useDeskDock } from "./deskDock";
@@ -365,4 +365,64 @@ it("keeps the conversation and the desk's controls when the project pane fails",
   expect(screen.getByText("Paper")).toBeVisible();
   expect(screen.getByLabelText("Message")).toHaveValue("Still here");
   quiet.mockRestore();
+});
+
+it("docks Files pane controls in the title strip and keeps the draft and project switcher intact", () => {
+  const title = document.createElement("div");
+  document.body.append(title);
+  const desk = (target: HTMLDivElement | null, hidden = false) => (
+    <WorkspaceDesk
+      project={<div>Files</div>}
+      workspaceId="paper"
+      projectName="Paper"
+      titleActions={target}
+      hidden={hidden}
+    >
+      <textarea aria-label="Message" defaultValue="Draft" />
+    </WorkspaceDesk>
+  );
+  const { rerender, unmount, container } = render(desk(title));
+  try {
+    resize(1120);
+    const draft = screen.getByRole("textbox");
+    expect(container.querySelector(".workspace-desk-toolbar")).toBeNull();
+    const switcher = within(title).getByRole("button", {
+      name: "Switch project: Paper",
+    });
+    expect(switcher).toBeVisible();
+    expect(switcher).not.toHaveTextContent("Paper");
+    fireEvent.click(
+      within(title).getByRole("button", { name: "Hide conversation" }),
+    );
+    expect(draft).not.toBeVisible();
+    fireEvent.click(within(title).getByRole("button", { name: "View" }));
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: "Project + conversation" }),
+    );
+    expect(draft).toBeVisible();
+    fireEvent.click(within(title).getByRole("button", { name: "View" }));
+    fireEvent.click(
+      screen.getByRole("menuitemradio", { name: "Conversation only" }),
+    );
+    const back = within(title).getByRole("button", { name: "Back to project" });
+    back.focus();
+    fireEvent.click(back);
+    const show = within(title).getByRole("button", {
+      name: "Show conversation",
+    });
+    expect(show).toHaveFocus();
+    fireEvent.click(show);
+    rerender(desk(title, true));
+    expect(title).toBeEmptyDOMElement();
+    rerender(desk(null));
+    expect(title).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole("button", { name: "Hide conversation" }),
+    ).toBeVisible();
+    expect(screen.getByRole("textbox")).toBe(draft);
+    expect(draft).toHaveValue("Draft");
+  } finally {
+    unmount();
+    title.remove();
+  }
 });

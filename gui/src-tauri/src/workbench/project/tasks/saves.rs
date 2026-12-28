@@ -9,7 +9,7 @@
 
 use super::{copies::task_root_path, Checkpoint};
 use crate::workbench::project::{blob_read, decode, err, files, hash, id, now, record};
-use crate::workbench::store::{Store, WorkbenchResult};
+use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
@@ -238,6 +238,78 @@ fn pending(store: &Store, ws: &str, cp: &str) -> WorkbenchResult<Vec<(String, St
         .collect::<Result<Vec<_>, _>>()
         .map_err(err)?;
     Ok(rows)
+}
+
+/// The archive retires operation records at restore. Before either snapshot
+/// is made, bring the copies to the same state a local capture would see.
+/// Called under the store maintenance gate. Drop the read connection before
+/// entering recovery, which writes back through the store.
+pub(in crate::workbench) fn prepare_backup(store: &Store) -> WorkbenchResult<()> {
+    let interrupted = {
+        let connection = store.connection()?;
+        let mut query = connection.prepare(
+            "SELECT workspace_id,checkpoint_id FROM project_copy_updates
+             UNION SELECT json_extract(response_json,'$.workspaceId'),json_extract(response_json,'$.checkpointId')
+             FROM project_operations WHERE operation_id GLOB 'copy-save-*-editor_*'"
+        ).map_err(err)?;
+        let rows = query
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(err)?;
+        rows
+    };
+    for (ws, cp) in interrupted {
+        let recover = || -> WorkbenchResult<()> {
+            let _lock = crate::workbench::project::lock_waiting(store, &ws)?;
+            // An explicit discard of a settled copy can follow a dispute
+            // over a save. There is no longer a copy to recover or export.
+            let discarded: bool = store
+                .connection()?
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM project_records WHERE workspace_id=?1 AND id=?2
+                 AND kind='checkpoint' AND json_extract(body_json,'$.copyDiscarded')=1)",
+                    params![ws, cp],
+                    |row| row.get(0),
+                )
+                .map_err(err)?;
+            if discarded {
+                let (start, end) = range(&ws, &cp);
+                let mut db = store.connection()?;
+                let tx = db.transaction().map_err(err)?;
+                tx.execute(
+                    "DELETE FROM project_operations WHERE operation_id > ?1 AND operation_id < ?2",
+                    params![start, end],
+                )
+                .map_err(err)?;
+                tx.execute(
+                    "DELETE FROM project_copy_updates WHERE workspace_id=?1 AND checkpoint_id=?2",
+                    params![ws, cp],
+                )
+                .map_err(err)?;
+                return tx.commit().map_err(err);
+            }
+            super::resume_update(store, &ws, &cp)?;
+            recover_saves(store, &ws, &cp)?;
+            if let Some((_, _, json)) = pending(store, &ws, &cp)?.first() {
+                let save: CopySave = serde_json::from_str(json).map_err(err)?;
+                return Err(WorkbenchError::conflict(format!(
+                    "Resolve the interrupted save to {} before backing up. Both versions are still in the edit's copy.", save.path
+                )));
+            }
+            Ok(())
+        };
+        recover().map_err(|mut error| {
+            error.message = format!(
+                "Could not back up edit {cp} in project {ws}. {}",
+                error.message
+            );
+            error
+        })?;
+    }
+    Ok(())
 }
 
 /// Settles the saves into this copy that the app stopped during. A file left

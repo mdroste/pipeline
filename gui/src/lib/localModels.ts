@@ -57,6 +57,9 @@ export interface EngineInfo {
 
 /** A model Pipeline downloaded, or is downloading. */
 export interface LocalDownload {
+  cancelling?: boolean;
+  job: string;
+  revision: string;
   model: string;
   label: string;
   state: "waiting" | "downloading" | "paused" | "failed" | "done";
@@ -114,12 +117,10 @@ export const localModelsClient = {
   saveToken: (token: string) => invoke<void>("local_hub_token", { token }),
   download: (model: string, label: string) =>
     invoke<void>("local_model_download", { model, label }),
-  pause: (model: string, label: string) =>
-    invoke<void>("local_model_pause", { model, label }),
-  resume: (model: string, label: string) =>
-    invoke<void>("local_model_resume", { model, label }),
-  remove: (model: string, label: string) =>
-    invoke<void>("local_model_remove", { model, label }),
+  pause: (job: string) => invoke<void>("local_model_pause", { job }),
+  resume: (job: string) => invoke<void>("local_model_resume", { job }),
+  remove: (job: string, installed: boolean) =>
+    invoke<void>("local_model_remove", { job, installed }),
   updates: () => invoke<void>("local_model_updates"),
   check: (model: string) =>
     invoke<LocalModelCheck>("local_model_check", { model }),

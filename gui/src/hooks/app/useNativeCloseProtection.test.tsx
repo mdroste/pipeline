@@ -2,6 +2,10 @@ import { useDraftFlush } from "../useDraftFlush";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { appEvents } from "../../lib/appEvents";
+import {
+  publishDecisions,
+  forgetReportDraft,
+} from "../../lib/reportDraftRecovery";
 import { useNativeCloseProtection } from "./useNativeCloseProtection";
 
 const mocks = vi.hoisted(() => ({
@@ -258,11 +262,18 @@ it("does not queue duplicate quit confirmations and removes both listeners", asy
 });
 
 it("keeps drafts before quitting without a question", async () => {
+  publishDecisions(
+    "quit",
+    { a: { status: "accept", note: "" } },
+    { text: "{}" },
+  );
   const flush = vi.fn(() => true);
   renderHook(() => useDraftFlush(flush));
   await setup();
   await closeWindow();
   expect(flush).toHaveBeenCalled();
+  expect(localStorage.getItem("pipeline.reportDraft.quit")).toContain("accept");
+  forgetReportDraft("quit");
   expect(mocks.confirm).not.toHaveBeenCalled();
   expect(mocks.invoke).toHaveBeenCalledWith(...quitting);
 });

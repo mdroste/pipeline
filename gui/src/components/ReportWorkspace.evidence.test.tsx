@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import {
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import findingsV2 from "../../tests/fixtures/workflow/findings-v2.json";
 import type { ArtifactSelectionRequest } from "../lib/artifactTypes";
@@ -22,6 +28,64 @@ vi.mock("./ArtifactExplorer", () => ({
 }));
 
 const cited = "context/source-evidence/analysis/main.do";
+
+it("opens the captured text and folder inventory from Details in selection order", async () => {
+  const user = userEvent.setup();
+  const text = "context/inputs/01_attachment-01-document.txt";
+  const folder = "context/inputs/02_attachment-02-folder.txt";
+  const rubric = "context/inputs/00_rubric.txt";
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "get_run_manifest")
+      return {
+        run_id: "run",
+        extra_inputs: {
+          rubric,
+          "attachment-02-folder": folder,
+          "attachment-01-document": text,
+          "attachment-03-document": "context/inputs/not-saved.txt",
+        },
+        extra_input_sources: {
+          rubric: "/private/rubric.pdf",
+          "attachment-01-document": "C:\\private\\proof.pdf",
+          "attachment-03-document": "/private/missing.pdf",
+        },
+        artifacts: [
+          { rel_path: rubric, label: "Rubric" },
+          { rel_path: text, label: "Appendix" },
+          { rel_path: folder, label: "Optional document · scripts" },
+        ],
+      };
+    return null;
+  });
+  const report = {
+    step_outputs: [],
+    failed_steps: [],
+  } as unknown as PipelineReport;
+  render(<ReportWorkspace runId="run" markdown="# Report" report={report} />);
+  await user.click(screen.getByRole("tab", { name: "Details" }));
+  const documents = await screen.findByRole("region", {
+    name: "Optional documents",
+  });
+  const links = within(documents).getAllByRole("button");
+  expect(links.map((link) => link.textContent)).toEqual([
+    "proof.pdf",
+    "scripts",
+  ]);
+  expect(documents).not.toHaveTextContent("private");
+  for (const [index, relPath] of [text, folder].entries()) {
+    await user.click(links[index]);
+    expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await waitFor(() =>
+      expect(selection).toHaveBeenLastCalledWith(
+        expect.objectContaining({ relPath }),
+      ),
+    );
+    await user.click(screen.getByRole("tab", { name: "Details" }));
+  }
+});
 
 function pageCitation(pageManifest: Record<string, unknown>) {
   invoke.mockImplementation((command: string) => {

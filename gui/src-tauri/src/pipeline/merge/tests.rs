@@ -39,7 +39,7 @@ async fn a_panicked_merge_falls_back_to_that_groups_agent_outputs() {
     let merged = crate::run_scope::scoped(run.scope().clone(), async {
         merge_step_outputs(
             &app,
-            vec![
+            &[
                 agent_output("review/claude", "claude", "first analysis"),
                 agent_output("review/codex", "codex", "second analysis"),
                 output("summary", ""),
@@ -70,6 +70,14 @@ async fn a_panicked_merge_falls_back_to_that_groups_agent_outputs() {
 async fn merged_by(
     replies: &[serde_json::Value],
     schema: Option<serde_json::Value>,
+) -> (Vec<StepOutput>, Vec<serde_json::Value>) {
+    merged_with_journal(replies, schema, None).await
+}
+
+async fn merged_with_journal(
+    replies: &[serde_json::Value],
+    schema: Option<serde_json::Value>,
+    root: Option<&str>,
 ) -> (Vec<StepOutput>, Vec<serde_json::Value>) {
     let replies = replies
         .iter()
@@ -103,14 +111,14 @@ async fn merged_by(
         run.scope().clone(),
         merge_step_outputs(
             &app,
-            vec![unit("claude"), unit("codex")],
+            &[unit("claude"), unit("codex")],
             &MergeConfig {
                 prompt: "{topic} {agent_reports}".into(),
                 agents: vec!["local".into()],
                 ..Default::default()
             },
             &Arc::new(Semaphore::new(1)),
-            None,
+            root,
             &settings,
             &schema
                 .map(|schema| BTreeMap::from([("claims".to_string(), schema)]))
@@ -254,24 +262,113 @@ async fn a_merge_response_is_journaled_with_the_final_decision() {
 
 #[test]
 fn slash_ids_do_not_imply_agent_merging() {
-    let groups = group_outputs(vec![
-        output("review/file_a", ""),
-        output("review/file_b", ""),
-    ]);
+    let outputs = [output("review/file_a", ""), output("review/file_b", "")];
+    let groups = group_outputs(&outputs);
     assert_eq!(groups.len(), 2);
     assert!(groups.iter().all(|(_, group)| group.len() == 1));
 }
 
 #[test]
 fn agent_outputs_merge_only_within_their_item() {
-    let groups = group_outputs(vec![
+    let outputs = [
         output("review/a/claude", "review/a"),
         output("review/a/antigravity", "review/a"),
         output("review/b/claude", "review/b"),
         output("review/b/antigravity", "review/b"),
-    ]);
+    ];
+    let groups = group_outputs(&outputs);
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].0, "review/a");
     assert_eq!(groups[1].0, "review/b");
     assert!(groups.iter().all(|(_, group)| group.len() == 2));
+}
+
+#[tokio::test]
+async fn journal_failure_keeps_both_inputs_without_retrying_the_merge() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("agent-responses"), "blocked").unwrap();
+    let schema = serde_json::json!({"type":"object","required":["findings"],
+        "properties":{"findings":{"type":"array","items":{"type":"string"}}}});
+    let (merged, requests) = merged_with_journal(
+        &[serde_json::json!({"findings":["unrecorded"]})],
+        Some(schema),
+        dir.path().to_str(),
+    )
+    .await;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(merged.len(), 1);
+    let output = &merged[0];
+    assert!(output.raw_text.contains("claude analysis"));
+    assert!(output.raw_text.contains("codex analysis"));
+    assert!(!output.raw_text.contains("unrecorded"));
+    assert!(output.coverage_note.is_some());
+    assert_eq!(output.output_tokens, 3);
+    assert_eq!(output.calls.last().unwrap().role, "failed_merge");
+}
+
+#[tokio::test]
+async fn a_late_prompt_overflow_waits_for_admission_and_keeps_earlier_merges() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = serde_json::json!({
+        "choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"findings\":[\"saved\"]}"}}],
+        "usage":{"prompt_tokens":6,"completion_tokens":3}
+    });
+    let (url, server) = crate::pipeline::api_common::web_tests::server(vec![(200, body)]).await;
+    let settings = crate::settings::Settings {
+        preferred_provider: "local".into(),
+        local_base_url: url,
+        local_model: "fixture".into(),
+        max_retries: 0,
+        ..Default::default()
+    };
+    let mut outputs = vec![
+        output("a/first", "a"),
+        output("a/second", "a"),
+        output("b/first", "b"),
+        output("b/second", "b"),
+    ];
+    outputs[2].raw_text = "x".repeat(crate::safety::MAX_EXPANDED_PROMPT_BYTES);
+    outputs[3].raw_text = "last report".into();
+    let config = MergeConfig {
+        prompt: "{topic} {agent_reports}".into(),
+        agents: vec!["local".into()],
+        ..Default::default()
+    };
+    let schemas = BTreeMap::from([(
+        "a".to_string(),
+        serde_json::json!({"type":"object","required":["findings"],
+        "properties":{"findings":{"type":"array","items":{"type":"string"}}}}),
+    )]);
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let run = crate::run_scope::ActiveScope::begin("merge-limit-test");
+    let workers = Arc::new(Semaphore::new(0));
+    let mut future = std::pin::pin!(crate::run_scope::scoped(
+        run.scope().clone(),
+        merge_step_outputs(
+            &app,
+            &outputs,
+            &config,
+            &workers,
+            dir.path().to_str(),
+            &settings,
+            &schemas,
+            None
+        )
+    ));
+    // Without a slot, even the bad group's oversized prompt remains unbuilt.
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(10), &mut future)
+            .await
+            .is_err()
+    );
+    workers.add_permits(1);
+    let merged = future.await.unwrap();
+    assert_eq!(merged.outputs.len(), 2);
+    assert!(merged.outputs[0].raw_text.contains("saved"));
+    assert_eq!(merged.outputs[0].output_tokens, 3);
+    assert!(merged.outputs[1].raw_text.contains("last report"));
+    assert_eq!(merged.responses.len(), 1);
+    close_merge_responses(&app, merged.responses, &HashMap::new(), None).await;
+    assert_eq!(server.await.unwrap().len(), 1);
+    assert_eq!(workers.available_permits(), 1);
 }

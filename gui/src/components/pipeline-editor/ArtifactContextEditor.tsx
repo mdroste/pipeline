@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { readsAttachments } from "../../lib/callsModel";
 import type {
   ArtifactSelector,
   InputSlot,
@@ -9,6 +10,7 @@ import type {
   StepContext,
 } from "../../lib/workflowTypes";
 import Button from "../../ui/Button";
+import Select from "../../ui/Select";
 import { defaultStepContext, primaryPartsForMode } from "./stepContext";
 
 function replaceArtifactSelector(
@@ -21,9 +23,9 @@ function replaceArtifactSelector(
   return next;
 }
 
-function artifactContextSummary(context: StepContext): string {
+function artifactContextSummary(step: StepConfig): string {
   const parts: string[] = [];
-  for (const selector of context.include) {
+  for (const selector of step.context.include) {
     if (selector.kind === "primary")
       parts.push(`input ${selector.parts.length}`);
     if (selector.kind === "survey") parts.push("survey");
@@ -38,6 +40,7 @@ function artifactContextSummary(context: StepContext): string {
       parts.push(`${selector.step} ${labels}`);
     }
   }
+  if (readsAttachments(step)) parts.push("optional documents");
   return parts.length ? parts.join(" · ") : "isolated";
 }
 
@@ -65,8 +68,10 @@ function ArtifactContextEditor({
   );
   const hasSurvey = include.some((selector) => selector.kind === "survey");
   const availablePrimary = primaryPartsForMode(inputMode);
+  const summary = artifactContextSummary(step);
 
-  const setInclude = (next: ArtifactSelector[]) => onChange({ include: next });
+  const setInclude = (next: ArtifactSelector[]) =>
+    onChange({ ...step.context, include: next });
   const setPrimaryPart = (part: PrimaryArtifactPart, checked: boolean) => {
     const parts = new Set(primary?.parts ?? []);
     if (checked) parts.add(part);
@@ -177,9 +182,9 @@ function ArtifactContextEditor({
           </label>
           <span
             className="text-ui-meta text-ink-muted truncate"
-            title={artifactContextSummary(step.context)}
+            title={summary}
           >
-            {artifactContextSummary(step.context)}
+            {summary}
           </span>
         </div>
         <p className="text-ui-meta text-ink-muted mt-0.5 leading-relaxed">
@@ -195,15 +200,17 @@ function ArtifactContextEditor({
         </Button>
         <Button
           size="sm"
+          disabled={!availablePrimary.length}
           onClick={() =>
             onChange({
               include: availablePrimary.length
                 ? [{ kind: "primary", parts: availablePrimary }]
                 : [],
+              ...(step.kind !== "analyzer" && { attachments: false }),
             })
           }
         >
-          Input only
+          Primary only
         </Button>
         {step.phase === "sequential" && (
           <Button size="sm" onClick={() => onChange(reportsOnly())}>
@@ -254,6 +261,48 @@ function ArtifactContextEditor({
             </p>
           )}
         </div>
+
+        {step.kind !== "analyzer" && (
+          <div className="p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-ui-label text-ink-muted">
+                Optional documents
+              </span>
+              <Select
+                size="sm"
+                align="end"
+                label="Optional documents"
+                value={
+                  step.context.attachments == null
+                    ? "auto"
+                    : step.context.attachments
+                      ? "always"
+                      : "never"
+                }
+                onChange={(value) =>
+                  onChange({
+                    include,
+                    ...(value !== "auto" && {
+                      attachments: value === "always",
+                    }),
+                  })
+                }
+                options={[
+                  { value: "auto", label: "Auto" },
+                  { value: "always", label: "Always" },
+                  { value: "never", label: "Never" },
+                ]}
+              />
+            </div>
+            <p className="mt-1 text-ui-meta text-ink-muted">
+              {step.context.attachments == null
+                ? "With Auto, this step can read attached files and folders if you select any part of the primary input."
+                : step.context.attachments
+                  ? "This step can read attached files and folders even without the primary input."
+                  : "This step cannot open files or folders added under Optional documents."}
+            </p>
+          </div>
+        )}
 
         <label className="flex items-center gap-2 p-2 text-ui-label text-ink-muted">
           <input

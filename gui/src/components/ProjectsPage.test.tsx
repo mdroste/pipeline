@@ -86,7 +86,17 @@ describe("ProjectsPage", () => {
     const onOpenRun = vi.fn();
     render(<ProjectsPage onOpenRun={onOpenRun} />);
 
-    expect(await screen.findByText("Paper revision")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Paper revision" }),
+    ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Reports" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Collection name" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add report" }));
     await user.click(screen.getByRole("combobox", { name: "Report to add" }));
     await user.click(screen.getByRole("option", { name: /^Revision 2 · / }));
     await user.click(screen.getByRole("button", { name: "Add" }));
@@ -97,7 +107,7 @@ describe("ProjectsPage", () => {
         included: true,
       }),
     );
-    await user.click(await screen.findByRole("button", { name: "Open" }));
+    await user.click(await screen.findByRole("button", { name: "Revision 2" }));
     expect(onOpenRun).toHaveBeenCalledWith("run_1");
   });
   function twoProjects(
@@ -161,6 +171,7 @@ describe("ProjectsPage", () => {
         onSaveHandlerChange={register}
       />,
     );
+    await user.click(await screen.findByRole("tab", { name: "Findings" }));
     await user.click(
       await screen.findByRole("button", { name: "Review First estimate" }),
     );
@@ -172,7 +183,9 @@ describe("ProjectsPage", () => {
       "Drive unavailable",
     );
     confirmLeave.mockResolvedValueOnce(false);
-    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("tab", { name: "Reports" }));
+    await user.click(screen.getByRole("button", { name: "Revision 2" }));
+    await user.click(screen.getByRole("tab", { name: "Findings" }));
     expect(open).toHaveBeenCalledWith("run_1");
     expect(confirmLeave).toHaveBeenCalledTimes(1);
     expect(note).toHaveValue("Keep this note");
@@ -185,7 +198,7 @@ describe("ProjectsPage", () => {
     expect(dirty).toHaveBeenLastCalledWith(true);
     confirmLeave.mockResolvedValueOnce(true);
     await user.click(other);
-    await screen.findByDisplayValue("Other collection");
+    await screen.findByRole("heading", { name: "Other collection" });
     await waitFor(() => expect(dirty).toHaveBeenLastCalledWith(false));
   });
 
@@ -196,7 +209,12 @@ describe("ProjectsPage", () => {
       .mockImplementation(async (args) => ({ ...project, ...args }));
     twoProjects(update);
     render(<ProjectsPage onOpenRun={vi.fn()} />);
-    await screen.findByDisplayValue("Paper revision");
+    await screen.findByRole("heading", { name: "Paper revision" });
+    fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit details" }),
+    );
+    await screen.findByRole("textbox", { name: "Collection name" });
     fireEvent.change(screen.getByLabelText("Collection name"), {
       target: { value: "Revised title" },
     });
@@ -217,7 +235,7 @@ describe("ProjectsPage", () => {
       screen.getByRole("button", { name: /Paper revision.*report/ }),
     ).toHaveAttribute("aria-current", "page");
     fireEvent.click(screen.getByRole("button", { name: /Other collection/ }));
-    await screen.findByDisplayValue("Other collection");
+    await screen.findByRole("heading", { name: "Other collection" });
     expect(update).toHaveBeenLastCalledWith({
       id: "paper",
       name: "Revised title",
@@ -234,7 +252,12 @@ describe("ProjectsPage", () => {
       (args) => new Promise((resolve) => writes.push({ args, resolve })),
     );
     render(<ProjectsPage onOpenRun={vi.fn()} />);
-    await screen.findByDisplayValue("Paper revision");
+    await screen.findByRole("heading", { name: "Paper revision" });
+    fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit details" }),
+    );
+    await screen.findByRole("textbox", { name: "Collection name" });
     fireEvent.change(screen.getByLabelText("Collection name"), {
       target: { value: "First edit" },
     });
@@ -249,7 +272,7 @@ describe("ProjectsPage", () => {
     expect(screen.getByLabelText("Collection name")).toHaveValue("Latest edit");
     expect(writes[1].args.name).toBe("Latest edit");
     await act(async () => writes[1].resolve({ ...project, ...writes[1].args }));
-    await screen.findByDisplayValue("Other collection");
+    await screen.findByRole("heading", { name: "Other collection" });
   });
 
   it("registers a save guard and rejects leaving with an invalid or failed draft", async () => {
@@ -265,7 +288,12 @@ describe("ProjectsPage", () => {
         onSaveHandlerChange={register}
       />,
     );
-    await screen.findByDisplayValue("Paper revision");
+    await screen.findByRole("heading", { name: "Paper revision" });
+    fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit details" }),
+    );
+    await screen.findByRole("textbox", { name: "Collection name" });
     const save = register.mock.calls[
       register.mock.calls.length - 1
     ][0] as () => Promise<boolean>;
@@ -306,7 +334,7 @@ describe("ProjectsPage", () => {
       router.init({ page: "projects", collectionId: "other" });
       render(<ProjectsPage onOpenRun={vi.fn()} />);
       expect(
-        await screen.findByDisplayValue("Other collection"),
+        await screen.findByRole("heading", { name: "Other collection" }),
       ).toBeInTheDocument();
     });
 
@@ -314,17 +342,17 @@ describe("ProjectsPage", () => {
       router.init({ page: "projects", collectionId: "deleted" });
       render(<ProjectsPage onOpenRun={vi.fn()} />);
       expect(
-        await screen.findByDisplayValue("Paper revision"),
+        await screen.findByRole("heading", { name: "Paper revision" }),
       ).toBeInTheDocument();
     });
 
     it("starts another collection at the top", async () => {
       render(<ProjectsPage onOpenRun={vi.fn()} />);
-      await screen.findByDisplayValue("Paper revision");
+      await screen.findByRole("heading", { name: "Paper revision" });
       const main = screen.getByRole("main");
       main.scrollTop = 400;
       fireEvent.click(screen.getByRole("button", { name: /Other collection/ }));
-      await screen.findByDisplayValue("Other collection");
+      await screen.findByRole("heading", { name: "Other collection" });
       expect(main.scrollTop).toBe(0);
     });
   });
@@ -350,14 +378,14 @@ describe("ProjectsPage", () => {
     router.init({ page: "projects", collectionId: "kept" });
     render(<ProjectsPage onOpenRun={vi.fn()} />);
     expect(
-      await screen.findByDisplayValue("Paper revision"),
+      await screen.findByRole("heading", { name: "Paper revision" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Draft findings")).toBeNull();
   });
 
   it("keeps a long Trash list from crushing the collection list", async () => {
     render(<ProjectsPage onOpenRun={vi.fn()} />);
-    await screen.findByDisplayValue("Paper revision");
+    await screen.findByRole("heading", { name: "Paper revision" });
     fireEvent.click(screen.getByRole("button", { name: /^Trash/ }));
     expect(screen.getByLabelText("Review collection Trash")).toHaveClass(
       "max-h-64",
@@ -393,7 +421,10 @@ it("lists the reports added before 'Add reports for same input' failed", async (
   const user = userEvent.setup();
   render(<ProjectsPage onOpenRun={vi.fn()} />);
   await user.click(
-    await screen.findByRole("button", { name: "Add reports for same input" }),
+    await screen.findByRole("button", { name: "Collection actions" }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Add reports for same input" }),
   );
   expect(await screen.findByText("That report is in the Trash.")).toBeVisible();
   await waitFor(() =>
@@ -417,7 +448,9 @@ it("names a failed load and retries it", async () => {
   expect(alert).toHaveTextContent("Couldn't load review collections.");
   expect(alert).toHaveTextContent("Disk offline");
   await user.click(screen.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByDisplayValue("Paper revision")).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Paper revision" }),
+  ).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -430,7 +463,7 @@ it("creates a collection from the page header's one action", async () => {
   );
   const user = userEvent.setup();
   render(<ProjectsPage onOpenRun={vi.fn()} />);
-  await screen.findByDisplayValue("Paper revision");
+  await screen.findByRole("heading", { name: "Paper revision" });
   expect(
     screen.getByRole("heading", { level: 1, name: "Review collections" }),
   ).toBeVisible();
@@ -444,5 +477,7 @@ it("creates a collection from the page header's one action", async () => {
     name: "Second paper",
     description: null,
   });
-  expect(await screen.findByDisplayValue("Second paper")).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "Second paper" }),
+  ).toBeVisible();
 });

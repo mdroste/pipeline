@@ -201,6 +201,9 @@ export default function HistoryTable({
                       {name}
                     </button>
                   )}
+                  <span className="review-history-inline-design">
+                    {r.profile_name || "Unknown workflow"}
+                  </span>
                   {(showDocument || r.tags.length > 0) && (
                     <div className="review-history-meta">
                       {showDocument && <span>{r.input_name}</span>}

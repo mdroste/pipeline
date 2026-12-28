@@ -1,4 +1,4 @@
-/* The composer: source chips, the message field, and one row of controls. */
+/* The composer: source chips, the message field and controls sized to the pane. */
 .workspace-composer-dock {
   flex-shrink: 0;
   /* The entire assistant pane can scroll when the controls cannot fit. */
@@ -71,15 +71,23 @@
 .workspace-composer-actions {
   container: composer-actions / inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-space-2);
+  justify-content: flex-end;
+  gap: var(--ui-space-0-5) var(--ui-space-2);
 }
-.workspace-composer-leading {
+.workspace-composer-leading,
+.workspace-composer-settings {
   display: flex;
-  flex: 1;
   min-width: 0;
   align-items: center;
   gap: var(--ui-space-0-5);
+}
+.workspace-composer-leading {
+  flex: 1;
+}
+.workspace-queue-button {
+  flex: none;
 }
 /* Which key adds a line (or sends), while typing hides the placeholder. */
 .workspace-composer-hint {
@@ -88,7 +96,7 @@
   font-size: var(--ui-text-meta);
   white-space: nowrap;
 }
-@container composer-actions (max-width: 23.5rem) {
+@container composer-actions (max-width: 30rem) {
   .workspace-composer-hint {
     display: none;
   }
@@ -98,6 +106,8 @@
 .workspace-recipient {
   display: inline-flex;
   align-items: center;
+  max-width: calc(100% - var(--ui-space-1-5));
+  overflow-wrap: anywhere;
   gap: var(--ui-space-1);
   margin: var(--ui-space-0-5) 0 0 var(--ui-space-1-5);
   padding: var(--ui-space-0-5) var(--ui-space-1) var(--ui-space-0-5)
@@ -110,6 +120,7 @@
 }
 .workspace-recipient button {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: 1.125rem;
@@ -175,8 +186,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--ui-control-height-sm);
+  height: var(--ui-control-height-sm);
   border-radius: 50%;
   background: var(--ui-inverse);
   color: var(--ui-on-inverse);
@@ -234,8 +245,7 @@
   color: var(--ui-danger);
 }
 
-/* Model and thinking, and Access: chips that size to their text and never
-   stretch. Every control in the row is 28px tall. */
+/* The model and Access chips size to their text. */
 .workspace-model-chip {
   display: inline-flex;
   flex: 0 1 auto;
@@ -257,7 +267,7 @@
   background: var(--ui-sunken);
   color: var(--ui-text);
 }
-.workspace-model-chip > span {
+.workspace-chip-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -265,13 +275,19 @@
 .workspace-model-chip[data-warning="true"] {
   color: var(--ui-warning);
 }
-/* Narrow rows show the model's name and Access's first word, then drop the
-   chevrons. Only the model selector truncates. */
+/* Drop thinking before truncating the model. Access keeps its full name
+   whether it opens its own menu or shares the model button. */
 .workspace-chip-compact {
   display: none;
 }
-.workspace-composer-chip--fixed {
+.workspace-composer-chip--fixed,
+.workspace-chip-access {
   flex-shrink: 0;
+}
+.workspace-chip-access {
+  padding-inline-start: var(--ui-space-2);
+  border-inline-start: 1px solid var(--ui-border-strong);
+  color: var(--ui-muted);
 }
 @container composer-actions (max-width: 36rem) {
   .workspace-chip-full {
@@ -281,12 +297,47 @@
     display: inline;
   }
 }
-@container composer-actions (max-width: 23.5rem) {
+/* A long project folder must give way before the access level does. */
+@container composer-actions (width > 28rem) {
+  .workspace-composer-settings:has(
+    .workspace-composer-chip--fixed,
+    .workspace-chip-access
+  ) {
+    min-width: 12rem;
+  }
+}
+/* The first line holds Add, the recipient and access. Folder, addressing,
+   voice and queue actions share the line ending in Send or Stop. Reserve
+   both lines before typing so the rightmost control stays in place. */
+@container composer-actions (max-width: 28rem) {
+  .workspace-composer-leading {
+    display: contents;
+  }
+  .workspace-composer-settings {
+    flex: 1 0 calc(100% - var(--ui-control-height-sm) - var(--ui-space-2));
+    min-height: var(--ui-control-height-sm);
+  }
+  .workspace-composer-leading > .workspace-model-chip {
+    flex: 1;
+  }
+  .workspace-address-button {
+    margin-inline-end: auto;
+  }
   .workspace-composer-chip {
     padding: 0 var(--ui-space-1);
   }
   .workspace-composer-chip > .workspace-chip-chevron {
     display: none;
+  }
+}
+@container composer-actions (max-width: 14rem) {
+  .workspace-composer-settings,
+  .workspace-model-chip:has(.workspace-chip-access) {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .workspace-model-chip {
+    max-width: 100%;
   }
 }
 
@@ -306,20 +357,6 @@
 @container (max-width:32rem) {
   .workspace-source-row .workspace-source-role {
     display: none;
-  }
-}
-@container composer-actions (max-width:20rem) {
-  .workspace-composer-leading {
-    flex-wrap: wrap;
-  }
-  .workspace-composer-chip {
-    max-width: 100%;
-  }
-}
-/* Leave space beside Send when the microphone is present. */
-@container composer-actions (max-width: 22.5rem) {
-  .workspace-composer-leading:has(+ .workspace-voice-trigger) {
-    flex-wrap: wrap;
   }
 }
 /* Attached sources: one row of chips above the field. */

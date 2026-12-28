@@ -116,7 +116,7 @@ export function prepareExtractionChange(
         if (remove) removedSelectors += 1;
         return !remove;
       });
-    return { ...step, context: { include } };
+    return { ...step, context: { ...step.context, include } };
   });
   return { config: { ...config, extraction, steps }, removedSelectors };
 }
@@ -164,6 +164,7 @@ export function withoutStepReferences(
       dependency_policy: withoutPolicyReference(step.dependency_policy, id),
     }),
     context: {
+      ...step.context,
       include: step.context.include.filter(
         (selector) => selector.kind !== "step" || selector.step !== id,
       ),

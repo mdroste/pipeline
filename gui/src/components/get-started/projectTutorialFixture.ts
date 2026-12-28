@@ -74,6 +74,7 @@ export function createProjectTutorialData() {
           title: EXAMPLE_PAPER.title,
           role: "manuscript",
           documentType: "paper",
+          revision: 1,
           currentRevisionId: `${ID}-revision`,
           createdAt: AT,
           updatedAt: AT,

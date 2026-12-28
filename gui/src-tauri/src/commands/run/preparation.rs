@@ -5,10 +5,10 @@ use super::super::{complete_run, RunCompletion};
 use crate::models::{ExtractionResult, PipelineReport, ReportQuality, StageUsage, StepFailure};
 use crate::review_run::ReviewRun as _;
 
-/// The stages measured before a limit stopped preparation, plus the model
-/// calls still held for the stage that stopped. Calls for a stage already
-/// listed join its row, so each stage appears once.
-pub(in crate::commands) fn stopped_stage_usage(
+/// Add the calls and elapsed time since the last measurement, whether this
+/// stage finished or stopped at a limit. A primary document and its supporting
+/// inputs share one extraction row.
+pub(in crate::commands) fn collect_stage_usage(
     mut measured: Vec<StageUsage>,
     stage: &str,
     label: &str,
@@ -16,7 +16,10 @@ pub(in crate::commands) fn stopped_stage_usage(
 ) -> Vec<StageUsage> {
     let held = crate::run_scope::current().take_stage_calls();
     match measured.iter_mut().find(|row| row.stage == stage) {
-        Some(row) => row.calls.extend(held),
+        Some(row) => {
+            row.calls.extend(held);
+            row.duration_secs = row.duration_secs.saturating_add(elapsed.as_secs());
+        }
         None if !held.is_empty() || elapsed.as_secs() > 0 => measured.push(StageUsage {
             stage: stage.to_string(),
             label: label.to_string(),
@@ -183,7 +186,7 @@ mod tests {
                 duration_secs: 9,
                 ..Default::default()
             });
-            let usage = stopped_stage_usage(
+            let usage = collect_stage_usage(
                 Vec::new(),
                 "orienting",
                 "Choosing reviewers",

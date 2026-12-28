@@ -4,7 +4,7 @@ import useMessageEntry, { MESSAGE_MARK_MS } from "./useMessageEntry";
 import type { WorkspaceEntryTarget } from "./useWorkspaceRouteEntry";
 
 const handlers = {
-  loadEarlier: vi.fn(async () => undefined),
+  locateMessage: vi.fn(async () => undefined),
   jumpToMessage: vi.fn(),
   unmark: vi.fn(),
   onMissing: vi.fn(),
@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it("waits for the conversation, reads back to the message, and marks it for a moment", () => {
+it("waits for the conversation, seeks to the message, and marks it for a moment", () => {
   // The conversation being left is still on screen.
   const { rerender } = enter({
     target,
@@ -51,7 +51,7 @@ it("waits for the conversation, reads back to the message, and marks it for a mo
     olderCursor: null,
     loadingEarlier: false,
   });
-  expect(handlers.loadEarlier).not.toHaveBeenCalled();
+  expect(handlers.locateMessage).not.toHaveBeenCalled();
 
   const newest = [{ id: "m300" }];
   rerender({
@@ -61,7 +61,11 @@ it("waits for the conversation, reads back to the message, and marks it for a mo
     olderCursor: older,
     loadingEarlier: false,
   });
-  expect(handlers.loadEarlier).toHaveBeenCalledWith("outline");
+  expect(handlers.locateMessage).toHaveBeenCalledWith(
+    "found",
+    expect.any(Function),
+    expect.any(Function),
+  );
   rerender({
     target,
     sessionId: "talk",
@@ -69,7 +73,7 @@ it("waits for the conversation, reads back to the message, and marks it for a mo
     olderCursor: older,
     loadingEarlier: true,
   });
-  expect(handlers.loadEarlier).toHaveBeenCalledTimes(1);
+  expect(handlers.locateMessage).toHaveBeenCalledTimes(1);
   rerender({
     target,
     sessionId: "talk",
@@ -77,7 +81,7 @@ it("waits for the conversation, reads back to the message, and marks it for a mo
     olderCursor: null,
     loadingEarlier: false,
   });
-  expect(handlers.loadEarlier).toHaveBeenCalledTimes(1);
+  expect(handlers.locateMessage).toHaveBeenCalledTimes(1);
   expect(handlers.jumpToMessage).toHaveBeenCalledWith("found");
   expect(handlers.onMissing).not.toHaveBeenCalled();
 
@@ -116,7 +120,7 @@ it("says so when the conversation no longer holds the message", () => {
   expect(handlers.jumpToMessage).not.toHaveBeenCalled();
 });
 
-it("stops when the researcher opens another conversation or a page keeps failing", () => {
+it("ignores a superseded lookup and does not retry a failed seek on refresh", () => {
   const { rerender } = enter({
     target,
     sessionId: "talk",
@@ -124,7 +128,7 @@ it("stops when the researcher opens another conversation or a page keeps failing
     olderCursor: older,
     loadingEarlier: false,
   });
-  expect(handlers.loadEarlier).toHaveBeenCalledTimes(1);
+  expect(handlers.locateMessage).toHaveBeenCalledTimes(1);
   rerender({
     target,
     sessionId: "other",
@@ -141,8 +145,7 @@ it("stops when the researcher opens another conversation or a page keeps failing
   });
   expect(handlers.jumpToMessage).not.toHaveBeenCalled();
 
-  // A new entry for the same message starts again. A read that fails leaves
-  // the cursor where it was; after a few attempts the entry gives up.
+  // A new entry for the same message starts a single new lookup.
   const again = { ...target };
   rerender({
     target: again,
@@ -167,7 +170,7 @@ it("stops when the researcher opens another conversation or a page keeps failing
       loadingEarlier: false,
     });
   }
-  expect(handlers.loadEarlier).toHaveBeenCalledTimes(1 + 3);
+  expect(handlers.locateMessage).toHaveBeenCalledTimes(2);
   expect(handlers.onMissing).not.toHaveBeenCalled();
 });
 
@@ -179,6 +182,6 @@ it("does nothing for an entry that names no message", () => {
     olderCursor: older,
     loadingEarlier: false,
   });
-  expect(handlers.loadEarlier).not.toHaveBeenCalled();
+  expect(handlers.locateMessage).not.toHaveBeenCalled();
   expect(handlers.onMissing).not.toHaveBeenCalled();
 });

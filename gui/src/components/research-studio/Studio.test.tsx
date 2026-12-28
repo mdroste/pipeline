@@ -208,7 +208,8 @@ it("reads no Workflow state until the bridge and run selection are requested", a
   );
   await waitFor(() => expect(mocks.records).toHaveBeenCalled());
   expect(mocks.invoke).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByLabelText("Import findings from a review"));
+  fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Review findings" }));
   expect(mocks.invoke).not.toHaveBeenCalled();
   mocks.invoke.mockResolvedValue([]);
   fireEvent.click(screen.getByText("Choose a completed review"));

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import PipelineProgress from "./PipelineProgress";
-import type { RuntimeStage } from "../lib/reviewRuntimeTypes";
+import StepList from "./PipelineProgress";
+import { buildProgressStages, type ProgressInput } from "../lib/progressStages";
+import type { PassTiming, RuntimeStage } from "../lib/reviewRuntimeTypes";
 import {
   applyPass,
   applyStage,
@@ -13,6 +14,20 @@ import type {
   PipelineResult,
   ExecutionPlanStage,
 } from "../lib/reviewTypes";
+
+// Exercise the step list with the same projection as the live review page.
+function PipelineProgress({
+  passTimes,
+  ...input
+}: ProgressInput & { passTimes?: Record<string, PassTiming> }) {
+  return (
+    <StepList
+      progress={buildProgressStages(input)}
+      passTimes={passTimes}
+      active={input.state.kind !== "error" && input.state.kind !== "done"}
+    />
+  );
+}
 
 const autoReviewPlan: ExecutionPlanStage[] = [
   {

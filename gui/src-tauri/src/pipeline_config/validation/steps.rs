@@ -72,6 +72,7 @@ fn validate_analyzer_step(step: &StepConfig) -> Result<(), String> {
                 ),
                 (step.output_schema.is_some(), "an output schema"),
                 (step.for_each.is_some(), "fan-out"),
+                (step.context.attachments == Some(true), "optional documents"),
             ];
             if let Some((_, field)) = model_fields.iter().find(|(set, _)| *set) {
                 return Err(format!(

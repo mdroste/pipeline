@@ -160,6 +160,8 @@ describe("LocalModelList", () => {
     ],
   };
   const toy = {
+    job: "old",
+    revision: "a",
     model: "Qwen/Toy-GGUF",
     label: "Q4_K_M",
     state: "done" as const,
@@ -200,8 +202,8 @@ describe("LocalModelList", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("local_model_remove", {
-        model: "Qwen/Toy-GGUF",
-        label: "Q4_K_M",
+        job: "old",
+        installed: true,
       }),
     );
   });
@@ -232,8 +234,46 @@ describe("LocalModelList", () => {
     );
     await userEvent.click(within(list).getByRole("button", { name: "Resume" }));
     expect(invoke).toHaveBeenCalledWith("local_model_resume", {
-      model: "Qwen/Toy-GGUF",
-      label: "Q4_K_M",
+      job: "old",
     });
+  });
+
+  it("targets only the pending job when an installed revision has the same label", async () => {
+    const waiting = {
+      ...toy,
+      job: "next",
+      revision: "b",
+      state: "waiting" as const,
+      received: 0,
+    };
+    invoke.mockResolvedValue(
+      localOverview({ engine, downloads: [toy, waiting] }),
+    );
+    show();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Cancel" }),
+    );
+    expect(invoke).toHaveBeenCalledWith("local_model_remove", {
+      job: "next",
+      installed: false,
+    });
+  });
+  it("refreshes models when a revision changes at a constant installed count", async () => {
+    const next = { ...toy, job: "next", revision: "b" };
+    invoke
+      .mockResolvedValueOnce(
+        localOverview({
+          engine,
+          downloads: [toy, { ...next, state: "downloading" }],
+        }),
+      )
+      .mockResolvedValueOnce([engine, [next]])
+      .mockResolvedValue(
+        localOverview({ engine, downloads: [next], sources: [own] }),
+      );
+    const { onRefresh } = show();
+    await screen.findByRole("radio", { name: /^Toy/ }, { timeout: 3000 });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledTimes(3);
   });
 });

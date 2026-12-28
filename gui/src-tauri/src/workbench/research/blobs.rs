@@ -89,8 +89,44 @@ pub(super) fn copy_immutable_within(
     expected_hash: &str,
     limit: u64,
 ) -> WorkbenchResult<()> {
+    publish_copy(source, destination, expected_hash, limit).map(|_| ())
+}
+
+/// An approved input must match even when an earlier capture left a file
+/// under the expected name. Newly published bytes were checked during copy.
+pub(super) fn copy_approved_input(
+    source: &Path,
+    destination: &Path,
+    expected_hash: &str,
+    size: u64,
+) -> WorkbenchResult<()> {
+    if let Publication::Existing = publish_copy(source, destination, expected_hash, size)? {
+        let file = crate::safety::open_regular_file(destination)
+            .map_err(|e| WorkbenchError::storage("Failed to open saved input", e))?;
+        let (hash, bytes) = crate::sha256::reader(file.take(size.saturating_add(1)))
+            .map_err(|e| WorkbenchError::storage("Failed to check saved input", e))?;
+        if bytes != size || hash != expected_hash {
+            return Err(WorkbenchError::invalid(
+                "The saved input does not match the approved file",
+            ));
+        }
+    }
+    Ok(())
+}
+
+enum Publication {
+    Existing,
+    Created,
+}
+
+fn publish_copy(
+    source: &Path,
+    destination: &Path,
+    expected_hash: &str,
+    limit: u64,
+) -> WorkbenchResult<Publication> {
     if destination.exists() {
-        return Ok(());
+        return Ok(Publication::Existing);
     }
     let pending = destination.with_extension(format!("{}.pending", new_id("capture")?));
     // The caller checked the source; it is reopened without following a link
@@ -142,10 +178,10 @@ pub(super) fn copy_immutable_within(
     match fs::rename(&pending, destination) {
         Ok(()) => {
             staged.published();
-            Ok(())
+            Ok(Publication::Created)
         }
-        // Another capture of the same bytes published first.
-        Err(_) if destination.exists() => Ok(()),
+        // Another capture published first.
+        Err(_) if destination.exists() => Ok(Publication::Existing),
         Err(error) => Err(WorkbenchError::storage("Failed to publish snapshot", error)),
     }
 }

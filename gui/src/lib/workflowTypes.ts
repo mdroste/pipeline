@@ -25,9 +25,11 @@ export type ArtifactSelector =
   | { kind: "named_input"; key: string; parts: NamedInputArtifactPart[] }
   | { kind: "step"; step: string; parts: StepArtifactPart[]; glob?: string };
 
-/** Exact artifact allowlist for a step. Empty means intentionally isolated. */
+/** Exact artifact allowlist for a step. Empty context means intentionally isolated. */
 export interface StepContext {
   include: ArtifactSelector[];
+  /** Omitted for the default, which follows primary input access on model steps. */
+  attachments?: boolean;
 }
 
 export interface StepConfig {

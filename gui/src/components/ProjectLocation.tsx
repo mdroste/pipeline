@@ -7,6 +7,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { displayPath } from "../lib/displayPath";
+import type { WorkspaceDestination } from "../lib/workspaceNavigation";
+import Badge from "../ui/Badge";
+import { NavChild, NavMark } from "./nav-rail/NavRows";
+import { renameProject } from "./projectActions";
 import { router } from "../lib/router";
 import { loadProjectPins } from "../lib/projectIndex";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
@@ -38,8 +43,10 @@ export function switcherProjects(
   if (needle)
     return {
       pinned: [],
-      recent: live.filter((project) =>
-        project.name.toLocaleLowerCase().includes(needle),
+      recent: live.filter(
+        (project) =>
+          project.name.toLocaleLowerCase().includes(needle) ||
+          displayPath(project.root)?.toLocaleLowerCase().includes(needle),
       ),
     };
   const byId = new Map(live.map((project) => [project.id, project]));
@@ -61,21 +68,41 @@ const openOverview = (projectId: string) =>
     destination: "overview",
   });
 
-/** The desk keeps its project switcher even when the global rail is collapsed. */
+/** The sidebar already has the live list and the page's navigation actions.
+ * The desk fallback can also run on its own, fetching the list on demand. */
+interface RailSwitcher {
+  project: Workspace;
+  projects: Workspace[];
+  onSelectProject: (id: string) => void;
+  onNewProject: () => void;
+  onRenameProject?: (id: string) => void;
+  onAllProjects?: () => void;
+  onNavigate: (view: WorkspaceDestination) => void;
+}
+
 export default function ProjectLocation({
   projectId,
   name,
   disabled,
+  rail,
+  iconOnly = false,
+  onNewProject,
 }: {
   projectId: string;
   name: string;
   disabled: boolean;
+  rail?: RailSwitcher;
+  /** The title strip already displays the project name. */
+  iconOnly?: boolean;
+  onNewProject?: () => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [open, setOpen] = useState(false);
-  const [projects, setProjects] = useState<Workspace[]>([]);
-  const [status, setStatus] = useState("Loading projects…");
+  const [loaded, setProjects] = useState<Workspace[]>([]);
+  const projects = rail?.projects ?? loaded;
+  const [loadStatus, setStatus] = useState("Loading projects…");
+  const status = rail ? "" : loadStatus;
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
@@ -84,7 +111,7 @@ export default function ProjectLocation({
   const projectMenu = useContextMenu<string>();
   const menuOpen = projectMenu.target !== undefined;
   useEffect(() => {
-    if (!open && !menuOpen) return;
+    if (rail || (!open && !menuOpen)) return;
     let live = true;
     setStatus("Loading projects…");
     void workspaceClient
@@ -100,10 +127,11 @@ export default function ProjectLocation({
     return () => {
       live = false;
     };
-  }, [open, menuOpen, attempt]);
+  }, [open, menuOpen, attempt, rail]);
   useEffect(() => {
+    if (disabled) setOpen(false);
     if (!open) setQuery("");
-  }, [open]);
+  }, [open, disabled]);
   useLayoutEffect(() => {
     // A successful retry removes its focused menu item. Keep Escape and arrow
     // navigation inside the menu when the asynchronous list replaces it.
@@ -125,35 +153,85 @@ export default function ProjectLocation({
     projectId,
     searchable ? query : "",
   );
+  const current = rail?.project ?? projects.find((p) => p.id === projectId);
+  const repeatedNames = new Set<string>();
+  const names = new Set<string>();
+  if (open)
+    for (const p of projects) {
+      if (p.archivedAt) continue;
+      if (names.has(p.name)) repeatedNames.add(p.name);
+      names.add(p.name);
+    }
+  const describe = (p: Workspace) =>
+    [
+      p.missingRootAt && "Folder not found",
+      (p.id === projectId || p.missingRootAt || repeatedNames.has(p.name)) &&
+        displayPath(p.root),
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const item = (project: Workspace) => (
     <MenuItem
       key={project.id}
       checked={project.id === projectId}
-      onSelect={() => openOverview(project.id)}
+      description={describe(project)}
+      onSelect={() => (rail?.onSelectProject ?? openOverview)(project.id)}
     >
       {project.name}
     </MenuItem>
   );
   return (
     <>
-      <button
-        ref={anchor}
-        type="button"
-        className="workspace-desk-button workspace-desk-title"
-        aria-label={`Switch project: ${name}`}
-        title={name}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        onContextMenu={
-          disabled ? undefined : projectMenu.onContextMenu(projectId)
-        }
-      >
-        <Icon name="project" className="h-4 w-4 shrink-0" />
-        <span className="truncate">{name}</span>
-        <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-      </button>
+      {rail ? (
+        <NavChild
+          ref={anchor}
+          strong
+          label={name}
+          leading={<NavMark icon="project" />}
+          ariaLabel={`Switch project: ${name}`}
+          title={[name, describe(rail.project)].filter(Boolean).join(" · ")}
+          disabled={disabled}
+          aria-haspopup="menu"
+          aria-expanded={open && !disabled}
+          onClick={() => setOpen(!open)}
+          onContextMenu={
+            disabled ? undefined : projectMenu.onContextMenu(projectId)
+          }
+          onKeyDown={(event) => projectMenu.onMenuKey(projectId, event)}
+          suffix={
+            current?.missingRootAt ? (
+              <Badge kind="attention" label="Folder not found" />
+            ) : (
+              <Icon name="chevron-down" className="nav-switch-mark" />
+            )
+          }
+        />
+      ) : (
+        <button
+          ref={anchor}
+          type="button"
+          className="workspace-desk-button workspace-desk-title"
+          aria-label={`Switch project: ${name}`}
+          title={[
+            iconOnly ? `Switch project: ${name}` : name,
+            current && describe(current),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          onKeyDown={(event) => projectMenu.onMenuKey(projectId, event)}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen(!open)}
+          onContextMenu={
+            disabled ? undefined : projectMenu.onContextMenu(projectId)
+          }
+        >
+          <Icon name="project" className="h-4 w-4 shrink-0" />
+          {!iconOnly && <span className="truncate">{name}</span>}
+          <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      )}
       <Menu
         id={menuId}
         open={open && !disabled}
@@ -161,7 +239,8 @@ export default function ProjectLocation({
         anchorRef={anchor}
         label="Switch project"
         align="start"
-        width={280}
+        side={rail ? "right" : "bottom"}
+        width={304}
       >
         {status && (
           <div role="status" className="px-3 py-2 text-ui-meta text-ink-muted">
@@ -216,19 +295,30 @@ export default function ProjectLocation({
         )}
         <MenuSeparator />
         <MenuItem
-          onSelect={() => void router.navigate({ page: "project-index" })}
+          onSelect={
+            rail?.onAllProjects ??
+            (() => void router.navigate({ page: "project-index" }))
+          }
         >
           All projects
         </MenuItem>
-        <MenuItem onSelect={() => setCreating(true)}>New project…</MenuItem>
+        <MenuItem
+          onSelect={
+            rail?.onNewProject ?? onNewProject ?? (() => setCreating(true))
+          }
+        >
+          New project…
+        </MenuItem>
+        <MenuItem
+          onSelect={() => (rail?.onRenameProject ?? renameProject)(projectId)}
+        >
+          Rename project…
+        </MenuItem>
         <MenuItem
           onSelect={() =>
-            void router.navigate({
-              page: "workspace",
-              projectId,
-              surface: "project",
-              destination: "project-settings",
-            })
+            rail
+              ? rail.onNavigate("project-settings")
+              : projectRouteActions(projectId).settings()
           }
         >
           Project settings
@@ -239,7 +329,11 @@ export default function ProjectLocation({
           <ProjectMenuItems
             actions={{
               ...projectRouteActions(projectId),
-              root: projects.find((project) => project.id === projectId)?.root,
+              root: current?.root,
+              ...(rail && {
+                goTo: rail.onNavigate,
+                settings: () => rail.onNavigate("project-settings"),
+              }),
             }}
           />
         )}

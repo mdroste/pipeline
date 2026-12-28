@@ -522,7 +522,7 @@ function AddStepDialog({
               {output === "checked-findings" || output === "ranked-findings" ? (
                 <p className="text-xs text-ink-muted">
                   {output === "checked-findings"
-                    ? "Uses the primary input and earlier review comments."
+                    ? "Uses the primary input, any optional documents and earlier review comments."
                     : "Uses the most recent checked findings."}{" "}
                   You can edit these inputs after adding the step.
                 </p>
@@ -539,7 +539,7 @@ function AddStepDialog({
                       title="Recommended context"
                       description={
                         phase === "parallel"
-                          ? "Primary input and document overview."
+                          ? "Primary input, any optional documents and the document overview."
                           : "Earlier reports and document overview."
                       }
                       onChange={() => setContextPreset("standard")}
@@ -549,7 +549,7 @@ function AddStepDialog({
                       value="input"
                       checked={contextPreset === "input"}
                       title="Primary input only"
-                      description="Read the selected document or folder, without the document overview."
+                      description="Read the selected document or folder without optional documents or the document overview."
                       onChange={() => setContextPreset("input")}
                     />
                     <ChoiceCard

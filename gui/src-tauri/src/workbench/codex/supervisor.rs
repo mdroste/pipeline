@@ -194,7 +194,7 @@ impl AppServerSupervisor {
     #[cfg(test)]
     pub async fn start_turn(&self, request: StartTurnRequest) -> Result<String, RequestError> {
         self.validate_turn(&request).await?;
-        self.dispatch_turn(request, |_| {}).await
+        self.dispatch_turn(request, |_| {}).await.map(|(id, _)| id)
     }
 
     /// Checks a turn without sending it. At most the model catalog is read,
@@ -224,7 +224,7 @@ impl AppServerSupervisor {
         &self,
         request: StartTurnRequest,
         accepted: impl FnOnce(&str),
-    ) -> Result<String, RequestError> {
+    ) -> Result<(String, Option<String>), RequestError> {
         let result = self
             .native
             .client
@@ -248,7 +248,15 @@ impl AppServerSupervisor {
             )
             .await?;
         }
-        Ok(turn_id)
+        // Prefer a confirmed per-turn model (including a resolved alias)
+        // when present. The pinned App Server normally only returns the id.
+        let model = result["turn"]["model"]
+            .as_str()
+            .map(str::trim)
+            .filter(|id| !id.is_empty() && id.len() <= 200 && !id.chars().any(char::is_control))
+            .map(str::to_owned)
+            .or(request.model);
+        Ok((turn_id, model))
     }
 
     /// Adds a message to a running turn. App Server records it in the thread

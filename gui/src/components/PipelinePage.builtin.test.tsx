@@ -60,12 +60,12 @@ describe("PipelinePage built-in workflows", () => {
     render(<PipelinePage onClose={() => {}} />);
 
     const note = await screen.findByRole("note");
-    expect(note).toHaveTextContent("Paper Review is built in, so it stays");
+    expect(note).toHaveTextContent("Changes save as a copy");
     expect(
       screen.getByRole("combobox", { name: "Workflow" }),
     ).toHaveTextContent("Built-in");
     expect(
-      screen.getByRole("button", { name: "Duplicate to edit" }),
+      screen.getByRole("button", { name: "Use for a new review" }),
     ).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 

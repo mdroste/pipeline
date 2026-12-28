@@ -128,11 +128,12 @@ async fn stopping_a_review_stops_its_merge_and_keeps_its_usage() {
     let run = crate::run_scope::ActiveScope::begin("merge-stop-test");
     let no_schemas = std::collections::BTreeMap::new();
 
+    let units = [unit("claude"), unit("codex")];
     let merged = crate::run_scope::scoped(
         run.scope().clone(),
         crate::pipeline::merge::merge_step_outputs(
             &bus,
-            vec![unit("claude"), unit("codex")],
+            &units,
             &merge,
             &semaphore,
             None,

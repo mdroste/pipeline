@@ -451,6 +451,30 @@ export default function Manuscript({
   ];
   /** The file is gone, so its draft can only become a new file. */
   const stranded = dirty && fileState === "missing";
+  const conflict = !dirty
+    ? ""
+    : stranded
+      ? MISSING_WITH_DRAFT
+      : fileState === "changed"
+        ? FILE_CHANGED
+        : fileState === "compared"
+          ? FILE_COMPARED
+          : "";
+  const saveLabel = stranded
+    ? "Save as a new file…"
+    : file?.checkpointId
+      ? "Save task draft"
+      : "Save working copy";
+  const buildSucceeded = receipt && /complete|succe/.test(receipt.outcome);
+  const lastBuild =
+    receipt &&
+    (buildSucceeded
+      ? "Last build succeeded"
+      : `Last build ${plainLabel(receipt.outcome).toLowerCase()}`);
+  const diagnostics = errors
+    ? ` · ${errors} error${errors === 1 ? "" : "s"}`
+    : "";
+
   return (
     <div className="manuscript">
       <PaneToolbar>
@@ -517,16 +541,12 @@ export default function Manuscript({
             }}
           />
         )}
-        <span role="status" className="manuscript-status">
-          {!dirty
-            ? notice
-            : fileState === "missing"
-              ? MISSING_WITH_DRAFT
-              : fileState === "changed"
-                ? FILE_CHANGED
-                : fileState === "compared"
-                  ? FILE_COMPARED
-                  : "Unsaved changes"}
+        <span
+          role={conflict ? undefined : "status"}
+          className="manuscript-status"
+          data-dirty={dirty || undefined}
+        >
+          {dirty ? "Unsaved changes" : notice}
         </span>
         {file && dirty && (
           <SegmentedControl
@@ -539,16 +559,6 @@ export default function Manuscript({
             ]}
           />
         )}
-        {dirty && fileState === "changed" && (
-          <Button
-            size="sm"
-            variant="quiet"
-            disabled={busy}
-            onClick={() => void compare()}
-          >
-            Compare with current file
-          </Button>
-        )}
         {stranded && (
           <Button
             size="sm"
@@ -559,62 +569,6 @@ export default function Manuscript({
             Discard draft
           </Button>
         )}
-        {file && dirty && (
-          <Tooltip label="Save (Command/Ctrl+S)" side="bottom">
-            <Button
-              ref={saveButton}
-              size="sm"
-              variant="quiet"
-              disabled={busy}
-              onClick={() => void (stranded ? saveAsNew() : save())}
-            >
-              {stranded
-                ? "Save as a new file…"
-                : `Save ${file.checkpointId ? "task draft" : "working copy"}`}
-            </Button>
-          </Tooltip>
-        )}
-        {receipt && (
-          <Button
-            size="sm"
-            variant="quiet"
-            onClick={() => {
-              sideClosed.current = false;
-              setSide("builds");
-            }}
-          >
-            {/complete|succe/.test(receipt.outcome)
-              ? "Last build succeeded"
-              : `Last build ${plainLabel(receipt.outcome).toLowerCase()}`}
-            {errors ? ` · ${errors} error${errors === 1 ? "" : "s"}` : ""}
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={busy || building || fileState === "changed" || stranded}
-          onClick={() =>
-            scriptOutput
-              ? void run(async () => {
-                  if (dirty && !(await saveCurrent())) return;
-                  appEvents.emit("open-file", {
-                    workspaceId,
-                    location: { path: file!.path },
-                  });
-                })
-              : void openBuild()
-          }
-        >
-          {scriptOutput
-            ? dirty
-              ? "Save and open in Files"
-              : "Open in Files to run"
-            : building
-              ? "Building…"
-              : dirty
-                ? "Save and build"
-                : "Build"}
-        </Button>
         <IconButton
           size="sm"
           label={side ? "Hide PDF and builds" : "Show PDF and builds"}
@@ -627,17 +581,86 @@ export default function Manuscript({
         >
           <Icon name="columns" className="h-4 w-4" />
         </IconButton>
-        <IconButton
-          ref={menuButton}
-          size="sm"
-          label="More manuscript actions"
-          tooltipSide="bottom"
-          aria-haspopup="menu"
-          aria-expanded={menu}
-          onClick={() => setMenu(!menu)}
-        >
-          <Icon name="more" className="h-4 w-4" />
-        </IconButton>
+        {receipt && (
+          <Button
+            size="sm"
+            variant="quiet"
+            aria-label={`${lastBuild}${diagnostics}`}
+            tooltip={`${lastBuild}${diagnostics} · Show builds`}
+            tooltipSide="bottom"
+            onClick={() => {
+              sideClosed.current = false;
+              setSide("builds");
+            }}
+          >
+            <span className="manuscript-expanded">{lastBuild}</span>
+            <span className="manuscript-compact">
+              <Icon name={buildSucceeded ? "check" : "warning"} size="md" />
+            </span>
+            {diagnostics}
+          </Button>
+        )}
+        <div className="manuscript-actions">
+          {file && dirty && (
+            <Tooltip label={`${saveLabel} (Command/Ctrl+S)`} side="bottom">
+              <Button
+                ref={saveButton}
+                aria-label={saveLabel}
+                aria-keyshortcuts="Meta+S Control+S"
+                size="sm"
+                variant="quiet"
+                disabled={busy}
+                onClick={() => void (stranded ? saveAsNew() : save())}
+              >
+                {stranded ? (
+                  saveLabel
+                ) : (
+                  <>
+                    <span className="manuscript-expanded">{saveLabel}</span>
+                    <span className="manuscript-compact">Save</span>
+                  </>
+                )}
+              </Button>
+            </Tooltip>
+          )}
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy || building || fileState === "changed" || stranded}
+            onClick={() =>
+              scriptOutput
+                ? void run(async () => {
+                    if (dirty && !(await saveCurrent())) return;
+                    appEvents.emit("open-file", {
+                      workspaceId,
+                      location: { path: file!.path },
+                    });
+                  })
+                : void openBuild()
+            }
+          >
+            {scriptOutput
+              ? dirty
+                ? "Save and open in Files"
+                : "Open in Files to run"
+              : building
+                ? "Building…"
+                : dirty
+                  ? "Save and build"
+                  : "Build"}
+          </Button>
+          <IconButton
+            ref={menuButton}
+            size="sm"
+            label="More manuscript actions"
+            tooltipSide="bottom"
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <Icon name="more" className="h-4 w-4" />
+          </IconButton>
+        </div>
         <Menu
           open={menu}
           onClose={() => setMenu(false)}
@@ -695,6 +718,22 @@ export default function Manuscript({
           </MenuItem>
         </Menu>
       </PaneToolbar>
+      {conflict && (
+        <Notice
+          tone="warning"
+          role="status"
+          className="manuscript-notice"
+          action={
+            fileState === "changed" && (
+              <Button size="sm" disabled={busy} onClick={() => void compare()}>
+                Compare with current file
+              </Button>
+            )
+          }
+        >
+          {conflict}
+        </Notice>
+      )}
       {error && (
         <Notice
           ref={errorRef}

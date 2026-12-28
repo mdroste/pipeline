@@ -48,6 +48,7 @@ export interface ResearchPaper {
   documentType?: import("../documentTypes").DocumentType;
   pinned?: boolean;
   archived?: boolean;
+  revision: number;
   currentRevisionId: string | null;
   createdAt: string;
   updatedAt: string;

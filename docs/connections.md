@@ -464,9 +464,10 @@ Accept them there, then save a read token from your account under **Read token**
   **Pause**, or a restart. Pipeline checks each finished file against the one Hugging
   Face lists.
 - Files go in the folder that Hugging Face tools share, so other programs can use
-  them. **Remove…** deletes only what Pipeline downloaded.
+  them. **Remove…** leaves shared files and any files Pipeline cannot confirm
+  it downloaded.
 - **Check for updates** compares your downloads with Hugging Face. **Update** downloads
-  the newer files.
+  the newer files. **Cancel** stops the update and keeps the installed version.
 - **Check this model** tries a model on what Pipeline needs: finding a fact in a long
   text, using a tool, and answering in a set format. It takes a minute or so. It says
   nothing about how good the model's judgment is.

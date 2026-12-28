@@ -285,6 +285,7 @@ const document = (
     documentType: "paper",
     archived: false,
     pinned: false,
+    revision: 1,
     currentRevisionId: `${id}-2`,
     updatedAt: "2026-11-16T12:00:00Z",
     createdAt: "2026-11-01T12:00:00Z",

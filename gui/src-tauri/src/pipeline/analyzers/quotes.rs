@@ -13,7 +13,7 @@
 //!   segments around an ellipsis that lie close together, or without a
 //!   leading or trailing ellipsis.
 //! - `partially_verified`: it occurs elsewhere in the document
-//!   (`locator_mismatch`), its cited node does not exist (`locator_unknown`),
+//!   (`locator_mismatch`), its node or page has no text (`locator_unknown`),
 //!   or only a close paraphrase was found (`paraphrase_suspected`).
 //! - `not_found`; `not_checkable` when there is no quote, the locator is
 //!   external, or the cited file was not captured (`source_not_captured`) or
@@ -29,7 +29,7 @@ use serde::Serialize;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 
-pub const VERIFIER_VERSION: &str = "evidence-verify-3";
+pub const VERIFIER_VERSION: &str = "evidence-verify-4";
 pub const PRODUCT_KEY: &str = "evidence_verification";
 
 pub const VERIFIED: &str = "verified";
@@ -47,7 +47,7 @@ pub const MAX_SOURCE_BYTES: u64 = 2 * 1024 * 1024;
 const MIN_SEGMENT_CHARS: usize = 12;
 const MIN_OVERLAP_TOKENS: usize = 6;
 const OVERLAP_THRESHOLD: f64 = 0.8;
-/// Following nodes searched with a cited node, for quotes that cross a
+/// Neighboring nodes searched with a cited node, for quotes that cross a
 /// paragraph or line-block boundary.
 const NODE_SPILL: usize = 2;
 const LINE_SLACK: u32 = 3;
@@ -552,9 +552,8 @@ fn scope_at<'s>(
 }
 
 /// Searches pieces at each folding level, cheapest first. `scopes` holds the
-/// pieces' scopes in the same order as `modes`. At the first level where the
-/// quote occurs, the first occurrence `accept` takes wins, or else the first
-/// occurrence.
+/// pieces' scopes in the same order as `modes`. Prefer a match at the
+/// requested location even when it takes more normalization to find it.
 fn search(
     pieces: &[Piece<'_>],
     modes: &[Mode],
@@ -564,6 +563,7 @@ fn search(
     accept: Option<&dyn Fn(&MatchLocation) -> bool>,
 ) -> Option<Outcome> {
     let raw_segments = ellipsis_segments(quote);
+    let mut first = None;
     for (index, (mode, status, method)) in modes.iter().enumerate() {
         let needle = fold(quote, *mode).text;
         let segments: Vec<String> = raw_segments
@@ -571,7 +571,6 @@ fn search(
             .map(|segment| fold(segment, *mode).text)
             .collect();
         let scope = scope_at(scopes, pieces, modes, index);
-        let mut first = None;
         for (start, end, by_segments) in
             find_folded(&scope.text, &needle, &segments).take(MAX_OCCURRENCES)
         {
@@ -590,11 +589,8 @@ fn search(
             }
             first.get_or_insert(outcome);
         }
-        if first.is_some() {
-            return first;
-        }
     }
-    None
+    first
 }
 
 /// The best window of scope words sharing at least 80% of the quote's words.
@@ -660,19 +656,45 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
         return Outcome::plain(NOT_CHECKABLE, "document_too_large");
     }
     let mut modes = modes(index.latex);
-    let node_unknown = !evidence.node_id.is_empty()
-        && !index.node_positions.contains_key(evidence.node_id.as_str());
-    let cited: Option<(Vec<Piece<'_>>, &'static str)> =
-        if let Some(position) = index.node_positions.get(evidence.node_id.as_str()) {
-            let end = (position + 1 + NODE_SPILL).min(index.pieces.len());
-            Some((index.pieces[*position..end].to_vec(), "node"))
-        } else {
-            evidence
-                .page
-                .map(|page| index.page_pieces(page))
-                .filter(|pieces| !pieces.is_empty())
-                .map(|pieces| (pieces, "page"))
-        };
+    let node = index.node_positions.get(evidence.node_id.as_str()).copied();
+    let page = evidence
+        .page
+        .filter(|page| index.pieces.iter().any(|p| p.page == Some(*page)));
+    let unknown = (!evidence.node_id.is_empty() && node.is_none()) || page != evidence.page;
+    // Neighbors supply the rest of a passage across a break. They cannot
+    // vouch for a passage found entirely outside either stated location.
+    let touches = |matched: &MatchLocation| {
+        let touches_node = node.is_none_or(|position| {
+            matched.node_id == evidence.node_id
+                || matched.end_node_id == evidence.node_id
+                || index
+                    .node_positions
+                    .get(matched.node_id.as_str())
+                    .is_some_and(|start| *start < position)
+                    && index
+                        .node_positions
+                        .get(matched.end_node_id.as_str())
+                        .is_some_and(|end| position < *end)
+        });
+        touches_node && page.is_none_or(|page| index.touches(matched, page))
+    };
+    let check_locator = |mut outcome: Outcome| {
+        if unknown {
+            outcome.status = PARTIAL;
+            outcome.reason = "locator_unknown";
+        } else if !outcome.matched.as_ref().is_some_and(touches) {
+            outcome.status = PARTIAL;
+            outcome.reason = "locator_mismatch";
+        }
+        outcome
+    };
+    let cited: Option<(Vec<Piece<'_>>, &'static str)> = if let Some(position) = node {
+        let start = position.saturating_sub(NODE_SPILL);
+        let end = (position + 1 + NODE_SPILL).min(index.pieces.len());
+        Some((index.pieces[start..end].to_vec(), "node"))
+    } else {
+        page.map(|page| (index.page_pieces(page), "page"))
+    };
 
     // Only in the stated page/node, for a multi-word passage. Keep this
     // more permissive comparison out of global and source-file searches.
@@ -682,28 +704,20 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
     }
     let cited_scopes = lazy_scopes(modes.len());
     if let Some((pieces, label)) = &cited {
-        if let Some(mut outcome) = search(pieces, &modes, &cited_scopes, quote, label, None) {
-            if node_unknown {
-                outcome.status = PARTIAL;
-                outcome.reason = "locator_unknown";
-            }
-            return outcome;
+        if let Some(outcome) = search(pieces, &modes, &cited_scopes, quote, label, Some(&touches)) {
+            return check_locator(outcome);
         }
     }
-    let cited_page = evidence
-        .page
-        .filter(|_| matches!(&cited, Some((_, "page"))));
-    if let Some(page) = cited_page.filter(|_| !node_unknown) {
+    if let Some(page) = page.filter(|_| node.is_none()) {
         let pieces = index.page_turns(page);
-        let touches = |matched: &MatchLocation| index.touches(matched, page);
         let scopes = lazy_scopes(modes.len());
         if let Some(outcome) = search(&pieces, &modes, &scopes, quote, "page", Some(&touches))
             .filter(|outcome| outcome.matched.as_ref().is_some_and(touches))
         {
-            return outcome;
+            return check_locator(outcome);
         }
     }
-    if let Some(mut outcome) = search(
+    if let Some(outcome) = search(
         &index.pieces,
         &modes[..regular],
         &index.document,
@@ -711,14 +725,7 @@ fn verify_document(index: &DocumentIndex<'_>, evidence: &FindingEvidence, quote:
         "document",
         None,
     ) {
-        if node_unknown {
-            outcome.status = PARTIAL;
-            outcome.reason = "locator_unknown";
-        } else if cited.is_some() {
-            outcome.status = PARTIAL;
-            outcome.reason = "locator_mismatch";
-        }
-        return outcome;
+        return check_locator(outcome);
     }
     if let Some((pieces, label)) = &cited {
         let scope = scope_at(&cited_scopes, pieces, &modes, TYPOGRAPHIC);

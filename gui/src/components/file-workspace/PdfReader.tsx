@@ -44,6 +44,8 @@ import {
   pdfBytes,
   pdfError,
   rangeTransport,
+  readerDocument,
+  type ReaderDocument,
 } from "./pdfDocument";
 import ReportIssueLink from "../ReportIssueLink";
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -76,7 +78,7 @@ interface Props {
   title: string;
   load?: () => Promise<string | Uint8Array>;
   capture?: FileAdapter;
-  onDocument?: (document: PDFDocumentProxy | null) => void;
+  onDocument?: (document: ReaderDocument | null) => void;
   /** Read pages on demand from a stream URL instead of calling `load`. */
   stream?: { url: string; size: number };
   initialPage?: number;
@@ -131,7 +133,8 @@ export default function PdfReader(props: Props) {
   currentHighlight.current = highlight;
   const callbacks = useRef(props);
   callbacks.current = props;
-  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [loaded, setLoaded] = useState<ReaderDocument | null>(null);
+  const pdf = loaded?.pdf ?? null;
   const [error, setError] = useState("");
   const [page, setPage] = useState(initialPage ?? 1);
   const [pageLabels, setPageLabels] = useState<string[]>([]);
@@ -164,11 +167,11 @@ export default function PdfReader(props: Props) {
     },
   );
   useEffect(() => {
+    setLoaded(null);
     if (fallbackMode || !container.current || !pages.current) return;
     let live = true;
     let loading: ReturnType<typeof getDocument> | undefined;
     setError("");
-    setPdf(null);
     setReviewAt(null);
     setReviewSelection(null);
     setReviewHighlight(null);
@@ -395,12 +398,13 @@ export default function PdfReader(props: Props) {
         });
         const document = await loading.promise;
         if (!live) return;
-        onDocument?.(document);
+        const opened = readerDocument(document, viewer);
+        onDocument?.(opened);
         if (document.numPages > 5000)
           throw new Error(
             "This PDF exceeds the interactive viewer's 5,000-page limit.",
           );
-        setPdf(document);
+        setLoaded(opened);
         links.setDocument(document);
         viewer.setDocument(document);
         const [labels, tree] = await Promise.all([
@@ -850,10 +854,11 @@ export default function PdfReader(props: Props) {
               void instance.current?.links.goToDestination(dest)
             }
             thumbnails={
-              pdf && (
+              loaded && (
                 <PdfThumbnails
                   key={documentKey}
-                  pdf={pdf}
+                  pdf={loaded.pdf}
+                  onRendered={loaded.thumbnailRendered}
                   page={page}
                   labels={pageLabels}
                   onPage={go}

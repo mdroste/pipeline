@@ -1,7 +1,7 @@
 /* Dashboard is a standard page (ui/page.css): PageHeader, one toolbar, then
    quiet cards on .ui-page-card. Rows are text with a status label and time;
    no icon tiles. Cards sit on a two-column grid whose rows have a minimum
-   height, so a section's size (see layout.ts) is the same in every mode;
+   height for saved sizes. Today starts with content-sized rows;
    rows still grow with their content. Layout mode is in customize.css. */
 .dash {
   --dash-row: 18rem;
@@ -49,6 +49,9 @@
   grid-auto-rows: minmax(var(--dash-row), auto);
   gap: var(--ui-space-4);
   align-items: stretch;
+}
+.dash-grid[data-fit] {
+  grid-auto-rows: auto;
 }
 .dash-card {
   padding: var(--ui-space-4) var(--ui-space-6);

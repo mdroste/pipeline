@@ -738,6 +738,19 @@ fn unchanged_outputs_pass_only_when_nothing_a_real_change_could_rewrite_changed(
     );
     assert_eq!(qualify_run(&f, &profile).outcome, "completed");
 
+    // Reauthorization of the same argv in another environment cannot
+    // certify the old output, even with unchanged inputs.
+    f.store.connection().unwrap().execute("UPDATE execution_profiles SET environment_json=json_object('SAMPLE','other') WHERE id=?1",[&profile.id]).unwrap();
+    assert_eq!(qualify_run(&f, &profile).outcome, "failed");
+    f.store
+        .connection()
+        .unwrap()
+        .execute(
+            "UPDATE execution_profiles SET environment_json='{}' WHERE id=?1",
+            [&profile.id],
+        )
+        .unwrap();
+
     // A real change that leaves the output alone is still caught.
     fs::write(f.root.join("input.md"), "two").unwrap();
     let stale = qualify_run(&f, &profile);

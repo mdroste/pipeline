@@ -6,8 +6,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::LazyLock;
 
 /// Format 2 adds paper types, source folders, and left-out file placeholders.
-/// Format 3 adds `ACTIVITY_DATE`. Older revisions are read but never written.
-pub const FORMAT: u32 = 3;
+/// Format 3 adds `ACTIVITY_DATE`. Only second model turns need format 4.
+pub const FORMAT: u32 = 4;
+fn format_for(kind: &str, value: &Value) -> u32 {
+    if kind == "turns" && value.get("second_kind").is_some() {
+        FORMAT
+    } else {
+        3
+    }
+}
 const OLDEST_FORMAT: u32 = 1;
 /// When a record last changed where it was edited. It travels with a record so
 /// the other computers sort it by that date, but it isn't content: a later date
@@ -69,7 +76,7 @@ impl Version {
     ) -> WorkbenchResult<Self> {
         let mut version = Self {
             id: String::new(),
-            format: FORMAT,
+            format: format_for(kind, &value),
             kind: kind.into(),
             entity_id: entity_id.into(),
             parents,
@@ -92,7 +99,7 @@ impl Version {
             .ok_or_else(|| WorkbenchError::invalid("Nothing to merge."))?;
         let mut version = Self {
             id: String::new(),
-            format: FORMAT,
+            format: format_for(&first.kind, &value),
             kind: first.kind.clone(),
             entity_id: first.entity_id.clone(),
             parents: heads.iter().map(|v| v.id.clone()).collect(),
@@ -122,7 +129,8 @@ impl Version {
         if !(OLDEST_FORMAT..=FORMAT).contains(&self.format) {
             return Err(WorkbenchError::invalid("This sync folder uses a newer or unsupported format. Update Pipeline on both computers."));
         }
-        if !identifier(&self.entity_id)
+        if (self.format < 4 && self.kind == "turns" && self.value.get("second_kind").is_some())
+            || !identifier(&self.entity_id)
             || !identifier(&self.device_id)
             || self.kind.len() > 40
             || self.device_name.len() > 120

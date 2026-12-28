@@ -1,5 +1,5 @@
 /** A step automation's detail pane, in the order every type shares: status,
- * name and reason; Results; Start, Pause, Resume, Stop, Open conversation and
+ * name and reason; pending input; Results; Start, Pause, Resume, Stop, Open conversation and
  * Delete; Activity; Steps and limits; Technical details. */
 import useAction from "../../hooks/useAction";
 import { RecordedUsage } from "./Budget";
@@ -11,11 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { stateLabel, taskTime } from "../../lib/taskPresentation";
 import { taskClient } from "../../lib/taskClient";
 import { replyCorrections, runAgain } from "../../lib/taskRuns";
-import {
-  type Receipt,
-  type TaskEvent,
-  type TaskRun,
-} from "../../lib/taskTypes";
+import { type TaskEvent, type TaskRun } from "../../lib/taskTypes";
 import { confirmStop, DeleteButton, Outline, Status } from "./shared";
 import ReportIssueLink from "../ReportIssueLink";
 import Output from "./Output";
@@ -23,9 +19,12 @@ import ScopePreview from "./ScopePreview";
 import Recovery from "./Recovery";
 import Results, { taskResults } from "./Results";
 import { TechnicalDetails } from "./TechnicalDetails";
+import WaitingQuestions, {
+  inputTiming,
+  type QuestionControl,
+} from "./WaitingQuestions";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
-const UNRESOLVED = ["unknown", "failed"];
 /** The backend returns events after a sequence in pages of this size. */
 const EVENT_PAGE = 100;
 interface EventLog {
@@ -43,71 +42,6 @@ const newLog = (runId: string): EventLog => ({
   more: false,
   queue: Promise.resolve(),
 });
-/** Past its deadline a wait still takes input, and that starts a new deadline. */
-function lateInput(run: TaskRun) {
-  return (
-    run.state === "attention" &&
-    run.deadlineAt <= Date.now() / 1000 &&
-    !Object.values(run.progress.receipts).some((r) =>
-      UNRESOLVED.includes(r.state),
-    )
-  );
-}
-function acceptsInput(run: TaskRun) {
-  return (
-    ["waiting", "paused", "running", "queued"].includes(run.state) ||
-    lateInput(run)
-  );
-}
-function InputForm({
-  run,
-  receipt,
-  onUpdated,
-  onError,
-}: {
-  run: TaskRun;
-  receipt: Receipt;
-  onUpdated: (run: TaskRun) => void;
-  onError: (error: string) => void;
-}) {
-  const [value, setValue] = useState("");
-  const { busy, run: act } = useAction(onError);
-  const op = useRef(crypto.randomUUID());
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void act(async () =>
-          onUpdated(
-            await taskClient.input(run.id, receipt.address, value, op.current),
-          ),
-        );
-      }}
-    >
-      <label className="task-field">
-        {receipt.label}
-        <textarea
-          className="ui-input"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          rows={3}
-        />
-      </label>
-      <Button type="submit" variant="primary" disabled={busy || !value.trim()}>
-        Provide input
-      </Button>
-      {receipt.wakeAt && (
-        <p className="task-muted">Timeout: {taskTime(receipt.wakeAt)}</p>
-      )}
-      {lateInput(run) && (
-        <p className="task-muted">
-          The deadline has passed. Providing input continues this automation
-          with a new {run.chain.limits.deadlineHours}-hour deadline.
-        </p>
-      )}
-    </form>
-  );
-}
 export default function Detail({
   run,
   onUpdated,
@@ -132,7 +66,10 @@ export default function Detail({
   const [moreEvents, setMoreEvents] = useState(false);
   const [loadingEvents, setLoadingEvents] = useState(false);
   const log = useRef<EventLog>(newLog(run.id));
-  const { busy, error, setError, run: act } = useAction();
+  const { busy: acting, error, setError, run: act } = useAction();
+  const [answering, setAnswering] = useState(false);
+  const busy = acting || answering;
+  const questions = useRef<QuestionControl>(null);
   const [correctedPapers, setCorrectedPapers] = useState<
     Record<string, string>
   >({});
@@ -201,22 +138,40 @@ export default function Detail({
       a.startedAt - b.startedAt ||
       a.address.localeCompare(b.address, undefined, { numeric: true }),
   );
+  const pending = receipts.filter((r) => r.state === "input");
+  const timing = inputTiming(run);
+  // While waiting the scheduler may put a question verbatim in the reason.
+  // Leave it in its own form, especially when a parallel question is active.
+  const reason = run.reason || run.chain.description;
+  const repeatsQuestion =
+    timing.allowed && pending.some((r) => r.label === reason);
   // As the list says it, whatever the other branches do.
   const asking =
-    ["waiting", "running", "queued"].includes(run.state) &&
-    receipts.some((r) => r.state === "input");
+    ["waiting", "running", "queued"].includes(run.state) && pending.length > 0;
   return (
     <section className="task-detail" aria-label="Automation details">
       <div className="task-section-heading">
         <div>
           <Status state={asking ? "awaitingInput" : run.state} />
-          <h2>{run.name}</h2>
+          <h2 tabIndex={-1}>{run.name}</h2>
         </div>
         <IconButton label="Close automation details" onClick={onClose}>
           <Icon name="close" />
         </IconButton>
       </div>
-      <p>{run.reason || run.chain.description}</p>
+      {reason && !repeatsQuestion && <p>{reason}</p>}
+      {pending.length > 0 && (
+        <WaitingQuestions
+          key={run.id}
+          ref={questions}
+          run={run}
+          pending={pending}
+          timing={timing}
+          busy={busy}
+          onBusy={setAnswering}
+          onUpdated={onUpdated}
+        />
+      )}
       <Results
         items={taskResults(run, setError, onConversation)}
         projectId={run.scope.workspaceId}
@@ -342,7 +297,11 @@ export default function Detail({
                 ))}
               {r.state === "retrying" ? (
                 <div className="task-actions">
-                  <span className="task-muted">{taskTime(r.wakeAt)}</span>
+                  {r.wakeAt != null && (
+                    <span className="task-muted">
+                      Next retry {taskTime(r.wakeAt)}
+                    </span>
+                  )}
                   {!run.missionId && run.state !== "paused" && !terminal && (
                     <Button
                       size="sm"
@@ -354,13 +313,15 @@ export default function Detail({
                   )}
                 </div>
               ) : r.state === "input" ? (
-                acceptsInput(run) ? (
-                  <InputForm
-                    run={run}
-                    receipt={r}
-                    onUpdated={onUpdated}
-                    onError={setError}
-                  />
+                timing.allowed ? (
+                  <Button
+                    size="sm"
+                    variant="link"
+                    disabled={busy}
+                    onClick={() => questions.current?.open(r.operation)}
+                  >
+                    Answer question
+                  </Button>
                 ) : (
                   <p className="task-muted">
                     This automation can&rsquo;t take input right now.

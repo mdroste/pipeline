@@ -178,6 +178,50 @@ beforeEach(() => {
   ]);
 });
 
+it.each([false, true])(
+  "keeps newer Files text during a delayed open (missing %s)",
+  async (missing) => {
+    let finish!: () => void;
+    mocks.editor.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () =>
+            missing
+              ? reject({ code: "file_missing" })
+              : resolve({
+                  path: "main.tex",
+                  content: "Original source",
+                  hash: "hash",
+                  checkpointId: null,
+                });
+        }),
+    );
+    render(
+      <>
+        <FilesEditor />
+        <Manuscript
+          workspaceId="ws"
+          data={data}
+          onRefresh={vi.fn()}
+          onDocument={vi.fn()}
+        />
+      </>,
+    );
+    const editor = await screen.findByLabelText("Files source editor");
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    const text = missing ? "Kept even if missing" : "Newer draft";
+    fireEvent.change(editor, { target: { value: text } });
+    if (!missing) act(() => flushDrafts());
+    await act(async () => finish());
+    expect(
+      await screen.findByLabelText("Manuscript source editor"),
+    ).toHaveValue(text);
+    expect(editor).toHaveValue(text);
+    const key = "pipeline.files.draft.workspace:ws:working.main.tex";
+    expect(JSON.parse(localStorage.getItem(key)!).draft).toBe(text);
+  },
+);
+
 it("shares unsaved source immediately between Files and Write, including a save", async () => {
   render(
     <>
@@ -519,6 +563,8 @@ it("turns a refused save into a way forward, not a dead end", async () => {
   expect(screen.getByRole("status")).toHaveTextContent(
     "This file changed outside the editor",
   );
+  expect(screen.getByRole("status").closest(".ui-pane-toolbar")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save and build" })).toBeDisabled();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(editor).toHaveValue("My draft");
 });
@@ -915,7 +961,13 @@ it("saves open and retained drafts before reviewing the build", async () => {
   fireEvent.change(await screen.findByLabelText("Manuscript source editor"), {
     target: { value: "new main" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save and build" }));
+  const save = screen.getByRole("button", { name: "Save working copy" });
+  const build = screen.getByRole("button", { name: "Save and build" });
+  expect(save).toHaveAttribute("aria-keyshortcuts", "Meta+S Control+S");
+  expect(
+    save.compareDocumentPosition(build) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(build);
   await waitFor(() => expect(mocks.previewExecution).toHaveBeenCalled());
   expect(mocks.mutate).toHaveBeenNthCalledWith(
     1,

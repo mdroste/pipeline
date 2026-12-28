@@ -171,9 +171,13 @@ export interface ReviewEditPlan {
 export interface ParagraphSource {
   /** The paper's main file; null when the project has no LaTeX paper. */
   root: string | null;
-  /** The file the paragraph is in and the line it starts on, when found. */
+  /** The file the paragraph is in and the line it starts on; null when nothing
+   *  in the paper is like it. */
   path: string | null;
   line: number | null;
+  /** Set when that is only the likeliest place: the paragraph reads differently
+   *  there, isn't there, or is there more than once. */
+  near: "reworded" | "missing" | "several" | null;
   text: string | null;
   /** Why there is no text, when there is a paper. */
   reason: EditRefusal | null;

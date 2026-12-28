@@ -1,6 +1,6 @@
 //! What a review keeps with its run: token totals, model calls made outside
 //! workflow steps until the run assigns them a stage, the frozen settings
-//! snapshot, its budgets, and its API write quota.
+//! snapshot, its budgets, and its response journal and API write quotas.
 //!
 //! The run itself (cancellation and child processes) is a
 //! [`run_scope::RunScope`], which tools use without knowing about reviews. This
@@ -31,6 +31,9 @@ pub(crate) struct ReviewState {
     settings: Mutex<Option<(u64, Settings)>>,
     pub(crate) write_count: AtomicUsize,
     pub(crate) write_bytes: AtomicUsize,
+    /// A review owns its artifact directory. Keep reservations until its last
+    /// writer exits, including blocking work still finishing after a stop.
+    pub(crate) journal_bytes: Mutex<std::collections::HashMap<std::path::PathBuf, usize>>,
     /// The Claude Code executable whose subscription sign-in this run verified
     /// on its first Claude call. Later calls in the run reuse it.
     claude_command: tokio::sync::OnceCell<crate::env::ResolvedCommand>,

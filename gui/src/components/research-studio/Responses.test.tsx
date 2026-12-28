@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   exportResponses: vi.fn(),
   report: vi.fn(),
+  focusReview: vi.fn(),
 }));
 vi.mock("../../lib/studioClient", async (original) => ({
   ...(await original<typeof import("../../lib/studioClient")>()),
@@ -24,6 +25,7 @@ vi.mock("../../lib/studioClient", async (original) => ({
     mutate: mocks.mutate,
     exportResponses: mocks.exportResponses,
     report: mocks.report,
+    focusReview: mocks.focusReview,
   },
 }));
 vi.mock("../DialogService", async (original) => ({
@@ -187,7 +189,10 @@ it("keeps an unsaved reply when the prompt for another comment is cancelled", as
 });
 
 it("moves between comments without asking when nothing has changed or it was saved", async () => {
-  mocks.mutate.mockResolvedValue({});
+  mocks.mutate.mockResolvedValue({
+    ...response("r2", "2", "Saved reply"),
+    revision: 2,
+  });
   render(view());
   fireEvent.click(await screen.findByRole("button", { name: /^1\./ }));
   fireEvent.click(screen.getByRole("button", { name: /^2\./ }));
@@ -195,11 +200,9 @@ it("moves between comments without asking when nothing has changed or it was sav
   expect(draft).toHaveValue("Second draft");
 
   fireEvent.change(draft, { target: { value: "Saved reply" } });
-  fireEvent.click(screen.getByText("Save response decision"));
+  fireEvent.click(screen.getByText("Save response"));
   await waitFor(() => expect(mocks.mutate).toHaveBeenCalled());
-  await waitFor(() =>
-    expect(screen.getByText("Save response decision")).toBeEnabled(),
-  );
+  await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());
   fireEvent.click(screen.getByRole("button", { name: /^1\./ }));
   await waitFor(() =>
     expect(screen.getByLabelText("Draft response")).toHaveValue("First draft"),
@@ -210,12 +213,8 @@ it("moves between comments without asking when nothing has changed or it was sav
 it("offers Focused re-review without the findings import being ticked", async () => {
   render(view(vi.fn()));
   await screen.findByRole("button", { name: /^1\./ });
-  expect(
-    screen.getByRole("checkbox", {
-      name: "Import findings from a review",
-    }),
-  ).not.toBeChecked();
-  expect(screen.getByText("Focused re-review")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Focused re-review" }));
   expect(
     screen.getByRole("button", { name: "Preview review of selected passages" }),
   ).toBeInTheDocument();
@@ -237,21 +236,71 @@ describe("the response letter", () => {
   };
   const preview = async () => {
     render(view());
-    fireEvent.click(await screen.findByLabelText("Select response 1"));
-    fireEvent.click(screen.getByText(/Preview selected responses/));
+    fireEvent.click(
+      await screen.findByLabelText("Include response 1 in letter"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview letter (1)" }));
     await screen.findByText("Dear editor");
   };
   beforeEach(() => mocks.exportResponses.mockResolvedValue(letter));
 
+  it("edits one response while previewing only another saved reply", async () => {
+    render(view());
+    expect(
+      await screen.findByRole("button", { name: "Preview letter (0)" }),
+    ).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Include response 1 in letter"));
+    fireEvent.click(screen.getByRole("button", { name: /^2\./ }));
+    const field = screen.getByLabelText("Draft response");
+    fireEvent.change(field, { target: { value: "Reply two, in progress" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview letter (1)" }));
+    await screen.findByText("Dear editor");
+    expect(mocks.exportResponses).toHaveBeenCalledWith(
+      "ws",
+      ["r1"],
+      "markdown",
+    );
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(field).toHaveValue("Reply two, in progress");
+    expect(
+      screen.getByLabelText("Include response 2 in letter"),
+    ).not.toBeChecked();
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it("identifies unsaved changes and preserves draft-only warnings", async () => {
+    mocks.exportResponses.mockResolvedValue({
+      ...letter,
+      warnings: ["Missing evidence"],
+      draft: true,
+    });
+    render(view());
+    fireEvent.click(await screen.findByRole("button", { name: /^1\./ }));
+    fireEvent.change(screen.getByLabelText("Draft response"), {
+      target: { value: "Unsaved" },
+    });
+    fireEvent.click(screen.getByLabelText("Include response 1 in letter"));
+    fireEvent.click(screen.getByRole("button", { name: "Preview letter (1)" }));
+    await screen.findByText("Missing evidence");
+    expect(screen.getByText(/uses the saved reply/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Export flagged draft" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Export letter" })).toBeNull();
+  });
+
   it("is withdrawn once a selected reply is saved", async () => {
     await preview();
-    mocks.mutate.mockResolvedValue({});
-    mocks.records.mockResolvedValue([
-      { ...response("r1", "1", "Changed reply"), revision: 2 },
-      response("r2", "2", "Second draft"),
-    ]);
+    mocks.mutate.mockResolvedValue({
+      ...response("r1", "1", "Changed reply"),
+      revision: 2,
+    });
     fireEvent.click(screen.getByRole("button", { name: /^1\./ }));
-    fireEvent.click(screen.getByText("Save response decision"));
+    fireEvent.change(screen.getByLabelText("Draft response"), {
+      target: { value: "Changed reply" },
+    });
+    fireEvent.click(screen.getByText("Save response"));
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull(),
     );
@@ -259,7 +308,7 @@ describe("the response letter", () => {
 
   it("is withdrawn when the selection changes", async () => {
     await preview();
-    fireEvent.click(screen.getByLabelText("Select response 2"));
+    fireEvent.click(screen.getByLabelText("Include response 2 in letter"));
     expect(screen.queryByRole("button", { name: /^Export/ })).toBeNull();
   });
 
@@ -272,8 +321,10 @@ describe("the response letter", () => {
 
   it("stays through a reload that changes nothing", async () => {
     const page = render(view(undefined, true));
-    fireEvent.click(await screen.findByLabelText("Select response 1"));
-    fireEvent.click(screen.getByText(/Preview selected responses/));
+    fireEvent.click(
+      await screen.findByLabelText("Include response 1 in letter"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview letter (1)" }));
     await screen.findByText("Dear editor");
     mocks.records.mockClear();
     page.rerender(view(undefined, false));
@@ -289,9 +340,11 @@ describe("the response letter", () => {
       new Promise((resolve) => (finish = resolve)),
     );
     render(view());
-    fireEvent.click(await screen.findByLabelText("Select response 1"));
-    fireEvent.click(screen.getByText(/Preview selected responses/));
-    fireEvent.click(screen.getByLabelText("Select response 2"));
+    fireEvent.click(
+      await screen.findByLabelText("Include response 1 in letter"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview letter (1)" }));
+    fireEvent.click(screen.getByLabelText("Include response 2 in letter"));
     await act(async () => finish(letter));
     expect(screen.queryByText("Dear editor")).toBeNull();
   });
@@ -326,6 +379,7 @@ it("says when a report has more paragraphs than one import holds", async () => {
       onDocument={() => {}}
     />,
   );
+  fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
   fireEvent.click(
     await screen.findByRole("combobox", { name: "Report revision" }),
   );
@@ -336,4 +390,98 @@ it("says when a report has more paragraphs than one import holds", async () => {
   expect(
     await screen.findByText(/This report has 3 paragraphs/),
   ).toBeInTheDocument();
+});
+
+it("preserves later typing while a save completes", async () => {
+  let resolve!: (value: ReturnType<typeof response>) => void;
+  mocks.mutate.mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done;
+    }),
+  );
+  render(view());
+  fireEvent.click(await screen.findByRole("button", { name: /^1\./ }));
+  const draft = screen.getByLabelText("Draft response");
+  fireEvent.change(draft, { target: { value: "Sent to save" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save response" }));
+  fireEvent.change(draft, { target: { value: "Still typing" } });
+  await act(async () =>
+    resolve({ ...response("r1", "1", "Sent to save"), revision: 2 }),
+  );
+  expect(draft).toHaveValue("Still typing");
+  expect(screen.getByText("Unsaved changes")).toBeVisible();
+  mocks.mutate.mockResolvedValueOnce({
+    ...response("r1", "1", "Still typing"),
+    revision: 3,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save response" }));
+  await screen.findByText("Saved");
+  expect(mocks.mutate).toHaveBeenLastCalledWith(
+    "ws",
+    expect.objectContaining({ id: "r1", expectedRevision: 2 }),
+  );
+});
+
+it("keeps review handoffs independent of the letter and waits for a preview request", async () => {
+  const handoff = vi.fn();
+  const preview = { id: "review", paperId: "handed-off" };
+  mocks.focusReview.mockResolvedValueOnce(preview);
+  render(view(handoff));
+  fireEvent.click(await screen.findByLabelText("Include response 1 in letter"));
+  fireEvent.click(screen.getByRole("button", { name: "Focused re-review" }));
+  fireEvent.click(screen.getByLabelText("Changed"));
+  fireEvent.click(screen.getByText("Include comments in this review"));
+  fireEvent.click(screen.getByLabelText("2"));
+  expect(mocks.focusReview).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Preview review of selected passages" }),
+  );
+  await waitFor(() => expect(handoff).toHaveBeenCalledWith(preview));
+  expect(mocks.focusReview).toHaveBeenCalledWith("ws", ["a1"], [], ["r2"]);
+  expect(screen.getByLabelText("Include response 1 in letter")).toBeChecked();
+  expect(
+    screen.getByLabelText("Include response 2 in letter"),
+  ).not.toBeChecked();
+  expect(mocks.exportResponses).not.toHaveBeenCalled();
+});
+
+it("keeps corrected numbering when the sheet closes and invalidates a preview on a source change", async () => {
+  mocks.report.mockResolvedValueOnce({
+    comments: [
+      { number: "1", start: 0, end: 5, text: "First" },
+      { number: "2", start: 6, end: 12, text: "Second" },
+    ],
+    paragraphs: 2,
+  });
+  render(
+    <Responses
+      workspaceId="ws"
+      data={
+        {
+          ...data,
+          papers: ["A", "B"].map((id) => ({
+            paper: { title: id },
+            revision: { id },
+          })),
+        } as unknown as ProjectHome
+      }
+      onRefresh={async () => {}}
+      onDocument={vi.fn()}
+    />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Import…" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Report revision" }));
+  fireEvent.click(screen.getByRole("option", { name: "A" }));
+  fireEvent.click(screen.getByText("Preview paragraph split"));
+  const second = await screen.findByDisplayValue("2");
+  fireEvent.change(second, { target: { value: "1" } });
+  expect(screen.getByText("Import selected comments (2)")).toBeDisabled();
+  fireEvent.change(second, { target: { value: "2a" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import…" }));
+  expect(screen.getByDisplayValue("2a")).toBeVisible();
+  fireEvent.click(screen.getByRole("combobox", { name: "Report revision" }));
+  fireEvent.click(screen.getByRole("option", { name: "B" }));
+  expect(screen.queryByText(/Import selected comments/)).toBeNull();
+  expect(mocks.mutate).not.toHaveBeenCalled();
 });

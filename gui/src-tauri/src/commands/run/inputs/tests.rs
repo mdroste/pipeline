@@ -91,3 +91,74 @@ async fn captured_named_input_keeps_bytes_events_and_tempfile_lifetime() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn attachments_capture_code_and_a_bounded_tree_separately_from_planning() {
+    let selected = tempfile::tempdir().unwrap();
+    let folder = selected.path().join("replication");
+    std::fs::create_dir_all(folder.join("scripts")).unwrap();
+    let script = folder.join("scripts/analysis.do");
+    std::fs::write(&script, "reg y x, robust").unwrap();
+    std::fs::write(folder.join(".private"), "private").unwrap();
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    config.extraction.method = "pdftotext".into();
+    let mut paths = vec![
+        folder.to_string_lossy().into_owned(),
+        script.to_string_lossy().into_owned(),
+    ];
+    let pdf = crate::env::resolve_command("pdftotext").is_some();
+    if pdf {
+        let appendix = selected.path().join("appendix.pdf");
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../scripts/release/fixtures/poppler/text-layout.pdf"),
+            &appendix,
+        )
+        .unwrap();
+        paths.push(appendix.to_string_lossy().into_owned());
+    }
+    let mut provided = HashMap::new();
+    crate::commands::attachments::add(&mut provided, paths).unwrap();
+    crate::commands::validate_named_input_paths(&config, &provided, true).unwrap();
+    let inputs = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let mut writer = crate::runs::RunWriter::create_in(store.path(), "references").unwrap();
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let active = crate::run_scope::ActiveScope::begin("attachment-fixture");
+    let captured = crate::run_scope::scoped(active.scope().clone(), async {
+        let _settings = crate::review_run::settings::freeze_for_run(Default::default());
+        capture_named_inputs(&bus, &config, &provided, 100, &inputs, &mut writer)
+            .await
+            .unwrap()
+    })
+    .await;
+    drop(selected);
+    assert!(captured.planning_inputs.is_empty());
+    assert!(config.extraction.extra_inputs.is_empty());
+    let read = |key: &str| std::fs::read_to_string(&captured.resolved_inputs[key]).unwrap();
+    let inventory = read("attachment-01-folder");
+    assert!(inventory.contains("replication"));
+    assert!(inventory.contains("scripts/analysis.do"));
+    assert!(!inventory.contains(".private"));
+    assert!(!inventory.contains(inputs.path().to_str().unwrap()));
+    let copy = std::path::Path::new(&captured.runtime_extra_sources["attachment-01-folder"]);
+    assert_eq!(
+        std::fs::read_to_string(copy.join("scripts/analysis.do")).unwrap(),
+        "reg y x, robust"
+    );
+    assert!(!copy.join(".private").exists());
+    assert!(read("attachment-02-document").contains("reg y x, robust"));
+    if pdf {
+        let text = read("attachment-03-document");
+        assert!(text.contains("Research finding 1"));
+        assert!(text.contains("<!-- PAGE 1 -->"));
+    }
+    let manifest = writer
+        .finish(crate::runs::RunFinishMeta {
+            extra_input_sources: captured.extra_sources.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(manifest.extra_input_sources, provided);
+    assert_eq!(manifest.extra_inputs, captured.persisted_inputs);
+}

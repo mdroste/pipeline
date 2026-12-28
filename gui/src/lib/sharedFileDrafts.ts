@@ -50,30 +50,55 @@ export function removeFileDraft(adapterId: string, path: string) {
   published.delete(key);
 }
 
-/** Persist the new identity before removing the old one. A failed move retains
- * the source, so callers can still recover it when storage is unavailable. */
-export function moveFileDrafts(adapterId: string, from: string, to: string) {
-  for (const path of listFileDraftPaths(adapterId)) {
-    const target = movedPath(path, from, to);
-    if (!target) continue;
-    const key = fileDraftKey(adapterId, path);
-    let retained;
-    try {
-      retained =
-        unpersisted.get(key) ?? JSON.parse(localStorage.getItem(key) ?? "null");
-    } catch {
-      continue; // One corrupt envelope must not prevent other drafts moving.
-    }
-    if (retained?.file?.path !== path) continue;
-    // Moving preserves historical/partial draft envelopes too. Validation belongs
-    // to the editor that opens one, not to a filename change.
-    localStorage.setItem(
-      fileDraftKey(adapterId, target),
-      JSON.stringify({
-        ...retained,
-        file: { ...retained.file, path: target },
-      }),
+/** A vanished file can still have an unsaved draft. Check descendants too,
+ * before changing the disk and again before committing the move. */
+export function checkDraftDestination(adapterId: string, to: string) {
+  const conflict = listFileDraftPaths(adapterId).find(
+    (path) => movedPath(path, to, "") !== null,
+  );
+  if (conflict)
+    throw new Error(
+      `${conflict} has its own unsaved draft. Save it or choose another name.`,
     );
+}
+
+/** Keep every original until all replacements are safely written. */
+export function moveFileDrafts(adapterId: string, from: string, to: string) {
+  if (from === to) return;
+  checkDraftDestination(adapterId, to);
+  const copies: Array<{ path: string; target: string }> = [];
+  try {
+    for (const path of listFileDraftPaths(adapterId)) {
+      const target = movedPath(path, from, to);
+      if (!target) continue;
+      const key = fileDraftKey(adapterId, path);
+      let retained;
+      try {
+        retained =
+          unpersisted.get(key) ??
+          JSON.parse(localStorage.getItem(key) ?? "null");
+      } catch {
+        continue;
+      }
+      if (retained?.file?.path !== path) continue;
+      localStorage.setItem(
+        fileDraftKey(adapterId, target),
+        JSON.stringify({
+          ...retained,
+          file: { ...retained.file, path: target },
+        }),
+      );
+      copies.push({ path, target });
+    }
+  } catch (e) {
+    for (const { target } of copies)
+      localStorage.removeItem(fileDraftKey(adapterId, target));
+    throw e;
+  }
+  for (const { path, target } of copies) {
+    const key = fileDraftKey(adapterId, target);
+    unpersisted.delete(key);
+    published.delete(key);
     removeFileDraft(adapterId, path);
   }
 }
@@ -130,16 +155,33 @@ export function writeFileDraft(
 ) {
   const key = fileDraftKey(adapterId, value.file.path);
   publishFileDraft(adapterId, value, origin);
-  let failure: unknown;
+  persist(key, value);
+}
+
+function persist(key: string, value: SharedFileDraft) {
+  // A subscriber or a later edit can supersede the value being flushed.
+  if (unpersisted.get(key) !== value) return;
   try {
     if (value.draft === value.file.text) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
     if (unpersisted.get(key) === value) unpersisted.delete(key);
   } catch (error) {
-    unpersisted.set(key, value);
-    if (value.draft !== value.file.text) failure = error;
+    if (value.draft !== value.file.text) throw error;
   }
-  if (failure) throw failure;
+}
+
+/** Retry even after the last editor for a path has unmounted. */
+export function retainFileDrafts(): string[] {
+  for (const [key, value] of [...unpersisted]) {
+    try {
+      persist(key, value);
+    } catch {
+      // Keep trying the other paths when one draft is too large.
+    }
+  }
+  return [...unpersisted.values()].flatMap(({ file, draft }) =>
+    draft === file.text ? [] : [file.path],
+  );
 }
 export function subscribeFileDrafts(adapterId: string, listener: Listener) {
   const set = listeners.get(adapterId) ?? new Set<Listener>();

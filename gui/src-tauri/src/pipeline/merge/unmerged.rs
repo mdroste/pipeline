@@ -20,7 +20,7 @@ pub(super) fn use_unmerged_outputs(
     app: &crate::emit::EventBus,
     errors: &[MergeFailure],
     results: &mut [Option<StepOutput>],
-    originals: &mut [Option<Vec<StepOutput>>],
+    originals: &mut [Option<Vec<&StepOutput>>],
 ) -> Result<(), String> {
     let total = results.len();
     for MergeFailure {
@@ -58,6 +58,7 @@ pub(super) fn use_unmerged_outputs(
                 )?;
                 let mut calls: Vec<StepCallRecord> = original_outputs
                     .iter()
+                    .copied()
                     .flat_map(call_records_for_output)
                     .collect();
                 if !merge_calls.is_empty() {
@@ -144,7 +145,7 @@ pub(super) fn use_unmerged_outputs(
 /// text in the error for one that passes `limit`.
 pub(super) fn push_reports(
     text: &mut String,
-    outputs: &[StepOutput],
+    outputs: &[&StepOutput],
     limit: usize,
     what: &str,
 ) -> Result<(), String> {

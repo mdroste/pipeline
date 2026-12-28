@@ -11,6 +11,7 @@ mod projection;
 mod recall;
 mod records;
 mod relocation;
+pub(super) mod restore;
 mod roots;
 mod runtime;
 mod schema;
@@ -27,7 +28,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 49;
+pub const CURRENT_SCHEMA_VERSION: u32 = 51;
 const MAX_WORKSPACE_NAME_BYTES: usize = 300;
 const MAX_SESSION_TITLE_BYTES: usize = 300;
 const MAX_DRAFT_BYTES: usize = 1_000_000;
@@ -38,7 +39,7 @@ const MAX_PROJECTED_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 
 pub use super::error::{WorkbenchError, WorkbenchResult};
 #[cfg(test)]
-pub(crate) use access::DATABASE_GATE;
+pub(crate) use crate::storage::RESEARCH_DATA_GATE as DATABASE_GATE;
 pub(crate) use access::{
     run_gated_files_then_store, run_store, run_store_exclusive, run_store_owned, run_store_phased,
 };
@@ -405,6 +406,9 @@ impl Store {
 
     fn initialize(&self) -> WorkbenchResult<Connection> {
         let mut connection = Self::checked(self.initialize_with(migrate)?)?;
+        if let Err(error) = restore::recover_restore(self, &mut connection) {
+            eprintln!("{}", error.message);
+        }
         if let Err(error) = self.retry_session_cleanup() {
             eprintln!("{}", error.message);
         }

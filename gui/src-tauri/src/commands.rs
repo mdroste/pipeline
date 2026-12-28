@@ -9,6 +9,7 @@ use crate::pipeline_config::PipelineConfig;
 use tauri::AppHandle;
 
 pub(crate) mod artifacts;
+pub(crate) mod attachments;
 pub(crate) mod batch;
 pub(crate) mod export;
 mod guard;

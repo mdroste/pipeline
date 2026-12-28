@@ -10,7 +10,6 @@ import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import useConversationIndex from "../hooks/useConversationIndex";
 import { router, type AppPage } from "../lib/router";
 import Badge from "../ui/Badge";
-import EmptyState from "../ui/EmptyState";
 import IconButton from "../ui/IconButton";
 import Skeleton from "../ui/Skeleton";
 import Tooltip from "../ui/Tooltip";
@@ -205,7 +204,13 @@ export default function NavRail({
   const automationStatus = tasksAttention ? (
     <Badge kind="attention" label="Automation update" />
   ) : undefined;
-  const slot = <div ref={rail?.setSlot} className="nav-slot" />;
+  const slot = (
+    <div
+      ref={rail?.setSlot}
+      data-compact={collapsed || undefined}
+      className="nav-slot"
+    />
+  );
 
   const projectMenu = useContextMenu<RecentProject>();
   const menuProject = projectMenu.target;
@@ -266,11 +271,7 @@ export default function NavRail({
           </ContextMenu>
         )}
       </>
-    ) : (
-      <div className="px-1">
-        <EmptyState compact title="No projects yet." />
-      </div>
-    );
+    ) : null;
   // Conversations with no project have their own place under Projects, unless
   // one is open and the sidebar already lists them. Whether there are any is
   // asked only while Projects is open, and never during a tutorial.
@@ -335,7 +336,7 @@ export default function NavRail({
         />
       )}
       <NavChild
-        label="Designer"
+        label="Workflow designer"
         current={activePage === "pipeline" || activePage === "gallery"}
         onClick={pick(() => onNavigate("pipeline"))}
       />
@@ -459,11 +460,11 @@ export default function NavRail({
   const needsSetup =
     !dependenciesLoading && (Boolean(dependenciesError) || !dependenciesReady);
   const systemLabel = dependenciesLoading
-    ? "Checking system"
+    ? "Checking tools"
     : dependenciesError
       ? "Check failed"
       : dependenciesReady
-        ? "System ready"
+        ? "Tools ready"
         : "Setup needed";
   const systemKind = dependenciesLoading
     ? "idle"

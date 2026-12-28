@@ -498,3 +498,24 @@ async fn a_stop_interrupted_by_a_restart_still_ends_the_run() {
     // A Review pinned by the stopped action is released as abandoned.
     assert!(m.store.abandoned_operations().unwrap().contains(&operation));
 }
+
+#[tokio::test]
+async fn shutdown_during_receipt_write_cannot_start_a_worker() {
+    let (_temp, m) = super::coordinator::coordinator_fixture();
+    let slot = m.reserve_worker("a".into(), "other".into()).unwrap();
+    assert_eq!(m.active.lock().unwrap().len(), 1);
+    m.stopping.store(true, Ordering::Release);
+    for (_, signal) in m.active.lock().unwrap().values() {
+        signal.send(true).unwrap();
+    }
+    assert!(m.reserve_worker("b".into(), "other".into()).is_none());
+    let result = scheduler::time_limited(
+        std::time::Duration::from_secs(1),
+        slot.receiver.clone(),
+        |_| async { panic!("unexpected owner call") },
+    )
+    .await;
+    assert!(result.unwrap_err().contains("before dispatch"));
+    drop(slot);
+    assert!(m.active.lock().unwrap().is_empty());
+}

@@ -7,7 +7,7 @@ use super::{
     MAX_DOCX_TOTAL_MEDIA_BYTES, MAX_DOCX_XML_BYTES, MAX_REPRESENTATION_BYTES,
 };
 use regex::Regex;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -67,13 +67,12 @@ pub(super) fn closest_assets(
         .collect()
 }
 
-/// `graphics` lists the figures `copy_tex_assets` copied, as (run-relative
-/// path, `\includegraphics` name, group).
+/// Each occurrence is identified by its byte offset in uncommented source.
 pub(super) fn add_tex_nodes(
     bundle: &mut DocumentBundle,
     source: &str,
     method: &str,
-    graphics: &[(String, String, String)],
+    graphics: &BTreeMap<usize, String>,
 ) {
     // What a comment holds isn't in the paper.
     let source = crate::latex_text::latex_without_comments(source);
@@ -149,7 +148,13 @@ pub(super) fn add_tex_nodes(
             String::new()
         };
         let asset_ids = if kind == "figure" {
-            figure_asset_ids(bundle, &tex_graphic_names(float.body), graphics)
+            let mut ids = Vec::new();
+            for (_, id) in graphics.range(float.body_start..float.body_start + float.body.len()) {
+                if !ids.contains(id) && bundle.assets.iter().any(|asset| asset.id == *id) {
+                    ids.push(id.clone());
+                }
+            }
+            ids
         } else {
             Vec::new()
         };
@@ -175,26 +180,6 @@ pub(super) fn add_tex_nodes(
     }
 }
 
-/// The assets a figure's `\includegraphics` names were copied to. Names
-/// match exactly: `fig1` is not `fig10`, and `plots/fig1` is found although
-/// the copied file is named after its last component.
-fn figure_asset_ids(
-    bundle: &DocumentBundle,
-    names: &[String],
-    graphics: &[(String, String, String)],
-) -> Vec<String> {
-    let mut ids = Vec::new();
-    for name in names {
-        for (rel_path, _, _) in graphics.iter().filter(|(_, raw, _)| raw == name) {
-            let id = format!("asset-{}", stable_suffix(rel_path));
-            if !ids.contains(&id) && bundle.assets.iter().any(|asset| asset.id == id) {
-                ids.push(id);
-            }
-        }
-    }
-    ids
-}
-
 static TEX_LABEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)\\label\s*\{([^{}]{0,4000})\}").unwrap());
 
@@ -204,26 +189,13 @@ fn extract_tex_label(source: &str) -> Option<String> {
         .map(|label| label[1].trim().to_string())
 }
 
-fn tex_graphic_names(source: &str) -> Vec<String> {
-    let regex = crate::regex_cache::regex(crate::latex_text::TEX_GRAPHICS_PATTERN);
-    regex
-        .captures_iter(source)
-        .filter_map(|capture| capture.get(1))
-        .map(|value| crate::latex_text::tex_file_name(value.as_str()))
-        .collect()
-}
-
 fn resolve_tex_graphic(
     captured: &crate::pipeline::extract::Captured,
     root: &Path,
+    index: usize,
     raw: &str,
 ) -> Option<PathBuf> {
-    if let Some(captured) = captured.reference(
-        crate::pipeline::extract::CapturedResource::Graphic,
-        root,
-        root,
-        raw,
-    ) {
+    if let Some(captured) = captured.graphic(root, index, raw) {
         return captured;
     }
     let raw_path = Path::new(raw);
@@ -249,48 +221,54 @@ fn resolve_tex_graphic(
     })
 }
 
+#[derive(Default)]
+pub(super) struct TexAssets {
+    pub(super) files: Vec<(String, String, String)>,
+    pub(super) occurrences: BTreeMap<usize, String>,
+}
+
 pub(super) fn copy_tex_assets(
     extraction: &ExtractionResult,
     run_dir: &Path,
-) -> Result<Vec<(String, String, String)>, String> {
+) -> Result<TexAssets, String> {
     let source_path = Path::new(&extraction.source_path);
     let root = source_path.parent().unwrap_or_else(|| Path::new("."));
-    let names = tex_graphic_names(&extraction.text);
-    if names.is_empty() {
-        return Ok(Vec::new());
-    }
-    let destination = run_dir.join("artifacts/document/figures");
-    fs::create_dir_all(&destination)
-        .map_err(|error| format!("Failed to create document figure directory: {error}"))?;
-    let mut added = Vec::new();
-    let mut seen = HashSet::new();
-    let mut copied_names = HashSet::new();
+    let visible = crate::latex_text::latex_without_comments(&extraction.text);
+    let mut result = TexAssets::default();
+    let graphics = crate::regex_cache::regex(crate::latex_text::TEX_GRAPHICS_PATTERN);
+    let mut copied = HashMap::<PathBuf, String>::new();
     let captured = crate::pipeline::extract::open_captured(root);
-    for (index, raw) in names.iter().enumerate() {
-        // A graphic shown twice is copied once.
-        if !copied_names.insert(raw.as_str()) {
-            continue;
-        }
-        let Some(source) = resolve_tex_graphic(&captured, root, raw) else {
+    for (index, capture) in graphics.captures_iter(&visible).enumerate() {
+        let raw = crate::latex_text::tex_file_name(&capture[1]);
+        let Some(source) = resolve_tex_graphic(&captured, root, index, &raw) else {
             continue;
         };
+        let at = capture.get(0).unwrap().start();
+        if let Some(id) = copied.get(&source) {
+            result.occurrences.insert(at, id.clone());
+            continue;
+        }
         let Some(file_name) = source.file_name().and_then(|value| value.to_str()) else {
             continue;
         };
+        if copied.is_empty() {
+            fs::create_dir_all(run_dir.join("artifacts/document/figures"))
+                .map_err(|error| format!("Failed to create document figure directory: {error}"))?;
+        }
         let safe_name = format!("{:03}_{}", index + 1, file_name.replace(['/', '\\'], "_"));
         let rel_path = format!("artifacts/document/figures/{safe_name}");
-        if !seen.insert(rel_path.clone()) {
-            continue;
-        }
         fs::copy(&source, run_dir.join(&rel_path)).map_err(|error| {
             format!(
                 "Failed to copy {}: {error}",
                 crate::external_path::display_path(&source)
             )
         })?;
-        added.push((rel_path, raw.clone(), "figures".to_string()));
+        let id = format!("asset-{}", stable_suffix(&rel_path));
+        copied.insert(source, id.clone());
+        result.occurrences.insert(at, id);
+        result.files.push((rel_path, raw, "figures".to_string()));
     }
-    Ok(added)
+    Ok(result)
 }
 
 pub(super) fn xml_text(fragment: &str) -> String {

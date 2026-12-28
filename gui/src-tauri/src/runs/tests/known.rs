@@ -15,12 +15,17 @@ fn saved(runs: &Path, id: &str, status: &str) -> PathBuf {
             "body",
         )
         .unwrap();
+    writer
+        .add_text("report.json", "Report data", "context", "{}")
+        .unwrap();
+    writer
+        .add_text("report.md", "Report", "report", "Delivered")
+        .unwrap();
     let mut manifest = writer.current_manifest();
     manifest.status = status.into();
     manifest.title = "First".into();
     let dir = writer.dir().to_owned();
     std::mem::forget(writer);
-    fs::write(dir.join("report.json"), "{}").unwrap();
     write_manifest(&dir, &manifest).unwrap();
     settle(&dir);
     dir
@@ -145,7 +150,7 @@ fn deleted_restored_and_copied_runs_show_at_once() {
     // A copy made outside the app keeps its files' times.
     let copy = history.runs.path().join("third");
     fs::create_dir(&copy).unwrap();
-    for name in ["manifest.json", "report.json"] {
+    for name in ["manifest.json", "report.json", "report.md"] {
         fs::copy(first.join(name), copy.join(name)).unwrap();
     }
     settle(&copy);

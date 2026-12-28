@@ -11,7 +11,7 @@ import {
 export type { Selection } from "../../lib/dashboardClient";
 import { useEffect, useSyncExternalStore } from "react";
 import { googleEvents } from "./googleEvents";
-import type { Meeting } from "./calendar";
+import type { CalendarRead, Meeting } from "./calendar";
 type Issue = { title: string; url: string; number: number };
 /** An open Todoist task or Trello card. */
 export type Task = {
@@ -61,7 +61,7 @@ function works(text: string): Work[] {
       (w.url === null || /^https:\/\//.test(w.url)),
   );
 }
-function parse(text: string, busy: boolean): Promise<Meeting[]> {
+function parse(text: string, busy: boolean): Promise<CalendarRead> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(
       new URL("./calendar.worker.ts", import.meta.url),
@@ -77,9 +77,10 @@ function parse(text: string, busy: boolean): Promise<Meeting[]> {
     };
     const timer = setTimeout(fail, 8000);
     worker.onmessage = ({ data }) => {
+      if (!Array.isArray(data?.events) || !Array.isArray(data.truncated))
+        return fail();
       stop();
-      if (Array.isArray(data)) resolve(data);
-      else fail();
+      resolve(data);
     };
     worker.onerror = fail;
     worker.postMessage({ text, busy });
@@ -153,23 +154,27 @@ function refresh(feed: Feed) {
     try {
       const raw = await dashboardClient.feed(id);
       if (pending.get(id) !== ticket) return;
-      const rows =
-        provider === "GitHub"
-          ? { issues: issues(raw) }
-          : provider === "Todoist" || provider === "Trello cards"
-            ? { tasks: tasks(raw) }
-            : provider === "OpenAlex"
-              ? { works: works(raw) }
-              : {
-                  events: feed.account
-                    ? googleEvents(raw, busy)
-                    : await parse(raw, busy),
-                };
-      // A calendar link answers with the calendar file itself.
-      const more =
-        (provider === "GitHub" || !!feed.account) &&
-        JSON.parse(raw).more === true;
-      result = { ...rows, more, updated: Date.now(), error: undefined };
+      // A calendar link answers with the calendar file itself. The worker
+      // detects truncation, while every other service reports it in JSON.
+      if (
+        !feed.account &&
+        (provider === "Google Calendar" || provider === "Trello")
+      ) {
+        const { events, truncated } = await parse(raw, busy);
+        result = { events, more: truncated.length > 0 };
+      } else {
+        const rows =
+          provider === "GitHub"
+            ? { issues: issues(raw) }
+            : provider === "Todoist" || provider === "Trello cards"
+              ? { tasks: tasks(raw) }
+              : provider === "OpenAlex"
+                ? { works: works(raw) }
+                : { events: googleEvents(raw, busy) };
+        result = { ...rows, more: JSON.parse(raw).more === true };
+      }
+      result.updated = Date.now();
+      result.error = undefined;
     } catch (e) {
       result = {
         error: typeof e === "string" ? e : "Couldn't read this source.",

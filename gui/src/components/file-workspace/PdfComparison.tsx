@@ -2,6 +2,7 @@ import SplitView from "../SplitView";
 import { useEffect, useRef, useState } from "react";
 import { type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import PdfReader, { type PdfPosition } from "./PdfReader";
+import type { ReaderDocument } from "./pdfDocument";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Checkbox from "../../ui/Checkbox";
@@ -40,10 +41,10 @@ export default function PdfComparison({
     if (page) setPosition((old) => ({ ...old, page }));
   }, [page]);
   const [documents, setDocuments] = useState(
-    new Map<string, PDFDocumentProxy>(),
+    () => new Map<string, ReaderDocument>(),
   );
   const digests = useRef(new WeakMap<PDFDocumentProxy, Map<number, string>>());
-  const attach = (id: string, doc: PDFDocumentProxy | null) => {
+  const attach = (id: string, doc: ReaderDocument | null) => {
     setDocuments((previous) => {
       const next = new Map(previous);
       if (doc) next.set(id, doc);
@@ -63,7 +64,8 @@ export default function PdfComparison({
     setComparing(true);
     setChanges([]);
 
-    const image = async (pdf: PDFDocumentProxy, page: number) => {
+    const image = async (reader: ReaderDocument, page: number) => {
+      const { pdf } = reader;
       if (page > pdf.numPages) return "missing";
       const cache = digests.current.get(pdf) ?? new Map<number, string>();
       digests.current.set(pdf, cache);
@@ -93,7 +95,7 @@ export default function PdfComparison({
       } finally {
         canvas.width = 0;
         canvas.height = 0;
-        // The reader owns the page and may still be painting it.
+        reader.thumbnailRendered(p);
       }
     };
     try {
@@ -101,7 +103,7 @@ export default function PdfComparison({
         b = documents.get(secondary.id);
       if (!a || !b)
         throw new Error("Wait for both PDFs to open, then compare again.");
-      const count = Math.max(a.numPages, b.numPages);
+      const count = Math.max(a.pdf.numPages, b.pdf.numPages);
       if (count > 5000)
         throw new Error(
           "PDF comparison supports at most 5,000 pages per document.",
@@ -111,9 +113,11 @@ export default function PdfComparison({
         if (run !== generation.current || !mounted.current) return;
         const [left, right] = await Promise.all([image(a, n), image(b, n)]);
         if (run !== generation.current || !mounted.current) return;
-        if (left !== right) found.push(n);
+        if (left !== right) {
+          found.push(n);
+          setChanges([...found]);
+        }
         setProgress(`Compared ${n} of ${count} pages`);
-        setChanges([...found]);
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => resolve()),
         );

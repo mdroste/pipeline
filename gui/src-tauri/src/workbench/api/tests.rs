@@ -77,6 +77,17 @@ pub(super) async fn scripted_server(
                 assert!(n > 0, "the client closed the connection early");
             };
             requests.push(serde_json::from_str(&body).unwrap());
+            if status == "drop" {
+                drop(socket);
+                // A second connection here would duplicate the accepted request.
+                assert!(tokio::time::timeout(
+                    std::time::Duration::from_millis(500),
+                    listener.accept()
+                )
+                .await
+                .is_err());
+                break;
+            }
             let kind = if status.starts_with("200") {
                 "text/event-stream"
             } else {
@@ -320,4 +331,57 @@ fn switching_api_providers_invalidates_the_automation_harness() {
             .contains("Preserve Codex base instructions"));
         assert!(fingerprints.insert(harness.fingerprint));
     }
+}
+
+#[tokio::test]
+async fn quick_call_only_repeats_a_definite_parameter_refusal() {
+    for (status, body, refused) in [
+        ("500 Internal Server Error", "{}", false),
+        ("400 Bad Request", "{}", false),
+        (
+            "400 Bad Request",
+            r#"{"error":{"message":"Unknown field"}}"#,
+            false,
+        ),
+        (
+            "400 Bad Request",
+            r#"{"error":{"param":"reasoning_effort","code":"unsupported_value"}}"#,
+            true,
+        ),
+    ] {
+        let mut replies = vec![(status, body.to_owned())];
+        if refused {
+            replies.push(("503 Unavailable", "{}".to_owned()));
+        }
+        let (endpoint, server) = scripted_server(replies).await;
+        let mut conn = connection(Provider::Local);
+        conn.endpoint = endpoint;
+        let error = drive::quick_call(
+            &conn,
+            "Title",
+            "Describe",
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .unwrap_err();
+        let code = if refused { "503" } else { &status[..3] };
+        assert!(error.contains(code), "{error}");
+        assert_eq!(server.await.unwrap().len(), if refused { 2 } else { 1 });
+    }
+}
+
+#[tokio::test]
+async fn quick_call_does_not_resubmit_after_a_lost_reply() {
+    let (endpoint, server) = scripted_server(vec![("drop", String::new())]).await;
+    let mut conn = connection(Provider::Local);
+    conn.endpoint = endpoint;
+    assert!(drive::quick_call(
+        &conn,
+        "Title",
+        "Describe",
+        std::time::Duration::from_secs(5)
+    )
+    .await
+    .is_err());
+    assert_eq!(server.await.unwrap().len(), 1);
 }

@@ -443,19 +443,10 @@ pub fn estimate_usage(
         let shares = document_shares(config, step, document_tokens);
         let units_low = shares.map_or(1, |(low, ..)| low);
         // A fan-out runs once per matching item, up to its declared cap.
-        let units_high = if let Some((_, high, _)) = shares {
-            high
-        } else if step.phase == Phase::Parallel {
-            step.for_each
-                .as_ref()
-                .map_or(1, |fan_out| u64::from(fan_out.max.max(1)))
-        } else if stage == Some(review::CHECK) {
-            review::MAX_GROUPS as u64
-        } else if super::validation::batches_enabled(step) {
-            super::validation::MAX_BATCHES as u64
-        } else {
-            1
-        };
+        let units_high = shares.map_or_else(
+            || crate::pipeline_config::run_limits::step_units(step),
+            |(_, high, _)| high,
+        );
         let merge = agents > 1 && config.merge.enabled && step.phase == Phase::Parallel;
         let (input, output_low, output_high) = if let Some((.., share)) = shares {
             (share + PROMPT_TOKENS, 3_000, 15_000)

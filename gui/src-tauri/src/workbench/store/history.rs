@@ -4,7 +4,7 @@ use super::{
     load_session, validate_id, SessionBinding, Store, TranscriptItem, WorkbenchError,
     WorkbenchResult,
 };
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 const PAGE_ITEMS: usize = 200;
@@ -34,6 +34,67 @@ impl Store {
         load_session(&connection, session_id)?;
         read_page(&connection, session_id, before, false)
     }
+    /// A search jump reads one page of messages directly from its target.
+    /// Older and newer pages use the same ordering and incarnation rules.
+    /// Tool payloads stay in the regular transcript and artifact readers.
+    pub(crate) fn message_window(
+        &self,
+        session: &str,
+        target: Option<&str>,
+        before: Option<&TranscriptCursor>,
+        after: Option<&TranscriptCursor>,
+    ) -> WorkbenchResult<TranscriptPage> {
+        validate_id("session id", session)?;
+        let mut connection = self.pooled_connection()?;
+        let tx = connection
+            .transaction()
+            .map_err(|e| WorkbenchError::storage("Failed to read messages", e))?;
+        load_session(&tx, session)?;
+        let empty = || TranscriptPage {
+            items: vec![],
+            next_cursor: None,
+        };
+        let (cursor, comparison, direction) = match (target, before, after) {
+            (Some(id), None, None) => {
+                validate_id("message id", id)?;
+                let created_at = tx.query_row(
+                    "SELECT i.created_at FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE i.id=?1 AND b.session_id=?2",
+                    params![id,session], |row| row.get(0)
+                ).optional().map_err(|e| WorkbenchError::storage("Failed to locate message",e))?;
+                let Some(created_at) = created_at else {
+                    return Ok(empty());
+                };
+                (
+                    TranscriptCursor {
+                        id: id.into(),
+                        created_at,
+                    },
+                    ">=",
+                    "ASC",
+                )
+            }
+            (None, Some(cursor), None) => (cursor.clone(), "<", "DESC"),
+            (None, None, Some(cursor)) => (cursor.clone(), ">", "ASC"),
+            _ => return Err(WorkbenchError::invalid("Expected one message position")),
+        };
+        validate_id("transcript cursor", &cursor.id)?;
+        if cursor.created_at.len() > 128 {
+            return Err(WorkbenchError::invalid("Invalid transcript cursor"));
+        }
+        let sql = select_page(
+            ITEM_COLUMNS,
+            comparison,
+            direction,
+            true,
+            "AND (lower(i.item_kind) LIKE '%message%' OR i.item_kind='pipelineOmission')",
+        );
+        let page = decode_page(&tx, session, Some(&cursor), direction == "ASC", &sql)?;
+        if target.is_some() && page.items.first().map(|i| i.id.as_str()) != target {
+            return Ok(empty()); // A newer incarnation superseded that row.
+        }
+        Ok(page)
+    }
+
     pub(crate) fn export_transcript(
         &self,
         session_id: &str,
@@ -115,8 +176,9 @@ impl Store {
 /// One page of a transcript. The page is chosen from the covering index alone
 /// and payloads are joined afterwards, so a long conversation costs one page of
 /// payloads rather than all of them.
+const ITEM_COLUMNS: &str = "i.id,i.turn_id,i.provider_item_id,i.item_kind,i.payload_json,i.is_final,i.created_at,i.updated_at";
 fn page_query(comparison: &str, direction: &str, has_cursor: bool) -> String {
-    select_page("i.id,i.turn_id,i.provider_item_id,i.item_kind,i.payload_json,i.is_final,i.created_at,i.updated_at", comparison, direction, has_cursor)
+    select_page(ITEM_COLUMNS, comparison, direction, has_cursor, "")
 }
 
 /// A page of every item kind, so its last row can carry the cursor. The index
@@ -127,6 +189,7 @@ pub(super) fn message_page_query(has_cursor: bool) -> String {
         "<",
         "DESC",
         has_cursor,
+        "",
     )
 }
 
@@ -139,16 +202,23 @@ pub(super) fn searched_page_query(has_cursor: bool) -> String {
         "<",
         "DESC",
         has_cursor,
+        "",
     )
 }
 
-fn select_page(columns: &str, comparison: &str, direction: &str, has_cursor: bool) -> String {
+fn select_page(
+    columns: &str,
+    comparison: &str,
+    direction: &str,
+    has_cursor: bool,
+    filter: &str,
+) -> String {
     let cursor = if has_cursor {
         format!("AND (i.created_at,i.id) {comparison} (?2,?3)")
     } else {
         String::new()
     };
-    format!("WITH page(item) AS (SELECT i.rowid FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE b.session_id=?1 {cursor} AND NOT EXISTS (SELECT 1 FROM transcript_items newer JOIN session_bindings nb ON nb.id=newer.binding_id WHERE nb.session_id=b.session_id AND nb.provider_thread_id=b.provider_thread_id AND newer.provider_item_id=i.provider_item_id AND nb.incarnation>b.incarnation) ORDER BY i.created_at {direction}, i.id {direction} LIMIT ?4) SELECT {columns} FROM page JOIN transcript_items i ON i.rowid=page.item ORDER BY i.created_at {direction}, i.id {direction}")
+    format!("WITH page(item) AS (SELECT i.rowid FROM transcript_items i JOIN session_bindings b ON b.id=i.binding_id WHERE b.session_id=?1 {cursor} {filter} AND NOT EXISTS (SELECT 1 FROM transcript_items newer JOIN session_bindings nb ON nb.id=newer.binding_id WHERE nb.session_id=b.session_id AND nb.provider_thread_id=b.provider_thread_id AND newer.provider_item_id=i.provider_item_id AND nb.incarnation>b.incarnation) ORDER BY i.created_at {direction}, i.id {direction} LIMIT ?4) SELECT {columns} FROM page JOIN transcript_items i ON i.rowid=page.item ORDER BY i.created_at {direction}, i.id {direction}")
 }
 
 // The window plan scans all keys. Reserve it for initial hydration where

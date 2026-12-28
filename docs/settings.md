@@ -229,8 +229,9 @@ after **Verify API keys** reaches the provider. A signed-in Claude plan shows
 **Confirmation needed** until you choose **Review notice** and then
 **I understand**. **Try an example first** opens the example review.
 
-**You’re ready** shows where **Model**, **Reading PDFs**, and **Research tools**
-stand. Each row has its own action. You can install the Full Parser in place or
+**Setup summary** shows **Model access**, **PDF reading**, and **Optional tools**
+separately. **Tools ready** in the sidebar refers only to the tool check.
+You can install the Full Parser in place or
 open **PDF settings**. **Details** lists the TeX, Stata, R, Python, and other
 tools that projects can run. The step ends with the example review and example
 project. Apart from the ChatGPT sign-in, API keys, and the Claude plan notice,

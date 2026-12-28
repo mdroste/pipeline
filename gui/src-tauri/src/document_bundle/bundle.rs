@@ -27,9 +27,12 @@ pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
 pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuild, String> {
     let kind = source_kind(extraction);
     let mut added_artifacts = Vec::new();
+    let mut graphics = BTreeMap::new();
     let mut media_notes = Vec::new();
     if kind == "latex" {
-        added_artifacts.extend(copy_tex_assets(extraction, run_dir)?);
+        let captured = copy_tex_assets(extraction, run_dir)?;
+        added_artifacts = captured.files;
+        graphics = captured.occurrences;
     } else if kind == "docx" {
         let (media, notes) = copy_docx_media(Path::new(&extraction.source_path), run_dir)?;
         added_artifacts.extend(media);
@@ -165,12 +168,7 @@ pub fn build(extraction: &ExtractionResult, run_dir: &Path) -> Result<BundleBuil
         add_markdown_nodes(&mut bundle, &extraction.text, &extraction.method);
     }
     if kind == "latex" {
-        add_tex_nodes(
-            &mut bundle,
-            &extraction.text,
-            &extraction.method,
-            &added_artifacts,
-        );
+        add_tex_nodes(&mut bundle, &extraction.text, &extraction.method, &graphics);
         beamer::add_frames(&mut bundle, &extraction.text);
     } else if kind == "docx" {
         let parsed = parse_docx(Path::new(&extraction.source_path))?;

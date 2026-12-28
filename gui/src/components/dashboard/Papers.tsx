@@ -19,10 +19,10 @@ import { relativeTime } from "../../lib/time";
 import { useSource } from "./data";
 import type { Connections } from "./feeds";
 import { List, Row, type Props } from "./Rows";
-import { limitOf, type Tile } from "./layout";
+import { limitOf } from "./layout";
 import { dayLabel, dayOf } from "./days";
 import AssistantSetup from "./AssistantSetup";
-import { rankChain, ranking, setUp, weekly } from "./assistant";
+import { ranking } from "./assistant";
 
 const SEEN = "pipeline.dashboard.citations.seen";
 const HOUR = 3_600_000;
@@ -130,8 +130,12 @@ export function Citations({
 
 const cache = new Map<string, { at: number; papers: Papers }>();
 async function search(query: string) {
+  // A search that was edited or removed may never be looked up again.
+  const now = Date.now();
+  for (const [key, result] of cache)
+    if (now - result.at >= HOUR) cache.delete(key);
   const hit = cache.get(query);
-  if (hit && Date.now() - hit.at < HOUR) return hit.papers;
+  if (hit) return hit.papers;
   const papers = await dashboardClient.papers(query);
   // One that a service failed to answer is asked again on the next refresh.
   if (!papers.problems.length) cache.set(query, { at: Date.now(), papers });
@@ -163,8 +167,8 @@ export function NewPapers({
   projects,
   revision,
   autoRevision,
-  change,
-}: Props & { change: (patch: Partial<Tile>) => void }) {
+  setup,
+}: Props & { setup: (session: string) => Promise<void> }) {
   const query = (tile.query ?? "").trim();
   const data = useSource("papers:" + query, revision, () =>
     query ? search(query) : Promise.resolve(null),
@@ -221,15 +225,7 @@ export function NewPapers({
             <AssistantSetup
               label="Rank weekly with the assistant"
               projectIds={ids.includes("all") ? [] : ids}
-              create={async (sessionId) =>
-                change({
-                  automation: await setUp(
-                    rankChain(query),
-                    sessionId,
-                    weekly(0, 8),
-                  ),
-                })
-              }
+              create={setup}
             />
           )
         }

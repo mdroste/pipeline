@@ -366,13 +366,21 @@ impl<'a> Execution<'a> {
         position: usize,
     ) -> Result<Result<StepOutput, StepFailure>, String> {
         let run = &self.run;
+        // A deterministic check may consult workflow slots only.
+        let named_only = |inputs: &std::collections::HashMap<String, String>| {
+            inputs
+                .iter()
+                .filter(|(key, _)| crate::pipeline::attachments::kind(key).is_none())
+                .map(|(key, path)| (key.clone(), path.clone()))
+                .collect()
+        };
         let inputs = AnalyzerInputs {
             document_bundle_path: &run.document_bundle_path,
             paper_text_path: &run.paper_text_path,
             source_path: &run.source_path,
             crossref_api: &self.crossref_api,
-            extra_input_sources: &run.extra_input_sources,
-            extra_inputs: &run.extra_inputs,
+            extra_input_sources: &named_only(&run.extra_input_sources),
+            extra_inputs: &named_only(&run.extra_inputs),
             steps: &self.config.steps,
             run: run_id(run.write_dir.as_deref()),
         };
@@ -391,10 +399,16 @@ impl<'a> Execution<'a> {
     /// and checkpoints as soon as it ends, so a slow network check holds back
     /// no reviewer.
     async fn run_parallel(&mut self, wave: &Wave<'a>) -> Result<(), String> {
+        let start = self.outputs.len();
+        let mut cached = Vec::new();
         let mut to_run = Vec::new();
         for step in &wave.steps {
+            let before = self.outputs.len();
             if self.admit(step).await? == Admitted::Run {
                 to_run.push(*step);
+            } else if self.preloaded.contains_key(&step.id) {
+                // No sibling may see a reused answer in its input context.
+                cached.extend(Arc::make_mut(&mut self.outputs).drain(before..));
             }
         }
         let (checks, calls): (Vec<&StepConfig>, Vec<&StepConfig>) = to_run
@@ -427,12 +441,15 @@ impl<'a> Execution<'a> {
             }
         }
         match called {
-            Some(result) => self.settle_wave(wave, &calls, result).await,
-            None => {
-                wave.announce_merge(&self.run.app, true);
-                Ok(())
-            }
+            Some(result) => self.settle_wave(wave, &calls, result).await?,
+            None => wave.announce_merge(&self.run.app, true),
         }
+        if !cached.is_empty() {
+            let outputs = Arc::make_mut(&mut self.outputs);
+            outputs.extend(cached);
+            wave.order(&mut outputs[start..]);
+        }
+        Ok(())
     }
 
     async fn settle_wave(

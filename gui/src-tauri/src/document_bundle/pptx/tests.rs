@@ -154,7 +154,7 @@ fn pptx_rejects_escaping_targets_and_malformed_or_excessive_xml() {
 async fn pptx_passes_staging_dispatch_and_batch_discovery() {
     let dir = tempfile::tempdir().unwrap();
     let path = deck(dir.path(), "slides/slide9.xml");
-    let found = crate::commands::scan_input_files(dir.path().to_str().unwrap()).unwrap();
+    let found = crate::commands::scan_input_files(dir.path().to_str().unwrap(), &[]).unwrap();
     assert_eq!(
         found.into_iter().map(PathBuf::from).collect::<Vec<_>>(),
         vec![path.clone()]

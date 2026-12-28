@@ -12,6 +12,23 @@ const TURN_EVENTS = new Set([
   "connectionClosed",
 ]);
 
+// Several events can report the same change. Keep the last list when every
+// field of these flat records still matches, in the same order.
+function sameTurns(previous: ActiveTurn[] | undefined, turns: ActiveTurn[]) {
+  return (
+    previous?.length === turns.length &&
+    previous.every((old, index) => {
+      const next = turns[index];
+      if (old === next) return true;
+      const keys = Object.keys(old) as (keyof ActiveTurn)[];
+      return (
+        keys.length === Object.keys(next).length &&
+        keys.every((key) => Object.hasOwn(next, key) && old[key] === next[key])
+      );
+    })
+  );
+}
+
 /** The running turn of one conversation, if it has one. */
 export const turnIn = (
   turns: readonly ActiveTurn[] | null | undefined,
@@ -46,7 +63,7 @@ export function useActiveTurn(read: () => Promise<ActiveTurn[]>) {
     // applied still lands, so a caller's answer is on screen when it returns.
     if (request > lastApplied.current) {
       lastApplied.current = request;
-      setActiveTurns(turns);
+      setActiveTurns((old) => (sameTurns(old, turns) ? old : turns));
     }
     return turns;
   }, [read]);

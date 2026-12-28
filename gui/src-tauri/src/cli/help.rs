@@ -39,7 +39,7 @@ Run one Pipeline workflow
 USAGE:
   pipeline-cli run [--input <PATH>] [--interpret-as <KIND>]
                        [--profile <ID> | --workflow <FILE|->]
-                       [--var <KEY=VALUE>]...
+                       [--var <KEY=VALUE>]... [--attach <PATH>]...
                        [--extra-input <KEY=PATH>]... [--out <FILE>] [--force]
                        [--max-cost <USD>] [--max-calls <N>] [--max-minutes <N>]
                        [--model <PROVIDER[:MODEL[:THINKING]]>] [--model-everywhere]
@@ -55,6 +55,8 @@ OPTIONS:
       --author-note <TEXT>    Author priorities shared with every review agent
                               (up to 4,000 characters).
       --var <KEY=VALUE>       Workflow variable; repeat for multiple values.
+      --attach <PATH>         Optional document or folder for context.
+                              Repeat for each attachment.
       --extra-input <KEY=PATH>
                               Named input; repeat for multiple inputs.
   -o, --out <FILE>            Write Markdown to FILE instead of stdout.
@@ -86,7 +88,7 @@ Run one Pipeline workflow over a folder of documents
 
 USAGE:
   pipeline-cli batch --input-dir <DIR> [--profile <ID> | --workflow <FILE|->]
-                     [--var <KEY=VALUE>]...
+                     [--var <KEY=VALUE>]... [--attach <PATH>]...
                      [--extra-input <KEY=PATH>]... [--out-dir <DIR>] [--force]
                      [--max-cost <USD>] [--max-calls <N>] [--max-minutes <N>]
                      [--model <PROVIDER[:MODEL[:THINKING]]>] [--model-everywhere]
@@ -99,6 +101,8 @@ OPTIONS:
       --author-note <TEXT>    Author priorities shared with every review agent
                               (up to 4,000 characters).
       --var <KEY=VALUE>       Workflow variable; repeat for multiple values.
+      --attach <PATH>         Optional document or folder shared by every run.
+                              Repeat for each attachment.
       --extra-input <KEY=PATH>
                               Named input shared by every run; repeatable.
   -o, --out-dir <DIR>         Also write each Markdown report to DIR.
@@ -132,7 +136,7 @@ Check dependencies for one prospective Pipeline run
 USAGE:
   pipeline-cli check [--input <PATH>] [--interpret-as <KIND>]
                      [--profile <ID> | --workflow <FILE|->]
-                     [--var <KEY=VALUE>]...
+                     [--var <KEY=VALUE>]... [--attach <PATH>]...
                      [--extra-input <KEY=PATH>]... [--json]
 
 OPTIONS:
@@ -145,6 +149,8 @@ OPTIONS:
       --author-note <TEXT>    Author priorities shared with every review agent
                               (up to 4,000 characters).
       --var <KEY=VALUE>       Workflow variable; repeatable.
+      --attach <PATH>         Optional document or folder for context.
+                              Repeat for each attachment.
       --extra-input <KEY=PATH>
                               Named input; repeatable. Named PDFs also trigger
                               the selected PDF-parser dependency check.

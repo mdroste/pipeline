@@ -315,6 +315,16 @@ fn selected_named_pdf_inputs_participate_in_readiness() {
 
     config.extraction.extra_inputs[0].mode = "folder".to_string();
     assert!(!pdf_extraction_may_run(&config, None, Some(&pdf)));
+    let attachment = |file: &str| {
+        let inputs = std::collections::HashMap::from([(
+            crate::pipeline::attachments::key(1, false),
+            file.into(),
+        )]);
+        pdf_extraction_may_run(&config, Some("paper.tex"), Some(&inputs))
+    };
+    assert!(attachment("appendix.PDF"));
+    assert!(!attachment("appendix.tex"));
+    assert!(!attachment("analysis.do"));
 }
 
 #[test]

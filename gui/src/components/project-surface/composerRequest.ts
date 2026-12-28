@@ -3,14 +3,14 @@
 // request waits until the list for that project takes it.
 import { useEffect, useRef } from "react";
 
-export type ComposerKind = "note" | "action-item";
+export type ComposerKind = "note" | "action-item" | "edit";
 
 const pending = new Set<string>();
 const listeners = new Set<(key: string) => void>();
 const keyOf = (workspaceId: string, kind: ComposerKind) =>
   `${kind}:${workspaceId}`;
 
-/** Ask the project's notes or action items list to open its new-item form. */
+/** Ask a project list to open its new-item form. */
 export function requestComposer(workspaceId: string, kind: ComposerKind) {
   const key = keyOf(workspaceId, kind);
   pending.add(key);

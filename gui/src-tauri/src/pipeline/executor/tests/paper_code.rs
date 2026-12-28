@@ -15,7 +15,10 @@ fn check(id: &str, analyzer: &str, include: Vec<ArtifactSelector>) -> StepConfig
             version: 1,
             options: serde_json::Value::Null,
         }),
-        context: StepContext { include },
+        context: StepContext {
+            include,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }

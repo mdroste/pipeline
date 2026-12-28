@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useReviewSetupEnvironment } from "./reviewSetupEnvironment";
+import { useReviewDrop } from "./review-setup/useReviewDrop";
 import type {
   InputInterpretation,
   PrimaryInputSelection,
@@ -134,7 +135,6 @@ export default function PaperSelector({
   // The desktop shell reports dropped files with their real paths; the
   // browser's own drop event does not.
   const receiveDrop = async (paths: string[]) => {
-    if (disabled || picking) return;
     setPickerError(null);
     if (inputMode === "folder") {
       const folder = paths.length === 1 ? paths[0] : null;
@@ -167,30 +167,7 @@ export default function PaperSelector({
         `Skipped ${skipped.length} unsupported ${skipped.length === 1 ? "file" : "files"}: ${skipped.join(", ")}`,
       );
   };
-  const rootRef = useRef<HTMLDivElement>(null);
-  const dropRef = useRef(receiveDrop);
-  dropRef.current = receiveDrop;
-  useEffect(() => {
-    let disposed = false;
-    let unsubscribe: (() => void) | null = null;
-    void environment
-      .onFileDrop((event) => {
-        if (disposed || event.type !== "drop" || event.paths.length === 0)
-          return;
-        const root = rootRef.current;
-        const hit = document.elementFromPoint?.(event.x, event.y);
-        if (root && hit && root.contains(hit))
-          void dropRef.current(event.paths);
-      })
-      .then((stop) => {
-        if (disposed) stop();
-        else unsubscribe = stop;
-      });
-    return () => {
-      disposed = true;
-      unsubscribe?.();
-    };
-  }, [environment]);
+  const { root, over } = useReviewDrop(receiveDrop, disabled || picking);
 
   const replace =
     selection?.selectionKind === "folder" ? handleDir : handleFile;
@@ -199,7 +176,11 @@ export default function PaperSelector({
       ? `${selection.paths.length} documents · each gets its own review`
       : selectedPath;
   return (
-    <div ref={rootRef} className="review-input-picker">
+    <div
+      ref={root}
+      className="review-input-picker"
+      data-drag-over={over || undefined}
+    >
       {selectedPath ? (
         <div className="review-selection-details">
           <div className="review-file-row">

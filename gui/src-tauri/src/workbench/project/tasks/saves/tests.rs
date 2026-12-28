@@ -239,3 +239,103 @@ fn the_next_edit_turn_finds_the_file_back_in_its_copy() {
     assert!(hidden_claims(&task_root).is_empty());
     assert!(pending_paths(&f, &cp).is_empty());
 }
+
+#[test]
+fn backup_recovers_copy_saves_and_refreshes_before_snapshotting() {
+    use crate::workbench::release;
+    let mut f = fixture();
+    let paths = ["paper.tex", "deleted.tex", "updated.tex"];
+    for path in paths {
+        fs::write(f.root.join(path), "original").unwrap();
+    }
+    let c = copy(&f, &paths);
+    let body: Checkpoint = decode(&c).unwrap();
+    let task_root = Path::new(&body.task_root);
+    fs::remove_file(f.root.join("deleted.tex")).unwrap();
+    fs::write(f.root.join("updated.tex"), "new version").unwrap();
+    fs::write(f.root.join("added.tex"), "added").unwrap();
+    super::super::STOP_BEFORE_SAVING.set(true);
+    assert!(super::super::refresh_copy(&f.store, &f.ws, &c.id, &[]).is_err());
+    assert_eq!(pending_paths(&f, &c.id).len(), 3);
+    set_aside(&f, &c.id, task_root, "paper.tex");
+    let path = f
+        ._temp
+        .path()
+        .join("copy.pwrx")
+        .to_string_lossy()
+        .into_owned();
+    let root = f.store.workspace(&f.ws).unwrap().root.unwrap();
+    release::export_archive(
+        &f.store,
+        release::ExportArchiveRequest { path: path.clone() },
+    )
+    .unwrap();
+    assert!(pending_paths(&f, &c.id).is_empty());
+    f.store = Store::open_at(&f._temp.path().join("restored")).unwrap();
+    release::import_archive(
+        &f.store,
+        release::ImportArchiveRequest {
+            path,
+            root_mappings: std::collections::BTreeMap::from([(root.clone(), Some(root))]),
+        },
+    )
+    .unwrap();
+    let captured: Checkpoint = decode(&capture(&f, &c)).unwrap();
+    let folder = Path::new(&captured.task_root);
+    for path in paths {
+        assert_eq!(fs::read(folder.join(path)).unwrap(), b"original");
+    }
+    assert!(!folder.join("added.tex").exists());
+    assert!(hidden_claims(folder).is_empty());
+    assert!(changed(&captured).is_empty());
+}
+
+#[test]
+fn a_disputed_copy_save_preserves_the_previous_backup_and_both_versions() {
+    use crate::workbench::release;
+    let f = fixture();
+    fs::write(f.root.join("paper.tex"), "original").unwrap();
+    let c = copy(&f, &["paper.tex"]);
+    let body: Checkpoint = decode(&c).unwrap();
+    let folder = Path::new(&body.task_root);
+    let claim = set_aside(&f, &c.id, folder, "paper.tex");
+    fs::write(folder.join("paper.tex"), "another editor").unwrap();
+    let path = f._temp.path().join("copy.pwrx");
+    fs::write(&path, b"previous").unwrap();
+    let error = release::export_archive(
+        &f.store,
+        release::ExportArchiveRequest {
+            path: path.to_string_lossy().into_owned(),
+        },
+    )
+    .unwrap_err();
+    assert!(error.message.contains("paper.tex") && error.message.contains(&c.id));
+    assert_eq!(fs::read(path).unwrap(), b"previous");
+    assert_eq!(
+        fs::read(folder.join("paper.tex")).unwrap(),
+        b"another editor"
+    );
+    assert_eq!(
+        fs::read(folder.join(format!(".pipeline-apply-{claim}"))).unwrap(),
+        b"original"
+    );
+    assert_eq!(pending_paths(&f, &c.id), ["paper.tex"]);
+
+    // Once the researcher explicitly rejects the edit and removes its copy,
+    // its stale save record must not block future backups.
+    let rejected = super::super::reject(&f.store, &f.ws, &c.id).unwrap();
+    super::super::discard_settled_copy(&f.store, &f.ws, &c.id, rejected.revision).unwrap();
+    release::export_archive(
+        &f.store,
+        release::ExportArchiveRequest {
+            path: f
+                ._temp
+                .path()
+                .join("later.pwrx")
+                .to_string_lossy()
+                .into_owned(),
+        },
+    )
+    .unwrap();
+    assert!(pending_paths(&f, &c.id).is_empty());
+}

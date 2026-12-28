@@ -90,9 +90,14 @@ export default function JobLog({
     if (!live || logRef.current.complete) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
+    const resume = () => {
+      if (document.visibilityState === "hidden") return;
+      document.removeEventListener("visibilitychange", resume);
+      void read();
+    };
     const read = async () => {
       if (document.visibilityState === "hidden") {
-        timer = setTimeout(() => void read(), POLL_MS);
+        document.addEventListener("visibilitychange", resume);
         return;
       }
       // Only an empty read that began after the job ended proves the end.
@@ -122,6 +127,12 @@ export default function JobLog({
           setLog(next);
         }
         if (next.complete) return;
+        // Saved pages are already available. Yield between reads so switching
+        // streams or closing the panel can interrupt a long log.
+        if (endedBefore && next.offset > current.offset) {
+          timer = setTimeout(() => void read(), 0);
+          return;
+        }
       } catch (e) {
         if (disposed) return;
         errorRef.current(workbenchErrorMessage(e));
@@ -132,6 +143,7 @@ export default function JobLog({
     return () => {
       disposed = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [live, key, workspaceId, executionId, stream]);
 

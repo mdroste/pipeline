@@ -18,7 +18,7 @@ import { ContextMenu, MenuGroups, MenuItem, useContextMenu } from "../ui";
 export type ChatFilter = "all" | "unfiled" | "archived";
 const FILTERS: Array<[ChatFilter, string]> = [
   ["all", "All conversations"],
-  ["unfiled", "No project"],
+  ["unfiled", "Unfiled"],
   ["archived", "Archived"],
 ];
 
@@ -99,7 +99,14 @@ export default function ProjectChats({
   return (
     <section className="project-index-chats" aria-label="Conversations">
       <div className="project-index-section-heading">
-        <h2>Conversations</h2>
+        <SegmentedControl
+          label="Show conversations"
+          value={filter}
+          onChange={onFilter}
+          className="project-chat-filters"
+          options={FILTERS.map(([value, label]) => ({ value, label }))}
+        />
+
         <AddToDashboard
           item={{
             kind: "chats",
@@ -109,13 +116,6 @@ export default function ProjectChats({
           }}
         />
       </div>
-      <SegmentedControl
-        label="Show conversations"
-        value={filter}
-        onChange={onFilter}
-        className="project-chat-filters"
-        options={FILTERS.map(([value, label]) => ({ value, label }))}
-      />
       {(error || actionError) && (
         <Notice role="alert" tone="error">
           {actionError ?? error}
@@ -173,7 +173,7 @@ export default function ProjectChats({
                 {projectName}
               </button>
             ) : (
-              "No project"
+              "Unfiled"
             )}
             {" · "}
             {projectDate(session.updatedAt)}

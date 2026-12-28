@@ -95,6 +95,7 @@ export default function ScheduleEditor({
             Automation name
             <input
               className="ui-input"
+              autoFocus
               required
               value={chain.name}
               onChange={(event) =>

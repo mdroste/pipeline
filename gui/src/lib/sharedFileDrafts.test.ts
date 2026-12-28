@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  checkDraftDestination,
   fileDraftKey,
   listFileDraftPaths,
   moveFileDrafts,
   readFileDraft,
   removeFileDraft,
+  retainFileDrafts,
   writeFileDraft,
   publishFileDraft,
   subscribeFileDrafts,
@@ -37,6 +39,19 @@ it("shares edits without serialization or storage and persists only on flush", (
   expect(listener).toHaveBeenCalledTimes(10);
   unsubscribe();
   removeFileDraft(scope, file.path);
+});
+
+it("retains an edit that supersedes a retry of an older write", () => {
+  const scope = "retry-draft";
+  const file = { path: "a.md", hash: "h", text: "base" };
+  publishFileDraft(scope, { file, draft: "first" });
+  vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+    publishFileDraft(scope, { file, draft: "second" });
+  });
+  expect(retainFileDrafts()).toContain(file.path);
+  expect(readFileDraft(scope, file.path)?.draft).toBe("second");
+  expect(retainFileDrafts()).not.toContain(file.path);
+  expect(readFileDraft(scope, file.path)?.draft).toBe("second");
 });
 
 it("moves a pending edit and lets a clean publication supersede a stored draft", () => {
@@ -111,4 +126,61 @@ it("does not move a draft from a scope whose name extends this scope", () => {
   moveFileDrafts("prefix", "extra.a.tex", "wrong.tex");
   expect(readFileDraft("prefix.extra", "a.tex")?.draft).toBe("b");
   expect(listFileDraftPaths("prefix")).toEqual([]);
+});
+
+it.each([true, false])(
+  "refuses a folder move over a different draft (pending %s)",
+  (pending) => {
+    const scope = "collision-" + pending;
+    const draft = (path: string) => ({
+      file: { path, text: "", hash: "h" },
+      draft: path,
+    });
+    writeFileDraft(scope, draft("old/main.tex"));
+    (pending ? publishFileDraft : writeFileDraft)(scope, draft("new/main.tex"));
+    expect(() => moveFileDrafts(scope, "old", "new")).toThrow(
+      /own unsaved draft/,
+    );
+    for (const path of ["old/main.tex", "new/main.tex"]) {
+      expect(readFileDraft(scope, path)?.draft).toEqual(path);
+      removeFileDraft(scope, path);
+    }
+  },
+);
+
+it("keeps both drafts when the destination changes while a move is in flight", () => {
+  const scope = "late-collision";
+  const edit = (path: string) => ({
+    file: { path, hash: "h", text: "" },
+    draft: path + " unsaved",
+  });
+  writeFileDraft(scope, edit("before"));
+  checkDraftDestination(scope, "after");
+  writeFileDraft(scope, edit("after"));
+  expect(() => moveFileDrafts(scope, "before", "after")).toThrow(
+    /own unsaved draft/,
+  );
+  for (const path of ["before", "after"]) {
+    const stored = JSON.parse(localStorage.getItem(fileDraftKey(scope, path))!);
+    expect(stored).toMatchObject(edit(path));
+    removeFileDraft(scope, path);
+  }
+});
+
+it("rolls back a partially stored folder move when storage fills up", () => {
+  const scope = "full-during-move";
+  for (const path of ["old/a", "old/b"])
+    writeFileDraft(scope, { file: { path, hash: "h", text: "" }, draft: path });
+  const write = localStorage.setItem.bind(localStorage);
+  vi.spyOn(localStorage, "setItem")
+    .mockImplementationOnce(write)
+    .mockImplementationOnce(() => {
+      throw Error("Full");
+    });
+  expect(() => moveFileDrafts(scope, "old", "new")).toThrow("Full");
+  expect(listFileDraftPaths(scope).sort()).toEqual(["old/a", "old/b"]);
+  for (const path of ["old/a", "old/b"]) {
+    expect(readFileDraft(scope, path)?.draft).toBe(path);
+    removeFileDraft(scope, path);
+  }
 });

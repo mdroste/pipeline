@@ -214,7 +214,7 @@ it("ranks exact matches and lets each group expand", async () => {
   const user = await search("Citation");
   expect(
     (await within(screen.getByRole("listbox")).findAllByRole("option"))[0],
-  ).toHaveTextContent("CitationAutomation");
+  ).toHaveTextContent(/^Citation$/);
   expect(
     within(screen.getByRole("listbox")).getAllByRole("option"),
   ).toHaveLength(6);
@@ -244,11 +244,11 @@ it("orders multi-word matches by score, then name, across case and accents", asy
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual([
-      "Citation checkAutomation",
-      "citation check aAutomation",
-      "citation Check bAutomation",
-      "Citation checkerAutomation",
-      "Éclair citation checkAutomation",
+      "Citation check",
+      "citation check a",
+      "citation Check b",
+      "Citation checker",
+      "Éclair citation check",
     ]),
   );
   await user.keyboard("{ArrowDown}{ArrowDown}");
@@ -393,13 +393,13 @@ it("separates project scope from global actions and discloses unavailable conten
   expect(
     await screen.findByText(/No matches in the results loaded so far/),
   ).toBeVisible();
-  await chip(user, "All");
+  await chip(user, "All types");
   await user.type(
     screen.getByRole("combobox", { name: "Search Pipeline" }),
     "new review",
   );
   // Pages stay available inside This project.
-  await user.click(screen.getByRole("option", { name: /^New reviewPage$/ }));
+  await user.click(screen.getByRole("option", { name: /^New review$/ }));
   expect(mocks.navigate).toHaveBeenLastCalledWith({ page: "main" });
   await user.clear(screen.getByRole("combobox", { name: "Search Pipeline" }));
   await user.click(
@@ -648,6 +648,10 @@ it("opens with recent work and compact coverage, without borrowing project tools
   await screen.findByRole("option", { name: /Z recent project/ });
   expect(screen.queryByText("Project views")).toBeNull();
   expect(screen.getByText("Recent")).toBeVisible();
+  expect(screen.getByPlaceholderText("Search Pipeline")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Show all 14 pages" }),
+  ).toBeVisible();
   const options = within(screen.getByRole("listbox")).getAllByRole("option");
   expect(options[0]).toHaveTextContent("Z recent project");
   expect(
@@ -665,7 +669,7 @@ it("finds settings and opens them at the setting", async () => {
   const user = await search("theme");
   await user.click(
     await screen.findByRole("option", {
-      name: /^AppearanceSettings · General$/,
+      name: /^AppearanceGeneral$/,
     }),
   );
   expect(mocks.navigate).toHaveBeenCalledWith({
@@ -686,7 +690,7 @@ it("narrows results with type chips and clears them when nothing matches", async
   expect(
     within(screen.getByRole("group", { name: "Result types" })).getByRole(
       "button",
-      { name: "All" },
+      { name: "All types" },
     ),
   ).toHaveAttribute("aria-pressed", "true");
   expect(await screen.findByRole("option", { name: /Bartik/ })).toBeVisible();
@@ -715,7 +719,7 @@ it("finds tool destinations in older projects from global search", async () => {
   await screen.findByRole("option", { name: /Second project/ });
   await search("responses First");
   expect(
-    await screen.findByRole("option", { name: /Responses · First project/ }),
+    await screen.findByRole("option", { name: /Responses.*First project/ }),
   ).toBeVisible();
 });
 it("keeps the keyboard choice as a higher ranked project arrives", async () => {
@@ -742,7 +746,7 @@ it("keeps the keyboard choice as a higher ranked project arrives", async () => {
   resolve({
     workspaces: [{ id: "new", name: "Citation", updatedAt: "2026-10-30" }],
   });
-  await screen.findByRole("option", { name: "CitationProject" });
+  await screen.findByRole("option", { name: "Citation" });
   expect(
     within(screen.getByRole("listbox")).getByRole("option", { selected: true }),
   ).toBe(row);

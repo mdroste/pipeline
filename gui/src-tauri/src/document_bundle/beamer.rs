@@ -90,22 +90,25 @@ fn visible_beamer(source: &str) -> Option<String> {
         .then_some(visible)
 }
 
-pub(crate) fn annotate(source: String, warnings: &mut Vec<String>) -> String {
+pub(crate) fn annotate(source: String, warnings: &mut Vec<String>, limit: usize) -> Option<String> {
     let Some(visible) = visible_beamer(&source) else {
-        return source;
+        return Some(source);
     };
     warnings.push("Beamer source review: cite source frame numbers and titles. Source frames are not PDF page numbers: overlays, repeated frames, and frame breaks may change pagination. TeX macros are not expanded or compiled; verify visual layout against a compiled PDF.".into());
     let ranges = frame_ranges(&visible);
     let mut result = String::new();
+    let mut remaining = limit.checked_sub(source.len())?;
     let mut last = 0;
     for (index, range) in ranges.iter().enumerate() {
         result.push_str(&source[last..range.start]);
-        result.push_str(&format!("\n% Beamer source frame {}\n", index + 1));
+        let marker = format!("\n% Beamer source frame {}\n", index + 1);
+        remaining = remaining.checked_sub(marker.len())?;
+        result.push_str(&marker);
         result.push_str(&source[range.clone()]);
         last = range.end;
     }
     result.push_str(&source[last..]);
-    result
+    Some(result)
 }
 
 pub(super) fn add_frames(bundle: &mut DocumentBundle, source: &str) {
@@ -146,14 +149,18 @@ mod tests {
 \frame<2>[plain]{\frametitle{Results} {Nested} \{literal\}}
 \againframe{model}";
         let mut warnings = vec![];
-        let annotated = annotate(source.into(), &mut warnings);
+        let annotated = annotate(source.into(), &mut warnings, usize::MAX).unwrap();
+        assert!(annotate(source.into(), &mut Vec::new(), source.len()).is_none());
         assert_eq!(annotated.matches("% Beamer source frame").count(), 2);
         assert!(annotated.contains(r"$y=\alpha x$"));
         assert!(annotated.contains("ignored"));
         assert!(warnings[0].contains("not PDF page numbers"));
         assert_eq!(frame_ranges(&visible_beamer(&annotated).unwrap()).len(), 2);
         let paper = r"\documentclass{article}\begin{frame}example\end{frame}";
-        assert_eq!(annotate(paper.into(), &mut vec![]), paper);
+        assert_eq!(
+            annotate(paper.into(), &mut vec![], paper.len()).unwrap(),
+            paper
+        );
     }
     #[tokio::test]
     async fn beamer_project_staging_expands_frames_and_keeps_bundle_references() {

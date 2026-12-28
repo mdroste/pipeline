@@ -57,7 +57,7 @@ use instance::{probe_instance, Instance, JOB_INSTANCE};
 #[cfg(test)]
 use logs::page_end;
 use logs::JobLog;
-pub(crate) use logs::{append_log, artifact_log, forget_artifact_log};
+pub(crate) use logs::{append_log, artifact_log, forget_artifact_log, start_log};
 pub use logs::{execution_output, log_page, ExecutionOutput, JobLogPage};
 
 static LIMIT: Semaphore = Semaphore::const_new(2);

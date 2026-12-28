@@ -20,6 +20,7 @@ export function followsSeed(
  *  page holds only its defaults. */
 export function filledReview(draft: {
   inputSelection: PrimaryInputSelection | null;
+  attachments: string[];
   authorNote: string;
   setupInputs: Record<string, string>;
   matchWriting: boolean;
@@ -40,6 +41,7 @@ export function filledReview(draft: {
     : draft.parallelOverrides;
   if (
     !draft.inputSelection &&
+    !draft.attachments.length &&
     !note &&
     inputs.length === 0 &&
     !models &&
@@ -49,6 +51,7 @@ export function filledReview(draft: {
   // Writing style alone starts nothing, but changing it changes a filled page.
   return JSON.stringify([
     draft.inputSelection,
+    draft.attachments,
     note,
     inputs,
     models,

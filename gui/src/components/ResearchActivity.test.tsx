@@ -44,7 +44,7 @@ it("titles the Activity destination with the standard page header", async () => 
     />,
   );
   expect(
-    screen.getByRole("heading", { level: 1, name: "Activity" }),
+    screen.getByRole("heading", { level: 1, name: "All activity" }),
   ).toBeInTheDocument();
   expect(await screen.findByText("No activity yet.")).toBeInTheDocument();
 });
@@ -269,9 +269,10 @@ it("shows what a pending approval asks in words, never as raw data", async () =>
             ],
           },
   );
+  const onSession = vi.fn();
   render(
     <ResearchActivity
-      onSession={vi.fn()}
+      onSession={onSession}
       onProject={vi.fn()}
       onTasks={vi.fn()}
       onReview={vi.fn()}
@@ -285,6 +286,12 @@ it("shows what a pending approval asks in words, never as raw data", async () =>
   expect(
     within(attention).getByText("Install the survey package"),
   ).toBeInTheDocument();
+  fireEvent.click(
+    within(attention).getByRole("button", {
+      name: "Review request in Cleaning data",
+    }),
+  );
+  expect(onSession).toHaveBeenCalledWith("session");
   expect(attention).not.toHaveTextContent("threadId");
   expect(attention.textContent).not.toMatch(/[{}]/);
 });
@@ -345,6 +352,13 @@ it("lists investigations and discoveries as rows and opens each where it lives",
   expect(
     within(attention).getByText(/Automation · Investigation · Labor paper/),
   ).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Review request in Wage elasticity" }),
+  );
+  expect(navigate).toHaveBeenCalledWith({
+    page: "tasks",
+    investigationId: "inv-1",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Open Wage elasticity" }));
   expect(navigate).toHaveBeenCalledWith({
     page: "tasks",

@@ -174,6 +174,7 @@ pub(in crate::workbench::project) fn discard_settled_copy(
     if c.backend == "git" {
         forget_worktree(store, ws, &target, &c);
     }
+    super::refresh::forget(id);
     c.copy_discarded = true;
     put(store, ws, id, "checkpoint", revision, &c)
 }

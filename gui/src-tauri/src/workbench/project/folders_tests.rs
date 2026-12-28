@@ -145,6 +145,16 @@ fn a_conversation_can_work_in_a_further_folder_and_its_edit_is_accepted_there() 
         "{}",
         held.message
     );
+    store.connection().unwrap().execute("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500) INSERT INTO project_records(id,workspace_id,kind,revision,body_json,updated_at) SELECT 'newer-'||i,?1,'checkpoint',1,json_object('state','discarded'),'9999' FROM n",[&t.folder]).unwrap();
+    assert!(store
+        .remove_project_folder(store::FolderRequest {
+            workspace_id: t.f.ws.clone(),
+            folder_id: t.folder.clone(),
+            operation_id: "race".into()
+        })
+        .unwrap_err()
+        .message
+        .contains("unfinished"));
     assert!(folders::ensure_settled(store, &t.folder)
         .unwrap_err()
         .message

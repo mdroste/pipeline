@@ -37,6 +37,7 @@ export type SectionEnv = {
   connections: Connections;
   onConversation: (id: string) => void;
   change: (id: string, patch: Partial<Tile>) => void;
+  setup: (item: Tile, session: string) => Promise<void>;
 };
 
 /** The projects a section reads, and the name of a scope it pins. */
@@ -56,7 +57,7 @@ export function scopeOf(item: Tile, board: Board, projects: Project[]) {
       : item.scope === "all"
         ? "All projects"
         : item.scope === "unfiled"
-          ? "No project"
+          ? "Unfiled"
           : (scoped[0]?.name ?? "Unavailable project");
   return { ids, scoped, pinned };
 }
@@ -81,6 +82,7 @@ export function SectionHead({ item, env }: { item: Tile; env: SectionEnv }) {
       ) : item.kind === "chats" ? (
         <Scope
           item={item}
+          board={env.board}
           projects={env.projects}
           loading={env.loading && !env.projects.length}
           change={(patch) => env.change(item.id, patch)}
@@ -195,11 +197,11 @@ export function SectionBody({ item, env }: { item: Tile; env: SectionEnv }) {
       return <Citations {...props} connections={env.connections} />;
     case "papers":
       return (
-        <NewPapers {...props} change={(patch) => env.change(item.id, patch)} />
+        <NewPapers {...props} setup={(session) => env.setup(item, session)} />
       );
     case "review":
       return (
-        <Weekly {...props} change={(patch) => env.change(item.id, patch)} />
+        <Weekly {...props} setup={(session) => env.setup(item, session)} />
       );
     case "attention":
     case "runs":

@@ -5,13 +5,11 @@
 //! forge or overwrite them. A response is captured before envelope/schema
 //! validation, then atomically promoted to a status-bearing Markdown artifact.
 
-use std::collections::HashMap;
+use crate::review_run::ReviewRun;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
 
 const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JOURNAL_BYTES: usize = 128 * 1024 * 1024;
-static JOURNAL_BYTES: OnceLock<Mutex<HashMap<PathBuf, usize>>> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy)]
 pub enum AttemptStatus {
@@ -114,7 +112,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn reserve_journal_bytes(directory: &Path, bytes: usize) -> Result<(), String> {
-    let budgets = JOURNAL_BYTES.get_or_init(|| Mutex::new(HashMap::new()));
+    let scope = crate::run_scope::current();
+    let budgets = &scope.review().journal_bytes;
     let mut budgets = budgets.lock().unwrap_or_else(|error| error.into_inner());
     let current = budgets.entry(directory.to_path_buf()).or_insert_with(|| {
         std::fs::read_dir(directory)
@@ -142,9 +141,8 @@ fn reserve_journal_bytes(directory: &Path, bytes: usize) -> Result<(), String> {
 }
 
 fn release_journal_bytes(directory: &Path, bytes: usize) {
-    let Some(budgets) = JOURNAL_BYTES.get() else {
-        return;
-    };
+    let scope = crate::run_scope::current();
+    let budgets = &scope.review().journal_bytes;
     let mut budgets = budgets.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(current) = budgets.get_mut(directory) {
         *current = current.saturating_sub(bytes);
@@ -254,6 +252,37 @@ impl CapturedAttempt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn journal_reservations_follow_the_run_and_its_writers() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = root.path().join("agent-responses");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("saved.md"), "saved").unwrap();
+        let room = MAX_JOURNAL_BYTES - "saved".len();
+
+        let run = crate::run_scope::ActiveScope::begin("journal-first");
+        crate::run_scope::scoped(run.scope().clone(), async {
+            reserve_journal_bytes(&directory, room).unwrap();
+            let path = directory.clone();
+            crate::run_scope::spawn_blocking(move || {
+                assert!(reserve_journal_bytes(&path, 1).is_err());
+                release_journal_bytes(&path, 1);
+            })
+            .await
+            .unwrap();
+            reserve_journal_bytes(&directory, 1).unwrap();
+        })
+        .await;
+        drop(run);
+
+        // Only saved files count when a later run opens the directory.
+        let next = crate::run_scope::ActiveScope::begin("journal-next");
+        crate::run_scope::enter_blocking(next.scope().clone(), || {
+            reserve_journal_bytes(&directory, room).unwrap();
+            assert!(reserve_journal_bytes(&directory, 1).is_err());
+        });
+    }
 
     #[test]
     fn rejected_response_remains_readable_with_status() {

@@ -1,3 +1,4 @@
+import { checkDraftDestination } from "../../lib/sharedFileDrafts";
 import {
   useCallback,
   useEffect,
@@ -139,7 +140,10 @@ export function useFileBrowserActions({
   };
   const move = async (from: string, to: string) => {
     const moved = await run(
-      () => adapter.move!(from, to),
+      () => {
+        checkDraftDestination(adapter.id, to);
+        return adapter.move!(from, to);
+      },
       [parentFolder(from), parentFolder(to)],
       `move ${baseName(from)}`,
     );
@@ -150,7 +154,10 @@ export function useFileBrowserActions({
       label: "Undo",
       run: () => {
         void run(
-          () => adapter.move!(to, from),
+          () => {
+            checkDraftDestination(adapter.id, from);
+            return adapter.move!(to, from);
+          },
           [parentFolder(from), parentFolder(to)],
           "undo the move",
         ).then((undone) => {

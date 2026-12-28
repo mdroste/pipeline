@@ -34,6 +34,8 @@ use rendering::rendered_page_limit;
 pub use core::MAX_RENDERED_PDF_PAGES;
 pub(crate) use core::{compute_hash, ScopedSourceContext};
 pub use dispatch::extract;
+pub(crate) use dispatch::read_text_document;
+pub(crate) use folder::ingest_attached_folder;
 pub use folder::{ingest_folder_async, ingest_none};
 #[cfg(test)]
 pub(crate) use folder_snapshot::FolderOmissions;
@@ -56,9 +58,9 @@ pub use rendering::{
 };
 pub(crate) use rendering::{render_pdf_region, render_pdf_regions};
 pub(crate) use source_size::source_text_bytes;
-pub(crate) use staged::{
-    open as open_captured, reference as captured_reference, Captured, Resource as CapturedResource,
-};
+#[cfg(test)]
+use staged::Resource as CapturedResource;
+pub(crate) use staged::{open as open_captured, reference as captured_reference, Captured};
 
 #[cfg(test)]
 mod tests;

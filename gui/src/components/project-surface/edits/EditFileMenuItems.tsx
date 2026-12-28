@@ -12,20 +12,22 @@ export default function EditFileMenuItems({
   path: string;
   accepted: boolean;
   onPreview: (path: string) => void;
-  onToggle: (path: string, checked: boolean) => void;
+  onToggle?: (path: string, checked: boolean) => void;
 }) {
   return (
     <MenuGroups
       groups={[
         [<MenuItem onSelect={() => onPreview(path)}>Show changes</MenuItem>],
-        [
-          <MenuItem
-            checked={accepted}
-            onSelect={() => onToggle(path, !accepted)}
-          >
-            Select to accept
-          </MenuItem>,
-        ],
+        onToggle
+          ? [
+              <MenuItem
+                checked={accepted}
+                onSelect={() => onToggle(path, !accepted)}
+              >
+                Select to accept
+              </MenuItem>,
+            ]
+          : [],
         [
           <MenuItem onSelect={() => void copyText(path, "path")}>
             Copy path

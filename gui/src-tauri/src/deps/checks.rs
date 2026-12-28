@@ -323,13 +323,17 @@ pub(super) fn pdf_extraction_may_run(
     let Some(extra_inputs) = extra_inputs else {
         return false;
     };
-    config.extraction.extra_inputs.iter().any(|slot| {
+    crate::pipeline::attachments::slots(config, extra_inputs).any(|slot| {
         slot.mode != "folder"
             && extra_inputs
                 .get(&slot.key)
                 .map(|path| path.trim())
                 .filter(|path| !path.is_empty())
-                .is_some_and(document_path_may_need_pdf)
+                .is_some_and(|path| {
+                    !(crate::pipeline::attachments::kind(&slot.key).is_some()
+                        && crate::pipeline::attachments::research_text(path))
+                        && document_path_may_need_pdf(path)
+                })
     })
 }
 
@@ -373,6 +377,16 @@ pub(super) fn pdf_dependency_requirements(
     }
 }
 
+pub(crate) fn uses_model_extraction(
+    settings: &crate::settings::Settings,
+    config: &crate::pipeline_config::PipelineConfig,
+    input_path: Option<&str>,
+    extra_inputs: Option<&std::collections::HashMap<String, String>>,
+) -> bool {
+    effective_pdf_extractor(settings, config) == "llm"
+        && pdf_extraction_may_run(config, input_path, extra_inputs)
+}
+
 pub(super) fn required_providers(
     settings: &crate::settings::Settings,
     config: Option<&crate::pipeline_config::PipelineConfig>,
@@ -387,8 +401,8 @@ pub(super) fn required_providers(
         return required;
     };
 
-    let extraction_uses_preferred = pdf_extraction_may_run(config, input_path, extra_inputs)
-        && effective_pdf_extractor(settings, config) == "llm";
+    let extraction_uses_preferred =
+        uses_model_extraction(settings, config, input_path, extra_inputs);
 
     // A workflow of Pipeline checks makes no overview and no automatic
     // comparison with the previous review, so it needs no connection.

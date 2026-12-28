@@ -558,7 +558,7 @@ pub(super) fn configure_artifact_flow(
             }));
         }
         step.after.clear();
-        step.context = StepContext { include };
+        step.context.include = include;
         // Read and Write are derived from the selected artifact view and the
         // producer-owned output directory. They are not profile permissions.
         step.tools
@@ -775,6 +775,7 @@ pub(super) fn generic_starter_steps() -> Vec<StepConfig> {
                     parts: vec![StepArtifactPart::Report],
                     glob: String::new(),
                 }],
+                ..Default::default()
             },
             ..Default::default()
         },

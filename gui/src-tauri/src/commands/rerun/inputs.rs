@@ -2,6 +2,7 @@
 
 use super::super::{extra_input_artifact_path, write_run_input_file};
 use super::files::read_captured_text;
+use crate::pipeline::attachments;
 use std::collections::HashMap;
 
 pub(super) struct RestoredInputs {
@@ -12,6 +13,33 @@ pub(super) struct RestoredInputs {
     pub(super) planning_inputs: Vec<crate::pipeline::orient::SupportingInput>,
 }
 
+/// Recovery can rebuild a missing manifest without its input maps. Refuse
+/// to drop captured documents silently. Probe only the bounded set of keys
+/// the host can issue, never the original selections.
+fn check_attachment_index(
+    parent_dir: &std::path::Path,
+    parent: &crate::runs::RunManifest,
+) -> Result<(), String> {
+    let sources = parent_dir.join("named-sources");
+    let exists = |path: &std::path::Path| {
+        path.try_exists()
+            .map_err(|e| format!("Cannot check saved optional documents: {e}"))
+    };
+    let has_sources = exists(&sources)?;
+    for number in 1..=attachments::MAX_ATTACHMENTS {
+        for folder in [false, true] {
+            let key = attachments::key(number, folder);
+            if !parent.extra_input_sources.contains_key(&key)
+                && (parent.extra_inputs.contains_key(&key)
+                    || (has_sources && exists(&sources.join(crate::runs::step_slug(&key)))?))
+            {
+                return Err("This review lost its list of optional documents. Start a new review and select them again.".into());
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn restore_named_inputs(
     parent_dir: &std::path::Path,
     parent: &crate::runs::RunManifest,
@@ -19,6 +47,7 @@ pub(super) fn restore_named_inputs(
     run_input_dir: &tempfile::TempDir,
     writer: &mut crate::runs::RunWriter,
 ) -> Result<RestoredInputs, String> {
+    check_attachment_index(parent_dir, parent)?;
     // Rehydrate named inputs from the parent run's captured copies. Required
     // inputs from older runs that predate capture fail explicitly instead of
     // silently substituting an empty string into the prompt.
@@ -27,8 +56,15 @@ pub(super) fn restore_named_inputs(
     let mut persisted_inputs = std::collections::HashMap::new();
     let mut planning_inputs = Vec::new();
     let mut extra_tmps: Vec<tempfile::NamedTempFile> = Vec::new();
-    for (input_index, slot) in config.extraction.extra_inputs.iter().enumerate() {
+    for (input_index, slot) in attachments::slots(config, &parent.extra_input_sources).enumerate() {
+        let attachment = attachments::kind(&slot.key).is_some();
         let Some(parent_rel) = parent.extra_inputs.get(&slot.key) else {
+            if attachment {
+                return Err(format!(
+                    "{} was not fully captured. Start a new review and select it again.",
+                    slot.label
+                ));
+            }
             if slot.required {
                 let label = if slot.label.is_empty() {
                     &slot.key
@@ -75,10 +111,12 @@ pub(super) fn restore_named_inputs(
         )?;
         resolved_inputs.insert(slot.key.clone(), path);
         extra_tmps.push(temp);
-        planning_inputs.push(crate::pipeline::orient::SupportingInput {
-            key: slot.key.clone(),
-            text: content,
-        });
+        if !attachment {
+            planning_inputs.push(crate::pipeline::orient::SupportingInput {
+                key: slot.key,
+                text: content,
+            });
+        }
     }
 
     Ok(RestoredInputs {

@@ -763,11 +763,11 @@ fn a_synced_revision_invalidates_only_the_evidence_it_supersedes() {
         UpdateDocumentRequest {
             workspace_id: "project".into(),
             paper_id: paper,
-            expected_updated_at: text(&b, "SELECT updated_at FROM papers"),
-            title: "Main paper".into(),
-            document_type: "paper".into(),
-            pinned: false,
-            archived: false,
+            expected_revision: count(&b, "SELECT revision FROM papers"),
+            title: None,
+            document_type: None,
+            pinned: None,
+            archived: None,
             current_revision_id: Some(first.clone()),
             operation_id: "reselect".into(),
         },
@@ -793,4 +793,164 @@ fn a_synced_revision_invalidates_only_the_evidence_it_supersedes() {
         .evidence
         .iter()
         .any(|e| e.target_id == next && e.freshness == "stale"));
+}
+
+#[test]
+fn deferred_documents_arrive_independently_without_partial_papers() {
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    let first = folder.path().join("first.md");
+    fs::write(&first, "First document").unwrap();
+    let revision = import(&a, &first, "manuscript", None);
+    a.run();
+    let remote = root(&a).join("blobs");
+    let aside = folder.path().join("aside");
+    fs::rename(&remote, &aside).unwrap();
+    fs::create_dir(&remote).unwrap();
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM papers"), 0);
+    let second = folder.path().join("second.md");
+    fs::write(&second, "Second document").unwrap();
+    let other = import(&a, &second, "other", None);
+    a.run();
+    // A repaired the missing files. Hold back just those in the first delivery.
+    for entry in fs::read_dir(&aside).unwrap() {
+        let path = remote.join(entry.unwrap().file_name());
+        if path.exists() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM papers"), 1);
+    assert!(read(&b, &other).contains("Second document"));
+    for entry in fs::read_dir(&aside).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), remote.join(entry.file_name())).unwrap();
+    }
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM papers"), 2);
+    assert!(read(&b, &revision).contains("First document"));
+}
+
+#[test]
+fn a_merged_paper_invalidates_open_edits_even_if_its_activity_date_stays_put() {
+    for first_a in [true, false] {
+        let folder = tempfile::tempdir().unwrap();
+        let a = Device::new(folder.path(), "A");
+        let b = Device::new(folder.path(), "B");
+        seed(&a);
+        let src = folder.path().join("paper.md");
+        fs::write(&src, "test").unwrap();
+        let version = import(&a, &src, "manuscript", None);
+        a.run();
+        b.run();
+        let request = |device: &Device, op: &str| research::UpdateDocumentRequest {
+            workspace_id: "project".into(),
+            paper_id: text(device, "SELECT id FROM papers"),
+            expected_revision: count(device, "SELECT revision FROM papers"),
+            title: None,
+            document_type: None,
+            pinned: None,
+            archived: None,
+            current_revision_id: None,
+            operation_id: op.into(),
+        };
+        let mut rename = request(&a, "rename");
+        rename.title = Some("New title".into());
+        research::update_document(&a.store, rename).unwrap();
+        let mut pin = request(&b, "pin");
+        pin.pinned = Some(true);
+        research::update_document(&b.store, pin).unwrap();
+        let old = request(&b, "old").expected_revision;
+        let stamp = text(&b, "SELECT updated_at FROM papers");
+        let (first, second) = if first_a { (&a, &b) } else { (&b, &a) };
+        first.run();
+        second.run();
+        first.run();
+        assert_eq!(text(&b, "SELECT title FROM papers"), "New title");
+        assert_eq!(text(&b, "SELECT updated_at FROM papers"), stamp);
+        for action in ["pin", "archive", "type", "version", "title"] {
+            let mut stale = request(&b, &format!("stale-{action}"));
+            stale.expected_revision = old;
+            match action {
+                "archive" => stale.archived = Some(true),
+                "pin" => stale.pinned = Some(false),
+                "version" => stale.current_revision_id = Some(version.clone()),
+                "type" => stale.document_type = Some("slides".into()),
+                _ => stale.title = Some("Main paper".into()),
+            }
+            let error = research::update_document(&b.store, stale).unwrap_err();
+            assert_eq!(error.code, "storage_conflict");
+        }
+        let mut archive = request(&b, "archive");
+        archive.archived = Some(true);
+        let paper = research::update_document(&b.store, archive).unwrap().paper;
+        assert_eq!(paper.title, "New title");
+        assert!(paper.pinned && paper.archived);
+    }
+}
+
+#[test]
+fn second_model_turns_keep_their_roles_and_search_hides_duplicate_questions_after_sync() {
+    use crate::workbench::store::MessageSearchRequest;
+    let folder = tempfile::tempdir().unwrap();
+    let a = Device::new(folder.path(), "A");
+    let b = Device::new(folder.path(), "B");
+    seed(&a);
+    a.sql("INSERT INTO session_bindings(id,session_id,runtime_namespace,provider_thread_id,incarnation,created_at) VALUES('binding','chat','claude','thread',1,'2026-12-01');");
+    let kinds = ["ordinary", "independent", "opinion", "reply"];
+    for kind in kinds {
+        let submission = if kind == "ordinary" {
+            "local-secret".into()
+        } else {
+            format!("second-{kind}-local-secret")
+        };
+        let message = match kind {
+            "opinion" => "Second opinion on the answer above.",
+            "reply" => "Show the calculation",
+            _ => "Which estimate?",
+        };
+        a.sql(&format!(r#"INSERT INTO turns(id,binding_id,client_submission_id,state,created_at,updated_at,terminal_at) VALUES('turn_{kind}','binding','{submission}','completed','2026-12-01','2026-12-01','2026-12-01');
+           INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES('question_{kind}','binding','turn_{kind}','native-{kind}','userMessage','{{"text":"{message}"}}',1,'2026-12-01','2026-12-01');"#));
+    }
+    a.run();
+    b.run();
+    assert_eq!(count(&b, "SELECT COUNT(*) FROM transcript_items"), 4);
+    for kind in kinds {
+        let got = text(
+            &b,
+            &format!("SELECT client_submission_id FROM turns WHERE id='turn_{kind}'"),
+        );
+        assert!(!got.contains("local-secret"));
+        if kind == "ordinary" {
+            assert_eq!(got, "turn_ordinary");
+        } else {
+            assert!(got.starts_with(&format!("second-{kind}-")));
+        }
+    }
+    for device in [&a, &b] {
+        for (query, n) in [
+            ("Which estimate", 1),
+            ("Second opinion", 0),
+            ("Show the calculation", 1),
+        ] {
+            let page = device
+                .store
+                .search_messages(&MessageSearchRequest {
+                    query: query.into(),
+                    workspace_id: None,
+                    cursor: None,
+                    limit: None,
+                })
+                .unwrap();
+            assert_eq!(page.hits.len(), n, "{query}");
+        }
+    }
+    assert_eq!(b.run().published, 0);
+    let mut ordinary = json!({"id":"turn","session_id":"chat","state":"completed","error_json":null,"created_at":"t","terminal_at":"t"});
+    records::validate("turns", "turn", &ordinary).unwrap();
+    ordinary["second_kind"] = json!("unknown");
+    assert!(records::validate("turns", "turn", &ordinary).is_err());
 }

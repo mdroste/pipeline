@@ -36,7 +36,7 @@ fn compact_now(device: &Device) -> usize {
     let metas = index(&connection, false).unwrap();
     let heads = protocol::heads(&metas).unwrap();
     let synced = baselines(&connection, false).unwrap();
-    let forgotten = known(&connection).unwrap();
+    let (forgotten, _) = inventory(&connection).unwrap();
     compact(&connection, &metas, &heads, &synced, &forgotten).unwrap()
 }
 

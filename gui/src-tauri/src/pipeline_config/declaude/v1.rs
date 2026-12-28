@@ -62,6 +62,7 @@ fn editorial_step(id: &str, label: &str, phase: Phase, prompt: String) -> StepCo
         phase,
         context: StepContext {
             include: source_context(),
+            ..Default::default()
         },
         ..Default::default()
     }

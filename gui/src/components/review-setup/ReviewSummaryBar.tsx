@@ -2,6 +2,7 @@ import type { ReviewLaunchSummary } from "../../hooks/app/useReviewLaunch";
 import type { ReactNode } from "react";
 import Button from "../../ui/Button";
 import { Icon } from "../../ui/icons";
+import type { ColumnAliases } from "./modelColumns";
 import {
   batchHeadline,
   estimateHeadline,
@@ -13,6 +14,7 @@ import {
 interface Props {
   designName: string | null;
   summary?: ReviewLaunchSummary;
+  columnAliases?: ColumnAliases;
   /** Why Start review is unavailable, or null. */
   reason: string | null;
   /** Moves focus to the field the reason names. */
@@ -41,6 +43,7 @@ interface Props {
 export default function ReviewSummaryBar({
   designName,
   summary,
+  columnAliases,
   reason,
   onReason,
   batchCount,
@@ -54,6 +57,7 @@ export default function ReviewSummaryBar({
   notice,
 }: Props) {
   const prepared = summary?.prepared ?? null;
+  const attachmentCount = prepared?.snapshot.attachments?.length ?? 0;
   const estimate = summary?.estimate ?? null;
   const batch = batchCount !== 0;
   const plans = prepared
@@ -90,7 +94,10 @@ export default function ReviewSummaryBar({
   const providers = [...new Set(plans.flatMap((plan) => plan.providers ?? []))];
   const limits = plans.length ? planLimits(plans[0]) : null;
   const models = prepared
-    ? modelSummary(plans.flatMap((plan) => plan.modelRoster ?? []))
+    ? modelSummary(
+        plans.flatMap((plan) => plan.modelRoster ?? []),
+        columnAliases,
+      )
     : null;
   const details = service
     ? service.details
@@ -101,6 +108,9 @@ export default function ReviewSummaryBar({
             ? `Sends the document to ${providerNames(providers)}`
             : null,
           limits ? `Limits: ${limits}` : "No limits",
+          attachmentCount
+            ? `Estimate excludes ${attachmentCount} optional ${attachmentCount === 1 ? "document" : "documents"}`
+            : null,
         ].filter(Boolean)
       : [];
   const reasons = summary?.confirmReasons ?? [];

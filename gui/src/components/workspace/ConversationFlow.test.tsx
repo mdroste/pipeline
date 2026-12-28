@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { createRef } from "react";
+import { saveAppPreferences } from "../../lib/appPreferences";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { conversationView as view } from "../../test/conversationView";
 import { preloadTranscript } from "../transcriptPreload";
@@ -233,6 +234,123 @@ const queueOptions = () => ({
   revision: 0,
   onRefresh: vi.fn().mockResolvedValue(undefined),
   onError: vi.fn(),
+});
+
+it("queues by button while an approval waits, then edits or removes without stopping", async () => {
+  const props = {
+    active: true,
+    snapshot: snapshot([turn({ state: "inProgress", terminalAt: null })]),
+    requestCount: 1,
+    waitingFor: "Run a command?",
+    queue: queueOptions(),
+    onStop: vi.fn(),
+    onDraft: vi.fn(),
+  };
+  queue.mockImplementation(
+    async (_session: string, action: { action: string }) =>
+      action.action === "enqueue" ? [waiting({ automatic: true })] : [],
+  );
+  const page = render(view({ ...props, draft: "  " }));
+  const stop = screen.getByRole("button", { name: "Stop response" });
+  expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+  for (const action of ["Edit", "Remove"]) {
+    page.rerender(view({ ...props, draft: "Then cluster by state" }));
+    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+    await screen.findByText("Queued, sends when ChatGPT finishes");
+    expect(props.onDraft).toHaveBeenLastCalledWith("");
+    page.rerender(view(props));
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("list", { name: "Queued messages" }),
+      ).toBeNull(),
+    );
+    expect(queue).toHaveBeenLastCalledWith(
+      "s",
+      expect.objectContaining({ action: "control", control: "cancel" }),
+    );
+    expect(props.onDraft).toHaveBeenLastCalledWith(
+      action === "Edit" ? "Then cluster by state" : "",
+    );
+  }
+  expect(props.onStop).not.toHaveBeenCalled();
+  fireEvent.click(stop);
+  expect(props.onStop).toHaveBeenCalledOnce();
+});
+
+it("keeps a failed enqueue in the draft when the response ends during the click", async () => {
+  let fail!: (reason: Error) => void;
+  const pending = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  queue.mockImplementation((_session: string, action: { action: string }) =>
+    action.action === "enqueue" ? pending : Promise.resolve([]),
+  );
+  const props = {
+    draft: "Check Table 2",
+    snapshot: snapshot(),
+    onSend: vi.fn(),
+    onDraft: vi.fn(),
+    queue: queueOptions(),
+  };
+  const page = render(view({ ...props, active: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+  page.rerender(view(props));
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  expect(props.onSend).not.toHaveBeenCalled();
+  await act(async () => fail(new Error("Queue unavailable")));
+  expect(props.queue.onError).toHaveBeenCalledWith("Queue unavailable");
+  expect(props.onDraft).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox")).toHaveValue(props.draft);
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+it("uses the modified shortcut to queue once and excludes second recipients", async () => {
+  saveAppPreferences({ sendShortcut: "mod-enter" });
+  try {
+    const props = {
+      active: true,
+      draft: "Then cluster by state",
+      snapshot: snapshot(),
+      onDraft: vi.fn(),
+      queue: queueOptions(),
+    };
+    const second = {
+      name: "Claude",
+      first: "ChatGPT",
+      live: null,
+      choices: [],
+      choose: vi.fn(),
+      setRecipient: vi.fn(),
+      askOpinion: vi.fn(),
+      respond: vi.fn(),
+    };
+    queue.mockImplementation(
+      async (_session: string, action: { action: string }) =>
+        action.action === "enqueue" ? [waiting({ automatic: true })] : [],
+    );
+    const page = render(view(props));
+    const field = screen.getByRole("textbox");
+    for (const recipient of ["both", "second"] as const) {
+      page.rerender(view({ ...props, second: { ...second, recipient } }));
+      expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+      fireEvent.keyDown(field, { key: "Enter", metaKey: true });
+    }
+    page.rerender(view(props));
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.keyDown(field, { key: "Enter", metaKey: true });
+    await waitFor(() =>
+      expect(props.onDraft).toHaveBeenCalledExactlyOnceWith(""),
+    );
+    expect(
+      queue.mock.calls.filter(([, action]) => action.action === "enqueue"),
+    ).toHaveLength(1);
+  } finally {
+    act(() => saveAppPreferences({ sendShortcut: "enter" }));
+  }
 });
 
 it("queues the draft on Enter and leaves sending it to the host", async () => {

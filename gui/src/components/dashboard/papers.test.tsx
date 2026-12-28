@@ -55,7 +55,7 @@ it("asks again on Refresh only for a search a service didn't answer", async () =
     <NewPapers
       {...props("papers", revision)}
       tile={{ ...tile("papers"), id: "t", query: "border effects" }}
-      change={vi.fn()}
+      setup={vi.fn()}
     />
   );
   const view = render(papers(0));
@@ -64,6 +64,29 @@ it("asks again on Refresh only for a search a service didn't answer", async () =
   expect(await screen.findByText("Paper 2")).toBeVisible();
   view.rerender(papers(2));
   await act(async () => {});
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
+it("reuses successful paper searches for one hour and refreshes expired results", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const start = Date.now();
+  invoke.mockResolvedValueOnce(found("first")).mockResolvedValue(found("new"));
+  const papers = (revision: number) => (
+    <NewPapers
+      {...props("papers", revision)}
+      tile={{ ...tile("papers"), query: "trade policy" }}
+      setup={vi.fn()}
+    />
+  );
+  const view = render(papers(0));
+  expect(await screen.findByText("Paper first")).toBeVisible();
+  vi.setSystemTime(start + 3_599_999);
+  view.rerender(papers(1));
+  await act(async () => {});
+  expect(invoke).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(start + 3_600_000);
+  view.rerender(papers(2));
+  expect(await screen.findByText("Paper new")).toBeVisible();
   expect(invoke).toHaveBeenCalledTimes(2);
 });
 
@@ -104,7 +127,7 @@ it("shows how old a ranking is and searches again once it stops coming", async (
     <NewPapers
       {...props("papers")}
       tile={{ ...tile("papers"), query: schedule, automation: schedule }}
-      change={vi.fn()}
+      setup={vi.fn()}
     />
   );
   const view = render(papers("fresh"));

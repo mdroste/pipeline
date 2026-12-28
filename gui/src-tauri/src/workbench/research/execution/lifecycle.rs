@@ -266,7 +266,8 @@ pub(crate) fn prepare_owned_execution(
         .map(|f| f["sizeBytes"].as_u64().unwrap_or(0))
         .sum::<u64>();
     if input_size <= SNAPSHOT_BUDGET {
-        let snapshots = snapshot_execution_inputs(store, &profile, &execution_id);
+        let snapshots =
+            snapshot_execution_inputs(store, &profile, &execution_id, &manifest, SNAPSHOT_BUDGET);
         // Nothing has run yet, so a promised snapshot can still stop the run.
         if let Some(failed) = snapshots["notRetained"].get(0) {
             return Err(WorkbenchError::invalid(format!(
@@ -429,6 +430,7 @@ fn outputs_up_to_date(
     manifest: &Value,
     outputs: &Value,
     unchanged: &[String],
+    fingerprint: &str,
 ) -> bool {
     let inputs = manifest["files"].as_array();
     if unchanged.is_empty() || manifest["complete"] != true || inputs.is_none_or(Vec::is_empty) {
@@ -440,8 +442,8 @@ fn outputs_up_to_date(
     };
     let prior: Option<(String, String, String, String)> = connection
         .query_row(
-            "SELECT command_json,cwd,input_manifest_json,output_manifest_json FROM research_executions WHERE profile_id=?1 AND outcome='completed' ORDER BY ended_at DESC,rowid DESC LIMIT 1",
-            [&profile.id],
+            "SELECT command_json,cwd,input_manifest_json,output_manifest_json FROM research_executions WHERE rowid=(SELECT rowid FROM research_executions WHERE profile_id=?1 AND outcome='completed' ORDER BY ended_at DESC,rowid DESC LIMIT 1) AND json_extract(validation_json,'$.authorizationFingerprint')=?2",
+            params![profile.id,fingerprint],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()
@@ -575,12 +577,18 @@ pub(in crate::workbench::research) fn record_execution(
         Some(staged) => staged.record(store, &profile.workspace_id, &execution_id),
         None => json!({"artifacts":[],"notExecuted":true}),
     };
-    let (up_to_date_outputs, stale_outputs) =
-        if outputs_up_to_date(store, &profile, &manifest, &outputs, &unchanged_outputs) {
-            (unchanged_outputs, Vec::new())
-        } else {
-            (Vec::new(), unchanged_outputs)
-        };
+    let (up_to_date_outputs, stale_outputs) = if outputs_up_to_date(
+        store,
+        &profile,
+        &manifest,
+        &outputs,
+        &unchanged_outputs,
+        &authorization.fingerprint,
+    ) {
+        (unchanged_outputs, Vec::new())
+    } else {
+        (Vec::new(), unchanged_outputs)
+    };
     let valid = valid && stale_outputs.is_empty() && !inputs_changed;
     // A run that exited normally but failed these checks has nothing in its
     // error stream to explain it; the receipt says why in plain words.

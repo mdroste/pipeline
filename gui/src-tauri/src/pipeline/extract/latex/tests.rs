@@ -131,3 +131,162 @@ fn a_chapter_input_reads_the_root_relative_file_as_tex_does() {
     assert!(text.contains("CURRENT TABLE"), "{text}");
     assert!(!text.contains("STALE TABLE"), "{text}");
 }
+
+#[test]
+fn figure_paths_follow_the_include_and_survive_name_reuse_in_the_bundle() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    for dir in ["prior", "later", "chapters"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    fs::write(root.join("prior/irf.png"), b"first").unwrap();
+    fs::write(root.join("later/irf.png"), b"second").unwrap();
+    fs::write(
+        root.join("main.tex"),
+        r"\documentclass{article}
+\graphicspath{{prior/}{later/}}
+\begin{document}
+\input{chapters/model}
+\input{chapters/results}
+\end{document}",
+    )
+    .unwrap();
+    fs::write(root.join("chapters/model.tex"), r"\input{charts}").unwrap();
+    fs::write(
+        root.join("chapters/charts.tex"),
+        r"% \includegraphics{irf}
+\begin{figure}\includegraphics{irf}\caption{First}\end{figure}
+\includegraphics{missing}",
+    )
+    .unwrap();
+    fs::write(
+        root.join("chapters/results.tex"),
+        r"\graphicspath{{later/}}
+\begin{figure}\includegraphics{irf}\includegraphics{irf.png}\caption{Second}\end{figure}",
+    )
+    .unwrap();
+    let private = tempfile::tempdir().unwrap();
+    let staged_root = stage_selected_source(root, "document", private.path())
+        .unwrap()
+        .source_path
+        .unwrap()
+        .canonicalize()
+        .unwrap();
+    let notes = staged::notes(&staged_root);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Two files match") && n.contains("prior/irf")),
+        "{notes:?}"
+    );
+    assert!(notes.iter().any(|n| n.contains("missing")), "{notes:?}");
+    for dir in ["prior", "later"] {
+        assert!(staged_root.join(dir).join("irf.png").is_file());
+    }
+    let captured = staged::open(&staged_root);
+    assert_eq!(
+        captured.reference(staged::Resource::Graphic, &staged_root, &staged_root, "irf"),
+        Some(Some(staged_root.join("prior/irf.png")))
+    );
+    let main = staged_root.join("main.tex");
+    let extraction = crate::models::ExtractionResult {
+        text: extract_latex(&main, &staged_root, &mut Vec::new()).unwrap(),
+        method: "latex".into(),
+        source_path: main.display().to_string(),
+        paper_hash: "0123456789abcdef".into(),
+        quality_notes: vec![],
+    };
+    let run = tempfile::tempdir().unwrap();
+    let built = crate::document_bundle::build(&extraction, run.path()).unwrap();
+    assert_eq!(built.added_artifacts.len(), 2);
+    for (caption, expected) in [("First", "first"), ("Second", "second")] {
+        let node = built
+            .bundle
+            .nodes
+            .iter()
+            .find(|n| n.kind == "figure" && n.text == caption)
+            .unwrap();
+        assert_eq!(node.asset_ids.len(), 1);
+        let asset = built
+            .bundle
+            .assets
+            .iter()
+            .find(|a| a.id == node.asset_ids[0])
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(run.path().join(&asset.rel_path)).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn repeated_graphics_and_paths_do_not_multiply_references_or_searches() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    fs::create_dir(root.join("figures")).unwrap();
+    fs::write(root.join("figures/irf.png"), b"image").unwrap();
+    let paths = format!(
+        "{}{}",
+        "{figures/}".repeat(100),
+        (0..100)
+            .map(|i| format!("{{folder{i}/}}"))
+            .collect::<String>()
+    );
+    let content = format!(
+        "\\graphicspath{{{paths}}}\n{}",
+        "\\includegraphics{irf}\n".repeat(100)
+    );
+    assert!(latex_references(&content).is_empty());
+    assert!(resolved_source_includes(&content, root).is_empty());
+    fs::write(root.join("main.tex"), content).unwrap();
+    let staged = tempfile::tempdir().unwrap();
+    // Repeating even the distinct paths for all uses would exceed the
+    // probe budget. Only one lookup of this name is needed.
+    stage_latex_project(&root.join("main.tex"), root, staged.path()).unwrap();
+    assert!(staged.path().join("figures/irf.png").is_file());
+}
+
+#[test]
+fn too_many_unmatched_figure_candidates_report_the_lookup_limit() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let paths = (0..200).map(|i| format!("{{d{i}/}}")).collect::<String>();
+    let images = (0..100)
+        .map(|i| format!("\\includegraphics{{g{i}}}\n"))
+        .collect::<String>();
+    let main = root.join("main.tex");
+    fs::write(&main, format!("\\graphicspath{{{paths}}}\n{images}")).unwrap();
+    let staged = tempfile::tempdir().unwrap();
+    let error = stage_latex_project(&main, root, staged.path()).unwrap_err();
+    assert!(error.contains("figure lookup exceeded"), "{error}");
+}
+
+#[test]
+fn every_literal_and_nested_include_counts_against_one_expansion_budget() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let main = root.join("main.tex");
+    let chapter = root.join("chapter.tex");
+    fs::write(&main, r"\input{chapter}").unwrap();
+    fs::write(root.join("large.tex"), "x".repeat(MAX_LATEX_SIZE - 2)).unwrap();
+    fs::write(root.join("empty.tex"), "").unwrap();
+    for body in [
+        r"é\input{large}",
+        r"\input{large}é\input{empty}",
+        r"\input{large}é",
+    ] {
+        fs::write(&chapter, body).unwrap();
+        let result = extract_latex(&main, &root, &mut Vec::new()).unwrap();
+        assert_eq!(result.len(), MAX_LATEX_SIZE);
+        fs::write(&chapter, body.replace('é', "é!")).unwrap();
+        let error = extract_latex(&main, &root, &mut Vec::new()).unwrap_err();
+        assert!(error.contains("byte limit"), "{error}");
+    }
+    // The file itself exceeds the reader's limit. An ordinary unreadable
+    // include is left in place with a warning, but a size error must stop.
+    fs::write(&chapter, "x".repeat(MAX_LATEX_SIZE + 1)).unwrap();
+    assert!(extract_latex(&main, &root, &mut Vec::new())
+        .unwrap_err()
+        .contains("byte limit"));
+}

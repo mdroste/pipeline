@@ -2,9 +2,13 @@
  * checks, time and usage by step, and what became of each reviewer comment.
  * The report header above already names the document and its status. */
 import AuthorNoteSummary from "../AuthorNoteSummary";
+import { useArtifactLabels } from "../report-viewer/artifactLabels";
+import Button from "../../ui/Button";
 import IconButton from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { copyText } from "../../lib/clipboard";
+import type { RunManifest } from "../../lib/artifactTypes";
+import { fileName } from "../../lib/format";
 import { fmtTokens } from "../../lib/consolePresentation";
 import {
   formatRunDate,
@@ -22,6 +26,65 @@ import EditingFacts from "./EditingFacts";
 import ReportChecks from "./ReportChecks";
 import ReviewerDecisions from "./ReviewerDecisions";
 import StepUsageTable from "./StepUsageTable";
+
+/** Host-issued keys sort in selection order. A stopped run may record an
+ *  original path before the corresponding readable copy has been saved. */
+function SavedDocuments({
+  manifest,
+  open,
+}: {
+  manifest: RunManifest;
+  open: (relPath: string) => void;
+}) {
+  const labels = useArtifactLabels();
+  const inputs = manifest.extra_inputs ?? {};
+  const links = Object.keys(inputs)
+    .sort()
+    .flatMap((key) => {
+      const match = /^attachment-(\d{2})-(document|folder)$/.exec(key);
+      const path = inputs[key];
+      if (!match || !path.startsWith("context/inputs/") || !labels.has(path))
+        return [];
+      const folder = match[2] === "folder";
+      const name =
+        fileName(manifest.extra_input_sources?.[key] ?? "") ||
+        fileName(
+          labels.get(path)?.replace(/^Optional document · /, "") ?? "",
+        ) ||
+        `${folder ? "Folder" : "Document"} ${Number(match[1])}`;
+      return (
+        <li key={key} className="min-w-0">
+          <Button
+            variant="link"
+            size="sm"
+            tooltip={
+              folder
+                ? "Open folder inventory in Sources"
+                : "Open saved text in Sources"
+            }
+            onClick={() => open(path)}
+            className="max-w-full"
+          >
+            <Icon
+              name={folder ? "folder" : "file"}
+              size="sm"
+              className="shrink-0"
+            />
+            <span className="truncate">{name}</span>
+          </Button>
+        </li>
+      );
+    });
+  if (!links.length) return null;
+  return (
+    <section aria-labelledby="report-documents-heading" className="mt-6">
+      <DetailHeading id="report-documents-heading">
+        Optional documents
+      </DetailHeading>
+      <ul className="flex flex-wrap gap-x-5 gap-y-1">{links}</ul>
+    </section>
+  );
+}
 
 function Copyable({
   value,
@@ -185,13 +248,15 @@ function RunFacts({
 export default function ProvenancePanel({
   report,
   provenance,
-  authorNote,
+  runManifest,
+  onOpenSource,
   quality,
   status,
 }: {
   report?: PipelineReport;
   provenance: RunProvenance;
-  authorNote?: string | null;
+  runManifest?: RunManifest | null;
+  onOpenSource?: (relPath: string) => void;
   quality?: ReportQuality;
   /** The status the report header shows, after checking the report text. */
   status: string;
@@ -242,14 +307,17 @@ export default function ProvenancePanel({
             />
           )}
         </div>
+        {runManifest?.extra_inputs && onOpenSource && (
+          <SavedDocuments manifest={runManifest} open={onOpenSource} />
+        )}
         {report?.products?.edits && (
           <EditingFacts set={report.products.edits} provenance={provenance} />
         )}
         <StepUsageTable provenance={provenance} report={report} />
         {report && <ReviewerDecisions report={report} />}
-        {authorNote && (
+        {runManifest?.author_note && (
           <div className="mt-6">
-            <AuthorNoteSummary note={authorNote} />
+            <AuthorNoteSummary note={runManifest.author_note} />
           </div>
         )}
       </section>

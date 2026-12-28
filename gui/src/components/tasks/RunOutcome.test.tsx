@@ -218,3 +218,167 @@ it("runs its schedule again when the schedule is still there", async () => {
     revision: 7,
   });
 });
+
+const question = (id: string, sequence: number) =>
+  receipt(id, null, {
+    sequence,
+    address: "parallel/" + id,
+    label: "Which sample?",
+    state: "input",
+    wakeAt: 2_000_000_000,
+    finishedAt: null,
+  });
+
+it("offers the question before results and usage while keeping every step in order", () => {
+  const detail = run(
+    template("prompt", "Compare", ""),
+    [
+      ...Array.from({ length: 19 }, (_, i) =>
+        receipt(String(i), null, { sequence: i }),
+      ),
+      receipt("followup", { answer: "Earlier output" }, { sequence: 19 }),
+      question("sample", 20),
+    ],
+    { state: "waiting", reason: "Your answer is needed" },
+  );
+  render(<Detail run={detail} onUpdated={vi.fn()} onClose={vi.fn()} />);
+  const form = screen.getByRole("form", { name: "Pending input" });
+  expect(screen.getByText(detail.reason!).nextElementSibling).toBe(form);
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  expect(
+    within(form).getByLabelText("Which sample?"),
+  ).toHaveAccessibleDescription(/Timeout .*Run deadline/);
+  const activity = screen.getByRole("list", { name: "Step activity" });
+  for (const below of [
+    screen.getByRole("region", { name: "Results" }),
+    screen.getByText("Recorded usage"),
+    activity,
+  ]) {
+    expect(form.compareDocumentPosition(below)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  }
+  expect(within(activity).getAllByRole("listitem")).toHaveLength(21);
+  expect(activity.lastElementChild).toHaveTextContent("Which sample?");
+  expect(within(activity).queryByRole("textbox")).toBeNull();
+});
+
+it("keeps parallel drafts separate, retries the right operation once, then shows the remaining question", async () => {
+  const first = question("first", 1);
+  const second = question("second", 2);
+  const chain = template("prompt", "Compare", "");
+  const waiting = run(chain, [second, first], {
+    state: "running",
+    reason: first.label,
+  });
+  const answered = run(
+    chain,
+    [first, { ...second, state: "completed", output: "Revised" }],
+    {
+      state: "queued",
+      revision: 5,
+    },
+  );
+  let complete!: (run: TaskRun) => void;
+  const result = new Promise<TaskRun>((resolve) => {
+    complete = resolve;
+  });
+  const attempts = () =>
+    mocks.invoke.mock.calls.filter(([command]) => command === "task_input");
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command !== "task_input") return [];
+    if (attempts().length < 3) throw new Error("Unable to save this answer");
+    return result;
+  });
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<Detail run={waiting} {...props} />);
+  const answer = () => screen.getByRole("textbox");
+  const submit = () => screen.getByRole("button", { name: "Provide input" });
+  expect(screen.getByText("Question 1 of 2")).toBeVisible();
+  expect(screen.getByRole("form").previousElementSibling).toContainElement(
+    screen.getByRole("heading", { name: waiting.name }),
+  );
+  fireEvent.change(answer(), { target: { value: "Baseline" } });
+  fireEvent.click(screen.getByRole("button", { name: "Next question" }));
+  expect(answer()).toHaveFocus();
+  expect(answer()).toHaveValue("");
+  fireEvent.change(answer(), { target: { value: "Subsample" } });
+  fireEvent.click(submit());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Unable to save this answer",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Previous question" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(answer()).toHaveValue("Baseline");
+  view.rerender(<Detail run={{ ...waiting, revision: 4 }} {...props} />);
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Answer question" })[1],
+  );
+  expect(answer()).toHaveFocus();
+  expect(answer()).toHaveValue("Subsample");
+  fireEvent.click(submit());
+  await screen.findByRole("alert");
+  expect(attempts()[1][1]).toEqual(attempts()[0][1]);
+  fireEvent.change(answer(), { target: { value: "Revised" } });
+  fireEvent.click(submit());
+  fireEvent.submit(screen.getByRole("form", { name: "Pending input" }));
+  expect(attempts()).toHaveLength(3);
+  expect(attempts()[2][1]).toMatchObject({
+    id: "run",
+    address: "parallel/second",
+    value: "Revised",
+  });
+  expect(attempts()[2][1].operationId).not.toEqual(
+    attempts()[1][1].operationId,
+  );
+  expect(
+    screen.getByRole("button", { name: "Previous question" }),
+  ).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Stop" })).toBeDisabled();
+  complete(answered);
+  await waitFor(() => expect(props.onUpdated).toHaveBeenCalledWith(answered));
+  view.rerender(<Detail run={answered} {...props} />);
+  expect(answer()).toHaveValue("Baseline");
+  expect(submit()).toBeEnabled();
+});
+
+it("offers a late answer only when no failed step or elapsed group blocks it", () => {
+  const late = run(template("prompt", "Compare", ""), [question("sample", 1)], {
+    state: "attention",
+    deadlineAt: 1,
+  });
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<Detail run={late} {...props} />);
+  expect(screen.getByRole("textbox")).toHaveAccessibleDescription(
+    /new \d+-hour deadline/,
+  );
+  view.rerender(
+    <Detail
+      {...props}
+      run={{
+        ...late,
+        progress: { ...late.progress, groupDeadlines: { group: 1 } },
+      }}
+    />,
+  );
+  expect(screen.queryByRole("textbox")).toBeNull();
+  view.rerender(
+    <Detail
+      {...props}
+      run={{
+        ...late,
+        progress: {
+          ...late.progress,
+          receipts: {
+            ...late.progress.receipts,
+            failed: receipt("failed", null, { state: "failed" }),
+          },
+        },
+      }}
+    />,
+  );
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(
+    screen.getByRole("region", { name: "Recover automation" }),
+  ).toBeVisible();
+});

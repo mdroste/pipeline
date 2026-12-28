@@ -60,6 +60,42 @@ fn fan_out_builds_item_by_agent_cartesian_product() {
 }
 
 #[test]
+fn artifact_fan_out_borrows_selected_answers_and_checks_sources_past_the_cap() {
+    let mut step = make_step("verify", Phase::Parallel);
+    step.for_each = Some(crate::pipeline_config::ForEach {
+        glob: String::new(),
+        max: 1,
+        artifact: Some(crate::pipeline_config::ForEachArtifact {
+            step: "source".into(),
+            pointer: String::new(),
+        }),
+    });
+    let outputs = [
+        findings_output("source/one", r#"["first","second"]"#),
+        findings_output("other", "unrelated"),
+        StepOutput {
+            skipped: true,
+            ..findings_output("source/skipped", "skipped")
+        },
+        findings_output("source/two", r#"["third"]"#),
+    ];
+    let mut sources = super::super::units::source_artifacts(&outputs, "source");
+    assert_eq!(sources.len(), 2);
+    assert!(std::ptr::eq(sources[0], outputs[0].raw_text.as_str()));
+    assert!(std::ptr::eq(sources[1], outputs[3].raw_text.as_str()));
+    let settings = crate::settings::Settings::default();
+    let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
+    let plan = build_units(&step, &settings, "", &sources, &bus).unwrap();
+    assert_eq!(plan.units.len(), 1);
+    assert_eq!(plan.units[0].inline_item.as_deref(), Some("first"));
+    assert!(plan.coverage_note.unwrap().contains("1 of 3"));
+    for invalid in ["bad JSON", "{}"] {
+        sources[1] = invalid;
+        assert!(build_units(&step, &settings, "", &sources, &bus).is_err());
+    }
+}
+
+#[test]
 fn fan_out_with_empty_source_root_matches_nothing() {
     let mut step = make_step("s", Phase::Parallel);
     step.for_each = Some(crate::pipeline_config::ForEach {

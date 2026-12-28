@@ -1,11 +1,10 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import Button from "../../ui/Button";
 import Notice from "../../ui/Notice";
 import Tag from "../../ui/Tag";
 import { Icon } from "../../ui/icons";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
-import { appClient } from "../../lib/appClient";
 import type { DisplayStage } from "../../lib/progressStages";
 import {
   stageSelection,
@@ -23,6 +22,7 @@ import ReportIssueLink from "../ReportIssueLink";
 import ReviewRoutingCard from "./ReviewRoutingCard";
 import Elapsed from "./Elapsed";
 import { failureNeedsModelSettings } from "./recovery";
+import { StopStepButton, StopStepNotice, type StepStops } from "./StopStep";
 
 /** Something running right now, as the Now view lists it. */
 interface RunningItem {
@@ -41,7 +41,7 @@ interface RunningItem {
  * left already shows everything else, so this view does not repeat it.
  */
 export default function NowView({
-  runKey,
+  stopFor,
   paddlePaused,
   state,
   cancelled,
@@ -52,12 +52,11 @@ export default function NowView({
   latest,
   providers,
   reviewRouting,
-  allowPassCancellation,
   onSelect,
   onSavedResponses,
   onModelSettings,
 }: {
-  runKey: string;
+  stopFor: StepStops;
   paddlePaused?: boolean;
   state: PipelineState;
   /** The researcher stopped the review; it did not fail. */
@@ -71,14 +70,12 @@ export default function NowView({
   latest: { byPass: Map<string, string>; byStage: Map<string, string> };
   providers: Map<string, string>;
   reviewRouting: ReviewRoutingSummary | null;
-  allowPassCancellation: boolean;
   onSelect: (selection: RunSelection) => void;
   /** Opens the outputs a stopped review saved. */
   onSavedResponses?: () => void;
   /** Opens model settings, offered when a failure names sign-in or a limit. */
   onModelSettings?: () => void;
 }) {
-  const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const menu = useContextMenu<RunningItem>();
   const failed = state.kind === "error";
   const active = stages.find((stage) => stage.status === "active");
@@ -133,23 +130,10 @@ export default function NowView({
   // Announced passes wait for a worker; planned rows have not been scheduled.
   const waiting = pending.filter((item) => item.passKey).length;
 
-  const stop = (passKey: string) => {
-    setStopping((current) => new Set(current).add(passKey));
-    void appClient.cancelPass({ passKey, runKey }).catch(() => {
-      setStopping((current) => {
-        const next = new Set(current);
-        next.delete(passKey);
-        return next;
-      });
-    });
-  };
-
   // What is running gets its buttons on right-click too; stopping one of
   // several also works from the step's own page.
-  const canStop = (item: RunningItem) =>
-    allowPassCancellation ? item.passKey : undefined;
   const menuProps = (item: RunningItem) =>
-    item.target || canStop(item)
+    item.target || stopFor(item.passKey)
       ? {
           onContextMenu: menu.onContextMenu(item),
           onKeyDown: (event: KeyboardEvent<HTMLElement>) =>
@@ -158,7 +142,10 @@ export default function NowView({
       : {};
   const menuItem = menu.target;
   const menuOpen = menuItem?.target;
-  const menuStop = menuItem && canStop(menuItem);
+  const menuStop = stopFor(
+    running.find((item) => item.passKey === menuItem?.passKey)?.passKey,
+  );
+  const singleStop = running.length === 1 ? stopFor(running[0].passKey) : null;
 
   const title = failed
     ? cancelled
@@ -264,23 +251,12 @@ export default function NowView({
                 <Icon name="chevron-right" className="h-3.5 w-3.5" />
               </Button>
             )}
-            {allowPassCancellation && running[0].passKey && (
-              <Button
-                size="sm"
-                variant="quiet"
-                disabled={stopping.has(running[0].passKey)}
-                onClick={() => stop(running[0].passKey!)}
-              >
-                <Icon name="stop" className="h-3.5 w-3.5" />
-                {stopping.has(running[0].passKey)
-                  ? "Stopping…"
-                  : "Stop this step"}
-              </Button>
-            )}
+            <StopStepButton request={singleStop} quiet />
             {running[0].provider && (
               <Tag className="ml-auto self-center">{running[0].provider}</Tag>
             )}
           </div>
+          <StopStepNotice request={singleStop} label={running[0].label} />
         </section>
       )}
 
@@ -311,6 +287,10 @@ export default function NowView({
                     {item.elapsed}
                   </span>
                 </button>
+                <StopStepNotice
+                  request={stopFor(item.passKey)}
+                  label={item.label}
+                />
               </li>
             ))}
           </ul>
@@ -345,14 +325,17 @@ export default function NowView({
                 ),
               ],
               [
-                menuStop && (
-                  <MenuItem
-                    disabled={stopping.has(menuStop)}
-                    onSelect={() => stop(menuStop)}
-                  >
-                    {stopping.has(menuStop) ? "Stopping…" : "Stop this step"}
-                  </MenuItem>
-                ),
+                menuStop &&
+                  (!menuStop.state || menuStop.state === "stopping") && (
+                    <MenuItem
+                      disabled={menuStop.state === "stopping"}
+                      onSelect={menuStop.onSelect}
+                    >
+                      {menuStop.state === "stopping"
+                        ? "Stopping…"
+                        : "Stop step"}
+                    </MenuItem>
+                  ),
               ],
             ]}
           />

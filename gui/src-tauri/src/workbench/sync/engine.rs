@@ -47,9 +47,54 @@ fn layout_due(connection: &Connection, before: Option<&Baseline>) -> WorkbenchRe
 /// Records whose current revisions differ from where this device last synced.
 struct Work {
     key: Entity,
-    heads: Vec<Version>,
+    heads: Vec<String>,
     /// What competing revisions were edited from, when still known.
+    bases: Option<Vec<String>>,
+    removed: bool,
+}
+
+/// Admission applies to one complete merge, including all of its bases. The
+/// previous record's bodies are dropped before the next record loads. A
+/// single exceptionally wide conflict still admits individual manual choices.
+const MERGE_BYTES: usize = 64 * 1024 * 1024;
+
+struct Bodies {
+    heads: Vec<Version>,
     bases: Option<Vec<Version>>,
+}
+
+impl Work {
+    fn load(&self, connection: &Connection, mut left: usize) -> WorkbenchResult<Option<Bodies>> {
+        let mut statement = connection
+            .prepare(
+                "SELECT length(CAST(body_json AS BLOB)),body_json FROM sync_versions WHERE id=?1",
+            )
+            .map_err(err)?;
+        let mut heads = Vec::new();
+        let mut bases = Vec::new();
+        for (ids, loaded) in [
+            (self.heads.as_slice(), &mut heads),
+            (self.bases.as_deref().unwrap_or_default(), &mut bases),
+        ] {
+            for id in ids {
+                let mut rows = statement.query([id]).map_err(err)?;
+                let row = rows.next().map_err(err)?.ok_or_else(|| {
+                    WorkbenchError::conflict("A sync revision changed. Sync again.")
+                })?;
+                let size: i64 = row.get(0).map_err(err)?;
+                let Some(remaining) = left.checked_sub(size as usize) else {
+                    return Ok(None);
+                };
+                left = remaining;
+                let json = row.get_ref(1).map_err(err)?.as_str().map_err(err)?;
+                loaded.push(serde_json::from_str::<Version>(json).map_err(err)?);
+            }
+        }
+        Ok(Some(Bodies {
+            heads,
+            bases: self.bases.as_ref().map(|_| bases),
+        }))
+    }
 }
 
 struct Applied {
@@ -71,8 +116,19 @@ fn apply_incoming(
         pending: Vec::new(),
         changed_papers: Vec::new(),
     };
-    for Work { key, heads, bases } in work {
+    for record in work {
+        let key = &record.key;
         let (kind, id) = key;
+        let Some(Bodies { heads, bases }) = record.load(connection, MERGE_BYTES)? else {
+            pending_push(
+                &mut applied.pending,
+                format!(
+                    "{} has too many large changes to combine automatically. Review its versions.",
+                    records::title(kind, &Value::Null, id)
+                ),
+            );
+            continue;
+        };
         if kind == "papers" && waiting_papers.contains(id) {
             let title = records::title(kind, &heads[0].value, id);
             pending_push(&mut applied.pending, format!("{title}: waiting for the document's complete revision and contents from Dropbox"));
@@ -82,8 +138,8 @@ fn apply_incoming(
         let head = match heads.as_slice() {
             [head] => head,
             _ => {
-                let combined = merge::combine(kind, heads, bases.as_deref())
-                    .and_then(|value| Version::merge(heads, value).ok());
+                let combined = merge::combine(kind, &heads, bases.as_deref())
+                    .and_then(|value| Version::merge(&heads, value).ok());
                 let Some(version) = combined else {
                     continue; // A conflict waits for review.
                 };
@@ -156,8 +212,12 @@ pub struct Incoming {
     known: BTreeSet<String>,
     delivery: transport::Delivery,
     locks: Vec<agent_locks::Rule>,
-    /// Records whose files are still to be copied from Dropbox.
-    copies: Vec<Version>,
+    /// Stored heads are referenced by ID. New deliveries are borrowed by
+    /// index, so neither work list owns a second copy of the payload.
+    copies: Vec<String>,
+    delivered_copies: Vec<usize>,
+    missing: std::collections::HashSet<String>,
+    library: Option<String>,
 }
 
 /// How long one call of `copy_files` holds back work that needs the whole
@@ -168,9 +228,14 @@ const COPY_TURN: std::time::Duration = std::time::Duration::from_secs(1);
 pub fn receive(store: &Store) -> WorkbenchResult<Incoming> {
     let connection = store.connection()?;
     let config = active(&connection)?;
+    let root = super::identity::verified_root(&connection, Path::new(&config.folder))?;
+    let (known, missing) = history::inventory(&connection)?;
     Ok(Incoming {
-        root: super::identity::verified_root(&connection, Path::new(&config.folder))?,
-        known: history::known(&connection)?,
+        root,
+        known,
+        missing,
+        library: super::identity::bound(&connection)?,
+        delivered_copies: Vec::new(),
         delivery: transport::Delivery::default(),
         locks: Vec::new(),
         copies: history::unapplied(&connection, &records::kinds_with_files())?,
@@ -180,22 +245,34 @@ impl Incoming {
     /// Reads what the other computers sent. It uses the folder alone, so the
     /// caller holds nothing meanwhile.
     pub fn read(mut self) -> WorkbenchResult<Self> {
-        self.delivery = transport::read_versions(&self.root, &self.known)?;
+        self.delivery = transport::read_versions(&self.root, &self.known, &mut self.missing)?;
         self.locks = locks::read(&self.root);
-        self.copies
-            .extend(records::with_files(&self.delivery.versions));
+        self.delivered_copies = records::with_files(&self.delivery.versions);
         Ok(self)
     }
     pub fn copying(&self) -> bool {
-        !self.copies.is_empty()
+        !self.copies.is_empty() || !self.delivered_copies.is_empty()
     }
 }
 /// Copies the next files into private storage.
 pub fn copy_files(store: &Store, mut incoming: Incoming) -> WorkbenchResult<Incoming> {
     let connection = store.connection()?;
     let started = std::time::Instant::now();
-    while let Some(version) = incoming.copies.pop() {
-        records::import_files(store, &connection, &incoming.root, &version)?;
+    while incoming.copying() {
+        if let Some(index) = incoming.delivered_copies.pop() {
+            records::import_files(
+                store,
+                &connection,
+                &incoming.root,
+                &incoming.delivery.versions[index],
+            )?;
+        } else if let Some(id) = incoming.copies.pop() {
+            if let Some(version) =
+                history::load(&connection, std::slice::from_ref(&id))?.remove(&id)
+            {
+                records::import_files(store, &connection, &incoming.root, &version)?;
+            }
+        }
         if started.elapsed() >= COPY_TURN {
             break;
         }
@@ -229,17 +306,27 @@ fn settle_removed_folders(
             "SELECT id FROM sync_versions WHERE kind='workspaces' AND entity_id=?1",
             &folder,
         )?;
-        let stored = history::load(connection, &stored)?;
-        let versions = stored
-            .values()
-            .chain(delivered)
+        let mut superseded = BTreeSet::new();
+        let mut removals = Vec::new();
+        let mut remember = |version: &Version| {
+            superseded.extend(version.parents.iter().cloned());
+            if records::removed_folder(&version.kind, &version.value) {
+                removals.push(version.id.clone());
+            }
+        };
+        for id in stored {
+            if let Some(version) = history::load(connection, std::slice::from_ref(&id))?.remove(&id)
+            {
+                remember(&version);
+            }
+        }
+        for version in delivered
+            .iter()
             .filter(|v| v.kind == "workspaces" && v.entity_id == folder)
-            .collect::<Vec<_>>();
-        let removed = versions.iter().any(|v| {
-            records::removed_folder(&v.kind, &v.value)
-                && !versions.iter().any(|later| later.parents.contains(&v.id))
-        });
-        if removed {
+        {
+            remember(version);
+        }
+        if removals.iter().any(|id| !superseded.contains(id)) {
             // One that fails stays, and `records::apply` reports the folder.
             let _ = folders::give_back_unchanged(store, &folder);
         }
@@ -258,6 +345,9 @@ pub fn pass(
     resolution: Option<ResolveRequest>,
 ) -> WorkbenchResult<Status> {
     let Incoming {
+        root: received_from,
+        missing,
+        library,
         known,
         delivery,
         locks,
@@ -267,6 +357,11 @@ pub fn pass(
     let mut connection = store.connection()?;
     let mut config = active(&connection)?;
     let root = library_root(&connection, &mut config)?;
+    if root != received_from || super::identity::bound(&connection)? != library {
+        return Err(WorkbenchError::conflict(
+            "The Dropbox folder changed. Sync again to read it.",
+        ));
+    }
     let mut pending = Vec::new();
     // Routine catching up during a large sync, reported apart from problems.
     let mut progress = Vec::new();
@@ -297,6 +392,8 @@ pub fn pass(
     for v in delivery.versions.iter().filter(|v| !known.contains(&v.id)) {
         history::insert(&tx, v, true)?;
     }
+    super::outbox::queue_missing(&tx, &missing)?;
+    drop(delivery);
     let previous = history::baselines(&tx, true)?;
     let synced = previous
         .iter()
@@ -408,7 +505,6 @@ pub fn pass(
     history::prune_layouts(&tx, &config.device_id)?;
     let mut metas = history::index(&tx, true)?;
     let mut heads = protocol::heads(&metas)?;
-    let mut bodies = BTreeMap::new();
     if let Some(choice) = resolution {
         let key = (choice.kind.clone(), choice.entity_id.clone());
         let current = heads.get(&key).ok_or_else(|| {
@@ -421,7 +517,12 @@ pub fn pass(
             return Err(WorkbenchError::conflict("This record changed since you reviewed it. Sync and review its latest versions before resolving."));
         }
         let value = if let Some(id) = choice.version_id {
-            history::load(&tx, &actual)?
+            if !actual.contains(&id) {
+                return Err(WorkbenchError::conflict(
+                    "Choose one of the reviewed versions.",
+                ));
+            }
+            history::load(&tx, std::slice::from_ref(&id))?
                 .remove(&id)
                 .ok_or_else(|| WorkbenchError::conflict("Choose one of the reviewed versions."))?
                 .value
@@ -448,7 +549,6 @@ pub fn pass(
         history::insert(&tx, &v, false)?;
         metas.push(Meta::from(&v));
         heads.insert(key, vec![Meta::from(&v)]);
-        bodies.insert(v.id.clone(), v);
         // Keeping a conversation another computer deleted keeps its turns and
         // messages too: their deletions were reviewed with it, as one item.
         if choice.kind == "sessions" {
@@ -473,7 +573,6 @@ pub fn pass(
                     history::insert(&tx, &v, false)?;
                     metas.push(Meta::from(&v));
                     heads.insert(child, vec![Meta::from(&v)]);
-                    bodies.insert(v.id.clone(), v);
                 }
             }
         }
@@ -527,31 +626,34 @@ pub fn pass(
         } else {
             None
         };
-        let missing = ids
-            .iter()
-            .chain(bases.iter().flatten())
-            .filter(|id| !bodies.contains_key(*id))
-            .cloned()
-            .collect::<Vec<_>>();
-        bodies.extend(history::load(&tx, &missing)?);
-        let loaded = |ids: &[String]| {
-            ids.iter()
-                .filter_map(|id| bodies.get(id).cloned())
-                .collect::<Vec<_>>()
-        };
+        let mut removed = false;
+        if key.0 == "workspaces" {
+            // A folder removal follows the record taking its place. Inspect
+            // only the fields that decide ordering, not each full payload.
+            let mut query = tx.prepare(
+                "SELECT json_type(body_json,'$.value.parent_id') IS 'text' AND json_type(body_json,'$.value.archived_at') IS 'text' FROM sync_versions WHERE id=?1"
+            ).map_err(err)?;
+            for id in &ids {
+                if query
+                    .query_row([id], |r| r.get::<_, bool>(0))
+                    .map_err(err)?
+                {
+                    removed = true;
+                    break;
+                }
+            }
+        }
         work.push(Work {
             key,
-            heads: loaded(&ids),
-            bases: bases.map(|bases| loaded(&bases)),
+            heads: ids,
+            bases,
+            removed,
         });
     }
     drop(by_id);
     // A removed folder gives its place to another of its name, which may be
     // new here too, so removals come after every other project and folder.
-    work.sort_by_key(|work| {
-        let removed = |head: &Version| records::removed_folder(&head.kind, &head.value);
-        (records::rank(&work.key.0), work.heads.iter().any(removed))
-    });
+    work.sort_by_key(|work| (records::rank(&work.key.0), work.removed));
     // Foreign keys are checked as each record applies, so a record whose parent
     // is missing waits on its own. A paper whose current revision didn't arrive
     // is held back by rerunning without it, never by failing the whole cycle.
@@ -640,3 +742,6 @@ fn whole(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

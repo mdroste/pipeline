@@ -76,7 +76,17 @@ pub(super) fn open_regular_file(path: &Path) -> Result<fs::File, String> {
     crate::safety::open_regular_file(path)
 }
 
-fn read_capped(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
+fn size_limit(path: &Path, limit: usize) -> String {
+    format!(
+        "{} exceeds the {} MB safety limit",
+        crate::external_path::display_path(path),
+        limit / 1_000_000
+    )
+}
+
+/// A successful read with too many bytes returns None. Nested LaTeX
+/// expansion must distinguish this from an unreadable chapter.
+fn read_capped(path: &Path, limit: usize) -> Result<Option<Vec<u8>>, String> {
     use std::io::Read as _;
     let file = open_regular_file(path)?;
     let mut bytes = Vec::with_capacity(64 * 1024);
@@ -88,23 +98,18 @@ fn read_capped(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
                 crate::external_path::display_path(path)
             )
         })?;
-    if bytes.len() > limit {
-        return Err(format!(
-            "{} exceeds the {} MB safety limit",
-            crate::external_path::display_path(path),
-            limit / 1_000_000
-        ));
-    }
-    Ok(bytes)
+    Ok((bytes.len() <= limit).then_some(bytes))
 }
 
 pub(super) fn read_utf8_capped(path: &Path, limit: usize) -> Result<String, String> {
-    String::from_utf8(read_capped(path, limit)?).map_err(|e| {
-        format!(
-            "{} is not valid UTF-8: {e}",
-            crate::external_path::display_path(path)
-        )
-    })
+    String::from_utf8(read_capped(path, limit)?.ok_or_else(|| size_limit(path, limit))?).map_err(
+        |e| {
+            format!(
+                "{} is not valid UTF-8: {e}",
+                crate::external_path::display_path(path)
+            )
+        },
+    )
 }
 
 /// The bytes 0x80 to 0x9F of Windows-1252. Latin-1 differs only here, so
@@ -177,9 +182,18 @@ pub(super) fn read_latex_capped(
     path: &Path,
     limit: usize,
 ) -> Result<(String, Option<String>), String> {
-    let bytes = read_capped(path, limit)?;
+    read_latex_with_limit(path, limit)?.ok_or_else(|| size_limit(path, limit))
+}
+
+pub(super) fn read_latex_with_limit(
+    path: &Path,
+    limit: usize,
+) -> Result<Option<(String, Option<String>)>, String> {
+    let Some(bytes) = read_capped(path, limit)? else {
+        return Ok(None);
+    };
     let bytes = match String::from_utf8(bytes) {
-        Ok(text) => return Ok((text, None)),
+        Ok(text) => return Ok(Some((text, None))),
         Err(error) => error.into_bytes(),
     };
     // NUL never occurs in an 8-bit text file: this is UTF-16 or binary data,
@@ -191,14 +205,7 @@ pub(super) fn read_latex_capped(
         ));
     }
     let (text, note) = decode_legacy_latex(&bytes, path);
-    if text.len() > limit {
-        return Err(format!(
-            "{} exceeds the {} MB safety limit",
-            crate::external_path::display_path(path),
-            limit / 1_000_000
-        ));
-    }
-    Ok((text, Some(note)))
+    Ok((text.len() <= limit).then_some((text, Some(note))))
 }
 
 #[derive(Debug)]

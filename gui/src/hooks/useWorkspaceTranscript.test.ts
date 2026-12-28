@@ -6,7 +6,10 @@ import type {
   ConversationSnapshot,
   TranscriptItem,
 } from "../lib/workbench/sessionTypes";
-const mocks = vi.hoisted(() => ({ transcriptPage: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  transcriptPage: vi.fn(),
+  messageWindow: vi.fn(),
+}));
 vi.mock("../lib/workbench/conversationClient", () => ({
   conversationClient: mocks,
 }));
@@ -226,4 +229,70 @@ it("keeps what is being read in place as newer messages arrive", () => {
   const before = shown();
   arrive(1600, 5);
   expect(shown()).toEqual(before);
+});
+
+it("seeks once, evicts distant pages in both directions and keeps the refreshed live tail", async () => {
+  mocks.messageWindow
+    .mockReset()
+    .mockImplementation(async (_session, position) => {
+      const start = position.target
+        ? Number(position.target)
+        : position.before
+          ? Number(position.before.id) - 200
+          : Number(position.after.id) + 1;
+      return {
+        items: items(start),
+        nextCursor: { createdAt: "now", id: String(start + 199) },
+      };
+    });
+  const reading = { current: false };
+  const { result } = renderHook(() => {
+    const [snapshot, setSnapshot] = useState<ConversationSnapshot | null>({
+      ...initial,
+      items: items(12000),
+    });
+    return {
+      ...useWorkspaceTranscript(snapshot, setSnapshot, vi.fn(), reading),
+      snapshot,
+      setSnapshot,
+    };
+  });
+  const missing = vi.fn();
+  await act(() => result.current.locateMessage("1000", () => true, missing));
+  expect(mocks.messageWindow).toHaveBeenCalledTimes(1);
+  expect(missing).not.toHaveBeenCalled();
+  expect(result.current.renderedItems[0].id).toBe("1000");
+  act(() => result.current.setSnapshot({ ...initial, items: items(12200) }));
+  expect(result.current.renderedItems[0].id).toBe("1000");
+  for (let i = 0; i < 5; i++) {
+    await act(() => result.current.loadEarlier());
+    expect(result.current.allRenderedItems.length).toBeLessThanOrEqual(600);
+  }
+  expect(result.current.renderedItems[0].id).toBe("0");
+  await act(async () => result.current.showNewer());
+  expect(mocks.messageWindow).toHaveBeenLastCalledWith("A", {
+    after: { id: "599", createdAt: "now" },
+  });
+  expect(result.current.allRenderedItems.length).toBe(600);
+  expect(result.current.renderedItems[0].id).toBe("200");
+  act(() => result.current.showLatest());
+  expect(result.current.renderedItems[0].id).toBe("12200");
+  expect(result.current.snapshot?.items).toHaveLength(200);
+});
+
+it("ignores a stale result and leaves no history behind after a missing seek", async () => {
+  mocks.messageWindow
+    .mockReset()
+    .mockResolvedValueOnce({ items: items(0), nextCursor: null })
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  const { result } = renderHook(() =>
+    useWorkspaceTranscript(initial, vi.fn(), vi.fn(), { current: true }),
+  );
+  const missing = vi.fn();
+  await act(() => result.current.locateMessage("0", () => false, missing));
+  expect(result.current.browsingHistory).toBe(false);
+  await act(() => result.current.locateMessage("missing", () => true, missing));
+  expect(missing).toHaveBeenCalledOnce();
+  expect(mocks.messageWindow).toHaveBeenCalledTimes(2);
+  expect(result.current.browsingHistory).toBe(false);
 });

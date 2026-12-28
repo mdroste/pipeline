@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   listSessions: vi.fn(),
   conversationSnapshot: vi.fn(),
   sessionSnapshot: vi.fn(),
-  transcriptPage: vi.fn(),
+  messageWindow: vi.fn(),
   reconcileSession: vi.fn(),
   updateSession: vi.fn(),
 }));
@@ -58,7 +58,7 @@ beforeEach(() => {
   });
   fixture.reset(() => snapshot);
   mocks.activeTurn.mockResolvedValue(null);
-  mocks.transcriptPage.mockResolvedValue({
+  mocks.messageWindow.mockResolvedValue({
     items: [
       item("asked", "userMessage", "Where did we settle clustering?"),
       item("settled", "agentMessage", "Cluster by firm."),
@@ -84,28 +84,31 @@ const open = (messageId: string) =>
     />,
   );
 
-it("opens a search result's conversation at its message, reading older messages first", async () => {
+it("opens a search result's conversation at its message, seeking directly to that page", async () => {
   open("settled");
   const message = await screen.findByText("Cluster by firm.");
   const article = message.closest("article")!;
   expect(article).toHaveAttribute("id", "workspace-message-settled");
-  expect(mocks.transcriptPage).toHaveBeenCalledWith("talk", older);
+  expect(mocks.messageWindow).toHaveBeenCalledWith("talk", {
+    target: "settled",
+  });
   await waitFor(() => expect(article).toHaveAttribute("data-selected", "true"));
   await waitFor(() =>
     expect(scrolled.mock.contexts).toContain(
       document.getElementById("workspace-message-settled"),
     ),
   );
-  expect(screen.getByText("The tables are rebuilt.")).toBeInTheDocument();
+  expect(mocks.messageWindow).toHaveBeenCalledTimes(1);
 });
 
 it("says so when the conversation no longer holds the message", async () => {
+  mocks.messageWindow.mockResolvedValueOnce({ items: [], nextCursor: null });
   open("removed");
   expect(
     await screen.findByText("That message is no longer in this conversation."),
   ).toBeVisible();
-  expect(mocks.transcriptPage).toHaveBeenCalledTimes(1);
+  expect(mocks.messageWindow).toHaveBeenCalledTimes(1);
   expect(
-    screen.getByText("Cluster by firm.").closest("article"),
+    screen.getByText("The tables are rebuilt.").closest("article"),
   ).not.toHaveAttribute("data-selected");
 });

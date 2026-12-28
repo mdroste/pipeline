@@ -13,8 +13,16 @@ import {
 import type { TaskRun } from "../../lib/taskTypes";
 import type { Mission } from "../../lib/missionClient";
 import type { DiscoveryRun } from "../../lib/discoveryClient";
+import useLoaded from "../../hooks/useLoaded";
+import { taskClient } from "../../lib/taskClient";
+import Button from "../../ui/Button";
+import { Icon } from "../../ui/icons";
+import Notice from "../../ui/Notice";
+import PageHeader from "../../ui/PageHeader";
+import Select from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
 import Builder, { type TemplateKind } from "./Builder";
+import type { SavedTemplate } from "./TemplateTools";
 import "../research-missions/Missions.css";
 import "../self-discovery/discovery.css";
 import "./Builder.css";
@@ -84,12 +92,26 @@ export default function NewAutomation({
   onBackgroundSetup?: () => void;
 }) {
   const describe = useId();
-  const [kind, setKind] = useState<Kind | null>(skipChooser ? "review" : null);
-  const dirty = useRef(false);
+  const [choice, setChoice] = useState<Kind | SavedTemplate | null>(
+    skipChooser ? "review" : null,
+  );
+  const kind = typeof choice === "string" ? choice : choice ? "blank" : null;
+  // A link from a conversation prefills a type on the first visit. Once the
+  // user has edited it, the draft's conversation and paper take precedence.
+  const [drafts, setDrafts] = useState<string[]>([]);
+  const key = typeof choice === "string" ? choice : choice?.id;
+  const resume = key && drafts.includes(key);
+  const sessionId = resume ? null : initialSessionId;
+  const [attempt, setAttempt] = useState(0);
+  const { value: templates, error } = useLoaded(
+    kind === null ? String(attempt) : null,
+    taskClient.chains,
+  );
+  const [dirty, setDirty] = useState(false);
   const chooser = useRef<HTMLElement>(null);
   const changeDirty = useCallback(
     (value: boolean) => {
-      dirty.current = value;
+      setDirty(value);
       onDirtyChange(value);
     },
     [onDirtyChange],
@@ -101,12 +123,18 @@ export default function NewAutomation({
     }
   }, [kind]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-  function chooseType() {
-    changeDirty(false);
-    setKind(null);
+  function chooseType(edited: boolean) {
+    if (edited && key && !resume) setDrafts([...drafts, key]);
+    setChoice(null);
   }
   return (
     <div className="automation-setup">
+      <nav className="ui-location mb-1" aria-label="Location">
+        <Button variant="link" size="sm" disabled={dirty} onClick={onClose}>
+          <Icon name="arrow-left" size="sm" />
+          All automations
+        </Button>
+      </nav>
       {kind === null ? (
         <section
           ref={chooser}
@@ -114,6 +142,43 @@ export default function NewAutomation({
           className="automation-chooser"
           aria-label="New automation"
         >
+          <PageHeader
+            title="New automation"
+            action={
+              templates?.length ? (
+                <Select
+                  label="Use a saved template"
+                  placeholder="Use a saved template"
+                  size="sm"
+                  align="end"
+                  value=""
+                  options={templates.map(({ id, chain }) => ({
+                    value: id,
+                    label: chain.name,
+                  }))}
+                  onChange={(id) => {
+                    const item = templates.find(
+                      (template) => template.id === id,
+                    );
+                    if (item) setChoice(item);
+                  }}
+                />
+              ) : null
+            }
+          />
+          {error && (
+            <Notice
+              tone="error"
+              role="alert"
+              action={
+                <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>
+                  Retry
+                </Button>
+              }
+            >
+              Couldn’t load saved templates. {error}
+            </Notice>
+          )}
           <div className="automation-type-grid">
             {options.map((option) => (
               <button
@@ -121,7 +186,7 @@ export default function NewAutomation({
                 className="automation-type-card"
                 aria-label={option.title}
                 aria-describedby={`${describe}-${option.id}`}
-                onClick={() => setKind(option.id)}
+                onClick={() => setChoice(option.id)}
               >
                 <strong>
                   {option.title}
@@ -138,32 +203,35 @@ export default function NewAutomation({
         <Suspense fallback={<Spinner label="Loading automation setup…" />}>
           {kind === "research" ? (
             <ResearchBuilder
-              initialSessionId={initialSessionId}
+              initialSessionId={sessionId}
               onDirtyChange={changeDirty}
               onStarted={onMissionStarted}
               onClose={onClose}
-              onChooseType={() => void chooseType()}
+              onChooseType={chooseType}
             />
           ) : kind === "discovery" ? (
             <DiscoveryBuilder
-              initialSessionId={initialSessionId}
+              initialSessionId={sessionId}
               initialMode="supervised"
               onDirtyChange={changeDirty}
               onStarted={onDiscoveryStarted}
               onClose={onClose}
-              onChooseType={() => void chooseType()}
+              onChooseType={chooseType}
             />
           ) : (
             <Builder
               initialKind={kind}
-              initialSessionId={initialSessionId}
-              initialPath={initialPath}
+              initialTemplate={
+                choice && typeof choice === "object" ? choice : undefined
+              }
+              initialSessionId={sessionId}
+              initialPath={!resume && kind === "review" ? initialPath : null}
               onStarted={onStarted}
               background={background}
               onBackgroundSetup={onBackgroundSetup}
               onDirtyChange={changeDirty}
               onClose={onClose}
-              onChooseType={() => void chooseType()}
+              onChooseType={chooseType}
             />
           )}
         </Suspense>

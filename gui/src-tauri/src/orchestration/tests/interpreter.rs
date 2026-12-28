@@ -381,3 +381,78 @@ fn a_step_that_reads_an_input_nobody_gave_is_refused_before_it_runs() {
     ]);
     check_inputs(&guarded, &Trigger::Now, &json!({})).unwrap();
 }
+
+#[test]
+fn input_guards_and_iteration_names_apply_only_where_they_hold() {
+    use crate::orchestration::commands::check_inputs;
+    let input = |key: &str| Binding::Input { key: key.into() };
+    let exists = || Condition::Exists {
+        value: input("paper"),
+    };
+    let ask = || {
+        step(
+            "ask",
+            Action::Workspace {
+                prompt: "Read {{input:paper}}".into(),
+                model: None,
+                effort: None,
+            },
+        )
+    };
+    let optional = step(
+        "maybe",
+        Action::If {
+            condition: exists(),
+            then_steps: vec![delay("wait")],
+            else_steps: vec![],
+        },
+    );
+    let missing = chain(vec![optional, ask()]);
+    validate(&missing).unwrap();
+    assert!(check_inputs(&missing, &Trigger::Now, &json!({})).is_err());
+    let fallback = step(
+        "send",
+        Action::Deliver {
+            input: Binding::FirstAvailable {
+                values: vec![
+                    input("paper"),
+                    Binding::Literal {
+                        value: json!("draft"),
+                    },
+                ],
+            },
+        },
+    );
+    assert!(check_inputs(&chain(vec![fallback, ask()]), &Trigger::Now, &json!({})).is_err());
+    let guarded = chain(vec![step(
+        "maybe",
+        Action::If {
+            condition: Condition::Not {
+                condition: Box::new(exists()),
+            },
+            then_steps: vec![],
+            else_steps: vec![ask()],
+        },
+    )]);
+    check_inputs(&guarded, &Trigger::Now, &json!({})).unwrap();
+    let any = chain(vec![step(
+        "either",
+        Action::If {
+            condition: Condition::Any {
+                conditions: vec![
+                    exists(),
+                    Condition::Exists {
+                        value: input("other"),
+                    },
+                ],
+            },
+            then_steps: vec![ask()],
+            else_steps: vec![],
+        },
+    )]);
+    assert!(check_inputs(&any, &Trigger::Now, &json!({"other":1})).is_err());
+    for name in ["item", "index"] {
+        let outside = chain(vec![step("send", Action::Deliver { input: input(name) })]);
+        assert!(check_inputs(&outside, &Trigger::Now, &json!({})).is_err());
+    }
+}

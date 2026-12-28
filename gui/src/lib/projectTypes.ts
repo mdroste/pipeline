@@ -124,6 +124,7 @@ export interface Application {
   origin?: "researcher" | "assistant" | "unknown";
   checkpointId: string;
   rootIdentity: string;
+  revalidateIn?: { path: string | null; identity: string | null };
   state: string;
   files: AppliedFile[];
   direction: string;
@@ -206,6 +207,13 @@ export type ProjectAction =
       action: "bringUpToDate";
       checkpointId: string;
       expectedRevision: number;
+    }
+  | {
+      action: "revalidateApplication";
+      applicationId: string;
+      expectedRevision: number;
+      expectedRoot: string;
+      expectedIdentity: string;
     }
   | { action: "undo" | "recover"; applicationId: string }
   | { action: "reject"; checkpointId: string }

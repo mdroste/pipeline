@@ -54,6 +54,16 @@ fn bridge_live(epoch: u64) -> bool {
 /// Retires a connection's bridge when its event loop ends on any path.
 struct Bridge(u64);
 
+impl Bridge {
+    fn register(epoch: u64) -> Option<Self> {
+        if !event_bridges().insert(epoch) {
+            return None;
+        }
+        clear_pending(epoch);
+        Some(Self(epoch))
+    }
+}
+
 impl Drop for Bridge {
     fn drop(&mut self) {
         event_bridges().remove(&self.0);
@@ -198,14 +208,18 @@ pub(super) async fn reconcile_codex_thread(
 
 pub(crate) fn ensure_event_bridge(app: tauri::AppHandle, supervisor: Arc<AppServerSupervisor>) {
     let epoch = supervisor.status().epoch;
-    if !event_bridges().insert(epoch) {
+    let Some(bridge) = Bridge::register(epoch) else {
         return;
-    }
+    };
     start_idle_reaper();
-    clear_pending(epoch);
-    let source = BridgeEvents::new(supervisor.subscribe(), supervisor.request_sink());
-    tokio::spawn(watch_connection(supervisor.clone(), app.clone(), epoch));
-    tokio::spawn(pump_events(source, supervisor, app, epoch));
+    let events = supervisor.subscribe();
+    let source = BridgeEvents::after_subscription(events, supervisor.status().connected, || {
+        supervisor.request_sink()
+    });
+    if source.is_some() {
+        tokio::spawn(watch_connection(supervisor.clone(), app.clone(), epoch));
+    }
+    tokio::spawn(pump_events(source, supervisor, app, bridge));
 }
 
 /// Notices within seconds that a connection ended without saying so, and
@@ -237,12 +251,21 @@ async fn retire_connection(supervisor: &AppServerSupervisor, epoch: u64) {
 
 /// Handles a connection's events in the server's order until it ends.
 async fn pump_events(
-    mut source: BridgeEvents,
+    source: Option<BridgeEvents>,
     supervisor: Arc<AppServerSupervisor>,
     app: tauri::AppHandle,
-    epoch: u64,
+    bridge: Bridge,
 ) {
-    let _bridge = Bridge(epoch);
+    let epoch = bridge.0;
+    let Some(mut source) = source else {
+        // The connection ended before its reader started. Give its turns
+        // the same cleanup and notice the watcher would have provided.
+        if bridge_live(epoch) {
+            retire_connection(&supervisor, epoch).await;
+            announce_active_turn(&app, None);
+        }
+        return;
+    };
     while let Some(received) = source.next().await {
         match received {
             Ok(event) => {

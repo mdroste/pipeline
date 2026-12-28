@@ -5,6 +5,7 @@
 use super::{active, config, devices, err, identity, locks, transport, Store, WorkbenchResult};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,24 @@ fn ids(connection: &Connection, sql: &str) -> WorkbenchResult<Vec<String>> {
     rows
 }
 
+/// Reuse the inventory gathered while receiving revisions. The transaction
+/// records missing files in the durable outbox. A restart just drains it, and
+/// the next sync takes a fresh inventory of the verified folder.
+pub(super) fn queue_missing(
+    connection: &Connection,
+    missing: &HashSet<String>,
+) -> WorkbenchResult<()> {
+    let mut queue = connection
+        .prepare("UPDATE sync_versions SET published=0 WHERE id=?1 AND published=1")
+        .map_err(err)?;
+    for id in missing {
+        queue.execute([id]).map_err(err)?;
+    }
+    Ok(())
+}
+
+const NEXT: &str = "SELECT id FROM sync_versions WHERE published=0 ORDER BY id LIMIT ?1";
+
 /// Writes the next files, and once none are left this computer's file locks
 /// and report. `closing` reports even when nothing changed.
 pub fn publish(store: &Store, closing: bool) -> WorkbenchResult<Published> {
@@ -48,28 +67,20 @@ pub(super) fn publish_for(
     closing: bool,
     turn: Duration,
 ) -> WorkbenchResult<Published> {
+    let started = Instant::now();
     let mut connection = store.connection()?;
     let settings = active(&connection)?;
     let root = identity::verified_root(&connection, Path::new(&settings.folder))?;
-    let present = transport::present(&root)?;
-    // Also restore published revisions missing from Dropbox from the verified
-    // local history: a temporary deletion must not strand another computer.
-    let mut outbox = ids(
-        &connection,
-        "SELECT id FROM sync_versions WHERE published=0 ORDER BY id",
-    )?;
-    outbox.extend(
-        ids(
-            &connection,
-            "SELECT id FROM sync_versions WHERE published=1 ORDER BY id",
-        )?
-        .into_iter()
-        .filter(|id| !present.contains(id)),
-    );
-    let started = Instant::now();
+    let outbox = connection
+        .prepare(NEXT)
+        .map_err(err)?
+        .query_map([BATCH as i64], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
     let mut written = Vec::new();
     let mut result = Ok(());
-    for id in outbox.iter().take(BATCH) {
+    for id in &outbox {
         result = write(&connection, &root, id);
         if result.is_err() {
             break;
@@ -79,7 +90,6 @@ pub(super) fn publish_for(
             break;
         }
     }
-    let remaining = outbox.len() - written.len();
     // What landed before a failure stays marked as sent.
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -95,21 +105,25 @@ pub(super) fn publish_for(
     }
     tx.commit().map_err(err)?;
     result?;
-    if remaining == 0 {
-        finish(&connection, &root, closing)?;
-    }
-    let unpublished = connection
+    let remaining = connection
         .query_row(
-            "SELECT COUNT(*) FROM sync_versions WHERE published=0",
+            "SELECT outbox_count FROM sync_config WHERE singleton=1",
             [],
             |r| r.get::<_, i64>(0),
         )
         .map_err(err)? as usize;
+    let computers = if remaining == 0 {
+        finish(&connection, &root, closing)?;
+        devices::others(&connection, &settings.device_id)?
+    } else {
+        // Recount the other computers only when the last batch lands.
+        Vec::new()
+    };
     Ok(Published {
         published,
         remaining,
-        unpublished,
-        computers: devices::others(&connection, &settings.device_id)?,
+        unpublished: remaining,
+        computers,
         last_sync_at: config(&connection)?.and_then(|config| config.last_sync_at),
     })
 }
@@ -166,3 +180,6 @@ fn finish(connection: &Connection, root: &Path, closing: bool) -> WorkbenchResul
     let _ = devices::report(connection, root, &settings, closing);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -11,6 +11,7 @@ mod drive;
 mod fit;
 mod guidance;
 mod inbox;
+mod result_budget;
 #[cfg(test)]
 use crate::agent_runtime::api::streaming;
 #[cfg(test)]
@@ -133,7 +134,7 @@ pub(crate) async fn submit(
         Ok((
             super::history::long_turn_context(&store, &session, second.as_ref())?,
             // Room for this is decided once the model's window is known.
-            super::history::recent_results(&store, &session, RESULTS_BYTES)?,
+            super::history::recent_results(&store, &session, RESULTS_BYTES, second.as_ref())?,
             asks,
         ))
     })

@@ -240,7 +240,7 @@ fn a_package_lists_a_receipts_declared_inputs_and_says_it_cannot_reproduce_them(
         references
             .iter()
             .any(|r| r["kind"] == "execution_input"
-                && r["id"] == format!("{}:panel.csv", receipt.id)),
+                && r["id"] == format!("{}:input-1", receipt.id)),
         "{references:?}"
     );
     assert!(manifest["limitations"]

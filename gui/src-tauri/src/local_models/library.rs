@@ -38,8 +38,18 @@ pub struct Item {
     /// A newer copy the publisher has put out since.
     #[serde(default)]
     pub update: bool,
+    #[serde(default)]
+    pub job: String,
+    // A planned piece is not evidence of ownership. Older records have none.
+    #[serde(default)]
+    owned: std::collections::BTreeMap<String, String>,
 }
 
+fn new_job() -> String {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).expect("download identity");
+    crate::sha256::hex(bytes)
+}
 impl Item {
     pub fn bytes(&self) -> u64 {
         self.pieces.iter().map(|piece| piece.bytes).sum()
@@ -57,17 +67,18 @@ pub struct Shown {
     pub item: Item,
     pub bytes: u64,
     pub received: u64,
+    pub cancelling: bool,
 }
 
 struct Running {
-    model: String,
-    label: String,
+    lease: std::fs::File,
+    job: String,
+    cancelled: bool,
     /// Bytes of the pieces already finished.
     before: u64,
     handle: Handle,
 }
 
-static ITEMS: Mutex<Option<Vec<Item>>> = Mutex::new(None);
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -78,100 +89,187 @@ fn record() -> Option<PathBuf> {
     Some(super::engine::install::root()?.join("library.json"))
 }
 
-/// The shared folder, which is made if no program has yet.
-fn shared() -> Result<PathBuf, String> {
+fn shared_root() -> Option<PathBuf> {
     #[cfg(test)]
     let place = super::engine::install::root().map(|root| root.join("hub"));
     #[cfg(not(test))]
     let place = super::discover::shared_folder();
-    let place = place.ok_or("Pipeline couldn’t find the Hugging Face folder.")?;
+    place
+}
+
+/// Only a download or repair should create the shared model cache.
+fn shared() -> Result<PathBuf, String> {
+    let place = shared_root().ok_or("Pipeline couldn’t find the Hugging Face folder.")?;
     std::fs::create_dir_all(&place)
         .map_err(|error| format!("Couldn’t create {}: {error}", place.display()))?;
     Ok(place)
 }
 
-/// Reads the record once. A download the last session didn't finish is paused,
-/// so nothing large starts without being asked for.
-fn items<T>(work: impl FnOnce(&mut Vec<Item>) -> T) -> T {
-    let mut items = lock(&ITEMS);
-    let list = items.get_or_insert_with(|| {
-        let saved = record().and_then(|path| std::fs::read(path).ok());
-        let saved = saved.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        let mut list: Vec<Item> = saved.unwrap_or_default();
-        for item in &mut list {
-            if matches!(item.state, State::Waiting | State::Downloading) {
-                item.state = State::Paused;
+/// The lock file survives replacement of library.json. Every writer reads the
+/// latest committed rows under this lock, including background update checks.
+fn lock_file(name: &str) -> Result<std::fs::File, String> {
+    let root = super::engine::install::root().ok_or("Cannot locate the model library.")?;
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(name))
+        .map_err(|e| e.to_string())
+}
+
+fn items<T>(work: impl FnOnce(&mut Vec<Item>) -> T) -> Result<T, String> {
+    let lock = lock_file("library.lock")?;
+    lock.lock()
+        .map_err(|e| format!("Could not lock the model library: {e}"))?;
+    let path = record().ok_or("Cannot locate the model library.")?;
+    let mut list: Vec<Item> = match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Could not read the model library: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(format!("Could not open the model library: {e}")),
+    };
+    let before = list.clone();
+    // Persist legacy identities on first read so later commands address the same job.
+    for row in list.iter_mut().filter(|row| row.job.is_empty()) {
+        row.job = new_job();
+    }
+    let result = work(&mut list);
+    if list != before {
+        let file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Missing library folder")?)
+            .map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(&file, &list).map_err(|e| e.to_string())?;
+        crate::safety::persist_file(file, &path)
+            .map_err(|e| format!("Could not save the model library: {e}"))?;
+    }
+    Ok(result)
+}
+
+/// The download owner holds this separate lease until its queue drains.
+/// Observers can still read the library and merge unrelated updates.
+fn lease() -> Result<Option<std::fs::File>, String> {
+    let file = lock_file("downloads.lock")?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn own_queue() -> Result<std::fs::File, String> {
+    lease()?.ok_or_else(|| {
+        "Another Pipeline window or command is managing downloads. Wait for it to finish.".into()
+    })
+}
+
+fn pause_abandoned(rows: &mut [Item]) {
+    for row in rows {
+        if matches!(row.state, State::Waiting | State::Downloading) {
+            row.state = State::Paused;
+        }
+    }
+}
+
+fn present(root: &Path, item: &Item) -> bool {
+    let folder = home(root, &item.model);
+    let snapshots = folder.join("snapshots").join(&item.revision);
+    !item.pieces.is_empty()
+        && item.pieces.iter().all(|piece| {
+            let intact = |p: PathBuf| {
+                std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() == piece.bytes)
+            };
+            intact(snapshots.join(&piece.name)) && intact(folder.join("blobs").join(&piece.sha256))
+        })
+}
+
+pub fn list() -> Result<Vec<Shown>, String> {
+    let running = lock(&RUNNING);
+    let cancelling = running
+        .as_ref()
+        .filter(|worker| worker.cancelled)
+        .map(|worker| worker.job.clone());
+    let now = running
+        .as_ref()
+        .map(|own| (own.job.clone(), own.before + own.handle.received()));
+    let idle = if running.is_none() { lease()? } else { None };
+    let root = shared_root();
+    let rows = items(|list| {
+        if idle.is_some() {
+            pause_abandoned(list);
+        }
+        // A different, active download does not vouch for installed versions.
+        for item in list.iter_mut().filter(|i| i.state == State::Done) {
+            if root.as_deref().is_some_and(|root| !present(root, item)) {
+                item.state = State::Failed;
+                item.problem = Some(
+                    "A model file is missing or incomplete. Resume to repair the download.".into(),
+                );
             }
         }
-        list
-    });
-    let before = list.clone();
-    let result = work(list);
-    if *list != before {
-        save(list);
-    }
-    result
-}
-
-fn save(list: &[Item]) {
-    let Some(path) = record() else { return };
-    let _ = (|| {
-        let folder = path.parent()?;
-        std::fs::create_dir_all(folder).ok()?;
-        let file = tempfile::NamedTempFile::new_in(folder).ok()?;
-        serde_json::to_writer_pretty(&file, list).ok()?;
-        crate::safety::persist_file(file, path).ok()
-    })();
-}
-
-pub fn list() -> Vec<Shown> {
-    let running = lock(&RUNNING);
-    let now = running.as_ref().map(|own| {
-        (
-            own.model.clone(),
-            own.label.clone(),
-            own.before + own.handle.received(),
-        )
-    });
+        list.clone()
+    })?;
+    drop(idle);
     drop(running);
-    items(|list| list.clone())
+    Ok(rows
         .into_iter()
         .map(|item| {
             let received = match &now {
-                Some((model, label, received)) if item.is(model, label) => *received,
+                Some((job, received)) if item.job == *job => *received,
                 _ if item.state == State::Done => item.bytes(),
                 _ => on_disk(&item),
             };
             Shown {
+                cancelling: cancelling.as_ref() == Some(&item.job),
                 bytes: item.bytes(),
                 received,
                 item,
             }
         })
-        .collect()
+        .collect())
 }
 
 fn on_disk(item: &Item) -> u64 {
-    let Ok(folder) = shared().map(|root| home(&root, &item.model)) else {
+    let Some(folder) = shared_root().map(|root| home(&root, &item.model)) else {
         return 0;
     };
     let size = |path: &Path| std::fs::metadata(path).map_or(0, |about| about.len());
     let kept = |piece: &Piece| {
         let blob = folder.join("blobs").join(&piece.sha256);
-        size(&blob).max(size(&partial(&blob)))
+        size(&blob).max(size(&partial(&stage(&blob, item))))
     };
     item.pieces.iter().map(kept).sum()
 }
 
 /// Adds a version to the queue. Its files come from the publisher's own list
 /// and never from the caller, so nothing else can be fetched or placed.
-pub fn add(model: &str, revision: &str, version: &Version) {
-    items(|list| {
-        list.retain(|item| !(item.is(model, &version.label) && item.state != State::Done));
-        let already = list
-            .iter()
-            .any(|item| item.is(model, &version.label) && item.revision == revision);
-        if !already {
+pub fn add(model: &str, revision: &str, version: &Version) -> Result<(), String> {
+    let root = shared()?;
+    change_queue(|list| {
+        if let Some(pending) = list
+            .iter_mut()
+            .find(|item| item.is(model, &version.label) && item.state != State::Done)
+        {
+            if pending.revision != revision {
+                return Err("Another revision of this model is unfinished. Resume or cancel it in Downloads before installing this revision.".into());
+            }
+            if pending.state != State::Downloading {
+                pending.state = State::Waiting;
+                pending.problem = None;
+            }
+            return Ok(());
+        }
+        if let Some(existing) = list
+            .iter_mut()
+            .find(|item| item.is(model, &version.label) && item.revision == revision)
+        {
+            if !present(&root, existing) {
+                // Reuse this job and its receipts. The downloader verifies existing
+                // blobs before repairing links and never claims someone else's file.
+                existing.state = State::Waiting;
+                existing.problem = None;
+            }
+        } else {
             list.push(Item {
                 model: model.to_owned(),
                 label: version.label.clone(),
@@ -180,80 +278,103 @@ pub fn add(model: &str, revision: &str, version: &Version) {
                 state: State::Waiting,
                 problem: None,
                 update: false,
+                job: new_job(),
+                owned: Default::default(),
             });
         }
-    });
-    work();
+        Ok(())
+    })
 }
 
-pub fn resume(model: &str, label: &str) {
-    items(|list| {
-        for item in list.iter_mut().filter(|item| item.is(model, label)) {
+pub fn resume(job: &str) -> Result<(), String> {
+    change_queue(|list| {
+        for item in list.iter_mut().filter(|item| item.job == job) {
             if matches!(item.state, State::Paused | State::Failed) {
                 item.state = State::Waiting;
                 item.problem = None;
             }
         }
-    });
-    work();
+        Ok(())
+    })
 }
 
-pub fn pause(model: &str, label: &str) {
+pub fn pause(job: &str) -> Result<(), String> {
+    let running = lock(&RUNNING);
+    let _idle = running.is_none().then(own_queue).transpose()?;
     items(|list| {
-        for item in list.iter_mut().filter(|item| item.is(model, label)) {
-            if matches!(item.state, State::Waiting | State::Downloading) {
-                item.state = State::Paused;
-            }
+        if let Some(item) = list
+            .iter_mut()
+            .find(|i| i.job == job && matches!(i.state, State::Waiting | State::Downloading))
+        {
+            item.state = State::Paused;
         }
-    });
-    stop_running(model, label);
-}
-
-fn stop_running(model: &str, label: &str) {
-    if let Some(own) = lock(&RUNNING).as_ref() {
-        if own.model == model && own.label == label {
-            own.handle.stop();
-        }
+    })?;
+    if let Some(own) = running.as_ref().filter(|r| r.job == job) {
+        own.handle.stop();
     }
+    Ok(())
 }
 
-/// Works through the queue, one download at a time.
-fn work() {
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
+fn change_queue(change: impl FnOnce(&mut Vec<Item>) -> Result<(), String>) -> Result<(), String> {
     let mut running = lock(&RUNNING);
-    if running.is_some() {
-        return;
+    let acquired = running.is_none().then(own_queue).transpose()?;
+    items(|list| {
+        if acquired.is_some() {
+            pause_abandoned(list);
+        }
+        change(list)
+    })??;
+    if let Some(lease) = acquired {
+        work(&mut running, lease)?;
     }
+    Ok(())
+}
+
+/// Keep the same lease while handing the next waiting job to the worker.
+fn work(running: &mut Option<Running>, lease: std::fs::File) -> Result<(), String> {
+    let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
     let next = items(|list| {
         let item = list.iter_mut().find(|item| item.state == State::Waiting)?;
         item.state = State::Downloading;
         Some(item.clone())
-    });
-    let Some(item) = next else { return };
+    })?;
+    let Some(item) = next else { return Ok(()) };
     let handle = Handle::default();
     *running = Some(Running {
-        model: item.model.clone(),
-        label: item.label.clone(),
+        lease,
+        job: item.job.clone(),
+        cancelled: false,
         before: 0,
         handle: handle.clone(),
     });
-    drop(running);
     runtime.spawn(async move {
         let result = download(&item, &handle).await;
-        *lock(&RUNNING) = None;
-        finish(&item, result);
-        work();
+        if let Err(error) = complete_worker(&item, result) {
+            eprintln!("Could not finish the model download: {error}");
+        }
     });
+    Ok(())
 }
 
-fn finish(done: &Item, result: Result<(), String>) {
+fn complete_worker(item: &Item, result: Result<(), String>) -> Result<(), String> {
+    let mut running = lock(&RUNNING);
+    let Some(worker) = running.take() else {
+        return Ok(());
+    };
+    if worker.cancelled {
+        forget(&item.job)?;
+    } else {
+        finish(item, result)?;
+    }
+    work(&mut running, worker.lease)
+}
+
+fn finish(done: &Item, result: Result<(), String>) -> Result<(), String> {
     let mut replaced = Vec::new();
     items(|list| {
         let Some(item) = list
             .iter_mut()
-            .find(|item| item.is(&done.model, &done.label) && item.revision == done.revision)
+            .find(|item| item.job == done.job && item.state == State::Downloading)
         else {
             return; // Removed while it ran.
         };
@@ -277,10 +398,11 @@ fn finish(done: &Item, result: Result<(), String>) {
                 item.problem = Some(reason);
             }
         }
-    });
+    })?;
     for item in &replaced {
-        delete(item);
+        delete(item)?;
     }
+    Ok(())
 }
 
 async fn download(item: &Item, handle: &Handle) -> Result<(), String> {
@@ -289,30 +411,66 @@ async fn download(item: &Item, handle: &Handle) -> Result<(), String> {
     let token = token().unwrap_or_default();
     let mut before = 0;
     for piece in &item.pieces {
+        if handle.is_stopped() {
+            return Err(STOPPED.into());
+        }
         if let Some(own) = lock(&RUNNING).as_mut() {
             own.before = before;
         }
         let blob = folder.join("blobs").join(&piece.sha256);
-        let complete = std::fs::metadata(&blob).is_ok_and(|about| about.len() == piece.bytes);
-        if !complete {
+        let staged = stage(&blob, item);
+        if std::fs::symlink_metadata(&blob).is_ok() {
+            verify(&blob, piece, handle).await?;
+        } else {
             let url = hub::file_address(&item.model, &item.revision, &piece.name);
             let file = File {
                 url: &url,
                 token: &token,
                 bytes: piece.bytes,
                 sha256: &piece.sha256,
-                to: &blob,
+                to: &staged,
             };
             fetch(&file, handle).await?;
+            // Never overwrite another tool's concurrent download.
+            let published = std::fs::hard_link(&staged, &blob);
+            let _ = std::fs::remove_file(&staged);
+            match published {
+                Ok(()) => claim(item, &blob)?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    verify(&blob, piece, handle).await?
+                }
+                Err(e) => return Err(e.to_string()),
+            }
         }
-        place(&folder, &item.revision, piece, &blob)?;
+        if handle.is_stopped() {
+            return Err(STOPPED.into());
+        }
+        let link = folder
+            .join("snapshots")
+            .join(&item.revision)
+            .join(&piece.name);
+        if let Ok(meta) = std::fs::symlink_metadata(&link) {
+            if meta.is_symlink() {
+                if std::fs::canonicalize(&link).ok() != std::fs::canonicalize(&blob).ok() {
+                    return Err("Another program owns this model path.".into());
+                }
+            } else {
+                verify(&link, piece, handle).await?;
+            }
+        } else {
+            place(&folder, &item.revision, piece, &blob)?;
+            claim(item, &link)?;
+        }
         before += piece.bytes;
     }
     // Other tools look here for the version to use. Theirs is left as it is.
     let named = folder.join("refs").join("main");
     if !named.exists() {
         let _ = std::fs::create_dir_all(folder.join("refs"));
-        let _ = std::fs::write(named, &item.revision);
+        if let Ok(mut file) = std::fs::File::create_new(&named) {
+            use std::io::Write as _;
+            let _ = file.write_all(item.revision.as_bytes());
+        }
     }
     Ok(())
 }
@@ -321,17 +479,31 @@ fn home(root: &Path, model: &str) -> PathBuf {
     root.join(format!("models--{}", model.replace('/', "--")))
 }
 
+/// Prefer the installed revision even when a shared or legacy copy of an
+/// earlier revision must stay on disk. A waiting update has no priority.
+pub(super) fn installed_paths(root: &Path) -> std::collections::HashSet<PathBuf> {
+    items(|list| {
+        let mut paths = std::collections::HashSet::new();
+        for item in list.iter().filter(|item| item.state == State::Done) {
+            let version = home(root, &item.model)
+                .join("snapshots")
+                .join(&item.revision);
+            paths.extend(item.pieces.iter().map(|piece| version.join(&piece.name)));
+        }
+        paths
+    })
+    .unwrap_or_else(|error| {
+        eprintln!("Model preference unavailable: {error}");
+        Default::default()
+    })
+}
+
 /// Gives a stored file its name in the version's folder, as a link.
 fn place(folder: &Path, revision: &str, piece: &Piece, blob: &Path) -> Result<(), String> {
     let link = folder.join("snapshots").join(revision).join(&piece.name);
     let problem = |error: std::io::Error| format!("Couldn’t finish the download: {error}");
     let parent = link.parent().ok_or("Nowhere to put the model.")?;
     std::fs::create_dir_all(parent).map_err(problem)?;
-    match std::fs::symlink_metadata(&link) {
-        Ok(_) => std::fs::remove_file(&link).map_err(problem)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-        Err(error) => return Err(problem(error)),
-    }
     #[cfg(unix)]
     {
         // Up from the version's folder, and from any folder in the file's name.
@@ -341,82 +513,183 @@ fn place(folder: &Path, revision: &str, piece: &Piece, blob: &Path) -> Result<()
     }
     #[cfg(not(unix))]
     std::fs::hard_link(blob, &link)
-        .or_else(|_| std::fs::copy(blob, &link).map(|_| ()))
+        .or_else(|_| {
+            let mut src = std::fs::File::open(blob)?;
+            let mut dest = std::fs::File::create_new(&link)?;
+            std::io::copy(&mut src, &mut dest).map(|_| ())
+        })
         .map_err(problem)
 }
 
-/// Removes a version Pipeline downloaded, or gives up on one it was downloading.
-pub fn remove(model: &str, label: &str) -> Result<(), String> {
-    stop_running(model, label);
-    let gone = items(|list| {
-        let (gone, kept) = list.drain(..).partition(|item| item.is(model, label));
-        *list = kept;
-        gone
-    });
-    let gone: Vec<Item> = gone;
-    if gone.is_empty() {
-        return Err("Pipeline didn’t download this model, so it won’t remove it.".into());
-    }
-    for item in &gone {
-        delete(item);
+// Use a job-private partial name even when the target blob is shared.
+fn stage(blob: &Path, item: &Item) -> PathBuf {
+    blob.with_extension(format!("pipeline-{}", item.job))
+}
+
+async fn verify(path: &Path, piece: &Piece, handle: &Handle) -> Result<(), String> {
+    let path = path.to_owned();
+    let stop = handle.clone();
+    let expected = piece.bytes;
+    let actual = crate::run_scope::blocking(move || -> Result<String, String> {
+        use std::io::Read as _;
+        let mut file = crate::safety::open_regular_file(&path).map_err(|e| e.to_string())?;
+        if file.metadata().map_err(|e| e.to_string())?.len() != expected {
+            return Err("An existing model file has a different size.".into());
+        }
+        let mut hash = crate::sha256::Hasher::new();
+        let mut bytes = vec![0; 1024 * 1024];
+        loop {
+            if stop.is_stopped() {
+                return Err(STOPPED.into());
+            }
+            let n = file.read(&mut bytes).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&bytes[..n]);
+        }
+        Ok(hash.hex())
+    })
+    .await?;
+    if actual != piece.sha256 {
+        return Err("An existing model file differs from the publisher’s checksum.".into());
     }
     Ok(())
 }
 
-/// Deletes an item's links, and each stored file that nothing else links to.
-fn delete(item: &Item) {
-    let Ok(folder) = shared().map(|root| home(&root, &item.model)) else {
-        return;
+fn stamp(path: &Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    let identity = {
+        use std::os::unix::fs::MetadataExt;
+        (meta.dev(), meta.ino())
     };
-    let version = folder.join("snapshots").join(&item.revision);
-    // The same file may belong to another version Pipeline downloaded.
-    let wanted: Vec<Piece> = items(|list| {
-        let same = list.iter().filter(|other| other.model == item.model);
-        same.flat_map(|other| other.pieces.clone()).collect()
-    });
-    let shares = |piece: &Piece| wanted.iter().any(|other| other.sha256 == piece.sha256);
-    for piece in &item.pieces {
-        if shares(piece) {
-            continue;
-        }
-        let _ = std::fs::remove_file(version.join(&piece.name));
-        let blob = folder.join("blobs").join(&piece.sha256);
-        let _ = std::fs::remove_file(partial(&blob));
-        if !linked(&folder.join("snapshots"), &blob, 5) {
-            let _ = std::fs::remove_file(&blob);
-        }
-    }
-    // Only folders that are now empty go.
-    for piece in &item.pieces {
-        let mut folder = version.join(&piece.name);
-        while folder.pop() && folder.starts_with(&version) {
-            if std::fs::remove_dir(&folder).is_err() {
-                break;
-            }
-        }
-    }
-    if std::fs::read_dir(folder.join("snapshots")).is_ok_and(|mut all| all.next().is_none()) {
-        let _ = std::fs::remove_file(folder.join("refs").join("main"));
-        for empty in ["snapshots", "blobs", "refs", "."] {
-            let _ = std::fs::remove_dir(folder.join(empty));
-        }
-        let _ = std::fs::remove_dir(&folder);
-    }
+    #[cfg(not(unix))]
+    let identity = meta.created().ok()?;
+    Some(format!(
+        "{identity:?}-{:?}-{}",
+        meta.modified().ok()?,
+        meta.len()
+    ))
 }
 
-/// Whether any name under `folder` leads to `blob`.
-fn linked(folder: &Path, blob: &Path, depth: u32) -> bool {
-    let Ok(real) = std::fs::canonicalize(blob) else {
-        return false;
+fn claim(item: &Item, path: &Path) -> Result<(), String> {
+    if let Some(stamp) = stamp(path) {
+        items(|list| {
+            if let Some(record) = list.iter_mut().find(|i| i.job == item.job) {
+                record
+                    .owned
+                    .insert(path.to_string_lossy().into_owned(), stamp);
+            }
+        })?;
+    }
+    Ok(())
+}
+
+/// The CLI has only a label. Refuse ambiguous removals.
+pub fn remove(model: &str, label: &str) -> Result<(), String> {
+    let matches: Vec<_> = items(|list| {
+        list.iter()
+            .filter(|i| i.is(model, label))
+            .map(|i| (i.job.clone(), i.state == State::Done))
+            .collect()
+    })?;
+    let [(job, installed)] = matches.as_slice() else {
+        return Err(
+            "Choose a single installed model or cancel its pending update in Downloads.".into(),
+        );
     };
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    remove_job(job, *installed)
+}
+
+pub fn remove_job(job: &str, installed: bool) -> Result<(), String> {
+    let mut running = lock(&RUNNING);
+    let _idle = running.is_none().then(own_queue).transpose()?;
+    if !items(|list| {
+        list.iter()
+            .any(|i| i.job == job && (i.state == State::Done) == installed)
+    })? {
+        return Err("This download changed. Refresh the list and try again.".into());
+    }
+    if let Some(worker) = running.as_mut().filter(|r| r.job == job) {
+        worker.cancelled = true;
+        worker.handle.stop();
+    } else {
+        forget(job)?;
+    }
+    Ok(())
+}
+fn forget(job: &str) -> Result<(), String> {
+    let gone = items(|list| {
+        list.iter()
+            .position(|i| i.job == job)
+            .map(|i| list.remove(i))
+    })?;
+    if let Some(item) = gone {
+        delete(&item)?;
+    }
+    Ok(())
+}
+
+fn delete(item: &Item) -> Result<(), String> {
+    let folder = home(&shared()?, &item.model);
+    let version = folder.join("snapshots").join(&item.revision);
+    let snapshots = folder.join("snapshots");
+    for piece in &item.pieces {
+        let link = version.join(&piece.name);
+        let blob = folder.join("blobs").join(&piece.sha256);
+        for path in [partial(&stage(&blob, item)), stage(&blob, item)] {
+            let _ = std::fs::remove_file(path);
+        }
+        for path in [&link, &blob] {
+            let key = path.to_string_lossy();
+            let Some(expected) = item.owned.get(key.as_ref()) else {
+                continue;
+            };
+            if stamp(path).as_ref() != Some(expected) {
+                continue;
+            }
+            let shared = items(|list| {
+                if let Some(next) = list.iter_mut().find(|next| {
+                    next.model == item.model
+                        && next.pieces.iter().any(|p| {
+                            p.sha256 == piece.sha256
+                                && (path == &blob
+                                    || (next.revision == item.revision && piece.name == p.name))
+                        })
+                }) {
+                    next.owned.insert(key.to_string(), expected.clone());
+                    true
+                } else {
+                    false
+                }
+            })?;
+            if !shared && (path == &link || !linked(&snapshots, &blob, 5)) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// An incomplete scan cannot establish that a shared blob is unused.
+fn linked(folder: &Path, blob: &Path, depth: u32) -> bool {
+    let (Ok(real), Ok(entries)) = (std::fs::canonicalize(blob), std::fs::read_dir(folder)) else {
+        return true;
+    };
     for entry in entries {
+        let Ok(entry) = entry else {
+            return true;
+        };
         let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            if depth > 0 && linked(&path, blob, depth - 1) {
+        let Ok(kind) = entry.file_type() else {
+            return true;
+        };
+        if kind.is_dir() {
+            if depth == 0 || linked(&path, blob, depth - 1) {
                 return true;
             }
-        } else if std::fs::canonicalize(&path).is_ok_and(|target| target == real) {
+        } else if std::fs::canonicalize(path).map_or(true, |target| target == real) {
             return true;
         }
     }
@@ -430,7 +703,7 @@ pub async fn look_for_updates() -> Result<(), String> {
     let mut models: Vec<String> = items(|list| {
         let done = list.iter().filter(|item| item.state == State::Done);
         done.map(|item| item.model.clone()).collect()
-    });
+    })?;
     models.sort();
     models.dedup();
     for model in models {
@@ -440,7 +713,7 @@ pub async fn look_for_updates() -> Result<(), String> {
                 let now = page.versions.iter().find(|one| one.label == item.label);
                 item.update = now.is_some_and(|now| changed(&item.pieces, &now.pieces));
             }
-        });
+        })?;
     }
     Ok(())
 }
@@ -488,122 +761,4 @@ pub fn save_token(token: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::download::tests::host;
-    use super::super::engine::tests::Bench;
-    use super::super::hub::tests::SITE_FOR_TEST;
-    use super::*;
-    use std::time::Duration;
-
-    fn version(label: &str, body: &[u8]) -> Version {
-        let piece = Piece {
-            name: format!("Q/Toy-{label}.gguf"),
-            bytes: body.len() as u64,
-            sha256: crate::sha256::hex(body),
-        };
-        Version {
-            label: label.into(),
-            bytes: piece.bytes,
-            pieces: vec![piece],
-            images: false,
-            quality: hub::versions::Quality::Good,
-        }
-    }
-
-    async fn settled(wanted: State) -> Shown {
-        for _ in 0..400 {
-            let list = list();
-            if list.iter().any(|one| one.item.state == wanted) && lock(&RUNNING).is_none() {
-                return list
-                    .into_iter()
-                    .find(|one| one.item.state == wanted)
-                    .unwrap();
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("never {wanted:?}: {:?}", list());
-    }
-
-    #[tokio::test]
-    async fn a_download_lands_in_the_shared_folder_and_only_pipelines_own_are_removed() {
-        let root = tempfile::tempdir().unwrap();
-        let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
-        *lock(&ITEMS) = None;
-        let body = b"a small model".to_vec();
-        let (url, _) = host(body.clone(), None);
-        let site = url.trim_end_matches("/model.gguf").to_owned();
-        // The queue's own task needs the stand-in's address too.
-        let revision = "a".repeat(40);
-        let one = version("Q4_K_M", &body);
-        let folder = home(&shared().unwrap(), "pub/Toy-GGUF");
-        let item = SITE_FOR_TEST
-            .scope(site, async {
-                let item = Item {
-                    model: "pub/Toy-GGUF".into(),
-                    label: one.label.clone(),
-                    revision: revision.clone(),
-                    pieces: one.pieces.clone(),
-                    state: State::Downloading,
-                    problem: None,
-                    update: false,
-                };
-                items(|list| list.push(item.clone()));
-                let result = download(&item, &Handle::default()).await;
-                finish(&item, result);
-                item
-            })
-            .await;
-        let shown = settled(State::Done).await;
-        assert_eq!((shown.bytes, shown.received), (13, 13));
-        let link = folder
-            .join("snapshots")
-            .join(&revision)
-            .join("Q/Toy-Q4_K_M.gguf");
-        assert_eq!(std::fs::read(&link).unwrap(), body);
-        assert_eq!(
-            std::fs::read_to_string(folder.join("refs/main")).unwrap(),
-            revision
-        );
-        // Another program's version of the model links to the same file.
-        let theirs = folder.join("snapshots").join("b".repeat(40));
-        std::fs::create_dir_all(&theirs).unwrap();
-        let blob = folder.join("blobs").join(&item.pieces[0].sha256);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&blob, theirs.join("Toy.gguf")).unwrap();
-        remove("pub/Toy-GGUF", "Q4_K_M").unwrap();
-        assert!(!link.exists());
-        if cfg!(unix) {
-            assert!(theirs.join("Toy.gguf").exists() && blob.exists());
-        }
-        assert!(remove("pub/Toy-GGUF", "Q4_K_M").is_err());
-        assert!(list().is_empty());
-        *lock(&ITEMS) = None;
-    }
-
-    #[tokio::test]
-    async fn an_unfinished_download_is_paused_after_a_restart_and_failures_are_kept() {
-        let root = tempfile::tempdir().unwrap();
-        let _bench = Bench::set(Some(root.path().into()), Vec::new(), None).await;
-        *lock(&ITEMS) = None;
-        // No stand-in answers here, so the queue's download fails.
-        add(
-            "pub/Toy-GGUF",
-            &"a".repeat(40),
-            &version("Q4_K_M", b"model"),
-        );
-        let failed = settled(State::Failed).await;
-        assert!(failed.item.problem.is_some());
-        items(|list| list[0].state = State::Downloading);
-        *lock(&ITEMS) = None; // Pipeline starts again.
-        assert_eq!(list()[0].item.state, State::Paused);
-        remove("pub/Toy-GGUF", "Q4_K_M").unwrap();
-        *lock(&ITEMS) = None;
-    }
-
-    #[test]
-    fn an_update_is_a_change_in_the_files_themselves() {
-        let (old, new) = (version("Q4_K_M", b"old"), version("Q4_K_M", b"new"));
-        assert!(changed(&old.pieces, &new.pieces));
-        assert!(!changed(&old.pieces, &old.pieces));
-    }
-}
+mod tests;

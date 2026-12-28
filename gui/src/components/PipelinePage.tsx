@@ -234,7 +234,6 @@ export default function PipelinePage({
                     />
                   ) : null;
                 }}
-                hint="Select any stage to edit its prompt, inputs, conditions, and models."
               />
             </div>
           </div>

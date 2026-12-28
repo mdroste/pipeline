@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChangesPane from "./version-control/ChangesPane";
 import HistoryPane from "./version-control/HistoryPane";
@@ -10,6 +16,7 @@ import { StepMenuItems } from "./pipeline-editor/StepControls";
 import WorkflowGalleryPage from "./WorkflowGalleryPage";
 import LogLines from "./console/LogLines";
 import NowView from "./review-run/NowView";
+import { useStepStops } from "./review-run/StopStep";
 import Jobs from "./research-studio/Jobs";
 import ResizeHandle from "./ResizeHandle";
 import SplitView from "./SplitView";
@@ -303,8 +310,6 @@ describe("automations and activity", () => {
     const expected = [
       "Run now",
       "Past runs",
-      "Pause",
-      "Edit",
       "Use current conversation settings",
       "Delete schedule…",
     ];
@@ -317,13 +322,13 @@ describe("automations and activity", () => {
       screen.getByRole("heading", { name: "Weekly review" }),
     );
     expect(menuItems()).toEqual(expected);
-    choose("Pause");
+    choose("Use current conversation settings");
     await waitFor(() => expect(onUpdated).toHaveBeenCalledOnce());
     expect(mocks.updateSchedule).toHaveBeenCalledWith(
       schedule,
-      false,
+      true,
       null,
-      false,
+      true,
     );
   });
 
@@ -557,9 +562,10 @@ describe("logs, steps and jobs", () => {
       },
     ];
     const onSelect = vi.fn();
+    const { result } = renderHook(() => useStepStops("run", true));
     render(
       <NowView
-        runKey="run"
+        stopFor={result.current}
         state={{ kind: "dispatching", passes: {} } as PipelineState}
         cancelled={false}
         stages={stages}
@@ -569,17 +575,16 @@ describe("logs, steps and jobs", () => {
         latest={{ byPass: new Map(), byStage: new Map() }}
         providers={new Map()}
         reviewRouting={null}
-        allowPassCancellation
         onSelect={onSelect}
       />,
     );
     const row = screen.getByRole("button", { name: /Empirical/ });
     fireEvent.contextMenu(row);
-    expect(menuItems()).toEqual(["Open this step", "Stop this step"]);
+    expect(menuItems()).toEqual(["Open this step", "Stop step"]);
     choose("Open this step");
     expect(onSelect).toHaveBeenCalledWith({ kind: "pass", key: "p-b" });
     fireEvent.contextMenu(row);
-    choose("Stop this step");
+    choose("Stop step");
     expect(mocks.invoke).toHaveBeenCalledWith("cancel_pass", {
       passKey: "p-b",
       runKey: "run",

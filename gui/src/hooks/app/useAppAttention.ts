@@ -36,35 +36,37 @@ export function useAppAttention(page: AppPage) {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unresolved: ReadonlyMap<string, string | null> = new Map();
-    let bootstrapping = true;
-    const observed: WorkbenchEvent[] = [];
+    let observed: WorkbenchEvent[] | null = [];
     // Events seen while the snapshot is read are replayed on top of it.
     const readPendingRequests = () =>
       void import("../../lib/workbench/runtimeClient")
         .then(({ runtimeClient }) => runtimeClient.pendingRequests())
         .then((requests) => {
-          if (!disposed) {
+          if (!disposed && observed) {
             let ids: ReadonlyMap<string, string | null> = new Map();
-            for (const r of [...requests, ...observed])
-              ids = pendingRequestSessions(ids, r);
+            for (const r of requests) ids = pendingRequestSessions(ids, r);
+            for (const r of observed) ids = pendingRequestSessions(ids, r);
             unresolved = ids;
-            bootstrapping = false;
+            observed = null;
             setWaiting(ids);
           }
         })
         .catch(() => {
-          bootstrapping = false;
+          observed = null;
         });
     void listenConversationEvents(({ payload }) => {
-      if (
-        bootstrapping &&
-        ["serverRequest", "serverRequestResolved", "connectionClosed"].includes(
-          payload.kind,
-        )
-      )
-        observed.push(payload);
+      if (disposed) return;
       observeActiveTurn(payload);
-      unresolved = pendingRequestSessions(unresolved, payload);
+      if (
+        payload.kind !== "serverRequest" &&
+        payload.kind !== "serverRequestResolved" &&
+        payload.kind !== "connectionClosed"
+      )
+        return;
+      observed?.push(payload);
+      const next = pendingRequestSessions(unresolved, payload);
+      if (unresolved === next) return;
+      unresolved = next;
       setWaiting(unresolved);
     }).then((dispose) => {
       if (disposed) dispose();
@@ -77,6 +79,7 @@ export function useAppAttention(page: AppPage) {
     });
     return () => {
       disposed = true;
+      observed = null;
       unlisten?.();
     };
   }, [observeActiveTurn, refreshActiveTurn]);

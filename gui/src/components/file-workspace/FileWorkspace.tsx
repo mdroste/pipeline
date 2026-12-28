@@ -38,6 +38,7 @@ import type { FileMode } from "../../lib/fileKinds";
 import type { ProjectFileDrag } from "../../lib/appEvents";
 import { movedPath } from "../../lib/fileTree";
 import { scriptAdapter } from "../../lib/analysisSetup";
+import type { ExecuteScript } from "./ScriptRunMenu";
 import { FileNavigationScope } from "./FileNavigation";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileBrowser from "./FileBrowser";
@@ -88,14 +89,17 @@ interface Props {
   allowSplit?: boolean;
   editOnDemand?: boolean;
   initial?: FileLocation | null;
+  /** A message from the caller about this visit to the focused file. */
+  locationNote?: (active: FileLocation | null) => ReactNode;
   onAsk?: (passage: FilePassage) => void;
   onAskFile?: (path: string) => void;
-  /** Run controls for the file a pane shows, such as Play for a script. */
+  /** Per-file controls, including the script profile and live editor scopes. */
   runControls?: (file: {
     path: string;
     dirty: boolean;
     beamer: boolean;
-    save: () => Promise<boolean | undefined>;
+    save?: () => Promise<boolean | undefined>;
+    execute?: ExecuteScript;
   }) => ReactNode;
   onOpenInFiles?: (location: FileLocation) => void;
   onSaved?: () => void;
@@ -133,6 +137,7 @@ export default function FileWorkspace({
   allowSplit = true,
   editOnDemand,
   initial,
+  locationNote,
   onAsk,
   onAskFile,
   runControls,
@@ -164,15 +169,19 @@ export default function FileWorkspace({
     setOpen: setBrowserOpen,
   } = explorer;
   const search = useRef<HTMLInputElement>(null);
+  const hasBrowser = Boolean(fileListLabel || adapter.list) || paths.length > 1;
+  // An empty compact pane lends all its space to the existing explorer. It
+  // never opens the overlay or changes the user's wide-pane preference.
+  const browsing = hasBrowser && explorer.compact && !split && !active;
   const [error, setError] = useState("");
   /** Reports a failure as "Couldn't <what>. <reason>". */
   const couldNot = (what: string) => (cause: unknown) =>
     setError(`Couldn't ${what}. ${workbenchErrorMessage(cause)}`);
   const [passage, setPassage] = useState<FilePassage | null>(null);
-  const [modes, setModes] = useState<Record<string, FileMode>>({});
+  const [modes, setModes] = useState(() => new Map<string, FileMode>());
   const setMode = useCallback(
     (path: string, mode: FileMode) =>
-      setModes((old) => ({ ...old, [path]: mode })),
+      setModes((old) => new Map(old).set(path, mode)),
     [],
   );
   const {
@@ -197,6 +206,7 @@ export default function FileWorkspace({
     onConflict: (path) => setMode(path, "diff"),
   });
   useFileChanges({
+    activePath: active?.path,
     adapter,
     root: workspaceRoot,
     latest,
@@ -223,6 +233,12 @@ export default function FileWorkspace({
     const buffer = latest.current[path];
     if (!buffer?.stale || buffer.missing) return revert();
     void load(path, "discard").catch((e) => {
+      if (latest.current[path] !== buffer) {
+        setError(
+          `Couldn't reload ${path}. Your newer draft is still open. ${workbenchErrorMessage(e)}`,
+        );
+        return;
+      }
       revert();
       if (!noteMissing(path, e))
         setError(`Couldn't reload ${path}. ${workbenchErrorMessage(e)}`);
@@ -313,9 +329,9 @@ export default function FileWorkspace({
     }
   }, [files, explorer.preferred, adapter.id]);
   const showFileList = useCallback(() => {
-    setBrowserOpen(true);
+    if (!browsing) setBrowserOpen(true);
     requestAnimationFrame(() => search.current?.focus());
-  }, [setBrowserOpen]);
+  }, [browsing, setBrowserOpen]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "p") {
@@ -413,6 +429,23 @@ export default function FileWorkspace({
   const tabLists = [firstTabs, secondTabs];
   const tabListsRef = useRef(tabLists);
   tabListsRef.current = tabLists;
+  const wasBrowsing = useRef(browsing);
+  useEffect(() => {
+    // A keyboard selection hides the picker. Leave focus on the opened tab
+    // unless focus already moved elsewhere while its contents were loading.
+    if (
+      wasBrowsing.current &&
+      !browsing &&
+      active &&
+      explorer.compact &&
+      (document.activeElement === document.body ||
+        search.current
+          ?.closest(".file-browser-slot")
+          ?.contains(document.activeElement))
+    )
+      tabListsRef.current[focus]?.focus(active.path);
+    wasBrowsing.current = browsing;
+  }, [browsing, active, explorer.compact, focus]);
   const focusGroup = (group: number) =>
     setFiles((old) =>
       old.focus === group || !old.groups[group]
@@ -458,14 +491,13 @@ export default function FileWorkspace({
     navigationSequence.current++;
     retain(latest.current);
     const moved = remap(from, to);
+    if (!moved) return false;
     const carry = (path: string) => movedPath(path, from, to) ?? path;
     setFiles((old) => remapLayout(old, carry));
     setHistory((old) => old.map((l) => ({ ...l, path: carry(l.path) })));
     setForward((old) => old.map((l) => ({ ...l, path: carry(l.path) })));
-    setModes((old) =>
-      Object.fromEntries(
-        Object.entries(old).map(([path, mode]) => [carry(path), mode]),
-      ),
+    setModes(
+      (old) => new Map(Array.from(old, ([path, mode]) => [carry(path), mode])),
     );
     // Open streams name the old path. A draft keeps its text and base hash.
     setTimeout(() => {
@@ -614,7 +646,22 @@ export default function FileWorkspace({
             adapter={adapter}
             location={location}
             buffer={buffer}
-            mode={modes[location.path]}
+            runControls={
+              runControls &&
+              ((execute) =>
+                runControls({
+                  path: location.path,
+                  dirty: isDirty(buffer),
+                  beamer:
+                    /\.tex$/i.test(location.path) && isBeamer(file.text ?? ""),
+                  save:
+                    isStranded(buffer) || saving
+                      ? undefined
+                      : () => save(location.path),
+                  execute,
+                }))
+            }
+            mode={modes.get(location.path)}
             setMode={(mode) => setMode(location.path, mode)}
             saving={saving}
             editOnDemand={editOnDemand}
@@ -659,7 +706,17 @@ export default function FileWorkspace({
       </FileNavigationScope>
     );
   };
-  const hasBrowser = Boolean(fileListLabel || adapter.list) || paths.length > 1;
+  const problem = error && (
+    <Notice
+      tone="error"
+      role="alert"
+      className="file-pane-notice"
+      onDismiss={() => setError("")}
+    >
+      {error}
+      <ReportIssueLink />
+    </Notice>
+  );
   /** One pane: its tab bar, then the file it shows. */
   const groupView = (index: number) => {
     const group = groups[index];
@@ -672,6 +729,7 @@ export default function FileWorkspace({
         className="file-group"
         onKeyDownCapture={(event) => {
           if (
+            !event.currentTarget.contains(event.target as Node) ||
             event.key !== "Enter" ||
             !event.shiftKey ||
             !(event.metaKey || event.ctrlKey) ||
@@ -742,6 +800,7 @@ export default function FileWorkspace({
             {group.tabs.map((path, position) => {
               const props = tabList.tabProps(path);
               const name = path.split("/").pop() ?? path;
+              const dirty = buffers[path] && isDirty(buffers[path]);
               return (
                 <div
                   key={path}
@@ -755,6 +814,8 @@ export default function FileWorkspace({
                   >
                     <button
                       {...props}
+                      aria-label={dirty ? `${name} •` : name}
+                      aria-description={dirty ? "Unsaved changes" : undefined}
                       className="file-tab-name"
                       aria-keyshortcuts="Control+Shift+PageUp Control+Shift+PageDown Delete"
                       onPointerDown={(event) =>
@@ -785,10 +846,8 @@ export default function FileWorkspace({
                       }}
                     >
                       <FileIcon name={name} />
-                      <span className="file-tab-label">
-                        {name}
-                        {buffers[path] && isDirty(buffers[path]) ? " •" : ""}
-                      </span>
+                      <span className="file-tab-label">{name}</span>
+                      {dirty && <span className="shrink-0"> •</span>}
                     </button>
                   </Tooltip>
                   <button
@@ -808,20 +867,14 @@ export default function FileWorkspace({
             })}
           </div>
           <div className="file-tabbar-end">
-            {shownFile &&
-              runControls?.({
-                path: shownFile.path,
-                save: () => save(shownFile.path),
-                beamer:
-                  /\.tex$/i.test(shownFile.path) &&
-                  isBeamer(buffers[shownFile.path]?.file.text ?? ""),
-                dirty:
-                  !!buffers[shownFile.path] && isDirty(buffers[shownFile.path]),
-              })}
             {passage && onAsk && index === focus && (
               <Button
                 size="sm"
-                variant="primary"
+                variant={
+                  runControls && scriptAdapter(passage.path)
+                    ? "quiet"
+                    : "primary"
+                }
                 onClick={() => onAsk(passage)}
               >
                 Ask about selection
@@ -861,17 +914,7 @@ export default function FileWorkspace({
             )}
           </div>
         </div>
-        {error && index === focus && (
-          <Notice
-            tone="error"
-            role="alert"
-            className="file-pane-notice"
-            onDismiss={() => setError("")}
-          >
-            {error}
-            <ReportIssueLink />
-          </Notice>
-        )}
+        {index === focus && problem}
         {group.tabs
           .filter((path) => path !== shownFile?.path)
           .map((path) => (
@@ -900,6 +943,7 @@ export default function FileWorkspace({
   };
   const editor = (
     <div className="file-workspace-main">
+      {locationNote?.(active)}
       {split ? (
         <SplitView
           className="file-groups"
@@ -922,11 +966,13 @@ export default function FileWorkspace({
       className="file-workspace"
       aria-label="File workspace"
     >
+      {browsing && problem}
       {hasBrowser ? (
         <FileWorkspaceLayout
           id={adapter.id}
           open={browserOpen}
           compact={explorer.compact}
+          browsing={browsing}
           onClose={() => {
             setBrowserOpen(false);
             workspaceRoot.current
@@ -952,7 +998,7 @@ export default function FileWorkspace({
             />
           }
         >
-          {editor}
+          {!browsing && editor}
         </FileWorkspaceLayout>
       ) : (
         editor

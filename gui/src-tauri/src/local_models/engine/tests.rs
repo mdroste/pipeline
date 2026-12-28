@@ -177,6 +177,29 @@ async fn one_model_is_shared_kept_while_used_and_replaced_after() {
     assert!(record::interrupted().is_none());
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn updating_a_model_reloads_its_server_after_the_last_claim() {
+    let root = tempfile::tempdir().unwrap();
+    stand_in(root.path(), ANSWERS);
+    let models = vec![model(root.path(), "One")];
+    let _bench = Bench::set(Some(root.path().into()), models, Some(free(40))).await;
+    let wanted = want("One", None);
+    let first = ready(&wanted).await.unwrap();
+    let old = process().unwrap();
+    let updated = model(root.path(), "Updated").file;
+    SETUP.lock().unwrap().models[0].file = updated.clone();
+    assert!(ready(&wanted)
+        .await
+        .unwrap_err()
+        .contains("previous version"));
+    assert_eq!(process(), Some(old));
+    drop(first);
+    let _second = ready(&wanted).await.unwrap();
+    assert!(!alive(old));
+    assert_eq!(running().as_ref().unwrap().file, updated);
+}
+
 /// The computer that crashed on December 23 had 48 GB, most of it in use.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -298,4 +321,137 @@ async fn the_real_engine_refuses_loads_answers_and_lets_go() {
     println!("let go {:?} after memory ran out", started.elapsed());
     #[cfg(unix)]
     ended(pid).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_during_health_check_waits_for_child_and_prevents_late_install() {
+    let root = tempfile::tempdir().unwrap();
+    let slow = ANSWERS.replace("port = int", "import time\ntime.sleep(15)\nport = int");
+    stand_in(root.path(), &slow);
+    let _bench = Bench::set(
+        Some(root.path().into()),
+        vec![model(root.path(), "One")],
+        Some(free(40)),
+    )
+    .await;
+    let task = tokio::spawn(async { ready(&want("One", None)).await });
+    let marker = root.path().join("loaded.json");
+    let pid = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(pid) = std::fs::read(&marker)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .and_then(|v| v["pid"].as_u64())
+            {
+                break pid as u32;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(process(), None);
+    tokio::time::timeout(Duration::from_secs(5), stop_and_wait())
+        .await
+        .unwrap();
+    assert!(task.await.unwrap().is_err());
+    assert!(!marker.exists());
+    assert!(!alive(pid));
+    assert_eq!(process(), None);
+    assert!(record::acquire().is_ok());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_one_owner_can_recover_or_remove_the_server_note() {
+    const OTHER: &str = "PIPELINE_TEST_ENGINE_COMPETITOR";
+    if let Some(dir) = std::env::var_os(OTHER) {
+        let _bench = Bench::set(Some(dir.into()), Vec::new(), None).await;
+        assert!(record::acquire().is_err());
+        assert!(allow_again().is_err());
+        assert!(remove().await.is_err());
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    stand_in(root.path(), ANSWERS);
+    let _bench = Bench::set(
+        Some(root.path().into()),
+        vec![model(root.path(), "One")],
+        Some(free(40)),
+    )
+    .await;
+    let marker = root.path().join("loaded.json");
+    let first = record::acquire().unwrap();
+    record::write("other", u32::MAX - 9);
+    let before = std::fs::read(&marker).unwrap();
+    assert!(ready(&want("One", None))
+        .await
+        .unwrap_err()
+        .contains("Another Pipeline"));
+    assert!(allow_again().is_err());
+    assert_eq!(std::fs::read(&marker).unwrap(), before);
+    drop(first);
+    let held = ready(&want("One", None)).await.unwrap();
+    assert!(record::acquire().is_err());
+    let note = std::fs::read(&marker).unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(crate::test_home::test_name(
+            module_path!(),
+            "only_one_owner_can_recover_or_remove_the_server_note",
+        ))
+        .env(OTHER, root.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(std::fs::read(&marker).unwrap(), note);
+    assert!(alive(process().unwrap()));
+    drop(held);
+    stop_and_wait().await;
+    assert!(!marker.exists());
+    assert!(record::acquire().is_ok());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_reaps_an_inflight_measurement_even_after_the_caller_leaves() {
+    let root = tempfile::tempdir().unwrap();
+    stand_in(root.path(), ANSWERS);
+    let probe = root
+        .path()
+        .join(install::VERSION)
+        .join("bin/llama-fit-params");
+    std::fs::write(&probe, "#!/bin/sh\necho $$ > \"$0.pid\"\nexec sleep 30\n").unwrap();
+    let _bench = Bench::set(
+        Some(root.path().into()),
+        vec![model(root.path(), "One")],
+        Some(free(40)),
+    )
+    .await;
+    let caller = tokio::spawn(async { ready(&want("One", None)).await });
+    let pid = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(pid) = std::fs::read_to_string(probe.with_extension("pid"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    caller.abort();
+    let _ = caller.await;
+    assert!(alive(pid));
+    assert!(record::acquire().is_err());
+    tokio::time::timeout(Duration::from_secs(5), stop_and_wait())
+        .await
+        .unwrap();
+    assert!(!alive(pid));
+    assert!(record::acquire().is_ok());
+    assert_eq!(process(), None);
+    assert!(!root.path().join("loaded.json").exists());
 }

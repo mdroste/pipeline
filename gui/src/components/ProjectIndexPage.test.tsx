@@ -264,9 +264,7 @@ it("lists the project's scheduled automations and pauses them on delete", async 
     refresh: false,
   });
   expect(row).not.toBeInTheDocument();
-  expect(
-    screen.getByRole("searchbox", { name: "Search projects" }),
-  ).toHaveFocus();
+  expect(screen.getByRole("button", { name: "New project" })).toHaveFocus();
 });
 
 it("returns focus to Deleted projects after a restore", async () => {
@@ -340,7 +338,7 @@ it("searches research questions and persists pins independently from project dat
   view.unmount();
   render(<ProjectIndexPage onNewConversation={vi.fn()} {...props} />);
   expect(
-    await screen.findByRole("button", { name: "Unpin Production networks" }),
+    await screen.findByRole("button", { name: "Pin Production networks" }),
   ).toHaveAttribute("aria-pressed", "true");
   expect(
     invoke.mock.calls.every(([name]) => name === "workbench_project_index"),
@@ -387,6 +385,10 @@ it("offers project creation from the empty state", async () => {
       onResumeConversation={vi.fn()}
     />,
   );
+  expect(
+    await screen.findByRole("button", { name: "Open folder…" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
   await user.click(
     await within(
       await screen.findByRole("region", { name: "Your projects" }),

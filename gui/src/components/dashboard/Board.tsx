@@ -1,5 +1,5 @@
 /** The Dashboard grid. Sections span one or both columns and one to three
- * rows, the same while viewing and arranging. While arranging, each section
+ * rows. A fresh Today fits its contents until it is arranged. While arranging, each section
  * is a select target that can be dragged, with a remove button and resize
  * handles; its contents stay inert. The corner handle is the keyboard's way
  * to resize, and the Customize panel's buttons do the rest. */
@@ -122,7 +122,25 @@ export default function Board({
       </section>
     );
   };
-  const grid = <div className="dash-grid">{tiles.map(card)}</div>;
+  const fit =
+    !arranging && env.board.id === "Today" && env.board.fitContent === true;
+  // With no project, the page already invites setup. Keep global work,
+  // including calendar entries, pending automations and unfiled chats.
+  const blank =
+    fit &&
+    !env.loading &&
+    !env.projects.length &&
+    !env.board.projects.length &&
+    !env.connections.feeds.length;
+  const grid = (
+    <div className="dash-grid" data-fit={fit || undefined}>
+      {tiles.map((item) =>
+        blank && item.kind === "actions" && item.scope === "follow"
+          ? null
+          : card(item),
+      )}
+    </div>
+  );
   if (!arranging) return grid;
   return (
     <div className="dash-canvas" data-arrange>

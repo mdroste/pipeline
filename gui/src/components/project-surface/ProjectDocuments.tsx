@@ -78,6 +78,7 @@ const ACTION_BUTTONS: Record<SelectionActionKind, string> = {
 };
 
 export default function ProjectDocuments(props: Props) {
+  const [readerTools, setReaderTools] = useState<HTMLDivElement | null>(null);
   const [discover, setDiscover] = useState(false);
   const { embeddedDialogs } = useProjectEnvironment();
   const {
@@ -132,6 +133,25 @@ export default function ProjectDocuments(props: Props) {
   const pair = Boolean(
     pinnedRevision && revisionId && pinnedRevision !== revisionId,
   );
+  const toggleCompare = () => {
+    swap(false);
+    setSync(false);
+    setShowPinned(false);
+    setPinnedRevision(pinnedRevision ? null : revisionId);
+  };
+  const attachDocument = () => {
+    if (!revisionId) return;
+    void projectClient
+      .read(workspaceId, revisionId)
+      .then(({ revision }) =>
+        addContextObject(workspaceId, {
+          kind: "paper",
+          id: revision.id,
+          revision: revision.contentHash,
+        }),
+      )
+      .catch((e) => reportError(workbenchErrorMessage(e)));
+  };
   const scrolling = useRef(new WeakMap<HTMLElement, number>());
   const checkMapping = (annotation: ProjectRecord<Annotation>) => {
     if (!revisionId) return;
@@ -147,7 +167,7 @@ export default function ProjectDocuments(props: Props) {
       .catch((e) => reportError(workbenchErrorMessage(e)));
   };
   return (
-    <div className="project-document-reader flex min-h-0 flex-1 flex-col p-4">
+    <div className="project-document-reader flex min-h-0 flex-1 flex-col px-3 pb-2">
       {discover && (
         <DiscoverOutputs
           workspaceId={workspaceId}
@@ -158,6 +178,9 @@ export default function ProjectDocuments(props: Props) {
         />
       )}
       <DocumentControls
+        toolsRef={pinnedRevision ? undefined : setReaderTools}
+        onCompare={revisionId && !pinnedRevision ? toggleCompare : undefined}
+        onAttach={revisionId ? attachDocument : undefined}
         onCompareCaptured={setPinnedRevision}
         onIdentity={identify}
         comparing={!!pinnedRevision}
@@ -188,35 +211,9 @@ export default function ProjectDocuments(props: Props) {
           setInitialSelection(undefined);
         }}
       >
-        <Button
-          disabled={!revisionId}
-          onClick={() => {
-            if (revisionId)
-              void projectClient
-                .read(workspaceId, revisionId)
-                .then((view) =>
-                  addContextObject(workspaceId, {
-                    kind: "paper",
-                    id: view.revision.id,
-                    revision: view.revision.contentHash,
-                  }),
-                )
-                .catch((e) => reportError(workbenchErrorMessage(e)));
-          }}
-        >
-          Add to conversation
-        </Button>
-        <Button
-          disabled={!revisionId && !pinnedRevision}
-          onClick={() => {
-            swap(false);
-            setSync(false);
-            setShowPinned(false);
-            setPinnedRevision(pinnedRevision ? null : revisionId);
-          }}
-        >
-          {pinnedRevision ? "Close comparison" : "Compare"}
-        </Button>
+        {pinnedRevision && (
+          <Button onClick={toggleCompare}>Close comparison</Button>
+        )}
         {pair && (
           <>
             <Button onClick={() => swap((v) => !v)}>Swap</Button>
@@ -328,6 +325,7 @@ export default function ProjectDocuments(props: Props) {
                     key={`${id}:${selection?.start ?? ""}:${selection?.page ?? ""}`}
                     workspaceId={workspaceId}
                     revisionId={id}
+                    tools={pinnedRevision ? null : readerTools}
                     initialSelection={selection}
                     annotations={pinned ? [] : annotations}
                     onSelection={onSelection}

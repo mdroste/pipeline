@@ -128,6 +128,18 @@ export const conversationClient = {
       { sessionId, before },
     );
   },
+  messageWindow(
+    sessionId: string,
+    position:
+      | { target: string }
+      | { before: import("./sessionTypes").TranscriptCursor }
+      | { after: import("./sessionTypes").TranscriptCursor },
+  ) {
+    return invoke<import("./sessionTypes").TranscriptPage>(
+      "workbench_transcript_page",
+      { sessionId, messages: true, ...position },
+    );
+  },
   conversationSnapshot(sessionId: string) {
     return invoke<ConversationSnapshot>("workbench_conversation_snapshot", {
       sessionId,

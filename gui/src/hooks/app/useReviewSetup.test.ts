@@ -59,6 +59,36 @@ it("does not check after the app shell has gone", () => {
   expect(check).not.toHaveBeenCalled();
 });
 
+it("drops a reference from the shared list when it becomes a primary document", () => {
+  const { result } = renderHook(() => useReviewSetup());
+  act(() => result.current.setAttachments(["/code", "/draft.pdf"]));
+  act(() =>
+    result.current.setInputSelection({
+      paths: ["/paper.pdf", "/draft.pdf"],
+      interpretation: "batch",
+      selectionKind: "file",
+    }),
+  );
+  expect(result.current.attachments).toEqual(["/code"]);
+});
+
+it("keeps visible references for a compatible workflow and clears them when access is removed", async () => {
+  client.executionPlan.mockResolvedValue({
+    readiness: { ready: true, deps: [] },
+  });
+  const { result } = renderHook(() => useReviewSetup());
+  const config = (attachments: boolean) =>
+    ({
+      extraction: { input_mode: "document" },
+      steps: [{ enabled: true, context: { include: [], attachments } }],
+    }) as unknown as PipelineConfig;
+  act(() => result.current.setAttachments(["/code"]));
+  await act(async () => result.current.handleProfileChange(config(true)));
+  expect(result.current.attachments).toEqual(["/code"]);
+  await act(async () => result.current.handleProfileChange(config(false)));
+  expect(result.current.attachments).toEqual([]);
+});
+
 it("stays on checking after a workflow change until a new check reports", async () => {
   showPage("main");
   const ready = { ready: true, deps: [] };

@@ -17,7 +17,7 @@ import SourceDiff from "../file-workspace/SourceDiff";
 import { editStateLabel, runOutcomeLabel } from "../project-surface/shared";
 import ReportIssueLink from "../ReportIssueLink";
 import { Button, Notice, Select } from "../../ui";
-import { panel, useRevealOnError, type StudioProps } from "./shared";
+import { useRevealOnError, type StudioProps } from "./shared";
 import { useStudioAction } from "./useStudioAction";
 
 function ChangeEvidence({
@@ -114,9 +114,9 @@ export default function ResponseLinks({
   const source = record.body.source;
   const clean =
     JSON.stringify(decision) === JSON.stringify(record.body.decision);
-  const changes = data.changes.filter(
-    (change) => change.body.taskId === decision.taskId,
-  );
+  const changes = decision.taskId
+    ? data.changes.filter((change) => change.body.taskId === decision.taskId)
+    : [];
   const applications = data.applications.filter((application) =>
     changes.some((change) => change.id === application.body.checkpointId),
   );
@@ -165,15 +165,7 @@ export default function ResponseLinks({
     );
   };
   return (
-    <section className={panel} aria-label="Response evidence and work">
-      <h3 className="font-semibold">
-        {source.finding
-          ? "Assistant finding"
-          : "External referee or editor comment"}
-      </h3>
-      <p className="whitespace-pre-wrap text-sm">
-        {source.comment?.text ?? source.finding?.title}
-      </p>
+    <section className="space-y-3" aria-label="Response evidence and work">
       {error && (
         <Notice ref={errorRef} tone="error" role="alert">
           {error}

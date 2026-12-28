@@ -3,6 +3,7 @@ import DeckVariant from "./DeckVariant";
 import { studioClient, type EditorFile } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import FileWorkspace, { type FilePassage } from "./FileWorkspace";
+import ReviewSourceNote from "./ReviewSourceNote";
 import { pathUnder, workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import ImportDocumentDialog from "../project-surface/ImportDocumentDialog";
 import type { FileLocation } from "../../lib/fileLinks";
@@ -93,12 +94,15 @@ export default function ProjectFiles({
         adapter={adapter}
         paths={paths}
         initial={initial}
+        locationNote={(active) => (
+          <ReviewSourceNote workspaceId={workspaceId} active={active} />
+        )}
         onAsk={onAsk}
         onAskFile={onAskFile}
         onRunFile={onRunFile && onShowRun ? onRunFile : undefined}
         runControls={
           onRunFile && onShowRun
-            ? ({ path, dirty, beamer, save }) =>
+            ? ({ path, dirty, beamer, save, execute }) =>
                 beamer ? (
                   <Tooltip label="Choose and order frames">
                     <Button
@@ -133,6 +137,7 @@ export default function ProjectFiles({
                     path={path}
                     dirty={dirty}
                     save={save}
+                    execute={execute}
                     onSetup={onRunFile}
                     onShowRun={onShowRun}
                   />

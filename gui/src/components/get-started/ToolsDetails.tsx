@@ -5,7 +5,7 @@ import type { GuideStatus } from "./useGuideStatus";
 
 /**
  * The research programs projects can run that this computer has: the details
- * behind the guide's Research tools row. Detection is read-only: it installs
+ * behind the guide's Optional tools row. Detection is read-only: it installs
  * nothing and does not start Stata or MATLAB. The guide starts it when its
  * last step opens.
  */

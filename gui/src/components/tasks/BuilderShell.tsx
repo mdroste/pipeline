@@ -23,20 +23,25 @@ export const STARTS_ON_START = "Starts when you choose Start automation.";
 export function BuilderHeading({
   title,
   headingRef,
+  edited,
+  dirty,
   onChangeType,
 }: {
   /** The automation type, such as "Review and revise". */
   title: string;
   headingRef?: Ref<HTMLHeadingElement>;
-  onChangeType?: () => void;
+  /** A saved edit survives a type change. A failed save or busy builder cannot leave. */
+  edited: boolean;
+  dirty: boolean;
+  onChangeType?: (edited: boolean) => void;
 }) {
   return (
     <div className="automation-shell-heading">
-      <h2 ref={headingRef} tabIndex={-1}>
+      <h1 className="ui-workspace-title" ref={headingRef} tabIndex={-1}>
         {title}
-      </h2>
+      </h1>
       {onChangeType && (
-        <Button size="sm" onClick={onChangeType}>
+        <Button size="sm" disabled={dirty} onClick={() => onChangeType(edited)}>
           Change type
         </Button>
       )}
@@ -80,7 +85,9 @@ export function DraftStatus({
         <div className="automation-draft-status">
           {!error && (
             <span>
-              {recovered ? "Draft restored. " : ""}Draft saved on this device.
+              {recovered
+                ? "Draft restored from this device."
+                : "Draft saved on this device."}
             </span>
           )}
           <Button
@@ -175,9 +182,9 @@ export function ReviewScreen({
     <section className="automation-review" aria-label="Review automation">
       <div className="automation-shell-heading">
         <div>
-          <h2 ref={headingRef} tabIndex={-1}>
+          <h1 className="ui-workspace-title" ref={headingRef} tabIndex={-1}>
             Review automation
-          </h2>
+          </h1>
           <p className="task-muted">{type}</p>
         </div>
       </div>

@@ -56,6 +56,29 @@ describe("HistoryPage", () => {
     listen.mockResolvedValue(() => {});
   });
 
+  it("keeps collections and Trash available without filters in an empty library", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "list_projects") return { projects: [] };
+      if (command === "runs_disk_usage") return { count: 0, bytes: 0 };
+      return [];
+    });
+    const user = userEvent.setup();
+    render(<HistoryPage onClose={vi.fn()} />);
+    expect(await screen.findByText("No reviews yet.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "New review" })).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "Filter by status" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Compare" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "More history actions" }),
+    );
+    expect(screen.getByText("Review collections")).toBeVisible();
+    expect(screen.getByText("Show Trash")).toBeVisible();
+  });
+
   it("lists a run with a misquotation as done, not degraded", async () => {
     invoke.mockImplementation((command: string) => {
       if (command === "list_runs")
@@ -144,7 +167,8 @@ describe("HistoryPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Review history" }),
     ).toBeVisible();
-    expect(await screen.findByText("1 review · 2 MB on disk")).toBeVisible();
+    await screen.findByRole("searchbox");
+    expect(screen.queryByText(/on disk/)).toBeNull();
     expect(screen.getByRole("button", { name: "New review" })).toHaveClass(
       "ui-button--primary",
     );
@@ -156,6 +180,7 @@ describe("HistoryPage", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual(["Show usage", "Review collections", "Show Trash", "Refresh"]);
+    expect(await screen.findByText("2 MB on disk")).toBeVisible();
     await user.click(screen.getByRole("menuitem", { name: "Show Trash" }));
     expect(screen.getByRole("region", { name: "Trash" })).toBeVisible();
   });
@@ -185,7 +210,7 @@ describe("HistoryPage", () => {
       await screen.findByRole("button", { name: "Final draft" })
     ).closest("tr") as HTMLElement;
     expect(within(row).getByText("labor-paper.pdf")).toBeVisible();
-    expect(within(row).getByText("Unknown workflow")).toBeVisible();
+    expect(within(row).getAllByText("Unknown workflow")).toHaveLength(2);
     expect(row).not.toHaveTextContent("custom-3f2a");
     expect(within(row).getByText("1 step failed")).not.toHaveClass(
       "text-warning",
@@ -566,7 +591,7 @@ describe("HistoryPage", () => {
     await user.click(screen.getByRole("button", { name: "Filters" }));
     await user.click(screen.getByRole("combobox", { name: "Filter by model" }));
     await user.click(screen.getByRole("option", { name: "ChatGPT" }));
-    expect(screen.getByText("5 matching")).toBeVisible();
+    expect(screen.queryByText(/matching$/)).toBeNull();
     // Each status counts what it would show with the other filters.
     expect(
       screen.getByRole("button", { name: "Needs attention5" }),

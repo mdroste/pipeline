@@ -39,8 +39,8 @@ export type AppRoute =
     }
   | {
       page: "project-index";
-      /** Open the conversation list on conversations with no project. */
-      conversations?: "unfiled";
+      /** Open the conversation tab on the requested filter. */
+      conversations?: "all" | "unfiled" | "archived";
     }
   | {
       page: "workspace";
@@ -57,6 +57,14 @@ export type AppRoute =
       file?: string;
       filePage?: number;
       fileLine?: number;
+      /** A single visit from a report. Never put the match or return action
+       *  into saved links, session history or file layouts. */
+      reportSource?: {
+        message: string;
+        runId: string;
+        editId: string;
+        originProjectId?: string;
+      };
       revisionId?: string;
       documentStart?: number;
       documentEnd?: number;
@@ -84,13 +92,20 @@ export type AppRoute =
     }
   | { page: "pipeline"; stageId?: string; fromSetup?: boolean }
   | { page: "gallery" }
-  | { page: "batch" }
+  | { page: "batch"; batchId?: string }
   | {
       page: "projects";
       /** Select this review collection on entry; omitted = the first one. */
       collectionId?: string;
     }
-  | { page: "history"; runId?: string; findingId?: string; projectId?: string }
+  | {
+      page: "history";
+      runId?: string;
+      findingId?: string;
+      projectId?: string;
+      /** Return to an edit from Files once, without reopening a picker on relaunch. */
+      sourceEdit?: { id: string; choose?: boolean };
+    }
   | { page: "settings"; section?: string; targetId?: string }
   | { page: "help"; section?: HelpSection }
   | { page: "activity" };
@@ -146,6 +161,9 @@ export function serializeRoute(route: AppRoute): string {
   let path = PAGE_TO_PATH[route.page];
   const query = new URLSearchParams();
   switch (route.page) {
+    case "batch":
+      if (route.batchId) query.set("batch", route.batchId);
+      break;
     case "pipeline":
       if (route.stageId) query.set("stage", route.stageId);
       if (route.fromSetup) query.set("from", "setup");
@@ -246,6 +264,11 @@ export function parseRoute(
       return null;
     }
     switch (page) {
+      case "batch":
+        return {
+          page,
+          ...(query.get("batch") ? { batchId: query.get("batch")! } : {}),
+        };
       case "pipeline":
         return {
           page,
@@ -325,10 +348,16 @@ export function parseRoute(
             ? { collectionId: query.get("collection")! }
             : {}),
         };
-      case "project-index":
-        return query.get("conversations") === "unfiled"
-          ? { page, conversations: "unfiled" as const }
+      case "project-index": {
+        const conversations =
+          query.get("conversations") ??
+          (candidate === "/conversations" ? "all" : null);
+        return conversations === "unfiled" ||
+          conversations === "all" ||
+          conversations === "archived"
+          ? { page, conversations }
           : { page };
+      }
       case "history":
         return {
           page,
@@ -703,7 +732,8 @@ export function restoreRoute(
   const legacy = read("pipeline.ui.page");
   if (legacy === "workspace" || legacy === "project-index" || legacy === "home")
     return { page: legacy };
-  if (legacy === "conversations") return { page: "project-index" };
+  if (legacy === "conversations")
+    return { page: "project-index", conversations: "all" };
   if (legacy === "main") return { page: "main" };
   return null;
 }

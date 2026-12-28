@@ -125,7 +125,7 @@ pub fn unavailable_backup(
 mod checks;
 
 pub use checks::run_providers;
-pub(crate) use checks::{check_snapshot, ProbeScope};
+pub(crate) use checks::{check_snapshot, uses_model_extraction, ProbeScope};
 
 #[cfg(all(test, unix))]
 use checks::check_claude_auth;

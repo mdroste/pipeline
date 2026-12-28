@@ -30,7 +30,8 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([]);
   const [category, setCategory] = useState("All");
   const [installing, setInstalling] = useState<string | null>(null);
-  const [installed, setInstalled] = useState<ProfileSummary | null>(null);
+  const [copies, setCopies] = useState<Record<string, ProfileSummary>>({});
+  const [announcement, announce] = useState("");
   const [using, setUsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const menu = useContextMenu<WorkflowGalleryItem>();
@@ -62,7 +63,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
   const install = async (item: WorkflowGalleryItem) => {
     if (installing) return;
     setInstalling(item.id);
-    setInstalled(null);
+    announce("");
     setError(null);
     let created: ProfileSummary | null = null;
     try {
@@ -81,7 +82,9 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
       }
       await workflowProfileClient.save({ config, profileId: created.id });
       setProfiles((current) => [...current, created!]);
-      setInstalled(created);
+      const copy = created;
+      setCopies((old) => ({ ...old, [item.id]: copy }));
+      announce("Added “" + copy.name + "” to your workflows.");
     } catch (caught) {
       if (created) {
         await workflowProfileClient
@@ -112,10 +115,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
 
   return (
     <div className="ui-page ui-page--index">
-      <PageHeader
-        title="Workflow gallery"
-        description="Ready-made workflows. Add one to your workflows, then use it for a new review or change it in the designer."
-      />
+      <PageHeader title="Workflow gallery" variant="compact" />
 
       {error && (
         <Notice tone="error" role="alert" className="mb-6">
@@ -123,37 +123,9 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
           <ReportIssueLink />
         </Notice>
       )}
-      {installed && (
-        <Notice
-          role="status"
-          className="mb-6"
-          action={
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={using}
-                onClick={() => void chooseForReview(installed)}
-              >
-                {using ? "Opening New review…" : "Use for a new review"}
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  requestDesign(installed.id);
-                  void router.navigate({ page: "pipeline" });
-                }}
-              >
-                Open in designer
-              </Button>
-            </>
-          }
-          onDismiss={() => setInstalled(null)}
-        >
-          Added “{installed.name}” to your workflows.
-        </Notice>
-      )}
-
+      <span role="status" className="sr-only">
+        {announcement}
+      </span>
       <div className="ui-page-toolbar">
         <div className="ui-page-tabs" aria-label="Workflow categories">
           {categories.map((value) => (
@@ -171,6 +143,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
 
       <div className="grid gap-4 md:grid-cols-2">
         {visible.map((item) => {
+          const installed = copies[item.id];
           return (
             <article
               key={item.id}
@@ -180,7 +153,7 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               aria-labelledby={`gallery-${item.id}-name`}
               onContextMenu={menu.onContextMenu(item)}
               onKeyDown={(event) => menu.onMenuKey(item, event)}
-              className="ui-page-card flex min-h-72 flex-col"
+              className="ui-page-card flex flex-col"
             >
               <p className="text-ui-meta text-ink-muted">{item.category}</p>
               <h2
@@ -189,32 +162,46 @@ export default function WorkflowGalleryPage({ onInstalled }: Props) {
               >
                 {item.name}
               </h2>
-              <dl className="mt-3 space-y-3 text-ui-label">
-                <div>
-                  <dt className="font-medium text-ink">Inputs</dt>
-                  <dd className="mt-0.5 text-ink-muted">{item.inputs}</dd>
-                </div>
-                <div>
-                  <dt className="font-medium text-ink">Produces</dt>
-                  <dd className="mt-0.5 text-ink-muted">{item.outcome}</dd>
-                </div>
-              </dl>
-              <p className="mt-3 text-ui-label leading-6 text-ink-muted">
-                {item.description}
+              <p className="mt-2 text-ui-label">{item.outcome}</p>
+              <p className="mt-2 text-ui-label text-ink-muted">
+                <span className="font-medium text-ink">Inputs · </span>
+                {item.inputs}
               </p>
-              <div className="mt-auto flex items-center gap-3 pt-6">
-                {previouslyInstalled(item) && (
-                  <span className="text-ui-meta text-ink-muted">
-                    In your workflows
-                  </span>
+              <details className="mt-3 text-ui-label text-ink-muted">
+                <summary className="cursor-pointer">Example</summary>
+                <p className="mt-2">{item.description}</p>
+              </details>
+              <div className="mt-auto flex flex-wrap items-center justify-end gap-2 pt-4">
+                {installed ? (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={using}
+                      onClick={() => {
+                        requestDesign(installed.id);
+                        void router.navigate({ page: "pipeline" });
+                      }}
+                    >
+                      Open in designer
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={using}
+                      onClick={() => void chooseForReview(installed)}
+                    >
+                      Use for a new review
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={installing !== null || using}
+                    onClick={() => void install(item)}
+                  >
+                    {installing === item.id ? "Adding…" : addLabel(item)}
+                  </Button>
                 )}
-                <Button
-                  disabled={installing !== null}
-                  onClick={() => void install(item)}
-                  className="ml-auto"
-                >
-                  {installing === item.id ? "Adding…" : addLabel(item)}
-                </Button>
               </div>
             </article>
           );

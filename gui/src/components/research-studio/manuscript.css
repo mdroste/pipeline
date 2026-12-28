@@ -1,6 +1,7 @@
 /* The Manuscript page fills its pane: one bar, the source, and an optional side
    panel for the build's PDF and results. Colors are the --ui-* tokens. */
 .manuscript {
+  container: manuscript / inline-size;
   position: relative;
   display: flex;
   flex: 1;
@@ -34,6 +35,40 @@ button.manuscript-file:hover:not(:disabled) {
   font-size: var(--ui-text-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.manuscript-compact {
+  display: none;
+}
+.manuscript-status[data-dirty] {
+  min-width: max-content;
+}
+.manuscript-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1);
+  margin-left: auto;
+}
+/* The file and copy selectors identify the save target. Give them priority
+   over repeated labels in a pane beside a conversation or the PDF. */
+@container manuscript (max-width: 920px) {
+  .manuscript > .ui-pane-toolbar {
+    column-gap: var(--ui-space-1);
+    padding-inline: var(--ui-space-2);
+  }
+  .manuscript .manuscript-file {
+    max-width: min(32%, 12rem);
+  }
+  .manuscript > .ui-pane-toolbar .ui-button--quiet {
+    padding-inline: var(--ui-space-1-5);
+    gap: var(--ui-space-1);
+  }
+  .manuscript-compact {
+    display: inline-flex;
+  }
+  .manuscript-expanded {
+    display: none;
+  }
 }
 .manuscript > details {
   flex: none;

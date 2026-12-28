@@ -35,6 +35,7 @@ function withoutPdfMethod(value: RunModelOverrides | null) {
 
 export default function ReviewPdfOptions({
   path,
+  multiple = false,
   value,
   onChange,
   disabled,
@@ -42,6 +43,7 @@ export default function ReviewPdfOptions({
   localOnly = false,
 }: {
   path: string;
+  multiple?: boolean;
   /** The workflow reads PDFs on this computer, never with a model. */
   localOnly?: boolean;
   value: RunModelOverrides | null;
@@ -99,7 +101,9 @@ export default function ReviewPdfOptions({
   return (
     <div className="review-pdf-options">
       <div className="review-pdf-options-row">
-        <span id={labelId}>Read this PDF with</span>
+        <span id={labelId}>
+          {multiple ? "Read these PDFs with" : "Read this PDF with"}
+        </span>
         <Select
           labelledBy={labelId}
           value={value?.extraction_method ?? defaultMethod ?? ""}

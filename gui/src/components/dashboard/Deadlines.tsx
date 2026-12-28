@@ -7,7 +7,7 @@ import { useState } from "react";
 import Button from "../../ui/Button";
 import Select from "../../ui/Select";
 import { Icon } from "../../ui/icons";
-import { actions, useRows } from "./data";
+import { useActionItems } from "./useActionItems";
 import {
   deadlineKinds,
   taskKey,
@@ -38,14 +38,7 @@ export default function Deadlines({
 }: Props & { planning: Planning }) {
   const { plan, update } = planning;
   const [editing, edit] = useState<Deadline | "new" | null>(null);
-  const due = useRows(
-    "actions",
-    Object.keys(plan.due).length
-      ? projects.filter((p) => p.nextTask !== null).map((p) => p.id)
-      : [],
-    revision,
-    actions,
-  );
+  const due = useActionItems(projects, plan.due, revision, { onlyDue: true });
   const inScope = (id: string) => ids.includes("all") || ids.includes(id);
   const entries: Entry[] = (plan.deadlines ?? [])
     .filter((d) => inScope(d.projectId))

@@ -74,7 +74,7 @@ getrandom = "0.4"
 flate2 = "1"
 tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-rusqlite = { version = "0.44.0", default-features = false, features = ["backup", "bundled"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["backup", "blob", "bundled"] }
 lopdf = { version = "0.48", default-features = false }
 trash = "5.2"
 tiff = "0.11"

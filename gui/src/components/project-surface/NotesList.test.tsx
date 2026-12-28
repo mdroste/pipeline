@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,6 +16,7 @@ import {
 } from "../../test/selectHelpers";
 import { router } from "../../lib/router";
 import { researchClient } from "../../lib/workbench/researchClient";
+import { projectClient } from "../../lib/projectClient";
 import { makeProjectHome } from "../../test/projectSurfaceFixtures";
 import type { ResearchNote } from "../../lib/workbench/researchTypes";
 import type { SurfaceApi } from "./shared";
@@ -175,7 +177,10 @@ it("sets a finished next step aside and can bring it back", async () => {
     task()) as never);
   render(<NotesList {...surface} />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Mark no longer current" }),
+    screen.getByRole("button", { name: /Note actions for Rerun Table 4/ }),
+  );
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Mark no longer current" }),
   );
   expect(updateNote).toHaveBeenLastCalledWith(
     expect.objectContaining({ noteId: "step", state: "retired" }),
@@ -186,6 +191,61 @@ it("sets a finished next step aside and can bring it back", async () => {
     expect.objectContaining({ noteId: "old", state: "accepted" }),
   );
   updateNote.mockRestore();
+});
+
+it("uses the same commands for a saved note from its button, keyboard and right-click", async () => {
+  const user = userEvent.setup();
+  const data = home();
+  data.notes = [
+    { ...data.notes[0], body: "Check the assumptions", state: "proposed" },
+    { ...data.notes[2], body: "Keep estimates private", pinned: true },
+  ];
+  const surface = api(data);
+  render(<NotesList {...surface} />);
+  expect(screen.getByRole("heading", { name: "Saved" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Suggestions · 1" }),
+  ).toBeVisible();
+  expect(screen.getByText("· Hidden from assistant")).toBeVisible();
+  expect(screen.getByText("· In project brief")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Accept" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Decline" })).toBeVisible();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  const trigger = screen.getByRole("button", {
+    name: "Note actions for Keep estimates private",
+  });
+  const commands = () =>
+    within(screen.getByRole("menu", { name: "Note actions" }))
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+  await user.click(trigger);
+  const expected = commands();
+  expect(expected).toEqual([
+    "Edit note",
+    "Mark no longer current",
+    "Copy note text",
+    "Unpin from project brief",
+    "Show to the assistant",
+  ]);
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  expect(commands()).toEqual(expected);
+  await user.keyboard("{Escape}");
+  fireEvent.contextMenu(screen.getByText("Keep estimates private"));
+  expect(commands()).toEqual(expected);
+  await user.click(screen.getByRole("menuitem", { name: "Edit note" }));
+  const field = screen.getByRole("textbox", { name: "Edit note" });
+  await user.type(field, " until Friday");
+  await showNotes("Suggested");
+  expect(field).not.toBeVisible();
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "nonexistent");
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(search).toHaveFocus();
+  expect(field).toBeVisible();
+  expect(field).toHaveValue("Keep estimates private until Friday");
+  expect(surface.saveSettings).not.toHaveBeenCalled();
 });
 
 it("saves a new note as the researcher's own, for the given document", async () => {
@@ -215,6 +275,38 @@ it("saves a new note as the researcher's own, for the given document", async () 
     ),
   );
   spy.mockRestore();
+});
+
+it("keeps a hidden note hidden when pinning it to the brief", async () => {
+  const user = userEvent.setup();
+  const data = home();
+  data.notes = [data.notes[2]];
+  data.settings.body.briefNoteIds = [];
+  const surface = api(data);
+  vi.mocked(surface.run).mockImplementation(async (work) => {
+    await work();
+  });
+  const save = vi.spyOn(projectClient, "mutate").mockResolvedValue({} as never);
+  try {
+    render(<NotesList {...surface} />);
+    await user.click(screen.getByRole("button", { name: /Note actions for/ }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Pin in project brief" }),
+    );
+    expect(save).toHaveBeenCalledWith(
+      "ws",
+      expect.objectContaining({
+        action: "saveHome",
+        settings: expect.objectContaining({
+          excludedNoteIds: ["note-2"],
+          briefNoteIds: ["note-2"],
+        }),
+      }),
+    );
+    expect(surface.saveSettings).not.toHaveBeenCalled();
+  } finally {
+    save.mockRestore();
+  }
 });
 
 it("focuses a note linked from elsewhere when it arrives after navigation", async () => {

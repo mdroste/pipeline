@@ -19,6 +19,25 @@ import {
 const object = (v: Json | undefined) =>
   v && typeof v === "object" && !Array.isArray(v) ? v : null;
 
+/** The prepared command profile covers shell writes and command network
+ * access. It doesn't describe the conversation's other tools. */
+function commandAccess(profile?: string) {
+  switch (profile) {
+    case "workbench-edit-network":
+      return "Can edit files and use the network";
+    case "workbench-edit":
+    case "discovery-edit":
+      return "Can edit files · No network";
+    case "workbench-inspect-network":
+      return "Read only · Network allowed";
+    case "workbench-inspect":
+    case "discovery-inspect":
+      return "Read only · No network";
+    default:
+      return null;
+  }
+}
+
 /** What a prepared automation will do, where, and when. The detail pane
  * shows it for a draft; setup's review screen shows it before Start. */
 export default function ScopePreview({
@@ -41,6 +60,12 @@ export default function ScopePreview({
   );
   const session = sessions?.find((item) => item.id === sessionId);
   const steps = flattenSteps(run.chain.steps);
+  const access = steps.some((step) => step.kind === "workspace")
+    ? commandAccess(run.scope.permissionProfile)
+    : null;
+  const inputs = Object.entries(run.inputs).filter(
+    ([name]) => name !== "__trigger" && name !== "__afterFailure",
+  );
   const files = steps.flatMap((step) =>
     step.kind === "snapshot" &&
     step.input.kind === "literal" &&
@@ -62,6 +87,10 @@ export default function ScopePreview({
     ),
   ];
   const trigger = object(run.inputs.__trigger);
+  const repeat = trigger?.kind === "calendar" || trigger?.kind === "interval";
+  const hasReview =
+    steps.some((step) => step.kind === "review") ||
+    Object.keys(run.scope.profiles).length > 0;
   const timezone =
     trigger?.kind === "calendar" && typeof trigger.timezone === "string"
       ? trigger.timezone
@@ -84,6 +113,28 @@ export default function ScopePreview({
         </dd>
         <dt>Folder</dt>
         <dd>{run.scope.runtimeRoot || "Automation files and results"}</dd>
+        {access && (
+          <>
+            <dt>Command access</dt>
+            <dd>{access}</dd>
+          </>
+        )}
+        {!!inputs.length && (
+          <>
+            <dt>Named inputs</dt>
+            <dd
+              className="max-h-32 overflow-auto whitespace-pre-wrap"
+              tabIndex={0}
+            >
+              {inputs.map(([name, value]) => (
+                <div key={name}>
+                  <strong>{name}</strong>{" "}
+                  {typeof value === "string" ? value : JSON.stringify(value)}
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
         {!!files.length && (
           <>
             <dt>Input files</dt>
@@ -98,12 +149,16 @@ export default function ScopePreview({
             </dd>
           </>
         )}
-        <dt>Workflows</dt>
-        <dd>
-          {Object.values(run.scope.profiles)
-            .map((profile) => profile.profileName)
-            .join(", ") || "None"}
-        </dd>
+        {hasReview && (
+          <>
+            <dt>Workflows</dt>
+            <dd>
+              {Object.values(run.scope.profiles)
+                .map((profile) => profile.profileName)
+                .join(", ") || "None"}
+            </dd>
+          </>
+        )}
         {!!run.scope.connectionId && (
           <>
             <dt>Assistant connection</dt>
@@ -127,7 +182,7 @@ export default function ScopePreview({
             <dd>{outputs.join(" · ")}</dd>
           </>
         )}
-        {trigger && trigger.kind !== "event" && (
+        {repeat && (
           <>
             <dt>Repeats</dt>
             <dd>
@@ -175,10 +230,12 @@ export default function ScopePreview({
           </ul>
         </div>
       ))}
-      <p className="task-muted">
-        Reviews use this automation’s saved workflows and model settings, with
-        the account signed in at run time.
-      </p>
+      {hasReview && (
+        <p className="task-muted">
+          Reviews use this automation’s saved workflows and model settings, with
+          the account signed in at run time.
+        </p>
+      )}
       <section aria-label="Where and when this runs" className="task-readiness">
         <h4>Runs on this computer</h4>
         <p>Keep this computer awake and connected while the automation runs.</p>
@@ -210,19 +267,23 @@ export default function ScopePreview({
               Runs never overlap. Each run starts a separate conversation.
             </p>
           </>
+        ) : trigger?.kind === "now" ? (
+          <p>
+            Starts when you choose{" "}
+            <strong>{heading ? "Start" : "Start automation"}</strong>.
+          </p>
         ) : (
           <>
             <p>
-              <strong>Next run:</strong>{" "}
-              {trigger?.kind === "now"
-                ? "When you start"
-                : scheduledTime(run.dueAt, timezone)}{" "}
-              · {zoneLabel(timezone, run.dueAt ?? undefined)}
+              <strong>Next run</strong> {scheduledTime(run.dueAt, timezone)} ·{" "}
+              {zoneLabel(timezone, run.dueAt ?? undefined)}
             </p>
-            <p className="task-muted">
-              Missed runs combine into one when Pipeline resumes; runs never
-              overlap. Each scheduled run starts a separate conversation.
-            </p>
+            {repeat && (
+              <p className="task-muted">
+                Missed runs combine into one when Pipeline resumes. Runs never
+                overlap. Each scheduled run starts a separate conversation.
+              </p>
+            )}
           </>
         )}
       </section>

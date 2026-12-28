@@ -10,6 +10,9 @@ import ProjectIssueLedgerPanel from "./ProjectIssueLedgerPanel";
 import { confirmDialog, notify } from "./DialogService";
 import type { ArtifactSelectionTarget } from "../lib/artifactTypes";
 import ReportIssueLink from "./ReportIssueLink";
+import WorkspaceMenu from "./WorkspaceMenu";
+import { MenuItem } from "../ui/Menu";
+import useTabList from "../hooks/useTabList";
 import RunMenuItems from "./RunMenuItems";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
 import {
@@ -86,6 +89,16 @@ export default function ProjectsPage({
     notesRef.current = state;
     setNotes(state);
   }, []);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [panel, setPanel] = useState<"Reports" | "Findings">("Reports");
+  // After first opening Findings, keep it mounted so unsaved notes survive tab changes.
+  const [visited, setVisited] = useState<string | null>(null);
+  const tabs = useTabList(["Reports", "Findings"] as const, panel, (next) => {
+    setPanel(next);
+    if (next === "Findings") setVisited(selectedId);
+    setAdding(false);
+  });
   const [addRunId, setAddRunId] = useState("");
   const refresh = async () => {
     setLoading(true);
@@ -126,7 +139,12 @@ export default function ProjectsPage({
     projects.find((project) => project.id === selectedId) ?? null;
   useEffect(() => {
     setAddRunId("");
-  }, [selected?.id]);
+    setEditing(false);
+    setAdding(false);
+    setVisited(null);
+    onNotesChange("clean");
+    setPanel("Reports");
+  }, [selected?.id, onNotesChange]);
   const {
     editName,
     setEditName,
@@ -270,6 +288,7 @@ export default function ProjectsPage({
         }),
       );
       setAddRunId("");
+      if (included) setAdding(false);
     } catch (caught) {
       fail(
         included ? "Couldn't add the report." : "Couldn't remove the report.",
@@ -348,21 +367,31 @@ export default function ProjectsPage({
 
   return (
     <div className="ui-layout-workspace flex h-full min-h-0 flex-col bg-surface">
-      <PageHeader
-        variant="workspace"
-        title="Review collections"
-        description="Track reports and findings over time."
-        action={
-          <Button
-            variant="primary"
-            aria-expanded={creating}
-            aria-controls="new-collection"
-            onClick={() => setCreating((value) => !value)}
-          >
-            New collection
-          </Button>
-        }
-      />
+      <div className="shrink-0 border-b border-line px-5 pt-3">
+        <PageHeader
+          variant="compact"
+          title="Review collections"
+          context={
+            <Button
+              size="sm"
+              variant="link"
+              onClick={() => void router.navigate({ page: "history" })}
+            >
+              Back to Review history
+            </Button>
+          }
+          action={
+            <Button
+              size="sm"
+              aria-expanded={creating}
+              aria-controls="new-collection"
+              onClick={() => setCreating((value) => !value)}
+            >
+              New collection
+            </Button>
+          }
+        />
+      </div>
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-[clamp(12rem,30%,18rem)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sunken">
           {creating && (
@@ -536,157 +565,216 @@ export default function ProjectsPage({
           {loading ? (
             <Spinner label="Loading review collections…" />
           ) : selected ? (
-            <div className="mx-auto max-w-5xl p-[clamp(1rem,4%,2rem)]">
-              <div className="flex flex-wrap items-start gap-4">
-                <div className="min-w-0 flex-[1_1_19rem]">
-                  <label
-                    className="text-ui-label font-medium text-ink-muted"
-                    htmlFor="project-name"
-                  >
-                    Collection name
-                  </label>
-                  <input
-                    id="project-name"
-                    disabled={pending}
-                    value={editName}
-                    onChange={(event) => setEditName(event.target.value)}
-                    className="mt-1 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-2xl font-semibold text-ink outline-none focus:border-line-strong"
-                  />
-                  <TextField
-                    multiline
-                    hideLabel
-                    label="Collection description"
-                    className="mt-3"
-                    disabled={pending}
-                    value={editDescription}
-                    onChange={(event) => setEditDescription(event.target.value)}
-                    placeholder="Add a note about the work, source set, or review goal…"
-                    rows={2}
-                    inputClassName="resize-y"
-                  />
-                  <p
-                    role="status"
-                    aria-live="polite"
-                    className="mt-1 text-ui-meta text-ink-muted"
-                  >
-                    {detailsStatus === "saving"
-                      ? "Saving…"
-                      : detailsStatus === "failed"
-                        ? "Couldn't save · changes kept"
-                        : detailsDirty
-                          ? "Unsaved changes"
-                          : "Saved"}
-                  </p>
+            <div className="mx-auto max-w-5xl p-5">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-[1_1_12rem]">
+                  <h2 className="text-ui-title font-semibold [overflow-wrap:anywhere]">
+                    {selected.name}
+                  </h2>
+                  {selected.description && !editing && (
+                    <p className="mt-1 whitespace-pre-wrap text-ui-label text-ink-muted [overflow-wrap:anywhere]">
+                      {selected.description}
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    disabled={
-                      pending ||
-                      savingDetails ||
-                      !editName.trim() ||
-                      (editName === selected.name &&
-                        editDescription === selected.description)
-                    }
-                    onClick={() => void saveDetails()}
-                  >
-                    Save details
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={pending}
+                  aria-expanded={adding}
+                  onClick={() => {
+                    setPanel("Reports");
+                    setAdding(!adding);
+                  }}
+                >
+                  Add report
+                </Button>
+                <WorkspaceMenu label="Collection actions">
+                  <MenuItem
+                    onSelect={() => setEditing(true)}
                     disabled={pending}
-                    onClick={() => void deleteSelected()}
+                  >
+                    Edit details
+                  </MenuItem>
+                  {relatedAvailable && (
+                    <MenuItem
+                      disabled={pending}
+                      onSelect={() => void addRelatedRuns()}
+                    >
+                      Add reports for same input
+                    </MenuItem>
+                  )}
+                  <MenuItem
+                    danger
+                    disabled={pending}
+                    onSelect={() => void deleteSelected()}
                   >
                     Move to Trash
-                  </Button>
-                </div>
+                  </MenuItem>
+                </WorkspaceMenu>
               </div>
-
-              <div className="mt-10 border-t border-line pt-8">
-                <ProjectIssueLedgerPanel
-                  onNotesChange={onNotesChange}
-                  readOnly={pending}
-                  project={selected}
-                  runs={runs}
-                  onOpenRun={(id, source) => {
-                    void openRun(id, source);
-                  }}
-                />
-              </div>
-
-              <section className="mt-10 border-t border-line pt-8">
-                <div className="flex flex-col gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-ink">Reports</h2>
-                    <p className="mt-0.5 text-xs text-ink-muted">
-                      Adding a report keeps the saved version. A report can
-                      belong to several collections.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {projectRuns.some(({ run }) => run) && (
-                      <Button
-                        size="sm"
-                        disabled={pending || !relatedAvailable}
-                        onClick={() => void addRelatedRuns()}
+              {editing && (
+                <div className="mt-4">
+                  <div className="flex flex-wrap items-start gap-4">
+                    <div className="min-w-0 flex-[1_1_19rem]">
+                      <label
+                        className="text-ui-label font-medium text-ink-muted"
+                        htmlFor="project-name"
                       >
-                        Add reports for same input
-                      </Button>
-                    )}
-                    <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
-                      <Select
-                        size="sm"
-                        label="Report to add"
-                        className="min-w-0 flex-1"
-                        placeholder="Add an existing report…"
-                        value={addRunId}
-                        onChange={setAddRunId}
-                        options={availableRuns.map((run) => ({
-                          value: run.run_id,
-                          label: `${runLabel(run)} · ${dateLabel(run.created)}`,
-                        }))}
+                        Collection name
+                      </label>
+                      <input
+                        id="project-name"
+                        autoFocus
+                        disabled={pending}
+                        value={editName}
+                        onChange={(event) => setEditName(event.target.value)}
+                        className="mt-1 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-ui-body font-medium text-ink outline-none focus:border-line-strong"
                       />
+                      <TextField
+                        multiline
+                        hideLabel
+                        label="Collection description"
+                        className="mt-3"
+                        disabled={pending}
+                        value={editDescription}
+                        onChange={(event) =>
+                          setEditDescription(event.target.value)
+                        }
+                        placeholder="Add a note about the work, source set, or review goal…"
+                        rows={2}
+                        inputClassName="resize-y"
+                      />
+                      <p
+                        role="status"
+                        aria-live="polite"
+                        className="mt-1 text-ui-meta text-ink-muted"
+                      >
+                        {detailsStatus === "saving"
+                          ? "Saving…"
+                          : detailsStatus === "failed"
+                            ? "Couldn't save · changes kept"
+                            : detailsDirty
+                              ? "Unsaved changes"
+                              : "Saved"}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         size="sm"
-                        variant="primary"
-                        disabled={!addRunId || pending}
-                        onClick={() => void setRunMembership(addRunId, true)}
+                        disabled={
+                          pending ||
+                          savingDetails ||
+                          !editName.trim() ||
+                          (editName === selected.name &&
+                            editDescription === selected.description)
+                        }
+                        onClick={() => void saveDetails()}
                       >
-                        Add
+                        Save details
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="quiet"
+                        disabled={pending || savingDetails}
+                        onClick={async () => {
+                          if (await saveDetails()) setEditing(false);
+                        }}
+                      >
+                        Done
                       </Button>
                     </div>
                   </div>
                 </div>
-
-                <div className="mt-4 overflow-hidden rounded-xl border border-line">
+              )}
+              <div
+                className="ui-tabs my-4"
+                role="tablist"
+                aria-label="Collection contents"
+              >
+                <button {...tabs.tabProps("Reports")}>Reports</button>
+                <button {...tabs.tabProps("Findings")}>Findings</button>
+              </div>
+              <div
+                {...tabs.panelProps("Findings")}
+                hidden={panel !== "Findings"}
+              >
+                {visited === selected.id && (
+                  <ProjectIssueLedgerPanel
+                    onNotesChange={onNotesChange}
+                    readOnly={pending}
+                    project={selected}
+                    runs={runs}
+                    onOpenRun={(id, source) => {
+                      void openRun(id, source);
+                    }}
+                  />
+                )}
+              </div>
+              <section
+                {...tabs.panelProps("Reports")}
+                hidden={panel !== "Reports"}
+              >
+                {adding &&
+                  (availableRuns.length ? (
+                    <div className="mb-4">
+                      <div className="flex min-w-0 flex-[1_1_16rem] items-center gap-2">
+                        <Select
+                          size="sm"
+                          label="Report to add"
+                          className="min-w-0 flex-1"
+                          placeholder="Add an existing report…"
+                          value={addRunId}
+                          onChange={setAddRunId}
+                          options={availableRuns.map((run) => ({
+                            value: run.run_id,
+                            label: `${runLabel(run)} · ${run.profile_name || "Unknown workflow"} · ${dateLabel(run.created)}`,
+                          }))}
+                        />
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          disabled={!addRunId || pending}
+                          onClick={() => void setRunMembership(addRunId, true)}
+                        >
+                          Add
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mb-3 text-ui-label text-ink-muted">
+                      No other reports are available in Review history.
+                    </p>
+                  ))}
+                <div className="border-t border-line">
                   {projectRuns.map(({ runId, run }, index) => (
                     <div
                       key={runId}
                       onContextMenu={reportMenu.onContextMenu({ runId, run })}
-                      className={`flex flex-wrap items-center gap-2 px-4 py-3 ${index ? "border-t border-line" : ""}`}
+                      className={`flex flex-wrap items-center gap-2 px-1 py-3 ${index ? "border-t border-line" : ""}`}
                     >
                       <div className="min-w-0 flex-[1_1_10rem]">
-                        <p className="truncate text-sm font-medium text-ink">
-                          {run ? runLabel(run) : "Missing report"}
-                        </p>
+                        {run ? (
+                          <button
+                            type="button"
+                            className="text-left text-ui-body font-medium hover:underline [overflow-wrap:anywhere]"
+                            onClick={() => void openRun(run.run_id)}
+                          >
+                            {runLabel(run)}
+                          </button>
+                        ) : (
+                          <p>Missing report</p>
+                        )}
                         <p className="mt-0.5 truncate text-xs text-ink-muted">
                           {run
                             ? `${run.profile_name} · ${dateLabel(run.created)} · ${runStatusLabel(run.status)}`
                             : "This report is no longer in your history."}
                         </p>
                       </div>
-                      {run && (
-                        <Button
-                          size="sm"
-                          onClick={() => void openRun(run.run_id)}
-                        >
-                          Open
-                        </Button>
-                      )}
                       <Button
                         size="sm"
                         variant="quiet"
+                        aria-description="Remove from this collection and keep in Review history"
                         disabled={pending}
                         onClick={() => void setRunMembership(runId, false)}
                       >
@@ -697,7 +785,11 @@ export default function ProjectsPage({
                   {projectRuns.length === 0 && (
                     <EmptyState
                       title="No reports yet."
-                      description="Add a report from your history above."
+                      description={
+                        adding
+                          ? undefined
+                          : "Choose Add report to select a saved review."
+                      }
                     />
                   )}
                   <ContextMenu

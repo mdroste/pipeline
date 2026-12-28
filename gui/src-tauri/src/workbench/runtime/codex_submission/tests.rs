@@ -248,3 +248,99 @@ async fn stopping_during_the_harness_write_prevents_a_native_send() {
     assert!(conversation_available(&session));
     assert!(methods(&requests).is_empty());
 }
+
+#[tokio::test]
+async fn resumed_model_override_is_scoped_to_the_accepted_turn() {
+    let store = crate::test_support::disposable_workspace();
+    let (session, binding) = codex_conversation(&store, "turn-model", None);
+    let prepared = crate::workbench::research::prepare_turn(&store, &session).unwrap();
+    let root = store
+        .runtime_root(&session)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let (supervisor, requests) = fake_app_server(&root, |request| {
+        Ok(match request["method"].as_str().unwrap() {
+            "thread/resume" => started_thread(request),
+            "model/list" => json!({"data":[{
+                "id":"catalog-id","model":"override","displayName":"Override",
+                "description":"Test model","isDefault":false,"defaultReasoningEffort":"medium",
+                "supportedReasoningEfforts":[{"reasoningEffort":"medium","description":"Balanced"}]
+            }],"nextCursor":null}),
+            "turn/start" => {
+                let id = &request["params"]["clientUserMessageId"];
+                if id == "alias" {
+                    json!({"turn":{"id":id,"model":"resolved"}})
+                } else {
+                    json!({"turn":{"id":id}})
+                }
+            }
+            _ => unreachable!(),
+        })
+    });
+    let connection = open_thread(
+        &supervisor,
+        &send_request(&session),
+        Some(binding.clone()),
+        None,
+        &prepared,
+        root,
+        codex_approval_mode(None, true, false),
+    )
+    .await
+    .unwrap();
+    assert_eq!(connection.model, "gpt-test");
+    for (id, requested, expected) in [
+        ("automation", Some("override"), "override"),
+        ("alias", Some("override"), "resolved"),
+        ("automatic", None, "gpt-test"),
+    ] {
+        let request = StartTurnRequest {
+            workbench_binding_id: binding.id.clone(),
+            thread_id: connection.thread_id.clone(),
+            text: "Question".into(),
+            client_user_message_id: id.into(),
+            model: requested.map(String::from),
+            effort: None,
+        };
+        supervisor.validate_turn(&request).await.unwrap();
+        let (turn, model) = supervisor.dispatch_turn(request, |_| {}).await.unwrap();
+        assert_eq!(
+            requests.lock().unwrap().last().unwrap()["params"]["model"].as_str(),
+            requested
+        );
+        store
+            .record_turn_submission(&binding.id, id, &turn)
+            .unwrap();
+        store
+            .record_turn_model(
+                &binding.id,
+                &turn,
+                model.as_deref().unwrap_or(&connection.model),
+            )
+            .unwrap();
+        store
+            .project_event(
+                &binding.id,
+                &crate::agent_runtime::events::NormalizedEvent::ItemCompleted {
+                    epoch: 1,
+                    thread_id: binding.provider_thread_id.clone(),
+                    turn_id: turn,
+                    item_id: id.into(),
+                    item_kind: "agentMessage".into(),
+                    item: json!({"text":"Answer"}),
+                },
+            )
+            .unwrap();
+        let snapshot = store.conversation_snapshot(&session).unwrap();
+        assert_eq!(
+            snapshot
+                .items
+                .iter()
+                .find(|i| i.provider_item_id == id)
+                .unwrap()
+                .payload["model"],
+            expected
+        );
+    }
+}

@@ -871,3 +871,68 @@ it("says why a discovery's conversation couldn't open", async () => {
     "This conversation was deleted.",
   );
 });
+
+it("puts a focused shortlist jump before usage and pauses the deadline only while choosing", async () => {
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<Detail run={run} {...props} />);
+  const jump = screen.getByRole("button", { name: "Review shortlist" });
+  expect(jump.parentElement).toHaveTextContent(
+    "3 shortlisted · Deadline paused",
+  );
+  expect(jump.compareDocumentPosition(screen.getByText("Recorded usage"))).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  fireEvent.click(jump);
+  const heading = screen.getByRole("heading", {
+    name: "Choose projects to develop",
+  });
+  expect(heading).toHaveFocus();
+  const first = await screen.findByRole("checkbox", { name: "1. Project 1" });
+  fireEvent.click(first);
+  first.focus();
+  fireEvent.click(screen.getByRole("button", { name: "Back to selection" }));
+  expect(heading).toHaveFocus();
+  expect(first).not.toBeChecked();
+  view.rerender(<Detail run={{ ...run, state: "running" }} {...props} />);
+  expect(screen.queryByRole("button", { name: "Review shortlist" })).toBeNull();
+  expect(screen.queryByText(/Deadline paused/)).toBeNull();
+});
+
+it("blocks stale shortlist selection during a failed refresh and retries the new selection", async () => {
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<Detail run={run} {...props} />);
+  await screen.findByRole("checkbox", { name: "1. Project 1" });
+  mocks.invoke.mockImplementationOnce(async () => {
+    throw new Error("Shortlist unavailable");
+  });
+  const fresh = {
+    ...run,
+    revision: 4,
+    selectionHash: "version-B",
+    selection: { ...run.selection!, recommended: [3] },
+  };
+  view.rerender(<Detail run={fresh} {...props} />);
+  const submit = screen.getByRole("button", {
+    name: "Develop selected projects",
+  });
+  expect(submit).toBeDisabled();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Shortlist unavailable",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry loading proposals" }),
+  );
+  expect(
+    await screen.findByRole("checkbox", { name: "3. Project 3" }),
+  ).toBeChecked();
+  fireEvent.click(submit);
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    "discovery_select",
+    expect.objectContaining({
+      selectionHash: "version-B",
+      candidateIds: [3],
+    }),
+  );
+  await waitFor(() => expect(props.onUpdated).toHaveBeenCalledOnce());
+});

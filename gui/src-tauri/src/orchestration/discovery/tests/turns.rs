@@ -144,8 +144,10 @@ async fn retry_readopts_the_paper_conversation_after_a_failed_author_turn() {
     .unwrap();
     let receipt = child.progress.receipts.get_mut("action").unwrap();
     receipt.state = "failed".into();
-    receipt.started_at = now() - 90;
-    receipt.finished_at = Some(now());
+    let finished = now();
+    receipt.started_at = finished - 90;
+    receipt.finished_at = Some(finished);
+    child.progress.archived_seconds = 40;
     child.state = "attention".into();
     c.store.save(&mut child, "attention", "Failed").unwrap();
     p.run.state = "attention".into();
@@ -158,7 +160,7 @@ async fn retry_readopts_the_paper_conversation_after_a_failed_author_turn() {
     let adopted = commands::retry(&c, &mut p).await.unwrap();
     assert_eq!(adopted.as_ref(), Some(&child.id));
     save(&c, &mut p, "retry", adopted).await.unwrap();
-    assert!((90..200).contains(&p.run.active_seconds));
+    assert_eq!(p.run.active_seconds, 130);
     assert!(p.run.active_child.is_none());
     assert!(storage::save(&c.store, &mut p, "again", Some(&child.id)).is_err());
 

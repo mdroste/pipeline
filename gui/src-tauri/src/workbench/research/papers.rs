@@ -38,6 +38,8 @@ pub struct Paper {
     pub current_revision_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub revision: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -119,6 +121,7 @@ fn paper_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Paper> {
         document_type: row.get(7)?,
         pinned: row.get(8)?,
         archived: row.get(9)?,
+        revision: row.get(10)?,
     })
 }
 
@@ -151,7 +154,7 @@ pub(super) fn paper_with_revision(
     revision_id: Option<&str>,
 ) -> WorkbenchResult<PaperWithRevision> {
     let connection = open_connection(store)?;
-    let paper = connection.query_row("SELECT id, workspace_id, title, role, current_revision_id, created_at, updated_at, document_type, pinned, archived FROM papers WHERE id = ?1 AND workspace_id = ?2", params![paper_id, workspace_id], paper_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read paper", error))?.ok_or_else(|| WorkbenchError::invalid("Paper was not found in this workspace"))?;
+    let paper = connection.query_row("SELECT id, workspace_id, title, role, current_revision_id, created_at, updated_at, document_type, pinned, archived, revision FROM papers WHERE id = ?1 AND workspace_id = ?2", params![paper_id, workspace_id], paper_from_row).optional().map_err(|error| WorkbenchError::storage("Failed to read paper", error))?.ok_or_else(|| WorkbenchError::invalid("Paper was not found in this workspace"))?;
     let selected = revision_id.or(paper.current_revision_id.as_deref());
     let revision = selected.map(|id| connection.query_row("SELECT id, paper_id, input_kind, entrypoint, dependency_manifest_json, content_hash, text_reference, compiled_artifact_id, extraction_json, capture_complete, captured_at FROM paper_revisions WHERE id = ?1 AND paper_id = ?2", params![id, paper_id], revision_from_row).optional()).transpose().map_err(|error| WorkbenchError::storage("Failed to read paper revision", error))?.flatten();
     Ok(PaperWithRevision { paper, revision })
@@ -165,7 +168,7 @@ pub(crate) fn paper_by_id(
 ) -> WorkbenchResult<Option<Paper>> {
     open_connection(store)?
         .query_row(
-            "SELECT id, workspace_id, title, role, current_revision_id, created_at, updated_at, document_type, pinned, archived FROM papers WHERE id = ?1 AND workspace_id = ?2",
+            "SELECT id, workspace_id, title, role, current_revision_id, created_at, updated_at, document_type, pinned, archived, revision FROM papers WHERE id = ?1 AND workspace_id = ?2",
             params![id, workspace_id],
             paper_from_row,
         )
@@ -185,7 +188,7 @@ pub(crate) fn list_papers_on(
     // Keep the bounded paper page and its optional current revisions in one
     // statement/snapshot, rather than reopening the store twice per paper.
     let mut statement = connection.prepare(
-        "SELECT p.id,p.workspace_id,p.title,p.role,p.current_revision_id,p.created_at,p.updated_at,p.document_type,p.pinned,p.archived,
+        "SELECT p.id,p.workspace_id,p.title,p.role,p.current_revision_id,p.created_at,p.updated_at,p.document_type,p.pinned,p.archived,p.revision,
                 r.id,r.paper_id,r.input_kind,r.entrypoint,r.dependency_manifest_json,r.content_hash,r.text_reference,r.compiled_artifact_id,r.extraction_json,r.capture_complete,r.captured_at
          FROM (SELECT * FROM papers WHERE workspace_id=?1 ORDER BY updated_at DESC LIMIT 500) p
          LEFT JOIN paper_revisions r ON r.id=p.current_revision_id AND r.paper_id=p.id
@@ -195,8 +198,8 @@ pub(crate) fn list_papers_on(
         .query_map([workspace_id], |row| {
             Ok(PaperWithRevision {
                 paper: paper_from_row(row)?,
-                revision: if row.get::<_, Option<String>>(10)?.is_some() {
-                    Some(revision_from_columns(row, 10)?)
+                revision: if row.get::<_, Option<String>>(11)?.is_some() {
+                    Some(revision_from_columns(row, 11)?)
                 } else {
                     None
                 },

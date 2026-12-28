@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { reviewModelText } from "../../lib/modelChoice";
+import { modelColumns } from "./modelColumns";
 import {
   addModel,
   changeModel,
@@ -64,9 +64,7 @@ export default function ReviewModels({
   }, [columns.length]);
 
   const { settings, catalogs } = source;
-  const names = columns.map(
-    (choice) => reviewModelText(settings, choice, catalogs).name,
-  );
+  const names = modelColumns(value, settings, catalogs);
   const fit = (choice: ReviewModelChoice, review: ReviewModelChoice | null) =>
     fitThinking(choice, review, catalogs[choice.provider]);
   const change = (column: number, choice: ReviewModelChoice) => {
@@ -89,6 +87,7 @@ export default function ReviewModels({
       review={column ? columns[0] : null}
       source={source}
       label={column ? `Model ${column + 1}` : "Model"}
+      columnDetail={names[column].detail}
       variant={variant}
       column={column}
       disabled={disabled}
@@ -146,7 +145,7 @@ export default function ReviewModels({
       <Tooltip label={run?.note ? preparationNote(run.note) : null}>
         <button
           type="button"
-          aria-label={`${label}: ${names[column]}`}
+          aria-label={`${label}: ${names[column].label}`}
           aria-pressed={count === total ? true : count ? "mixed" : false}
           disabled={disabled}
           onClick={toggle}
@@ -182,7 +181,7 @@ export default function ReviewModels({
                     {column > 0 && (
                       <IconButton
                         size="sm"
-                        label={`Remove ${names[column]}`}
+                        label={`Remove ${names[column].label}`}
                         disabled={disabled}
                         onClick={() => {
                           focus.current = "add";

@@ -69,7 +69,7 @@ pub fn run_bounded(
     timeout: Duration,
     output_limit: usize,
 ) -> Result<BoundedOutput, String> {
-    run_bounded_owned(command, timeout, output_limit, false)
+    run_bounded_owned(command, timeout, output_limit, false, || false)
 }
 
 /// Account/runtime probes must not be cancelled by the Reviews PID registry.
@@ -78,7 +78,17 @@ pub(crate) fn run_bounded_independent(
     timeout: Duration,
     output_limit: usize,
 ) -> Result<BoundedOutput, String> {
-    run_bounded_owned(command, timeout, output_limit, true)
+    run_bounded_independent_until(command, timeout, output_limit, || false)
+}
+
+/// Keep the probe's owner alive until cancellation has reaped its process.
+pub(crate) fn run_bounded_independent_until(
+    command: &mut Command,
+    timeout: Duration,
+    output_limit: usize,
+    cancelled: impl Fn() -> bool,
+) -> Result<BoundedOutput, String> {
+    run_bounded_owned(command, timeout, output_limit, true, cancelled)
 }
 
 fn run_bounded_owned(
@@ -86,7 +96,11 @@ fn run_bounded_owned(
     timeout: Duration,
     output_limit: usize,
     independent: bool,
+    cancelled: impl Fn() -> bool,
 ) -> Result<BoundedOutput, String> {
+    if cancelled() {
+        return Err("Subprocess cancelled".into());
+    }
     configure_isolation(command);
     command
         .stdin(Stdio::null())
@@ -127,6 +141,12 @@ fn run_bounded_owned(
     let result = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
+            Ok(None) if cancelled() => {
+                crate::process_tree::kill_independent_process(pid);
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err("Subprocess cancelled".into());
+            }
             Ok(None) if started.elapsed() >= timeout => {
                 if pid > 0 {
                     crate::process_tree::kill_process(pid);

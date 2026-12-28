@@ -513,7 +513,7 @@ async fn rerun_review(
         {
             Ok(prepared) => prepared,
             Err(error) if crate::pipeline::budget::review::stopped(&error) => {
-                let usage = super::run::preparation::stopped_stage_usage(
+                let usage = super::run::preparation::collect_stage_usage(
                     Vec::new(),
                     "orienting",
                     orientation_label,

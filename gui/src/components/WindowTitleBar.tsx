@@ -16,12 +16,15 @@ export default function WindowTitleBar({
   isWindows = false,
   collapsed,
   onToggleSidebar,
+  actionsRef,
   location = [],
 }: {
   isMac: boolean;
   isWindows?: boolean;
   collapsed: boolean;
   onToggleSidebar: () => void;
+  /** Single-view pages can dock their layout controls beside the location. */
+  actionsRef?: (element: HTMLDivElement | null) => void;
   /** From the outermost place to the current page. */
   location?: readonly string[];
 }) {
@@ -62,45 +65,55 @@ export default function WindowTitleBar({
       >
         <Icon name="sidebar" />
       </IconButton>
-      {(location.length > 0 || isWindows) && (
-        <p
-          data-testid="window-location"
-          className={`pointer-events-none absolute inset-y-0 flex min-w-0 items-center gap-1 text-ui-label text-ink-muted ${
-            isMac ? "left-[108px]" : "left-11"
-          } ${isWindows ? "right-[150px]" : "right-4"}`}
-        >
-          {isWindows && (
-            <span className="mr-2 shrink-0 font-semibold text-ink">
-              Pipeline
-            </span>
-          )}
-          {location.length > 0 && <span className="sr-only">Location: </span>}
-          {location.map((place, index) => {
-            const last = index === location.length - 1;
-            return (
-              <span
-                key={`${index}:${place}`}
-                className={`flex min-w-0 items-center gap-1 ${last ? "shrink" : "max-w-[40%] shrink-[2]"}`}
-              >
-                {index > 0 && (
-                  <>
-                    <Icon
-                      name="chevron-right"
-                      className="h-3.5 w-3.5 shrink-0 opacity-70"
-                    />
-                    <span className="sr-only">, </span>
-                  </>
-                )}
-                <span
-                  className={`truncate ${last ? "font-medium text-ink" : ""}`}
-                >
-                  {place}
-                </span>
+      <div
+        className={`absolute inset-y-0 flex min-w-0 items-center gap-3 ${
+          isMac ? "left-[108px]" : "left-11"
+        } ${isWindows ? "right-[150px]" : "right-4"}`}
+      >
+        {(location.length > 0 || isWindows) && (
+          <p
+            data-testid="window-location"
+            className="pointer-events-none flex min-w-0 flex-1 items-center gap-1 text-ui-label text-ink-muted"
+          >
+            {isWindows && (
+              <span className="mr-2 shrink-0 font-semibold text-ink">
+                Pipeline
               </span>
-            );
-          })}
-        </p>
-      )}
+            )}
+            {location.length > 0 && <span className="sr-only">Location: </span>}
+            {location.map((place, index) => {
+              const last = index === location.length - 1;
+              return (
+                <span
+                  key={`${index}:${place}`}
+                  className={`flex min-w-0 items-center gap-1 ${last ? "shrink" : "max-w-[40%] shrink-[2]"}`}
+                >
+                  {index > 0 && (
+                    <>
+                      <Icon
+                        name="chevron-right"
+                        className="h-3.5 w-3.5 shrink-0 opacity-70"
+                      />
+                      <span className="sr-only">, </span>
+                    </>
+                  )}
+                  <span
+                    className={`truncate ${last ? "font-medium text-ink" : ""}`}
+                  >
+                    {place}
+                  </span>
+                </span>
+              );
+            })}
+          </p>
+        )}
+        {actionsRef && (
+          <div
+            ref={actionsRef}
+            className="ml-auto min-w-0 max-w-[75%] empty:hidden"
+          />
+        )}
+      </div>
     </div>
   );
 }

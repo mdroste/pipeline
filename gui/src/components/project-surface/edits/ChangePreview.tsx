@@ -1,6 +1,6 @@
 // One file of an assistant edit: its changes, and accepting them.
 import SourceDiff from "../../file-workspace/SourceDiff";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   projectClient,
   type Checkpoint,
@@ -8,8 +8,7 @@ import {
   type SnapshotPreview,
 } from "../../../lib/projectClient";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
-import { lineDiff } from "../../../lib/diff";
-import { Spinner } from "../../../ui";
+import { Button, Notice, Spinner } from "../../../ui";
 import { muted } from "../shared";
 
 export default function ChangePreview({
@@ -36,9 +35,10 @@ export default function ChangePreview({
   // on screen meanwhile, keeping hunk choices and the scroll position.
   const baseHash = checkpoint.base[path]?.hash;
   const proposedHash = checkpoint.proposed[path]?.hash;
+  const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{
     path: string;
-    sides: [SnapshotPreview | null, SnapshotPreview | null];
+    sides: [SnapshotPreview | null, SnapshotPreview | null] | null;
   } | null>(null);
   useEffect(() => {
     let disposed = false;
@@ -55,28 +55,43 @@ export default function ChangePreview({
           });
       })
       .catch((error) => {
-        if (!disposed) onError(workbenchErrorMessage(error));
+        if (!disposed) {
+          setLoaded({ path, sides: null });
+          onError(workbenchErrorMessage(error));
+        }
       });
     return () => {
       disposed = true;
     };
-  }, [baseHash, proposedHash, onError, path, workspaceId]);
+  }, [attempt, baseHash, proposedHash, onError, path, workspaceId]);
+  if (loaded?.path === path && !loaded.sides)
+    return (
+      <Notice
+        tone="error"
+        action={
+          <Button
+            size="sm"
+            onClick={() => {
+              setLoaded(null);
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Retry
+          </Button>
+        }
+      >
+        Couldn’t load changes for {path}.
+      </Notice>
+    );
   const sides = loaded?.path === path ? loaded.sides : null;
   // A diff still on screen from an earlier capture is not what would be saved.
   const current =
     sides?.[0]?.hash === baseHash && sides?.[1]?.hash === proposedHash;
-  const diff = useMemo(
-    () =>
-      sides && sides.every((side) => side === null || side.text !== null)
-        ? lineDiff(sides[0]?.text ?? "", sides[1]?.text ?? "")
-        : null,
-    [sides],
-  );
   if (!sides) return <Spinner label="Loading changes…" />;
   return (
-    <div className="max-h-[32rem] overflow-auto rounded-md border border-line p-3">
-      <h4 className="mb-3 font-mono text-xs">{path}</h4>
-      {diff ? (
+    <div className="edit-diff">
+      <h4 className="edit-diff-path">{path}</h4>
+      {sides.every((side) => side === null || side.text !== null) ? (
         <SourceDiff
           key={path}
           before={sides[0]?.text ?? ""}

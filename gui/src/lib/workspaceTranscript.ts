@@ -87,6 +87,7 @@ export function shownMessages(
       .map((turn) => turn.id),
   );
   return items.filter((item) => {
+    if (item.itemKind === "pipelineOmission") return true;
     if (!isMessage(item)) return false;
     if (item.turnId && failed.has(item.turnId) && savedFailure(item))
       return false;
@@ -102,6 +103,7 @@ export function shownMessages(
 }
 
 export function roleFor(item: TranscriptItem): string {
+  if (item.itemKind === "pipelineOmission") return "Pipeline";
   return fromResearcher(item) ? "You" : assistantLabel(item.payload?.runtime);
 }
 

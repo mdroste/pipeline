@@ -7,11 +7,9 @@
 //! its content, so the one here is the same paper.
 
 use super::{
-    parse_record, sample_kind, samples, valid_id, write_atomic, Note, Sample, MAX_NOTE_READ_BYTES,
+    parse_record, sample_kind, samples, valid_id, Note, Sample, MAX_NOTE_READ_BYTES,
     MAX_RECORD_BYTES, MAX_SAMPLES, MAX_SAMPLE_FILE_BYTES, MAX_SAMPLE_TEXT_BYTES, WRITING,
 };
-use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,8 +106,6 @@ pub fn record(bytes: &[u8], id: &str) -> Result<Sample, String> {
 /// What a restore did.
 #[derive(Debug, Default)]
 pub struct Restored {
-    /// Every file written, so a restore that fails later can take them back.
-    pub created: Vec<PathBuf>,
     pub notes_restored: usize,
     /// Notes already on this computer, which were kept.
     pub notes_kept: usize,
@@ -123,12 +119,13 @@ pub struct Restored {
 /// Copies About you from `staged`, a folder laid out like the real one that
 /// holds exactly `relatives`. The caller has already checked each name with
 /// [`part`], each record with [`record`], and every file's size and hash.
-/// On an error, `restored.created` still lists what was written.
+/// The caller journals and publishes each file before the next one starts.
 pub fn restore(
     folder: &Path,
     staged: &Path,
     relatives: &[String],
     restored: &mut Restored,
+    mut publish: impl FnMut(&str, &Path) -> Result<(), String>,
 ) -> Result<(), String> {
     let has = |relative: &str| relatives.iter().any(|name| name == relative);
     for note in [Note::About, Note::Style] {
@@ -141,14 +138,7 @@ pub fn restore(
             restored.notes_kept += 1;
             continue;
         }
-        let mut bytes = Vec::new();
-        crate::safety::open_regular_file(&staged.join(name))?
-            .take(MAX_NOTE_READ_BYTES)
-            .read_to_end(&mut bytes)
-            .map_err(|error| format!("Could not read {name} from the backup: {error}"))?;
-        write_atomic(&target, &bytes)
-            .map_err(|error| format!("Could not restore {name}: {error}"))?;
-        restored.created.push(target);
+        publish(name, &staged.join(name))?;
         restored.notes_restored += 1;
     }
     let directory = folder.join(WRITING);
@@ -173,25 +163,10 @@ pub fn restore(
             .collect::<Vec<_>>();
         parts.push(relative);
         for name in parts {
-            let target = folder.join(name);
-            copy_atomic(&staged.join(name), &target)
-                .map_err(|error| format!("Could not restore your writing: {error}"))?;
-            restored.created.push(target);
+            publish(name, &staged.join(name))?;
         }
         restored.samples_restored += 1;
         on_shelf += 1;
     }
-    Ok(())
-}
-
-fn copy_atomic(source: &Path, target: &Path) -> std::io::Result<()> {
-    let directory = target
-        .parent()
-        .ok_or_else(|| std::io::Error::other("File has no folder"))?;
-    fs::create_dir_all(directory)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    std::io::copy(&mut fs::File::open(source)?, &mut temporary)?;
-    crate::safety::sync_file(temporary.as_file())?;
-    crate::safety::persist_file(temporary, target).map_err(|error| error.error)?;
     Ok(())
 }

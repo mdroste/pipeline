@@ -96,7 +96,7 @@ pub(super) fn prepare_unit(
     let task_write_dir = step_write_dir(write_dir, step_key)?;
     // A step that gets its item's text and selects nothing has nothing to
     // open, and shouldn't be told to look.
-    let reads = unit.item.is_some() || !step.context.include.is_empty();
+    let reads = unit.item.is_some() || !step.context.include.is_empty() || resolved.has_attachments;
     let tools = tools_with_write(
         &step.tools,
         reads && !resolved.read_dirs.is_empty(),

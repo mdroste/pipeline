@@ -31,8 +31,10 @@ impl Store {
         if attempts.is_empty() && !expired && !spent {
             return Err("No failed action to retry; inspect the condition inputs".into());
         }
-        let event = retry_event("Retry requested; previous attempts retained", attempts)?;
         let mut next = run.clone();
+        next.progress
+            .archive_time(&attempts, run.chain.limits.action_timeout_secs);
+        let event = retry_event("Retry requested; previous attempts retained", attempts)?;
         next.progress
             .receipts
             .retain(|_, r| !matches!(r.state.as_str(), "unknown" | "failed"));

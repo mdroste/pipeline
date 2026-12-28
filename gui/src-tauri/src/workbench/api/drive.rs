@@ -162,6 +162,13 @@ pub(super) async fn run(
                 };
             }
             messages.extend(reply.history);
+            let mut budget = super::result_budget::ResultBudget::new(
+                connection,
+                instructions,
+                &mut messages,
+                specs,
+                &reply.calls,
+            )?;
             let mut results = Vec::new();
             for (index, call) in reply.calls.iter().enumerate() {
                 // Gemini may omit IDs. Our round-scoped IDs remain unique while
@@ -173,7 +180,7 @@ pub(super) async fn run(
                 }
                 calls += 1;
                 if calls > TOOL_CALLS {
-                    results.push((call, failed(TOOL_LIMIT)));
+                    results.push((call, budget.fit(call, failed(TOOL_LIMIT))));
                     continue;
                 }
                 let id = format!("{}-tool-{round}-{index}", turn.id);
@@ -189,7 +196,7 @@ pub(super) async fn run(
                     Seen::New => result,
                     Seen::Again | Seen::Stuck => failed(Repeats::note()),
                 };
-                results.push((call, result));
+                results.push((call, budget.fit(call, result)));
             }
             messages.extend(wire::tool_results(connection.provider, results));
         }
@@ -532,7 +539,7 @@ async fn single_call(
             let reply = model_call(&client, connection, &mut quiet, &mut 0, None).await;
             // Not every server knows these settings. One that refuses them has
             // done no work.
-            if reply.is_ok() {
+            if !matches!(&reply, Err(reason) if reason == wire::QUICK_OPTIONS_REFUSED) {
                 return reply;
             }
         }

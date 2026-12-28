@@ -27,7 +27,16 @@ import {
   type ProjectRecord,
 } from "../lib/projectClient";
 import { workbenchErrorMessage } from "../lib/workbenchError";
-import { researchClient } from "../lib/workbench/researchClient";
+import { createPortal } from "react-dom";
+import { addContextObject } from "./WorkspaceContextTray";
+import DocumentFind from "./project-surface/DocumentFind";
+import {
+  ReaderSettingsButtons,
+  ReaderSettingsContext,
+  useReaderSettingsState,
+} from "./report-viewer/ReaderSettings";
+import IconButton from "../ui/IconButton";
+import { Icon } from "../ui/icons";
 import useDraftText from "../hooks/useDraftText";
 import { dateTimeLabel } from "../lib/time";
 import Button from "../ui/Button";
@@ -35,12 +44,10 @@ import Notice from "../ui/Notice";
 import SegmentedControl from "../ui/SegmentedControl";
 import Select from "../ui/Select";
 import Spinner from "../ui/Spinner";
-import TextField from "../ui/TextField";
+
 /** A whole page number of at least 1; anything else reads as page 1. */
 const pageNumber = (value: unknown) =>
   Math.max(1, Math.floor(Number(value)) || 1);
-/** Matches one search lists. */
-const SEARCH_LIMIT = 20;
 
 /**
  * Highlighted source reaches the page through the HTML parser, which turns each
@@ -62,6 +69,7 @@ export default function WorkspaceDocumentReader({
   onSelection,
   onError,
   readonly = false,
+  tools,
 }: {
   workspaceId: string;
   revisionId: string;
@@ -73,6 +81,9 @@ export default function WorkspaceDocumentReader({
   ) => void;
   onError: (message: string) => void;
   readonly?: boolean;
+  /** A single reader shares the document picker's toolbar. A comparison
+   * names each reader above its own controls. */
+  tools?: HTMLDivElement | null;
 }) {
   const adapter = useMemo(
     () => workspaceFileAdapter({ workspaceId, revisionId }),
@@ -145,12 +156,14 @@ export default function WorkspaceDocumentReader({
   const [selection, setSelection] = useState<DocumentSelection | null>(
     opened?.quote || opened?.region ? opened : null,
   );
-  const [search, setSearch] = useState("");
-  // Null until a search answers.
-  const [hits, setHits] = useState<Array<{
-    start: number;
-    excerpt: string;
-  }> | null>(null);
+  const [finding, setFinding] = useState(false);
+  const findButton = useRef<HTMLButtonElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
+  const closeFind = () => {
+    setFinding(false);
+    findButton.current?.focus();
+  };
+  const settings = useReaderSettingsState();
   const [busy, setBusy] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const source = useRef<HTMLPreElement>(null);
@@ -254,11 +267,15 @@ export default function WorkspaceDocumentReader({
           ? "document.md"
           : (view?.revision.entrypoint.split("/").pop() ?? "document.md"),
       open: async (location: FileLocation) => {
-        await adapter.read(location.path);
-        setLinkedFile(location);
+        // This read checks the link. FileWorkspace opens its own stream.
+        const file = await adapter.read(location.path);
+        if (file.streamToken) adapter.release?.(file.streamToken);
+        if (mounted.current) setLinkedFile(location);
       },
       image: async (path: string) => {
         const file = await adapter.read(path);
+        // A Markdown image can point at a captured PDF, which pins a file.
+        if (file.streamToken) adapter.release?.(file.streamToken);
         if (!file.base64 || !file.mime.startsWith("image/"))
           throw new Error("This saved copy does not include the image.");
         return `data:${file.mime};base64,${file.base64}`;
@@ -271,150 +288,118 @@ export default function WorkspaceDocumentReader({
       view?.revision.dependencyManifest as
         { files?: Array<{ path: string }> } | undefined
     )?.files?.map((f) => f.path) ?? [];
+  const hasFiles =
+    view?.revision.inputKind === "source_tree" &&
+    !linkedFile &&
+    capturedPaths.length > 0;
+  const segmented = view && (view.start > 0 || view.end < view.totalBytes);
+  const controls = (
+    <>
+      <SegmentedControl
+        label="Reading view"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: "source", label: "Text / source" },
+          { value: "rendered", label: "Read with math" },
+          ...(view?.revision.inputKind === "pdf"
+            ? [{ value: "page" as const, label: "PDF page" }]
+            : []),
+        ]}
+      />
+      {mode === "rendered" &&
+        view &&
+        !/\.(csv|tsv)$/i.test(view.revision.entrypoint) && (
+          <ReaderSettingsButtons settings={settings} hideFind />
+        )}
+      <IconButton
+        ref={findButton}
+        label="Find in document"
+        size="sm"
+        tooltipSide="bottom"
+        aria-expanded={finding}
+        onClick={() => setFinding(!finding)}
+      >
+        <Icon name="search" size="md" />
+      </IconButton>
+    </>
+  );
   return (
     <FileNavigationContext.Provider
       value={view?.revision.inputKind === "source_tree" ? null : navigation}
     >
       <section
         aria-label="Document reader"
+        onKeyDown={(event) => {
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            event.key.toLowerCase() === "f" &&
+            !event.defaultPrevented &&
+            !linkedFile &&
+            mode !== "page"
+          ) {
+            event.preventDefault();
+            if (findInput.current) {
+              findInput.current.focus();
+              findInput.current.select();
+            } else setFinding(true);
+          }
+        }}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-t border-line bg-surface"
       >
-        <header className="flex flex-wrap items-center gap-2 border-b border-line p-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-semibold">
-              {view?.title ??
-                (failed ? "Couldn't open this document." : "Opening document…")}
-            </h2>
-            <p className="flex flex-wrap items-center gap-2 text-ui-meta text-ink-muted">
-              {view && (
-                <span>
-                  Saved copy · {dateTimeLabel(view.revision.capturedAt)}
-                </span>
-              )}
-              {busy && <Spinner inline label="Loading text…" />}
-            </p>
-          </div>
-          {failed && !view && (
+        {tools ? (
+          createPortal(controls, tools)
+        ) : (
+          <header className="flex flex-wrap items-center gap-2 border-b border-line py-2">
+            {tools === undefined && (
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm font-semibold">
+                  {view?.title ??
+                    (failed
+                      ? "Couldn't open this document."
+                      : "Opening document…")}
+                </h2>
+                {view && (
+                  <p className="text-ui-meta text-ink-muted">
+                    Saved copy · {dateTimeLabel(view.revision.capturedAt)}
+                  </p>
+                )}
+              </div>
+            )}
+            {controls}
+          </header>
+        )}
+        {busy && <Spinner inline label="Loading text…" />}
+        {failed && (
+          <div
+            className="flex items-center gap-2 p-2 text-ui-label"
+            role="alert"
+          >
+            {tools !== undefined || view
+              ? "Couldn't load this part of the document."
+              : null}
             <Button size="sm" onClick={() => void load()}>
               Retry
             </Button>
-          )}
-          <SegmentedControl
-            label="Reading view"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "source", label: "Text / source" },
-              { value: "rendered", label: "Read with math" },
-              ...(view?.revision.inputKind === "pdf"
-                ? [{ value: "page" as const, label: "PDF page" }]
-                : []),
-            ]}
-          />
-        </header>
-        <form
-          className="flex flex-wrap items-center gap-2 border-b border-line p-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void researchClient
-              .paperSearch(workspaceId, revisionId, search, SEARCH_LIMIT)
-              .then(setHits)
-              .catch((e) => onError(workbenchErrorMessage(e)));
-          }}
-        >
-          <TextField
-            type="search"
-            label="Search document"
-            hideLabel
-            placeholder="Search this document"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setHits(null);
-            }}
-            className="min-w-0 flex-1"
-          />
-          <Button type="submit" size="sm" disabled={!search.trim()}>
-            Find
-          </Button>
-          {mode === "page" ? (
-            // The interactive PDF reader has its own page controls.
-            !interactivePdf && (
-              <>
-                <Button
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => goToPage(page - 1)}
-                >
-                  Previous
-                </Button>
-                <label className="text-ui-label">
-                  Page{" "}
-                  <input
-                    aria-label="PDF page"
-                    type="number"
-                    min={1}
-                    max={pageCount ?? undefined}
-                    {...pageInput}
-                    onKeyDown={(event) => {
-                      // Enter goes to the page instead of submitting the search.
-                      if (event.key === "Enter") event.preventDefault();
-                      pageInput.onKeyDown(event);
-                    }}
-                    className="ui-input w-16"
-                  />
-                </label>
-                <Button
-                  size="sm"
-                  disabled={pageCount !== null && page >= pageCount}
-                  onClick={() => goToPage(page + 1)}
-                >
-                  Next
-                </Button>
-              </>
-            )
-          ) : (
-            <>
-              <Button size="sm" disabled={!start} onClick={() => setStart(0)}>
-                Start
-              </Button>
-              <Button
-                size="sm"
-                disabled={!view || view.end >= view.totalBytes}
-                onClick={() => {
-                  if (view) {
-                    setStart(view.end);
-                    setSelection(null);
-                  }
-                }}
-              >
-                Next text segment
-              </Button>
-            </>
-          )}
-        </form>
-        {hits && (
-          <div className="max-h-32 shrink-0 overflow-auto border-b border-line p-2">
-            {(hits.length === 0 || hits.length >= SEARCH_LIMIT) && (
-              <p role="status" className="p-1 text-ui-label text-ink-muted">
-                {hits.length === 0
-                  ? "No matches."
-                  : `First ${hits.length} matches`}
-              </p>
-            )}
-            {hits.map((hit) => (
-              <button
-                key={hit.start}
-                className="block w-full truncate p-1 text-left text-ui-label hover:bg-sunken"
-                onClick={() => {
-                  setMode("source");
-                  setStart(hit.start);
-                }}
-              >
-                {hit.excerpt}
-              </button>
-            ))}
           </div>
+        )}
+        {finding && (
+          <DocumentFind
+            key={revisionId}
+            input={findInput}
+            workspaceId={workspaceId}
+            revisionId={revisionId}
+            view={view}
+            onError={onError}
+            onClose={closeFind}
+            onJump={(offset) => {
+              setLinkedFile(null);
+              setSelection(null);
+              setMode("source");
+              setStart(offset);
+              if (scroll.current) scroll.current.scrollTop = 0;
+            }}
+          />
         )}
         {/* The reading area scrolls as a whole when the window is short, so the
             selection actions below always stay visible. */}
@@ -450,21 +435,6 @@ export default function WorkspaceDocumentReader({
                   />
                 </Suspense>
               </div>
-            </div>
-          )}
-          {view?.revision.inputKind === "source_tree" && !linkedFile && (
-            <div className="p-2">
-              <Select
-                label="Captured source file"
-                size="sm"
-                value=""
-                placeholder="Open a captured file…"
-                onChange={(path) => setLinkedFile({ path })}
-                options={capturedPaths.map((path) => ({
-                  value: path,
-                  label: path,
-                }))}
-              />
             </div>
           )}
           {mode === "page" && interactivePdf && view && (
@@ -513,7 +483,7 @@ export default function WorkspaceDocumentReader({
           <div
             ref={scroll}
             data-document-scroll=""
-            className={`min-h-[12rem] flex-1 overflow-auto p-4 ${mode === "page" && interactivePdf ? "hidden" : ""}`}
+            className={`min-h-[12rem] flex-1 overflow-auto px-3 py-2 ${mode === "page" && interactivePdf ? "hidden" : ""}`}
             onScroll={(event) => {
               layout.current.scroll = event.currentTarget.scrollTop;
               if (scrollWrite.current) return;
@@ -540,9 +510,6 @@ export default function WorkspaceDocumentReader({
             )}
             {mode === "rendered" && view && (
               <>
-                <p className="mb-3 text-xs text-ink-muted">
-                  Use Text / source to attach an exact selection.
-                </p>
                 {/\.(csv|tsv)$/i.test(view.revision.entrypoint) ? (
                   <ResearchTablePreview
                     text={view.text}
@@ -550,7 +517,9 @@ export default function WorkspaceDocumentReader({
                     path={view.revision.entrypoint}
                   />
                 ) : (
-                  <ReportViewer markdown={view.text} />
+                  <ReaderSettingsContext.Provider value={settings}>
+                    <ReportViewer markdown={view.text} />
+                  </ReaderSettingsContext.Provider>
                 )}
               </>
             )}
@@ -629,11 +598,129 @@ export default function WorkspaceDocumentReader({
             )}
           </div>
         </div>
+        {(hasFiles ||
+          mode === "rendered" ||
+          (mode === "page" ? !interactivePdf : segmented)) && (
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line py-1">
+            {mode === "rendered" && !readonly && (
+              <p className="mr-auto text-ui-meta text-ink-muted">
+                Use Text / source to attach an exact selection.
+              </p>
+            )}
+            {hasFiles && (
+              <div className="min-w-0 max-w-full">
+                <Select
+                  label="Captured source file"
+                  size="sm"
+                  value=""
+                  placeholder="Open a captured file…"
+                  onChange={(path) => setLinkedFile({ path })}
+                  options={capturedPaths.map((path) => ({
+                    value: path,
+                    label: path,
+                  }))}
+                />
+              </div>
+            )}
+            {mode === "page"
+              ? // The interactive PDF reader has its own page controls.
+                !interactivePdf && (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={page <= 1}
+                      onClick={() => goToPage(page - 1)}
+                    >
+                      Previous
+                    </Button>
+                    <label className="text-ui-label">
+                      Page{" "}
+                      <input
+                        aria-label="PDF page"
+                        type="number"
+                        min={1}
+                        max={pageCount ?? undefined}
+                        {...pageInput}
+                        className="ui-input w-16"
+                      />
+                    </label>
+                    <Button
+                      size="sm"
+                      disabled={pageCount !== null && page >= pageCount}
+                      onClick={() => goToPage(page + 1)}
+                    >
+                      Next
+                    </Button>
+                  </>
+                )
+              : segmented && (
+                  <>
+                    <span className="text-ui-meta text-ink-muted">
+                      {view && view.end < view.totalBytes
+                        ? "Continues"
+                        : "End of document"}
+                    </span>
+                    <Button
+                      size="sm"
+                      disabled={!start}
+                      onClick={() => {
+                        setFinding(false);
+                        setStart(0);
+                        setSelection(null);
+                      }}
+                    >
+                      Start
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={!view || view.end >= view.totalBytes}
+                      onClick={() => {
+                        if (view) {
+                          setFinding(false);
+                          setStart(view.end);
+                          setSelection(null);
+                        }
+                      }}
+                    >
+                      Next text segment
+                    </Button>
+                  </>
+                )}
+          </footer>
+        )}
         {selection && !readonly && (
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-selection-soft p-3">
-            <span className="min-w-0 flex-1 truncate text-xs">
-              {selection.quote || `Page ${selection.page} region`}
-            </span>
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <span className="min-w-24 flex-1 truncate text-ui-label">
+                {selection.quote || `Page ${selection.page} region`}
+              </span>
+              {selection.start != null && selection.end != null && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    addContextObject(workspaceId, {
+                      kind: "paper",
+                      id: selection.revisionId,
+                      revision: selection.revisionHash,
+                      start: selection.start!,
+                      end: selection.end!,
+                    })
+                  }
+                >
+                  Add selection to conversation
+                </Button>
+              )}
+              <IconButton
+                size="sm"
+                label="Clear selection"
+                onClick={() => {
+                  setSelection(null);
+                  window.getSelection()?.removeAllRanges();
+                }}
+              >
+                <Icon name="close" size="md" />
+              </IconButton>
+            </div>
             {(
               [
                 ["ask", "Ask"],
@@ -662,7 +749,7 @@ export default function WorkspaceDocumentReader({
             ))}
           </div>
         )}
-        {annotations.length > 0 && (
+        {tools === undefined && annotations.length > 0 && (
           <details className="max-h-40 shrink-0 overflow-auto border-t border-line p-3 text-xs">
             <summary>Saved passages ({annotations.length})</summary>
             {annotations.map((annotation) => (

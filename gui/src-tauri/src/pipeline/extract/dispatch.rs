@@ -198,28 +198,7 @@ pub async fn extract(
             .iter()
             .any(|ext| ext_eq(&path, ext))
         {
-            use std::io::Read as _;
-            let file = crate::safety::open_regular_file(&path)?;
-            let mut bytes = Vec::new();
-            file.take(crate::safety::MAX_RUNTIME_CONTEXT_BYTES as u64 + 1)
-                .read_to_end(&mut bytes)
-                .map_err(|e| format!("Cannot read document: {e}"))?;
-            if bytes.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES {
-                return Err("Text document exceeds the 8 MiB extraction limit".into());
-            }
-            let hash = crate::sha256::short(&bytes);
-            let text = String::from_utf8(bytes)
-                .map_err(|e| format!("Text document must be UTF-8: {e}"))?;
-            if text.trim().is_empty() || text.contains('\0') {
-                return Err("Text document is empty or contains binary NUL bytes".into());
-            }
-            Ok(ExtractionResult {
-                text,
-                method: "text".into(),
-                source_path: path.to_string_lossy().into_owned(),
-                paper_hash: hash,
-                quality_notes: vec![],
-            })
+            read_text_document(&path)
         } else if ext_eq(&path, "pptx") {
             extract_pptx(&path)
         } else if ext_eq(&path, "docx") {
@@ -236,4 +215,30 @@ pub async fn extract(
     .map_err(|e| format!("Extraction task failed: {e}"))?;
 
     native_result
+}
+
+/// Plain text documents and standalone code or data files share the same
+/// size and encoding checks. The caller selects the accepted extensions.
+pub(crate) fn read_text_document(path: &Path) -> Result<ExtractionResult, String> {
+    use std::io::Read as _;
+    let file = crate::safety::open_regular_file(path)?;
+    let mut bytes = Vec::new();
+    file.take(crate::safety::MAX_RUNTIME_CONTEXT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Cannot read document: {e}"))?;
+    if bytes.len() > crate::safety::MAX_RUNTIME_CONTEXT_BYTES {
+        return Err("Text document exceeds the 8 MiB extraction limit".into());
+    }
+    let hash = crate::sha256::short(&bytes);
+    let text = String::from_utf8(bytes).map_err(|e| format!("Text document must be UTF-8: {e}"))?;
+    if text.trim().is_empty() || text.contains('\0') {
+        return Err("Text document is empty or contains binary NUL bytes".into());
+    }
+    Ok(ExtractionResult {
+        text,
+        method: "text".into(),
+        source_path: path.to_string_lossy().into_owned(),
+        paper_hash: hash,
+        quality_notes: vec![],
+    })
 }

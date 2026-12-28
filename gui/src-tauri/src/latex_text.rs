@@ -17,6 +17,27 @@ pub(crate) fn tex_file_name(raw: &str) -> String {
     raw.trim().replace('"', "")
 }
 
+/// True when the byte offset falls inside a LaTeX comment (an unescaped `%`
+/// earlier on the same line). Mirrors `latex_without_comments`' escape rule:
+/// `%` starts a comment unless preceded by an odd run of backslashes.
+pub(crate) fn inside_latex_comment(content: &str, offset: usize) -> bool {
+    let line_start = content[..offset]
+        .rfind('\n')
+        .map_or(0, |position| position + 1);
+    let mut slash_count = 0usize;
+    for character in content[line_start..offset].chars() {
+        if character == '%' && slash_count & 1 == 0 {
+            return true;
+        }
+        if character == '\\' {
+            slash_count += 1;
+        } else {
+            slash_count = 0;
+        }
+    }
+    false
+}
+
 pub(crate) fn latex_without_comments(content: &str) -> String {
     let mut visible = String::with_capacity(content.len());
     for line in content.split_inclusive('\n') {
@@ -75,6 +96,8 @@ pub(crate) struct LatexFloat<'a> {
     pub caption: String,
     /// What stands between its `\begin` and `\end`.
     pub body: &'a str,
+    /// Byte offset of the body in the source supplied to latex_floats.
+    pub body_start: usize,
 }
 
 static FLOAT: LazyLock<Regex> = LazyLock::new(|| {
@@ -131,6 +154,7 @@ pub(crate) fn latex_floats(source: &str) -> Vec<LatexFloat<'_>> {
                 .first()
                 .map_or_else(String::new, |(_, text)| text.trim().to_string()),
             body,
+            body_start: from - length,
         });
     }
     found

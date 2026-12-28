@@ -9,11 +9,13 @@ import Tooltip from "../ui/Tooltip";
 
 export default function WorkspaceProjectNavigation({
   sections = workspaceSections,
+  projectName,
   destination,
   disabled,
   onNavigate,
 }: {
   /** The sidebar lists conversations separately, below these rows. */
+  projectName?: string;
   sections?: readonly (typeof workspaceSections)[number][];
   /** null when no section is the current place, as when a conversation fills
    *  the page. */
@@ -22,12 +24,20 @@ export default function WorkspaceProjectNavigation({
   onNavigate: (destination: WorkspaceDestination) => void;
 }) {
   return (
-    <nav aria-label="Project sections" className="nav-slot">
+    <nav
+      aria-label="Project sections"
+      className="nav-slot nav-project-sections"
+    >
       {sections.map((section) => (
         <Tooltip key={section.id} label={section.description} side="right">
           <button
             type="button"
             className="nav-child"
+            aria-label={
+              section.id === "reviews" && projectName
+                ? `Reviews · ${projectName}`
+                : undefined
+            }
             disabled={disabled}
             aria-current={
               destination &&

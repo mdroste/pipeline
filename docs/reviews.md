@@ -6,7 +6,9 @@ and the source material. Choose **New → New review** at the top of the
 sidebar, or **Review a document** on Home. You don't need a
 project.
 
-Choose your document, workflow, and model on **New review**. The bar at
+On **New review**, choose a **Workflow** or select **Compare** to see what
+each workflow accepts and produces. You can also drop a document first.
+Check the required inputs below the workflow and choose a model. The bar at
 the bottom shows the estimated use, the models, and your limits, and **Start
 review** starts the review. **Details** opens the plan: each step, what it can
 read, and which providers receive your document. If a review may exceed a limit
@@ -16,11 +18,45 @@ workflow's steps: select one to see what it reads, which model runs it, and what
 produces, without leaving **New review**. **Edit in designer** opens that step
 in the designer.
 
+### Add optional documents
+
+To review a paper alongside its online appendix and replication code, choose
+the paper under **Document**. Under **Optional documents**, use **Add files…**
+for the appendix and **Add folders…** for the code. You can also drop files
+and folders there. In **Additional instructions**, you might write “Check
+Table 3 against the sample restrictions in analysis.do.”
+
+You can add up to 12 files and folders in all. **Add files…** accepts PDF,
+Word, PowerPoint, LaTeX, Markdown, and plain text. You can also attach
+individual Stata, R, Python, or Julia scripts and text data such as CSV.
+Save scripts and text data as UTF-8, up to 8 MiB each.
+
+**Add folders…** gives reviewers a list of files and a private copy to
+consult. The [folder limits](#choose-a-review) apply. To have Pipeline
+extract the text of a PDF inside a folder, attach the PDF separately.
+Attach only material you want the review providers to read.
+
+By default, model steps that read the main document can also consult these
+files. **Details** shows which steps have access. Reviewers get the text of
+each document and can open individual files in a folder. Planning and Pipeline
+checks skip optional documents. The usage estimate excludes the extra work
+of reading them. Your review limits still apply.
+
+In the report's **Details**, select a name under **Optional documents** to
+open the saved text or folder inventory in **Sources**. **Resume** and
+**Regenerate** use the saved copies. Start a new review to use revised files.
+If a workflow asks for a particular input, such as the code folder in
+**Paper and Code Check**, use that field so the workflow can identify it.
+
 ### Review several documents
 
 Choose several files, or a folder and **Several documents**, on **New review**.
 Each document becomes its own review with the same workflow, models, and
-instructions. The start button then reads, for example, **Add 3 reviews to
+instructions. Each review can consult the same optional documents. When
+you choose a folder, any file you attach as a reference is left out of
+the list of documents to review.
+
+The start button then reads, for example, **Add 3 reviews to
 queue**. It prepares the reviews and opens **Details** with the estimate per
 document and in total; confirm there to queue them. The **Batch reviews**
 page then shows each document's progress and status, with **Open report**
@@ -33,8 +69,10 @@ step with several reviewers lists them below it and counts the ones that have
 finished. Optional steps your document doesn't need aren't listed. The right
 side shows the step the review is on, the run's clock, each running reviewer's
 latest log line, and what the review detected about the paper. Stop a single
-running step there with **Stop this step**; **Stop review** at the top stops
-the whole review. A step the stop cut off reads
+running step there with **Stop step**. If the request fails, **Retry** appears
+when the step is still running. Use **Check status** if Pipeline couldn't
+confirm whether it stopped. **Stop review** at the top stops the whole review.
+A step the stop cut off reads
 **Stopped** in gray; only a step that went wrong reads **Failed**.
 
 While PaddleOCR reads a PDF, choose **Pause parsing** to keep your progress.
@@ -327,19 +365,31 @@ haven't used, and **Continue my draft** returns to it.
 
 Some sentences come with a question only you can answer, and some have no
 suggestion good enough to offer. Select the page to see the passage in
-**Sources**. **Open in Files** opens the paragraph in your LaTeX, at its line,
-when the paper is in a [project](projects.md). It works for a review of a PDF
-as well as of LaTeX, and asks for the project if it can't tell which one. J and
-K move between paragraphs, and Enter takes the first choice.
+**Sources**. J and K move between paragraphs, and Enter takes the first choice.
+
+**Open in Files** takes you to the paragraph in your [project](projects.md)'s
+LaTeX. Pipeline looks in the main file and the files it includes, such as
+`model.tex`. This works for reviews of both PDF and LaTeX documents. Pipeline
+asks you to choose a project if it can't tell which one to use.
+
+If the paragraph changed, is missing or appears more than once, a note in
+**Files** explains where Pipeline took you. The note stays until you dismiss
+it or leave the passage. **Back to report** returns to the same paragraph.
+**Choose another source…** lets you look for it in a different project or paper.
+
 Pipeline saves your choices with the review. They don't change your document.
 When you've decided, [use the edits you accepted](#use-the-edits-you-accepted).
 
-The second reader checks the sentences of up to 40 paragraphs: the abstract,
-introduction, and conclusion first, then the rest of the paper in order. The
-others say **Not checked** and offer **Write my own** and **Keep mine**. A line
-under the table says how many paragraphs were checked. If you plan to rewrite a
-whole section, choose **I'll rewrite this section**. That takes its paragraphs
-out of the count and lists what your new text has to keep.
+The second reader checks the sentences of every paragraph that reads as AI, up
+to 300 of them. In a document with more, the abstract, introduction, and
+conclusion come first, then the rest of the paper in order, and notes and
+appendices last. The paragraphs left out say **Not checked** and offer **Write
+my own** and **Keep mine**, and a line under the table says how many were
+checked. To check more, raise **Max items** on the **Name the habits** step.
+
+If you plan to rewrite a whole section, choose **I'll rewrite this section**.
+That takes its paragraphs out of the count and lists what your new text has to
+keep.
 
 **Repeated sentences** lists sentences and passages your document repeats word
 for word and the pages they are on. Pipeline finds these without a model. It
@@ -661,7 +711,8 @@ the stage's steps.
 
 One step can't run two models from the same provider, so choosing one takes
 the other's place. A second model from a provider that already reviews starts
-with nothing selected.
+with nothing selected. If two columns have the same model name, the
+connection, thinking level, or model number distinguishes them.
 
 A thinking level in the **Plan** row, such as **Medium**, means planning runs
 at that level instead of the model's own.
@@ -695,7 +746,7 @@ a conversation never wait.
 
 You can queue reviews. **Settings → Reviews → Reviews at once** sets how many
 run at once: two by default, four at most. **Activity** at the bottom of the
-sidebar lists running and queued reviews, and **See all activity** there opens
+sidebar lists running and queued reviews, and **All activity** there opens
 them on a page with your conversations and automations. Stopping one review leaves the others
 running. Each row says where its review stands: the current step and clock
 while it runs, or **Queued**, **Paused**, **Finished**, **Partial result**
@@ -812,25 +863,28 @@ Open **Findings** to work through the review's findings. Each row shows the
 finding's number from the report, so #7 in **Findings** is Finding 7 in the
 report, with its severity, title, section, first cited page, and any quote
 that needs checking. In a wide window the finding you select appears beside
-the list; in a narrower one it opens under its row. Search covers titles,
-text, reviewers, and quoted evidence. Filter by severity, by quote check
-(**Needs checking**, **Quote found**, **Partial match**, or **Quote not
-found**), and, in a project, by revision status. Each choice shows how many
-findings it holds, and **Clear filters** shows them all again. Findings
-follow the report's order; choose **Severity** next to **Sort** to put the
-most serious first.
+the list. In a narrower one it opens under its row.
+
+Search covers titles, text, reviewers, and quoted evidence. Open **All
+severities** to narrow the list by severity. **Filters** offers quote checks
+when available and revision status in a linked project. Active filters and
+the number of matching findings appear above the list. **Clear filters**
+shows all findings again. To put the most serious first, change **Report
+order** to **Severity**. The numbers stay the same.
 
 Write a note in the box under a finding. It grows as you type, and Pipeline
 saves it after a short pause and shows when it last saved. Right-click a
 finding to open the evidence or copy the finding and its quotation as
-Markdown. **Export findings** saves all findings, evidence, notes, and any
-earlier decisions in one Markdown file. Right-click a heading in the report
+Markdown. The export button shows the total number of findings. It saves
+every finding in report order, including those hidden by filters, with its
+evidence, latest note edits, and any earlier decisions. The report's **Export**
+menu offers the same Markdown file. Right-click a heading in the report
 or its contents to copy the heading or its section.
 
 You can triage from the keyboard. Up and Down, or J and K, move between
 findings, Enter opens one, E opens its first evidence, and N goes to its
 note. In a project, A adds the finding to the revision list and D dismisses
-it. The keys are listed above the findings.
+it. Select **Keyboard shortcuts** above the list to see the keys.
 
 When you review a saved project document, each finding in **Findings** offers
 **Add to revision list** and **Dismiss**, with **Discuss** and **Propose a
@@ -964,7 +1018,7 @@ shrink individually to fit the page while the surrounding text keeps its print s
 | **Word…** | A new `.docx` with the report, findings, quoted evidence, and any revision comparison | Works for any input. Simple formatting |
 | **HTML…** | One file with the report, each finding's severity, confidence, category, and quoted evidence, plus filters | Opens offline in any browser. Equations appear as LaTeX source |
 | **Markdown…** | The report as plain text with Markdown formatting | Opens in any text editor |
-| **Findings with your notes…** | Every finding with its evidence and your notes, in report order | The same file as **Export findings** in **Findings** |
+| **All 4 findings with notes…** for a report with four findings | Every finding with its evidence and your notes, in report order | The same file as **Export all 4 findings with notes** in **Findings** |
 
 Word and HTML files start with the findings when the findings are the report.
 When a workflow writes a report of its own, such as the table in **Revision
@@ -1057,12 +1111,18 @@ to filter by status; each shows how many reviews it holds. Search by name,
 workflow, or tag, and open **Filters** to narrow the list by model,
 workflow, collection, or date. Active filters stay visible when the
 controls are closed. Choose **Compare** to select two reports. **Compare
-reports** names each report's document, workflow, and date. **Compare
-findings with AI…** asks a model you choose which concerns were addressed,
-which remain, and which are new, and **Reviewer responses, line by line** shows
-how each reviewer's response changed. The **…** menu
-beside **New review** shows or hides the **Usage** column, opens review
-collections, shows Trash, and refreshes the list.
+reports** shows the older report first. **Next change** opens a difference
+between the saved responses. Reading those differences makes no model calls.
+For a separate assessment of the findings, choose **Compare findings with AI…**,
+check the model and select **Compare findings**. This sends both reports and
+their saved outputs for one additional model call. API charges may apply.
+
+The **…** menu beside **New review** shows disk space used, toggles the **Usage**
+column and opens **Review collections** or Trash. In a collection, choose
+**Add report** to include a saved review. Select its name to open it. **Remove**
+keeps the original in Review history. Open **Findings** to track concerns
+across reports. The **Collection actions** menu includes **Edit details** and
+**Move to Trash**.
 
 Right-click a review for the actions in its **…** menu. **Show usage** there
 lists the review's input, cached input, output, and model calls. A review that
@@ -1084,7 +1144,14 @@ open workflow selected. Save your changes first: a review runs the saved
 workflow.
 The designer opens on **Review overview**. Select a stage to edit it, or use
 **Choose a stage** to switch stages or find a disabled reviewer. **Back to
-overview** returns to the graph. **Review settings** applies to the whole review.
+overview** returns to the graph. **More workflow actions → Review settings** applies to the whole review.
+
+To choose which reviewers can open [optional documents](#add-optional-documents),
+select a model step and open **Inputs & dependencies**. Set **Optional documents**
+to **Auto** to follow access to the primary input, **Always** to allow access
+independently, or **Never** to withhold the files. A later step can still read
+what an earlier reviewer wrote about them if it receives that reviewer's report.
+The workflow saves the setting. You choose the files for each new review.
 
 The final step can answer in fields, such as a score for each criterion,
 instead of Markdown. Pipeline lays the fields out as headings and tables in the
@@ -1128,14 +1195,14 @@ the reviewer reports between checking steps and rank each set separately.
 
 The built-in workflows (Paper Review, Slide Review, Grant Proposal Review, and
 Deslopify) are read-only, so they always run as shipped and pick up
-improvements in each release. To change one, choose **Duplicate to edit** in
-the designer, or **Workflow actions → Duplicate to edit…** beside
+improvements in each release. To change one, choose **More workflow actions → Duplicate to edit…**
+in the designer, or **Workflow actions → Duplicate to edit…** beside
 **Workflow** on **New review**, and name your copy.
 You can also edit a built-in in the designer and choose **Save as new
 workflow…**: your changes go into the copy and the built-in stays as it was.
 Copies you make can be renamed and deleted.
 
-In **Designer**, open **⋯** (**More workflow actions**) to duplicate, rename,
+In **Workflow designer**, open **⋯** (**More workflow actions**) to duplicate, rename,
 delete, or import a workflow, or to open the **Workflow gallery**. Right-click
 the workflow name for the same actions. Use **Export** to share a step or
 workflow as JSON. A saved workflow contains steps and settings, never API
@@ -1167,7 +1234,7 @@ secret. Under **Sources → Files**, the effective workflow record lists reused 
 and their parent run. Older runs without this record reuse the captured
 document and recompute the review. When extraction stopped before Pipeline
 saved the document, start a new review with the original file. Changing the
-order or contents of the selected inputs also causes Pipeline to plan again.
+order or contents of the inputs used for planning also causes Pipeline to plan again.
 
 When several models review the same part and their reports can't be combined,
 the review uses each report as it is, and the report says so.

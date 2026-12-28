@@ -69,7 +69,8 @@ function run(
     ...extra,
   };
 }
-const queue: { limit: number; runs: QueuedRun[] } = {
+const queue: { sequence: number; limit: number; runs: QueuedRun[] } = {
+  sequence: 0,
   limit: 2,
   runs: [
     run("run-health", "health-insurance-rct.pdf", "done", {
@@ -102,18 +103,22 @@ const queue: { limit: number; runs: QueuedRun[] } = {
     }),
   ],
 };
-const publish = () => emit("runs:queue", structuredClone(queue));
+const publish = () => {
+  queue.sequence++;
+  emit("runs:queue", structuredClone(queue));
+};
 const finished = (status: QueuedRun["status"]) =>
   !["queued", "running"].includes(status);
 let enqueued = 0;
-function enqueue(paperPath: string): QueuedRun {
+function enqueue(paperPath: string, batchId?: string): QueuedRun {
   const label = paperPath.split("/").pop() || "Review";
   const entry = run(`run-new-${++enqueued}`, label, "queued", {
     queuedAt: Date.now(),
+    batchId,
     inputPath: paperPath,
   });
   queue.runs.push(entry);
-  setTimeout(publish, 0);
+  if (!batchId) setTimeout(publish, 0);
   return entry;
 }
 
@@ -193,8 +198,22 @@ internals.invoke = async (command: string, args?: any) => {
     }
     case "enqueue_run":
       return enqueue(args.paperPath);
-    case "enqueue_batch":
-      return (args.paths as string[]).map(enqueue);
+    case "enqueue_batch": {
+      const batchId = `batch-${enqueued}`;
+      const rows = (args.paths as string[]).map((path) =>
+        enqueue(path, batchId),
+      );
+      setTimeout(publish, 0);
+      return rows;
+    }
+    case "cancel_review_batch":
+      for (const entry of queue.runs) {
+        if (entry.batchId !== args.batchId || finished(entry.status)) continue;
+        entry.status = "cancelled";
+        entry.finishedAt = Date.now();
+      }
+      publish();
+      return null;
     case "rerun_requirements":
       return { secrets: [], notice: null };
     case "enqueue_rerun":

@@ -164,13 +164,30 @@ fn stamp(path: &Path) -> Option<Stamp> {
 /// The files of a copy's project folder as they were last read.
 type Seen = HashMap<String, (Stamp, (String, bool))>;
 
-/// By copy, and kept until Pipeline closes.
+/// By copy, while its files remain in the base and the copy is in use.
 static SEEN: LazyLock<Mutex<HashMap<String, Seen>>> = LazyLock::new(Mutex::default);
 /// Copies whose files are remembered at once.
 const REMEMBERED: usize = 20;
 
 fn seen() -> MutexGuard<'static, HashMap<String, Seen>> {
     SEEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(super) fn forget(checkpoint_id: &str) {
+    seen().remove(checkpoint_id);
+}
+
+// Only a cached version equal to the base can skip a read on the next
+// refresh. A long-lived copy can see many generations of temporary files.
+fn retain_current(read: &mut Seen, checkpoint: &Checkpoint) {
+    read.retain(|path, (_, (hash, executable))| {
+        checkpoint.base.get(path).is_some_and(|entry| {
+            entry.hash.as_ref() == Some(hash) && entry.executable == *executable
+        })
+    });
+    if read.len() > MAX_FILES {
+        read.clear();
+    }
 }
 
 /// One pass over a copy: its record as it will be saved, and what it holds.
@@ -400,15 +417,9 @@ pub(in crate::workbench::project) fn refresh_copy(
         mut c,
         mut left_out,
         mut newer,
-        seen: read,
+        seen: mut read,
         ..
     } = pass;
-    let mut copies = seen();
-    if copies.len() >= REMEMBERED {
-        copies.clear();
-    }
-    copies.insert(checkpoint_id.into(), read);
-    drop(copies);
     left_out.retain(|out| !c.base.contains_key(&out.path));
     left_out.sort_by(|a, b| a.path.cmp(&b.path));
     left_out.dedup();
@@ -434,5 +445,52 @@ pub(in crate::workbench::project) fn refresh_copy(
             |tx| saves::forget_updates(tx, ws, checkpoint_id),
         )?;
     }
+    retain_current(&mut read, &c);
+    let mut copies = seen();
+    if copies.len() >= REMEMBERED {
+        copies.clear();
+    }
+    copies.insert(checkpoint_id.into(), read);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workbench::project::test_support::{copy, fixture};
+
+    #[test]
+    fn refresh_keeps_only_the_current_generation_and_releases_retired_copies() {
+        let f = fixture();
+        fs::write(f.root.join("paper.tex"), "paper").unwrap();
+        let c = copy(&f, &["paper.tex"]);
+        let mut read = Seen::new();
+        // Model settled timestamps without a delay or a filesystem-specific
+        // change time. All paths and hashes come from real refresh passes.
+        for n in 0..4 {
+            if n > 0 {
+                fs::remove_file(f.root.join(format!("generated-{}.tex", n - 1))).unwrap();
+            }
+            let path = format!("generated-{n}.tex");
+            fs::write(f.root.join(&path), "table").unwrap();
+            refresh_copy(&f.store, &f.ws, &c.id, &[]).unwrap();
+            let checkpoint: Checkpoint =
+                decode(&record(&f.store, &f.ws, &c.id, "checkpoint").unwrap()).unwrap();
+            for (path, file) in &checkpoint.base {
+                read.insert(
+                    path.clone(),
+                    (
+                        (file.size, SystemTime::UNIX_EPOCH, [0; 4]),
+                        recorded(Some(file)).unwrap(),
+                    ),
+                );
+            }
+            retain_current(&mut read, &checkpoint);
+            assert_eq!(read.len(), 2);
+            assert!(read.contains_key("paper.tex") && read.contains_key(&path));
+        }
+        seen().insert(c.id.clone(), read);
+        super::super::copies::discard_copy(&f.store, &f.ws, &c.id).unwrap();
+        assert!(!seen().contains_key(&c.id));
+    }
 }

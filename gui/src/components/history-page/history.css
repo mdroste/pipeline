@@ -120,7 +120,16 @@
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
 }
+.review-history-inline-design {
+  display: none;
+}
 @media (max-width: 1050px) {
+  .review-history-inline-design {
+    display: block;
+    color: var(--ui-muted);
+    font-size: var(--ui-text-meta);
+    overflow-wrap: anywhere;
+  }
   .review-history-table .review-history-design,
   .review-history-table .review-history-duration {
     display: none;

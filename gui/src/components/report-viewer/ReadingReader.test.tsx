@@ -8,6 +8,7 @@ import type {
   ReadParagraph,
 } from "../../lib/reviewTypes";
 import { editDecisions } from "../report-workspace/findingNotes";
+import { flushDrafts } from "../../lib/flushDrafts";
 import EditsReader from "./EditsReader";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -267,6 +268,19 @@ describe("edits", () => {
     );
   });
 
+  it("returns to an appendix paragraph with the saved decision intact", async () => {
+    saved = JSON.stringify({ P6: { status: "reject", note: "" } });
+    await open(set(), { initialEditId: "P6" });
+    expect(card(4)).toHaveFocus();
+    expect(card(4)).toHaveAttribute("data-decided", "true");
+    expect(
+      within(card(4)).getByRole("button", { name: "Change" }),
+    ).toBeVisible();
+    expect(invoke.mock.calls.map(([command]) => command)).not.toContain(
+      "save_annotations",
+    );
+  });
+
   it("goes from a row to that section's first card", async () => {
     const user = await open();
     await user.click(
@@ -316,19 +330,16 @@ describe("edits", () => {
       within(card(2)).getByRole("button", { name: "Keep mine" }),
     );
     expect(card(2)).toHaveTextContent("Kept as it is");
-    expect(await editDecisions(runId(), set())).toMatchObject({
-      accepted: [],
+    expect(await editDecisions(runId(), set())).toEqual({
+      accepted: [{ edit: "M1", version: "2" }],
+      undecided: [],
     });
     await vi.waitFor(
-      async () =>
-        expect(await editDecisions(runId(), set())).toEqual({
-          accepted: [{ edit: "M1", version: "2" }],
-          undecided: [],
-        }),
+      () =>
+        expect(JSON.parse(saved)).toMatchObject({ P3: { status: "reject" } }),
       { timeout: 3000 },
     );
     // The paragraph is settled, and its sentences wait for if it's opened.
-    expect(JSON.parse(saved)).toMatchObject({ P3: { status: "reject" } });
     expect(JSON.parse(saved).M2).toBeUndefined();
   });
 
@@ -428,6 +439,21 @@ describe("edits", () => {
 });
 
 describe("the author's own wording", () => {
+  it("retains the focused paragraph before native shutdown without unmounting", async () => {
+    const user = await open();
+    await user.click(
+      within(card(1)).getByRole("button", { name: "Write my own" }),
+    );
+    const box = within(card(1)).getByRole("textbox");
+    await user.clear(box);
+    await user.paste("Class size changes attendance.");
+    expect(box).toHaveFocus();
+    act(flushDrafts);
+    const copy = localStorage.getItem(`pipeline.reportDraft.${runId()}`);
+    expect(JSON.parse(copy!).value.P1.draft.text).toBe(
+      "Class size changes attendance.",
+    );
+  });
   it("is saved when the report closes in the middle of a sentence", async () => {
     const user = await open();
     await user.click(

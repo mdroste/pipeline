@@ -951,3 +951,69 @@ it("says when an investigation tries again, and can try now", async () => {
     }),
   );
 });
+
+it("jumps from a waiting investigation to the first unanswered decision and keeps focus on repeated jumps", () => {
+  const questions = [
+    {
+      id: "q1",
+      question: "Answered already?",
+      whyNeeded: "Known",
+      goalIds: [],
+      answer: "Yes",
+    },
+    {
+      id: "q2",
+      question: "Which data?",
+      whyNeeded: "Choose a sample",
+      goalIds: [],
+      answer: null,
+    },
+    {
+      id: "q3",
+      question: "Which year?",
+      whyNeeded: "Choose a range",
+      goalIds: [],
+      answer: null,
+    },
+  ];
+  const waiting = {
+    ...mission,
+    state: "waiting",
+    questions,
+    deadlineAt: 2_000_000_000,
+  };
+  const props = { onUpdated: vi.fn(), onClose: vi.fn() };
+  const view = render(<MissionDetail mission={waiting} {...props} />);
+  const jump = screen.getByRole("button", { name: "Answer 2 questions" });
+  expect(screen.getByText(mission.reason).nextElementSibling).toContainElement(
+    jump,
+  );
+  expect(jump.parentElement).toHaveTextContent("Deadline");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  fireEvent.click(jump);
+  expect(screen.getByRole("tab", { name: "Decisions (2)" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const answer = screen.getByLabelText("Which data?");
+  expect(answer).toHaveFocus();
+  fireEvent.change(answer, { target: { value: "Census" } });
+  screen.getByLabelText("Which year?").focus();
+  fireEvent.click(jump);
+  expect(answer).toHaveFocus();
+  expect(answer).toHaveValue("Census");
+  view.rerender(
+    <MissionDetail mission={{ ...waiting, state: "completed" }} {...props} />,
+  );
+  expect(
+    screen.queryByRole("button", { name: /Answer 2 questions/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  view.rerender(
+    <MissionDetail
+      mission={{ ...waiting, questions: questions.slice(0, 1) }}
+      {...props}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: /Answer.*question/ })).toBeNull();
+});

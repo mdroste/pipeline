@@ -18,6 +18,7 @@ pub async fn needed(
     model: &Stored,
     window: u64,
     prompt_memory_mib: u64,
+    stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<u64, String> {
     let size = |path: &std::path::Path| std::fs::metadata(path).map_or(0, |about| about.len());
     let eyes = model.eyes.as_deref().map_or(0, size);
@@ -46,7 +47,9 @@ pub async fn needed(
     command.args(["--fit", "off", "-lv", "5"]);
     let output = crate::run_scope::blocking(move || {
         let limit = Duration::from_secs(60);
-        crate::process::run_bounded_independent(&mut command, limit, 4 * 1024 * 1024)
+        crate::process::run_bounded_independent_until(&mut command, limit, 4 * 1024 * 1024, || {
+            stop.has_changed().unwrap_or(true)
+        })
     })
     .await?;
     let said = String::from_utf8_lossy(&output.stderr);

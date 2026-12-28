@@ -78,8 +78,17 @@ pub(super) fn read(prompt: &str) -> Option<Past> {
 const RESULTS_KEPT: usize = 12;
 const RESULT_BYTES: usize = 6 * 1024;
 
-pub(super) fn recent_results(store: &Store, session: &str, most: usize) -> WorkbenchResult<String> {
-    let page = store.transcript_page(session, None)?;
+pub(super) fn recent_results(
+    store: &Store,
+    session: &str,
+    most: usize,
+    second: Option<&super::second::SecondTurn>,
+) -> WorkbenchResult<String> {
+    // The same exclusive cursor applies to tool results and prose.
+    let page = store.transcript_page(
+        session,
+        second.and_then(|turn| turn.history_before.as_ref()),
+    )?;
     let mut kept = Vec::new();
     let mut left = most;
     for item in page.items.iter().rev() {

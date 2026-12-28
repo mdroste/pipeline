@@ -133,7 +133,8 @@ impl Listed {
             && self.recovered == Replies::of_run(dir)
             // Recovery builds a stopped run's report when it is missing.
             && (self.stopped.is_none()
-                || std::fs::symlink_metadata(dir.join("report.json")).is_ok())
+                || (std::fs::symlink_metadata(dir.join("report.json")).is_ok()
+                    && std::fs::symlink_metadata(dir.join("report.md")).is_ok()))
     }
 }
 

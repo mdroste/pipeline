@@ -86,7 +86,7 @@ it("scopes runs and ledgers to the project folder and files the rest away", asyn
     }),
   );
   expect(screen.queryByText("Unrelated collection")).toBeNull();
-  // The page header owns Start a review; the list doesn't repeat the view's name.
+  // The host supplies Start a review. The list doesn't add its own copy.
   expect(screen.queryByRole("button", { name: "Start a review" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Reviews" })).toBeNull();
   expect(

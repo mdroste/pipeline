@@ -56,6 +56,7 @@ beforeEach(() => {
     root: "draft/schools.tex",
     path: "draft/sections/intro.tex",
     line: 12,
+    near: null,
     text: latex,
     reason: null,
   };
@@ -95,13 +96,21 @@ function Report({
   file = "/work/schools/schools.pdf",
   mode,
   project,
+  chooseFor,
 }: {
   set?: EditSet;
   file?: string;
   mode?: string;
   project?: string;
+  chooseFor?: string;
 }) {
-  found = useLatexSource("run-1", set, manifest(file, mode), project);
+  found = useLatexSource(
+    "run-1",
+    set,
+    manifest(file, mode),
+    project,
+    chooseFor,
+  );
   return <>{found.control}</>;
 }
 const opened = (projectId: string, file: string, fileLine: number) => ({
@@ -304,6 +313,7 @@ it("says when the paragraph isn't in the paper, and offers another", async () =>
     root: "draft/schools.tex",
     path: null,
     line: null,
+    near: null,
     text: null,
     reason: "notFound",
   };
@@ -312,7 +322,7 @@ it("says when the paragraph isn't in the paper, and offers another", async () =>
   expect(navigate).not.toHaveBeenCalled();
   const [message, kind, action] = notify.mock.lastCall!;
   expect([message, kind, action.label]).toEqual([
-    "This paragraph wasn’t found in schools.tex.",
+    "This paragraph wasn’t found in schools.tex or the files it includes.",
     "info",
     "Choose a project…",
   ]);
@@ -325,6 +335,7 @@ it("says when the paragraph isn't in the paper, and offers another", async () =>
     root: "draft/schools.tex",
     path: "draft/schools.tex",
     line: 40,
+    near: null,
     text: null,
     reason: "formatting",
   };
@@ -334,6 +345,86 @@ it("says when the paragraph isn't in the paper, and offers another", async () =>
       opened("p2", "draft/schools.tex", 40),
     ),
   );
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    "reworded",
+    "The LaTeX reads differently here. This is the closest paragraph, in model.tex.",
+  ],
+  [
+    "missing",
+    "This paragraph isn’t in the project’s LaTeX. It belongs about here, in model.tex.",
+  ],
+  [
+    "several",
+    "The LaTeX has this passage more than once. This is one of them, in model.tex.",
+  ],
+] as const)("carries the %s explanation into Files", async (near, said) => {
+  render(<Report project="p2" />);
+  source = {
+    root: "draft/schools.tex",
+    path: "draft/model.tex",
+    line: 7,
+    near,
+    text: null,
+    reason: "notFound",
+  };
+  found.openSource!(paragraph);
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(navigate).toHaveBeenLastCalledWith({
+    ...opened("p2", "draft/model.tex", 7),
+    reportSource: {
+      originProjectId: "p2",
+      runId: "run-1",
+      editId: "P2",
+      message: said,
+    },
+  });
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("lets a return from Files pick another paper for the same paragraph", async () => {
+  const user = userEvent.setup();
+  render(<Report chooseFor="P2" file="/work/schools/schools.tex" />);
+  const dialog = await screen.findByRole("dialog");
+  await user.click(
+    await within(dialog).findByRole("combobox", { name: /Paper/ }),
+  );
+  await user.click(
+    await screen.findByRole("option", { name: "old/schools.tex" }),
+  );
+  const usePaper = within(dialog).getByRole("button", {
+    name: "Use this LaTeX",
+  });
+  await vi.waitFor(() => expect(usePaper).toBeEnabled());
+  await user.click(usePaper);
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+  expect(invoke).toHaveBeenLastCalledWith("workbench_review_edit_source", {
+    workspaceId: "p2",
+    runId: "run-1",
+    edit: "P2",
+    root: "old/schools.tex",
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("ignores a location returned after leaving the report", async () => {
+  localStorage.setItem(
+    "pipeline.ui.latexPapers",
+    '[["run-1","p2","draft/schools.tex"]]',
+  );
+  render(<Report />);
+  await act(async () => {
+    found.openSource!(paragraph);
+    router.apply({ page: "history", runId: "different" });
+  });
+  expect(invoke).toHaveBeenCalledWith(
+    "workbench_review_edit_source",
+    expect.anything(),
+  );
+  expect(navigate).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();
 });
 

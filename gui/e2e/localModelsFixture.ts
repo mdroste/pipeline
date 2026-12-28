@@ -54,6 +54,8 @@ export function localModelsFixture(params: URLSearchParams) {
           update: false,
           bytes: 639446688,
           received: 639446688,
+          job: "initial",
+          revision: "a",
         },
       ]
     : [];
@@ -214,18 +216,20 @@ export function localModelsFixture(params: URLSearchParams) {
         update: false,
         bytes: 12.8e9,
         received: 0,
+        job: args.model + args.label,
+        revision: "b",
       });
     },
-    local_model_pause: (args: { model: string; label: string }) => {
-      const item = find(args);
+    local_model_pause: (args: { job: string }) => {
+      const item = downloads.find((d) => d.job === args.job);
       if (item) item.state = "paused";
     },
-    local_model_resume: (args: { model: string; label: string }) => {
-      const item = find(args);
+    local_model_resume: (args: { job: string }) => {
+      const item = downloads.find((d) => d.job === args.job);
       if (item) item.state = "waiting";
     },
-    local_model_remove: (args: { model: string; label: string }) => {
-      const item = find(args);
+    local_model_remove: (args: { job: string }) => {
+      const item = downloads.find((d) => d.job === args.job);
       if (item) downloads.splice(downloads.indexOf(item), 1);
     },
     local_model_updates: undefined,

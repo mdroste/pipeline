@@ -15,7 +15,7 @@ import {
 } from "./history-page/selectors";
 import WorkspaceMenu from "./WorkspaceMenu";
 import { ContextMenu, useContextMenu } from "../ui/ContextMenu";
-import { MenuItem } from "../ui/Menu";
+import { MenuItem, MenuLabel } from "../ui/Menu";
 import RunMenuItems, { type RunMenuActions } from "./RunMenuItems";
 import "../ui/page.css";
 import "./history-page/history.css";
@@ -375,11 +375,7 @@ export default function HistoryPage({
     >
       <PageHeader
         title="Review history"
-        description={
-          usage
-            ? `${usage.count} ${usage.count === 1 ? "review" : "reviews"} · ${formatBytes(usage.bytes)} on disk`
-            : undefined
-        }
+        variant="compact"
         action={
           <>
             <Button
@@ -389,6 +385,9 @@ export default function HistoryPage({
               New review
             </Button>
             <WorkspaceMenu label="More history actions">
+              {usage && (
+                <MenuLabel>{formatBytes(usage.bytes)} on disk</MenuLabel>
+              )}
               <MenuItem onSelect={toggleUsageColumn}>
                 {showUsage ? "Hide usage" : "Show usage"}
               </MenuItem>
@@ -410,25 +409,28 @@ export default function HistoryPage({
           </>
         }
       />
-      <HistoryToolbar
-        filters={filters}
-        setFilter={setFilter}
-        clearFilters={clearFilters}
-        counts={counts}
-        matching={visible.length}
-        filtersOpen={filtersOpen}
-        setFiltersOpen={setFiltersOpen}
-        compareMode={compareMode}
-        onToggleCompare={() => {
-          setCompareMode((value) => !value);
-          setCompareIds([]);
-        }}
-        sortOrder={sortOrder}
-        setSortOrder={setSortOrder}
-        providers={providers}
-        designs={designs}
-        projects={projects}
-      />
+      {runs.length > 0 && (
+        <HistoryToolbar
+          total={runs.length}
+          filters={filters}
+          setFilter={setFilter}
+          clearFilters={clearFilters}
+          counts={counts}
+          matching={visible.length}
+          filtersOpen={filtersOpen}
+          setFiltersOpen={setFiltersOpen}
+          compareMode={compareMode}
+          onToggleCompare={() => {
+            setCompareMode((value) => !value);
+            setCompareIds([]);
+          }}
+          sortOrder={sortOrder}
+          setSortOrder={setSortOrder}
+          providers={providers}
+          designs={designs}
+          projects={projects}
+        />
+      )}
 
       {trashOpen && (
         <ReviewHistoryTrash
@@ -440,7 +442,7 @@ export default function HistoryPage({
         />
       )}
 
-      {compareMode && (
+      {compareMode && runs.length > 0 && (
         <CompareBar
           runs={runs}
           compareIds={compareIds}
@@ -473,7 +475,7 @@ export default function HistoryPage({
       )}
       {showLoading ? (
         <Skeleton label="Loading review history…" lines={6} />
-      ) : visible.length === 0 ? (
+      ) : !runs.length && (error || trashOpen) ? null : visible.length === 0 ? (
         <EmptyState
           title={runs.length === 0 ? "No reviews yet." : "No matches."}
           description={
@@ -482,11 +484,7 @@ export default function HistoryPage({
               : undefined
           }
           action={
-            runs.length === 0 ? (
-              <Button onClick={() => void router.navigate({ page: "main" })}>
-                New review
-              </Button>
-            ) : (
+            runs.length > 0 && (
               <Button onClick={clearFilters}>Clear filters</Button>
             )
           }

@@ -67,7 +67,7 @@ export default function OverviewChecks({
             ? `${needs} ${needs === 1 ? "needs" : "need"} a look`
             : `${rows.length} ${rows.length === 1 ? "check" : "checks"}`
       }
-      seeAll={{ onClick: () => open() }}
+      seeAll={{ label: "All checks", onClick: () => open() }}
       className="map-checks"
     >
       {rows.slice(0, SECTION_ROWS).map((check) => (

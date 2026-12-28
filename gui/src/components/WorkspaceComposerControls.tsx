@@ -10,7 +10,6 @@ import ModelIdField from "./ModelIdField";
 import SecondModelSettings from "./workspace/SecondModelSettings";
 import { useEffect, useRef, useState } from "react";
 import Popover from "../ui/Popover";
-import Tooltip from "../ui/Tooltip";
 import Select from "../ui/Select";
 import WorkspaceModelList from "./WorkspaceModelList";
 import "./WorkspaceModelPicker.css";
@@ -22,6 +21,7 @@ import { runtimeClient } from "../lib/workbench/runtimeClient";
 import { dateLabel, dateTimeLabel } from "../lib/time";
 import AccessControl, {
   AccessChoices,
+  currentAccess,
   useAccessOpened,
   type AccessProps,
 } from "./workspace/AccessControl";
@@ -132,10 +132,14 @@ export default function WorkspaceComposerControls({
   layout = "separate",
   ...props
 }: Props) {
-  return layout === "combined" ? (
-    <CombinedControls {...props} />
-  ) : (
-    <SeparateControls {...props} />
+  return (
+    <div className="workspace-composer-settings">
+      {layout === "combined" ? (
+        <CombinedControls {...props} />
+      ) : (
+        <SeparateControls {...props} />
+      )}
+    </div>
   );
 }
 
@@ -378,27 +382,22 @@ function CombinedControls({
   };
   // The menu holds Access too.
   useAccessOpened(open, access?.onOpen);
+  const accessText = access && currentAccess(access);
+  const summary = accessText ? `${chip} · ${accessText}` : chip;
   return (
     <>
-      <Tooltip label={chip}>
-        <button
-          ref={trigger}
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label={`Model and thinking: ${chip}`}
-          data-warning={unknownModel || unknownEffort || undefined}
-          {...{ [MODEL_CHIP_ATTRIBUTE]: "" }}
-          onClick={() => setOpen((value) => !value)}
-          className="workspace-model-chip"
-        >
-          {(unknownModel || unknownEffort) && (
-            <Icon name="warning" className="h-4 w-4 shrink-0" />
-          )}
-          <span>{chip}</span>
-          <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
-        </button>
-      </Tooltip>
+      <ComposerChip
+        buttonRef={trigger}
+        label={`Model and thinking: ${summary}`}
+        text={chip}
+        compact={modelChipText(runtime, selection.modelName, "")}
+        access={accessText}
+        title={summary}
+        warning={unknownModel || unknownEffort}
+        marker={MODEL_CHIP_ATTRIBUTE}
+        open={open}
+        onClick={() => setOpen((value) => !value)}
+      />
       <Popover
         open={open}
         onClose={() => setOpen(false)}
@@ -484,7 +483,7 @@ function SeparateControls({
         buttonRef={modelChip}
         label={`Model: ${modelText}`}
         text={modelText}
-        compact={selection.modelName}
+        compact={modelChipText(runtime, selection.modelName, "")}
         title={
           selection.thinkingHint
             ? `${modelText}. ${selection.thinkingHint}`

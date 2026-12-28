@@ -321,7 +321,8 @@ mod tests {
                 return (
                     400,
                     "application/json",
-                    json!({"error":{"message":"Unknown field"}}).to_string(),
+                    json!({"error":{"param":"reasoning_effort","code":"unknown_parameter"}})
+                        .to_string(),
                 );
             }
             let reply = json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"County pairs"}}],

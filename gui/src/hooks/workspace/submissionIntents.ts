@@ -194,7 +194,10 @@ export function createSubmissionIntents(conversation: SubmissionRuntime) {
       const key = terminalKey(result.epoch, result.threadId, result.turnId);
       const terminal =
         completedTurnsRef.current.get(key) ??
-        completedTurnsRef.current.get(terminalKey(result.epoch, "", ""));
+        (submission.closedEpochs?.has(result.epoch)
+          ? { status: "connection closed", reason: null }
+          : undefined);
+      delete submission.closedEpochs;
       if (terminal) {
         completedTurnsRef.current.delete(key);
         finishSubmission(terminal.status, terminal.reason, submission);

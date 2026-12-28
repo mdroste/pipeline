@@ -3,8 +3,6 @@ import type { WorkspaceEntryTarget } from "./useWorkspaceRouteEntry";
 
 /** How long the message a search result opened stays marked. */
 export const MESSAGE_MARK_MS = 3000;
-/** Reads of one older page before a failing load is left to its own error. */
-const PAGE_ATTEMPTS = 3;
 
 interface MessageEntry {
   /** The route entry. One that names a message opens the conversation there. */
@@ -16,7 +14,11 @@ interface MessageEntry {
   /** Where its older messages begin; empty once every message is loaded. */
   olderCursor: unknown;
   loadingEarlier: boolean;
-  loadEarlier: (source: "outline") => Promise<void>;
+  locateMessage: (
+    id: string,
+    current: () => boolean,
+    missing: () => void,
+  ) => Promise<void>;
   jumpToMessage: (id: string) => void;
   /** Removes the mark from this message, unless another has taken it. */
   unmark: (id: string) => void;
@@ -26,8 +28,8 @@ interface MessageEntry {
 
 /**
  * Opens a conversation at the message a search result named. The transcript
- * loads its newest messages first, so older pages are read until the message
- * is among them. It is then scrolled to and marked for a moment.
+ * opens on the newest messages. Seek once if the target is outside them,
+ * then scroll to the message and mark it for a moment.
  */
 export default function useMessageEntry(entry: MessageEntry) {
   const latest = useRef(entry);
@@ -37,8 +39,8 @@ export default function useMessageEntry(entry: MessageEntry) {
     sessionId: string;
     messageId: string;
     opened: boolean;
+    requested: boolean;
   } | null>(null);
-  const page = useRef({ cursor: "", attempts: 0 });
   const mark = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -56,9 +58,9 @@ export default function useMessageEntry(entry: MessageEntry) {
               sessionId: target.sessionId,
               messageId: target.messageId,
               opened: false,
+              requested: false,
             }
           : null;
-      page.current = { cursor: "", attempts: 0 };
     }
     const want = wanted.current;
     if (!want) return;
@@ -68,7 +70,7 @@ export default function useMessageEntry(entry: MessageEntry) {
       return;
     }
     want.opened = true;
-    const { jumpToMessage, loadEarlier, unmark, onMissing } = latest.current;
+    const { jumpToMessage, locateMessage, unmark, onMissing } = latest.current;
     if (items.some((item) => item.id === want.messageId)) {
       wanted.current = null;
       jumpToMessage(want.messageId);
@@ -82,14 +84,15 @@ export default function useMessageEntry(entry: MessageEntry) {
       onMissing();
       return;
     }
-    const cursor = JSON.stringify(olderCursor);
-    const attempts =
-      page.current.cursor === cursor ? page.current.attempts + 1 : 1;
-    page.current = { cursor, attempts };
-    if (attempts > PAGE_ATTEMPTS) {
-      wanted.current = null;
-      return;
-    }
-    void loadEarlier("outline");
+    if (want.requested) return;
+    want.requested = true;
+    void locateMessage(
+      want.messageId,
+      () => wanted.current === want,
+      () => {
+        wanted.current = null;
+        onMissing();
+      },
+    );
   }, [target, sessionId, items, olderCursor, loadingEarlier]);
 }

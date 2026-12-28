@@ -1,12 +1,16 @@
-// The Findings toolbar: count, search, the severity, status and quote check
-// filters with counts, sort order, export, and notes problems. It stays in
-// view while the list scrolls.
-import type { ReactNode } from "react";
+// The Findings tab already names the list and its total. Keep one row of
+// controls above it, and show what narrows the list while filters are active.
+import { useRef, useState, type ReactNode } from "react";
 import Button from "../../ui/Button";
-import SegmentedControl from "../../ui/SegmentedControl";
-import Select from "../../ui/Select";
+import IconButton from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import PaneToolbar from "../../ui/PaneToolbar";
+import Popover from "../../ui/Popover";
+import Select, { type SelectOption } from "../../ui/Select";
 import Spinner from "../../ui/Spinner";
 import { severityLabel } from "../../lib/reportPresentation";
+import { FindingKeyHint } from "./findingKeys";
+import { findingsExportLabel } from "./findingNotes";
 import type { QuoteFilter } from "./quoteStatus";
 import { REVISION_STATUS_LABELS, type RevisionStatus } from "./ReportRevisions";
 
@@ -35,21 +39,29 @@ export interface FindingCounts {
   quote: Record<Exclude<QuoteFilter, "all">, number> | null;
 }
 
-const withCount = (label: string, count: number) => `${label} ${count}`;
+const QUOTES = {
+  needs: "Needs checking",
+  found: "Quote found",
+  partial: "Partial match",
+  not_found: "Quote not found",
+};
+const quantity = (count: number) =>
+  `${count} ${count === 1 ? "finding" : "findings"}`;
 
 export default function FindingsToolbar({
   filters,
   counts,
+  visible,
   severities,
   onChange,
   onExport,
   exportDisabled,
   notesLoading,
   notice,
-  keyHint,
 }: {
   filters: FindingFilters;
   counts: FindingCounts;
+  visible: number;
   severities: string[];
   onChange: (next: Partial<FindingFilters>) => void;
   onExport: () => void;
@@ -57,112 +69,199 @@ export default function FindingsToolbar({
   notesLoading: boolean;
   /** A notes or export problem, kept in view with the filters. */
   notice?: ReactNode;
-  keyHint: ReactNode;
 }) {
-  const statusOptions: { value: StatusFilter; label: string }[] | null =
-    counts.status
-      ? [
-          { value: "all", label: "All statuses" },
-          ...(Object.keys(REVISION_STATUS_LABELS) as RevisionStatus[]).map(
-            (status): { value: StatusFilter; label: string } => ({
-              value: status,
-              label: withCount(
-                REVISION_STATUS_LABELS[status],
-                counts.status![status],
-              ),
-            }),
-          ),
-        ]
-      : null;
-  const quoteOptions =
-    counts.quote || filters.quote !== "all"
-      ? [
-          { value: "all" as const, label: "All quotes" },
-          {
-            value: "needs" as const,
-            label: withCount("Needs checking", counts.quote?.needs ?? 0),
-          },
-          {
-            value: "found" as const,
-            label: withCount("Quote found", counts.quote?.found ?? 0),
-          },
-          {
-            value: "partial" as const,
-            label: withCount("Partial match", counts.quote?.partial ?? 0),
-          },
-          {
-            value: "not_found" as const,
-            label: withCount("Quote not found", counts.quote?.not_found ?? 0),
-          },
-        ]
-      : null;
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [panel, setPanel] = useState<"filters" | "keys" | null>(null);
+  const narrowed =
+    filters.search.trim() !== "" ||
+    filters.severity !== "all" ||
+    filters.status !== "all" ||
+    filters.quote !== "all";
+  const statuses = counts.status;
+  const quotes = counts.quote;
+  const hasFilters = statuses || quotes || filters.quote !== "all";
   return (
-    <div className="sticky top-0 z-ui-sticky space-y-2 border-b border-line bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="text-ui-title font-semibold text-ink">
-          Findings ({counts.total})
-        </h2>
+    <div className="finding-toolbar sticky top-0 z-ui-sticky border-b border-line bg-surface">
+      <PaneToolbar className="gap-1.5 border-b-0 py-2">
         <input
+          ref={search}
           aria-label="Search findings"
           value={filters.search}
           onChange={(event) => onChange({ search: event.target.value })}
-          placeholder="Search findings and quotes…"
-          className="ui-input min-w-48 flex-1 py-1 text-ui-label"
+          placeholder="Search…"
+          title="Search findings and quotes"
+          className="ui-input min-w-24 flex-1 py-1 text-ui-label"
         />
-        <div className="ml-auto flex items-center gap-3 text-ui-meta text-ink-muted">
-          {notesLoading && <Spinner inline label="Loading notes…" />}
-          <Button size="sm" onClick={onExport} disabled={exportDisabled}>
-            Export findings
-          </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-ui-label text-ink-muted">
-        <SegmentedControl
+        <Select
+          size="sm"
           label="Filter by severity"
           value={filters.severity}
-          options={severities.map((value) => ({
-            value,
-            label: withCount(
-              value === "all"
-                ? "All"
-                : value === "unrated"
-                  ? "Unrated"
-                  : severityLabel(value),
-              value === "all" ? counts.total : (counts.severity[value] ?? 0),
-            ),
-          }))}
+          options={severities.map((value) =>
+            value === "all"
+              ? { value, label: "All severities" }
+              : {
+                  value,
+                  label: value === "unrated" ? "Unrated" : severityLabel(value),
+                  description: quantity(counts.severity[value] ?? 0),
+                },
+          )}
           onChange={(severity) => onChange({ severity })}
         />
-        {statusOptions && (
-          <Select
-            size="sm"
-            label="Filter by revision status"
-            value={filters.status}
-            options={statusOptions}
-            onChange={(status) => onChange({ status })}
-          />
+        {hasFilters && (
+          <>
+            <Button
+              ref={filterButton}
+              size="sm"
+              aria-haspopup="dialog"
+              aria-expanded={panel === "filters"}
+              onClick={() => setPanel(panel === "filters" ? null : "filters")}
+            >
+              Filters <Icon name="chevron-down" size="sm" />
+            </Button>
+            <Popover
+              open={panel === "filters"}
+              onClose={() => setPanel(null)}
+              anchorRef={filterButton}
+              label="Finding filters"
+              width={256}
+              className="grid gap-3 p-3 text-ui-label"
+            >
+              {(quotes || filters.quote !== "all") && (
+                <div className="grid gap-1">
+                  Quote check
+                  <Select<QuoteFilter>
+                    size="sm"
+                    label="Filter by quote check"
+                    value={filters.quote}
+                    options={[
+                      { value: "all", label: "All quotes" },
+                      ...(Object.keys(QUOTES) as (keyof typeof QUOTES)[]).map(
+                        (value) => ({
+                          value,
+                          label: QUOTES[value],
+                          badge: String(quotes?.[value] ?? 0),
+                        }),
+                      ),
+                    ]}
+                    onChange={(quote) => onChange({ quote })}
+                  />
+                </div>
+              )}
+              {statuses && (
+                <div className="grid gap-1">
+                  Revision status
+                  <Select<StatusFilter>
+                    size="sm"
+                    label="Filter by revision status"
+                    value={filters.status}
+                    options={[
+                      { value: "all", label: "All statuses" },
+                      ...(
+                        Object.keys(REVISION_STATUS_LABELS) as RevisionStatus[]
+                      ).map((value): SelectOption<StatusFilter> => ({
+                        value,
+                        label: REVISION_STATUS_LABELS[value],
+                        badge: String(statuses[value]),
+                      })),
+                    ]}
+                    onChange={(status) => onChange({ status })}
+                  />
+                </div>
+              )}
+            </Popover>
+          </>
         )}
-        {quoteOptions && (
-          <Select
-            size="sm"
-            label="Filter by quote check"
-            value={filters.quote}
-            options={quoteOptions}
-            onChange={(quote) => onChange({ quote })}
-          />
+        <Select
+          size="sm"
+          label="Sort findings"
+          tooltip="Sort findings"
+          value={filters.sort}
+          options={SORT_OPTIONS}
+          onChange={(sort) => onChange({ sort })}
+        />
+        {counts.total > 0 && (
+          <>
+            <IconButton
+              ref={helpButton}
+              label="Keyboard shortcuts"
+              size="sm"
+              aria-haspopup="dialog"
+              aria-expanded={panel === "keys"}
+              onClick={() => setPanel(panel === "keys" ? null : "keys")}
+            >
+              <Icon name="help" size="md" />
+            </IconButton>
+            <Popover
+              open={panel === "keys"}
+              onClose={() => setPanel(null)}
+              anchorRef={helpButton}
+              label="Finding shortcuts"
+              closeOnFocusOut
+              align="end"
+              className="p-3"
+              width={240}
+            >
+              <FindingKeyHint revisions={!!statuses} />
+            </Popover>
+          </>
         )}
-        <span className="flex items-center gap-1.5">
-          Sort
-          <SegmentedControl
-            label="Sort findings"
-            value={filters.sort}
-            options={SORT_OPTIONS}
-            onChange={(sort) => onChange({ sort })}
-          />
-        </span>
-      </div>
-      {keyHint}
-      {notice}
+        {notesLoading && <Spinner inline label="Loading notes…" />}
+        <Button size="sm" onClick={onExport} disabled={exportDisabled}>
+          Export {findingsExportLabel(counts.total).toLowerCase()}
+        </Button>
+        {narrowed && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui-label text-ink-muted">
+            <span role="status" className="tabular-nums">
+              {visible} of {counts.total}
+            </span>
+            {filters.quote !== "all" && (
+              <Button
+                size="sm"
+                variant="quiet"
+                aria-label={`Remove filter: ${QUOTES[filters.quote]}`}
+                onClick={() => {
+                  onChange({ quote: "all" });
+                  filterButton.current?.focus();
+                }}
+              >
+                {QUOTES[filters.quote]} <Icon name="close" size="sm" />
+              </Button>
+            )}
+            {filters.status !== "all" && (
+              <Button
+                size="sm"
+                variant="quiet"
+                aria-label={`Remove filter: ${REVISION_STATUS_LABELS[filters.status]}`}
+                onClick={() => {
+                  onChange({ status: "all" });
+                  filterButton.current?.focus();
+                }}
+              >
+                {REVISION_STATUS_LABELS[filters.status]}{" "}
+                <Icon name="close" size="sm" />
+              </Button>
+            )}
+            <Button
+              variant="link"
+              size="sm"
+              onClick={() => {
+                onChange({
+                  severity: "all",
+                  quote: "all",
+                  status: "all",
+                  search: "",
+                });
+                search.current?.focus();
+              }}
+            >
+              Clear filters
+            </Button>
+          </div>
+        )}
+      </PaneToolbar>
+      {notice && <div className="px-3 pb-2">{notice}</div>}
     </div>
   );
 }

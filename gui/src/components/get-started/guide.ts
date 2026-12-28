@@ -287,8 +287,17 @@ export function connectionSummary(rows: ConnectionRow[]) {
 }
 
 /** Names of the connections that are ready to use. */
-export function readyConnections(rows: ConnectionRow[]): string[] {
-  return rows.filter((row) => row.state === "connected").map((row) => row.name);
+export function readyConnections(
+  rows: ConnectionRow[],
+  verified?: string[],
+): string[] {
+  return rows
+    .filter((row) => row.state === "connected")
+    .flatMap((row) =>
+      row.id === "api" && verified?.length
+        ? verified.map((name) => `${name} API`)
+        : [row.name],
+    );
 }
 
 /** Whether the PDF tools bundled with Pipeline are present; null before the check. */
@@ -310,6 +319,8 @@ export function fullParserInstalled(
 export interface PdfMethodStatus {
   /** True while settings or the parser check are still loading. */
   checking?: boolean;
+  /** This method needs an active connection to read a PDF. */
+  requiresModel?: boolean;
   /** Completes "Reviews read PDFs with …". */
   method: string;
   /** A limit, a cost, or what to do. Absent when there is nothing to weigh. */
@@ -348,7 +359,10 @@ export function pdfMethodStatus({
       tone: "idle",
     };
   const automatic = settings.pdf_extractor === "auto";
-  if (automatic && parserInstalled === undefined)
+  if (
+    (automatic || settings.pdf_extractor === "paddleocr-vl-full") &&
+    parserInstalled === undefined
+  )
     return {
       checking: true,
       method: "",
@@ -385,6 +399,7 @@ export function pdfMethodStatus({
             tone: "attention",
           }
         : {
+            requiresModel: true,
             method: "your selected model",
             detail: `The PDF is sent to your model's provider, and reading it uses model calls.${
               automatic
@@ -406,4 +421,76 @@ export function pdfMethodStatus({
         tone: "attention",
       };
   }
+}
+
+/** The step indicators and the summary rows use the same checks. Optional
+ * research tools never gate a model or PDF reading. */
+export function setupSummary(
+  inputs: ConnectionInputs & {
+    parserInstalled?: boolean;
+    parserDamaged?: boolean;
+  },
+) {
+  const rows = connectionRows(inputs);
+  const ready = readyConnections(rows, inputs.apiCheck?.verified);
+  const checking = rows.some((row) => row.state === "checking");
+  const problem = rows.some((row) => row.state === "problem");
+  const api = rows.find((row) => row.id === "api");
+  const failed = inputs.apiCheck?.failed;
+  const modelTone: Tone = ready.length
+    ? "ok"
+    : checking
+      ? "idle"
+      : problem
+        ? "error"
+        : "attention";
+  // A usable connection and a failed check for another provider can coexist.
+  const details = [
+    rows.some((row) => row.id === "chatgpt" && row.state === "problem")
+      ? "Check your ChatGPT connection."
+      : undefined,
+    failed?.length
+      ? `Couldn’t verify ${failed.join(", ")}.`
+      : api?.state === "not-checked"
+        ? api.detail
+        : undefined,
+  ];
+  const model = {
+    tone: modelTone,
+    status: ready.length
+      ? ready.join(", ")
+      : checking
+        ? "Checking…"
+        : "None connected yet",
+    detail: details.filter(Boolean).join(" ") || undefined,
+  };
+
+  const parserInstalled =
+    inputs.parserInstalled ?? fullParserInstalled(inputs.dependencies);
+  const method = pdfMethodStatus({ ...inputs, parserInstalled });
+  const bundled = bundledPdfTools(inputs.dependencies);
+  const missingTools = bundled === "missing";
+  const needsModel = method.requiresModel && !ready.length;
+  const pdfChecking =
+    inputs.dependenciesLoading || method.checking || (needsModel && checking);
+  const pdfTone: Tone = missingTools
+    ? "error"
+    : pdfChecking || !bundled
+      ? "idle"
+      : needsModel
+        ? "attention"
+        : method.tone;
+  const pdf = {
+    tone: pdfTone,
+    status: missingTools
+      ? "Unavailable"
+      : pdfChecking
+        ? "Checking…"
+        : needsModel
+          ? "Needs a model"
+          : `With ${method.method}`,
+    detail: missingTools || pdfChecking ? undefined : method.detail,
+  };
+  const summaryTone = missingTools || modelTone === "ok" ? pdfTone : modelTone;
+  return { model, pdf, summaryTone, missingTools, parserInstalled };
 }

@@ -304,3 +304,50 @@ fn a_turn_model_must_be_a_plain_name() {
             .is_err());
     }
 }
+
+#[test]
+fn large_completion_keeps_order_and_terminal_state_across_restart() {
+    let (dir, store) = store();
+    let id = session(&store, "large");
+    let binding = store.bind_session(&id, "codex", "thread-large").unwrap();
+    store
+        .project_event(&binding.id, &turn_event(&binding, "turn", None))
+        .unwrap();
+    let mut event = turn_event(&binding, "turn", Some("completed"));
+    if let NormalizedEvent::TurnCompleted { turn, .. } = &mut event {
+        turn["items"] = [3, 3, 9, 3].into_iter().enumerate().map(|(i, mib)| {
+            json!({"id":format!("item-{i}"),"type":"agentMessage","text":"a".repeat(mib * 1024 * 1024)})
+        }).collect();
+    }
+    let seq = store.project_event(&binding.id, &event).unwrap();
+    drop(store);
+    let store = Store::open_at(&dir.path().join("store")).unwrap();
+    assert_eq!(store.project_event(&binding.id, &event).unwrap(), seq);
+    assert!(store.projected_turn_states(&binding.id).unwrap()["turn"]);
+    assert_eq!(
+        store.conversation_snapshot(&id).unwrap().turns[0].state,
+        "completed"
+    );
+    let mut rows = vec![];
+    store
+        .export_transcript(&id, |item| {
+            rows.push((
+                item.provider_item_id,
+                item.item_kind,
+                item.payload["text"].as_str().unwrap().len(),
+            ));
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(rows.len(), 4);
+    for (i, (id, kind, size)) in rows.iter().enumerate() {
+        assert_eq!(id, &format!("item-{i}"));
+        if i == 2 {
+            assert_eq!(kind, "pipelineOmission");
+            assert!(*size < 128);
+        } else {
+            assert_eq!(kind, "agentMessage");
+            assert_eq!(*size, 3 * 1024 * 1024);
+        }
+    }
+}

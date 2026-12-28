@@ -203,7 +203,10 @@ pub fn admit(s: &Store, m: &mut Mission, mut chain: Chain, scope: Scope) -> Resu
         chain,
         scope,
         inputs,
-        progress: Progress::default(),
+        progress: Progress {
+            active_allowance: Some(remaining),
+            ..Default::default()
+        },
         created_at: time,
         updated_at: time,
         due_at: Some(time),

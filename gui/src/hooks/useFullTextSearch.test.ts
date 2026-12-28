@@ -4,7 +4,15 @@ import useFullTextSearch from "./useFullTextSearch";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 import type { DocumentSearchSource } from "../lib/researchSearch";
 
-const mocks = vi.hoisted(() => ({ paper: vi.fn(), files: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  paper: vi.fn(),
+  files: vi.fn(),
+  folders: vi.fn(),
+}));
+vi.mock("../lib/projectFolders", async (original) => ({
+  ...(await original<typeof import("../lib/projectFolders")>()),
+  folderClient: { list: mocks.folders },
+}));
 vi.mock("../lib/workbench/researchClient", () => ({
   researchClient: { paperSearch: mocks.paper },
 }));
@@ -37,6 +45,7 @@ const hit = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.folders.mockResolvedValue([]);
   mocks.paper.mockResolvedValue([hit]);
   mocks.files.mockResolvedValue({
     matches: [
@@ -166,7 +175,7 @@ it("does no content reads for short queries or unrelated type filters", async ()
 });
 it("keeps at most three native reads running across query changes", async () => {
   vi.useFakeTimers();
-  const sources = Array.from({ length: 6 }, (_, i) => ({
+  const sources = Array.from({ length: 1000 }, (_, i) => ({
     ...documents[0],
     revision: { ...documents[0].revision, id: String(i) },
   }));
@@ -181,12 +190,57 @@ it("keeps at most three native reads running across query changes", async () => 
   );
   await act(() => vi.advanceTimersByTimeAsync(300));
   expect(mocks.paper).toHaveBeenCalledTimes(3);
-  rerender({ query: "second" });
-  await act(() => vi.advanceTimersByTimeAsync(300));
+  for (const query of ["unused", "also unused", "second"]) {
+    rerender({ query });
+    await act(() => vi.advanceTimersByTimeAsync(300));
+  }
   expect(mocks.paper).toHaveBeenCalledTimes(3);
   await act(async () => pending.shift()!());
   expect(mocks.paper).toHaveBeenCalledTimes(4);
   expect(mocks.paper.mock.calls[3][2]).toBe("second");
   unmount();
   await act(async () => pending.splice(0).forEach((finish) => finish()));
+  expect(mocks.paper).toHaveBeenCalledTimes(4);
+});
+
+it("does not start folder discovery after a search is closed", async () => {
+  vi.useFakeTimers();
+  let finish!: () => void;
+  mocks.files.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  );
+  const { unmount } = renderHook(() =>
+    useFullTextSearch(projects, documents, "needle", "Files", false),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(mocks.files).toHaveBeenCalledOnce();
+  unmount();
+  await act(async () => finish());
+  expect(mocks.folders).not.toHaveBeenCalled();
+});
+
+it("publishes a burst together while the last document is still loading", async () => {
+  vi.useFakeTimers();
+  const sources = Array.from({ length: 12 }, (_, i) => ({
+    ...documents[0],
+    revision: { ...documents[0].revision, id: String(i) },
+  }));
+  let finish!: () => void;
+  mocks.paper.mockImplementation(async (_project, revisionId) => {
+    if (revisionId === "11")
+      await new Promise<void>((resolve) => (finish = resolve));
+    return [{ ...hit, revisionId }];
+  });
+  const { result } = renderHook(() =>
+    useFullTextSearch(projects, sources, "needle", "Documents", false),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(300));
+  expect(mocks.paper).toHaveBeenCalledTimes(12);
+  expect(result.current.entries).toHaveLength(0);
+  await act(() => vi.advanceTimersByTimeAsync(20));
+  expect(result.current.entries).toHaveLength(11);
+  expect(result.current.loading).toBe(true);
+  await act(async () => finish());
+  expect(result.current.entries).toHaveLength(12);
+  expect(result.current.loading).toBe(false);
 });

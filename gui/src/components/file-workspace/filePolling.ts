@@ -7,6 +7,29 @@ type Check = (stat: Stat) => Promise<void>;
 type Poll = { checks: Set<Check>; timer: ReturnType<typeof setInterval> };
 const polling = new WeakMap<FileAdapter, Poll>();
 
+/** Keep checking the active file or root, and rotate through all other paths. */
+export function pollPage(
+  paths: string[],
+  cursor: { current: number },
+  priority?: string,
+) {
+  const limit = 64;
+  if (paths.length <= limit) {
+    cursor.current = 0;
+    return paths;
+  }
+  const page =
+    priority !== undefined && paths.includes(priority) ? [priority] : [];
+  let index = cursor.current % paths.length;
+  while (page.length < limit) {
+    const path = paths[index];
+    if (path !== priority) page.push(path);
+    index = (index + 1) % paths.length;
+  }
+  cursor.current = index;
+  return page;
+}
+
 function tick(stat: Stat, checks: Set<Check>) {
   const requests: {
     paths: string[];

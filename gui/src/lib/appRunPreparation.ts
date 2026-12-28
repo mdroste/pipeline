@@ -23,6 +23,8 @@ export interface RunProfileSnapshot {
 }
 
 export interface PendingRun extends RunProfileSnapshot {
+  /** Optional reference files and folders shared by every review in this launch. */
+  attachments?: string[];
   authorNote?: string | null;
   /** Send the author's style examples from About you to the editors. */
   matchWriting?: boolean;

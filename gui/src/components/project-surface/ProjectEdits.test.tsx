@@ -83,6 +83,17 @@ function home(
   };
 }
 
+beforeEach(() => {
+  mocks.preview
+    .mockReset()
+    .mockImplementation(async (_workspace: string, hash: string) => ({
+      text: texts[hash],
+      imageUrl: null,
+      hash,
+      size: 20,
+    }));
+});
+
 it("keeps the open diff and its hunk choices when the project refreshes", async () => {
   let finish!: () => void;
   const revisedReady = new Promise<void>((resolve) => {
@@ -94,7 +105,7 @@ it("keeps the open diff and its hunk choices when the project refreshes", async 
   });
   const api = {
     workspaceId: "workspace",
-    workspace: null,
+    workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
     act: vi.fn(),
     reportError: vi.fn(),
     setTab: vi.fn(),
@@ -108,9 +119,9 @@ it("keeps the open diff and its hunk choices when the project refreshes", async 
   const hunk = await screen.findByRole("checkbox", {
     name: /Accept change at line/,
   });
-  await waitFor(() => expect(hunk).toBeChecked());
-  fireEvent.click(hunk);
   expect(hunk).not.toBeChecked();
+  fireEvent.click(hunk);
+  expect(hunk).toBeChecked();
   view.rerender(
     <ProjectEdits {...api} data={home()} onConversation={vi.fn()} />,
   );
@@ -119,7 +130,7 @@ it("keeps the open diff and its hunk choices when the project refreshes", async 
   expect(screen.queryByText("Loading changes…")).toBeNull();
   expect(
     screen.getByRole("checkbox", { name: /Accept change at line/ }),
-  ).not.toBeChecked();
+  ).toBeChecked();
 
   // A new proposal reloads the preview without blanking the current diff.
   view.rerender(
@@ -130,6 +141,9 @@ it("keeps the open diff and its hunk choices when the project refreshes", async 
   expect(screen.getByText(/new line/)).toBeInTheDocument();
   await act(async () => finish());
   expect(await screen.findByText(/newer line/)).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: /Accept change at line/ }),
+  ).not.toBeChecked();
 });
 
 describe("accepting selected changes", () => {
@@ -137,8 +151,11 @@ describe("accepting selected changes", () => {
   const surface = (data: ProjectHome, refresh: () => void = vi.fn()) =>
     ({
       workspaceId: "workspace",
-      workspace: null,
+      workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       act: refresh,
+      run: async (operation: () => Promise<unknown>) => {
+        await operation();
+      },
       reportError: vi.fn(),
       setTab: vi.fn(),
       taskId: "",
@@ -151,18 +168,178 @@ describe("accepting selected changes", () => {
   const hunks = () =>
     screen.queryAllByRole("checkbox", { name: /Accept change at line/ });
   beforeEach(() => {
-    mocks.preview.mockReset();
     mocks.mutate.mockReset();
     mocks.mutate.mockResolvedValue({ id: "apply", revision: 1, body: {} });
-    mocks.preview.mockImplementation(
-      async (_workspace: string, hash: string) => ({
-        text: texts[hash],
-        imageUrl: null,
-        hash,
-        size: 20,
-      }),
-    );
   });
+
+  const twoFiles = (revision = 1) => {
+    const data = home("after", { revision });
+    const edit = data.changes[0].body;
+    edit.base["tables.tex"] = { ...entry("two"), path: "tables.tex" };
+    edit.proposed["tables.tex"] = { ...entry("twoEdited"), path: "tables.tex" };
+    return data;
+  };
+
+  it("retries the inspected snapshot after a failed read without changing the checked files", async () => {
+    const api = surface(twoFiles());
+    render(<ProjectEdits {...api} />);
+    await screen.findByText("1 change");
+    fireEvent.click(screen.getByLabelText("Accept paper.tex"));
+    mocks.preview.mockRejectedValueOnce(new Error("Snapshot unavailable"));
+    fireEvent.click(screen.getByRole("button", { name: "tables.tex" }));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(api.reportError).toHaveBeenCalled();
+    expect(screen.queryByText("Loading changes…")).toBeNull();
+    fireEvent.click(retry);
+    expect(
+      await screen.findByRole("heading", { name: "tables.tex" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Accept paper.tex")).toBeChecked();
+    expect(screen.getByLabelText("Accept tables.tex")).not.toBeChecked();
+  });
+
+  it("leads with pending work and opens the newly created copy after starting from the setup form", async () => {
+    const data = home();
+    data.changes.unshift({
+      ...home("after", { state: "accepted" }).changes[0],
+      id: "done",
+    });
+    const api = surface(data);
+    api.taskId = "task";
+    const view = render(<ProjectEdits {...api} />);
+    expect(screen.getByRole("combobox", { name: "Edit" })).toHaveAttribute(
+      "data-value",
+      "edit",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start an edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select shown files" }));
+    const created = {
+      ...home("after", { state: "isolated" }).changes[0],
+      id: "new",
+    };
+    mocks.mutate.mockResolvedValueOnce(created);
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Start an edit" }),
+      ).toBeNull(),
+    );
+    view.rerender(
+      <ProjectEdits
+        {...api}
+        data={{ ...data, changes: [created, ...data.changes] }}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: "Edit" })).toHaveAttribute(
+      "data-value",
+      "new",
+    );
+    expect(
+      screen.getByRole("button", { name: "Open conversation" }),
+    ).toBeVisible();
+  });
+
+  it("opens a diff without checking a file, and accepts just the checked file when inspecting another", async () => {
+    const data = twoFiles();
+    data.changes[0].body.limitations = ["The working copy omits local data."];
+    const api = surface(data);
+    api.workspace = {
+      ...api.workspace!,
+      id: "appendix",
+      parentId: "workspace",
+      root: "/research/appendix",
+    };
+    api.workspaceId = "appendix";
+    data.changes[0].workspaceId = "appendix";
+    render(<ProjectEdits {...api} />);
+    expect(
+      await screen.findByRole("heading", { name: "paper.tex" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("The working copy omits local data."),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Start an edit" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Accept \d+ files?/ }),
+    ).toBeNull();
+    const paper = screen.getByRole("checkbox", { name: "Accept paper.tex" });
+    expect(paper).not.toBeChecked();
+    fireEvent.click(paper);
+    expect(
+      screen.getByLabelText("Select all files to accept"),
+    ).toBePartiallyChecked();
+    const other = screen.getByRole("button", { name: "tables.tex" });
+    fireEvent.click(other);
+    expect(
+      await screen.findByRole("heading", { name: "tables.tex" }),
+    ).toBeVisible();
+    expect(other).toHaveAttribute("aria-current", "true");
+    expect(paper).toBeChecked();
+    expect(screen.getByLabelText("Accept tables.tex")).not.toBeChecked();
+    await screen.findByText("2 changes");
+    expect(hunks()[0]).not.toBeChecked();
+    expect(hunks()[1]).not.toBeChecked();
+    expect(
+      screen.queryByRole("button", { name: /selected change/ }),
+    ).toBeNull();
+    fireEvent.click(hunks()[0]);
+    expect(
+      screen.getByRole("button", { name: "Accept 1 selected change" }),
+    ).toBeEnabled();
+    expect(paper).toBeChecked();
+    expect(screen.getByLabelText("Accept tables.tex")).not.toBeChecked();
+    fireEvent.click(hunks()[0]);
+    expect(
+      screen.queryByRole("button", { name: /selected change/ }),
+    ).toBeNull();
+    const accept = screen.getByRole("button", { name: "Accept 1 file" });
+    expect(accept).toHaveAccessibleDescription("To /research/appendix");
+    fireEvent.click(accept);
+    expect(mocks.mutate).toHaveBeenCalledWith("appendix", {
+      action: "apply",
+      checkpointId: "edit",
+      paths: ["paper.tex"],
+      expectedRevision: 1,
+    });
+  });
+
+  it("preserves the inspected file but clears inclusion on recapture", async () => {
+    const view = render(<ProjectEdits {...surface(twoFiles())} />);
+    fireEvent.click(screen.getByRole("button", { name: "tables.tex" }));
+    const all = screen.getByLabelText("Select all files to accept");
+    fireEvent.click(all);
+    expect(
+      screen.getByRole("button", { name: "Accept 2 files" }),
+    ).toBeVisible();
+    fireEvent.click(all);
+    expect(screen.queryByRole("button", { name: "Accept 2 files" })).toBeNull();
+    fireEvent.click(screen.getByLabelText("Accept paper.tex"));
+    view.rerender(<ProjectEdits {...surface(twoFiles(2))} />);
+    expect(
+      await screen.findByRole("heading", { name: "tables.tex" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Accept paper.tex")).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "Accept 1 file" })).toBeNull();
+  });
+
+  it.each(["platform", "detached", "missing", "different folder"])(
+    "keeps inspection available without offering writes to an unavailable destination (%s)",
+    async (reason) => {
+      const api = surface(home());
+      if (reason === "platform") api.data.fileAcceptance = false;
+      if (reason === "detached") api.workspace = null;
+      if (reason === "missing") api.workspace!.missingRootAt = "yesterday";
+      if (reason === "different folder")
+        api.workspace!.rootIdentity = "another";
+      render(<ProjectEdits {...api} />);
+      expect(await screen.findByText("1 change")).toBeVisible();
+      expect(screen.queryByRole("checkbox", { name: /Accept/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
+      fireEvent.contextMenu(screen.getByRole("button", { name: "paper.tex" }));
+      expect(screen.getByText("Show changes")).toBeVisible();
+      expect(screen.queryByText("Select to accept")).toBeNull();
+    },
+  );
 
   it("records them on the edit, shrinks the diff, and confirms beside the button", async () => {
     const refresh = vi.fn(async () => undefined);
@@ -172,8 +349,8 @@ describe("accepting selected changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "paper.tex" }));
     await screen.findByText("2 changes");
 
-    await waitFor(() => expect(hunks()[1]).toBeChecked());
-    fireEvent.click(hunks()[1]);
+    expect(hunks()[1]).not.toBeChecked();
+    fireEvent.click(hunks()[0]);
     fireEvent.click(
       screen.getByRole("button", { name: "Accept 1 selected change" }),
     );
@@ -200,6 +377,8 @@ describe("accepting selected changes", () => {
     await screen.findByText("1 change");
     expect(screen.getByRole("status")).toHaveTextContent("Accepted 1 change.");
     await waitFor(() => expect(hunks()).toHaveLength(1));
+    expect(hunks()[0]).not.toBeChecked();
+    fireEvent.click(hunks()[0]);
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept 1 selected change" }),
     );
@@ -236,6 +415,9 @@ describe("accepting selected changes", () => {
     const refresh = vi.fn();
     render(<ProjectEdits {...surface(twoHunks(), refresh)} />);
     fireEvent.click(screen.getByRole("button", { name: "paper.tex" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Select all changes" }),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept 2 selected changes" }),
     );
@@ -399,13 +581,20 @@ it("puts interrupted-copy recovery before the proposal and creation controls", (
         taskId: "task",
         reportError: vi.fn(),
         onConversation: vi.fn(),
-        workspace: null,
+        workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       } as unknown as Parameters<typeof ProjectEdits>[0])}
     />,
   );
   const recovery = screen.getByRole("heading", {
     name: "Recover interrupted changes",
   });
+  expect(
+    screen.queryByRole("checkbox", { name: "Accept paper.tex" }),
+  ).toBeNull();
+  const start = screen.getByRole("button", { name: "Start an edit" });
+  expect(
+    recovery.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const edit = screen.getByRole("combobox", { name: "Edit" });
   expect(
     recovery.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -432,7 +621,7 @@ it("selects the same edit again when it is opened a second time", () => {
   const props = {
     data,
     workspaceId: "workspace",
-    workspace: null,
+    workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
     act: vi.fn(),
     run: vi.fn(),
     reportError: vi.fn(),
@@ -471,7 +660,7 @@ describe("bringing an edit up to date after the folder changed", () => {
   const surface = (data: ProjectHome) =>
     ({
       workspaceId: "workspace",
-      workspace: null,
+      workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       act: vi.fn(),
       // Like the surface's own `run`, which shows an error rather than rejecting.
       run: vi.fn(async (operation: () => Promise<unknown>) => {
@@ -487,16 +676,7 @@ describe("bringing an edit up to date after the folder changed", () => {
   const offer = () =>
     screen.queryByRole("button", { name: "Bring this edit up to date" });
   beforeEach(() => {
-    mocks.preview.mockReset();
     mocks.mutate.mockReset();
-    mocks.preview.mockImplementation(
-      async (_workspace: string, hash: string) => ({
-        text: texts[hash],
-        imageUrl: null,
-        hash,
-        size: 20,
-      }),
-    );
   });
 
   it("is offered where changes were refused, and shows overlaps without changing anything", async () => {
@@ -513,6 +693,9 @@ describe("bringing an edit up to date after the folder changed", () => {
     render(<ProjectEdits {...api} />);
     fireEvent.click(screen.getByRole("button", { name: "paper.tex" }));
     expect(offer()).toBeNull();
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Accept change at line/ }),
+    );
     fireEvent.click(
       await screen.findByRole("button", { name: "Accept 1 selected change" }),
     );
@@ -609,7 +792,7 @@ it("says in plain words what happened to each accepted file", () => {
         taskId: "task",
         reportError: vi.fn(),
         onConversation: vi.fn(),
-        workspace: null,
+        workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       } as unknown as Parameters<typeof ProjectEdits>[0])}
     />,
   );
@@ -674,14 +857,12 @@ it("shows what an accepted edit changed, and which files its copy lacks", async 
         taskId: "task",
         reportError: vi.fn(),
         onConversation: vi.fn(),
-        workspace: null,
+        workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       } as unknown as Parameters<typeof ProjectEdits>[0])}
     />,
   );
-  expect(screen.getByText(/1 changed files/)).toBeInTheDocument();
-  expect(
-    screen.getByText("Not in this copy: data (a link)."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("1 changed file")).toBeInTheDocument();
+  expect(screen.getByText("Not in this copy: data (a link).")).toBeVisible();
   expect(
     screen.getByText("Also changed in your folder since: refs.bib."),
   ).toBeInTheDocument();
@@ -738,7 +919,7 @@ it("keeps the researcher's own saves apart from accepted edits, with their Undo"
         taskId: "task",
         reportError: vi.fn(),
         onConversation: vi.fn(),
-        workspace: null,
+        workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
       } as unknown as Parameters<typeof ProjectEdits>[0])}
     />,
   );
@@ -754,4 +935,66 @@ it("keeps the researcher's own saves apart from accepted edits, with their Undo"
     screen.getByRole("button", { name: "Undo the save of mine.tex" }),
   );
   expect(act).toHaveBeenCalledWith({ action: "undo", applicationId: "mine" });
+});
+
+it("requires a folder preview and confirmation before offering Undo on a restored edit", () => {
+  const data = home();
+  data.applications = [
+    {
+      id: "restored",
+      workspaceId: "workspace",
+      kind: "application",
+      revision: 3,
+      updatedAt: "now",
+      body: {
+        state: "applied",
+        checkpointId: "edit",
+        rootIdentity: "original",
+        revalidateIn: { path: "/cloned project", identity: "new" },
+        direction: "accept_changes",
+        checksValid: false,
+        files: [
+          {
+            path: "draft.tex",
+            before: "old",
+            after: "new",
+            beforeExecutable: false,
+            afterExecutable: false,
+            claim: "file",
+            state: "applied",
+          },
+        ],
+        error: null,
+      },
+    },
+  ];
+  const action = vi.fn();
+  render(
+    <ProjectEdits
+      {...({
+        data,
+        workspaceId: "workspace",
+        act: action,
+        run: vi.fn(),
+        taskId: "task",
+        reportError: vi.fn(),
+        onConversation: vi.fn(),
+        workspace: { id: "workspace", root: "/project", rootIdentity: "root" },
+      } as unknown as Parameters<typeof ProjectEdits>[0])}
+    />,
+  );
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  fireEvent.click(screen.getByText("Verify the new folder"));
+  expect(screen.getByText(/cloned project/)).toBeVisible();
+  expect(screen.getByText(/Would return to the earlier version/)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm and verify folder" }),
+  );
+  expect(action).toHaveBeenCalledWith({
+    action: "revalidateApplication",
+    applicationId: "restored",
+    expectedRevision: 3,
+    expectedRoot: "/cloned project",
+    expectedIdentity: "new",
+  });
 });

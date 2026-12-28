@@ -3,13 +3,12 @@
 // folders it shows are polled for a changed stamp and read again when an
 // entry is added, removed or renamed. The tree holds no file contents.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import type { FileAdapter, FileListing } from "../../lib/fileWorkspaceClient";
-import { listingFromPaths, visibleRows } from "../../lib/fileTree";
+import { listingFromPaths, visibleRows, pathIndex } from "../../lib/fileTree";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
-import { pollFiles } from "./filePolling";
-
-const MAX_POLLED = 64;
+import { pollFiles, pollPage } from "./filePolling";
+import { isFileMissing } from "./draftOfMissingFile";
 
 function restoredExpanded(id: string): Set<string> {
   try {
@@ -30,45 +29,69 @@ export default function useFileTree(
   adapter: FileAdapter,
   paths: string[],
   root: RefObject<HTMLDivElement | null>,
-  setError: (error: string) => void,
+  setError: Dispatch<SetStateAction<string>>,
 ) {
-  const [listings, setListings] = useState<Record<string, FileListing>>({});
+  const [listings, setListings] = useState(() => pathIndex<FileListing>());
+  const cursor = useRef(0);
+  const shownFolders = useRef<string[]>([""]);
   const latest = useRef(listings);
   latest.current = listings;
   const [expanded, setExpanded] = useState(() => restoredExpanded(adapter.id));
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
-  const stamps = useRef<Record<string, string | null>>({});
+  const stamps = useRef(pathIndex<string | null>());
+  const lastFailure = useRef<{ directory: string; message: string } | null>(
+    null,
+  );
   const fixedPaths = useRef(paths);
   fixedPaths.current = paths;
   const read = useCallback(
-    async (directory: string) => {
+    async (directory: string, observed?: string | null) => {
       const listing = adapter.list
         ? await adapter.list(directory)
         : listingFromPaths(fixedPaths.current, directory);
-      if (listing.stamp !== undefined)
-        stamps.current[directory] = listing.stamp;
+      if (listing.stamp !== undefined || observed !== undefined)
+        stamps.current[directory] = listing.stamp ?? observed ?? null;
+      // A poll can recover an initial listing. Leave any later action error alone.
+      if (lastFailure.current?.directory === directory) {
+        const { message } = lastFailure.current;
+        lastFailure.current = null;
+        setError((current) => (current === message ? "" : current));
+      }
       setListings((old) =>
         JSON.stringify(old[directory]) === JSON.stringify(listing)
           ? old
-          : { ...old, [directory]: listing },
+          : pathIndex(old, { [directory]: listing }),
       );
       return listing;
     },
-    [adapter],
+    [adapter, setError],
   );
   // Callers build `paths` inline, so only a real change may list folders again,
   // and only a tree built from it depends on it.
   const treeKey = adapter.list ? "" : JSON.stringify(paths);
   const refresh = useCallback(
-    async (directories?: string[]) => {
-      const wanted = directories ?? Object.keys(latest.current);
+    async (directories?: string[], observed?: Map<string, string | null>) => {
+      if (!directories) setError("");
+      const wanted = directories ?? shownFolders.current;
       await Promise.all(
         wanted.map((directory) =>
-          read(directory).catch(() => {
-            // A folder that left the project collapses out of the tree.
+          read(directory, observed?.get(directory)).catch((cause) => {
+            // Keep the last good tree during a temporary interruption.
+            if (
+              !directory ||
+              (!isFileMissing(cause) && observed?.get(directory) !== null)
+            ) {
+              if (!observed) {
+                const message = `Couldn't list this folder. ${workbenchErrorMessage(cause)}`;
+                lastFailure.current = { directory, message };
+                setError(message);
+              }
+              return;
+            }
+            delete stamps.current[directory];
             setListings((old) => {
-              const next = { ...old };
+              const next = pathIndex(old);
               delete next[directory];
               return next;
             });
@@ -76,16 +99,14 @@ export default function useFileTree(
         ),
       );
     },
-    [read],
+    [read, setError],
   );
   useEffect(() => {
     setError("");
-    void read("").catch((e) =>
-      setError(`Couldn't list this folder. ${workbenchErrorMessage(e)}`),
-    );
+    void refresh([""]);
     for (const directory of expandedRef.current)
       void read(directory).catch(() => undefined);
-  }, [read, treeKey]);
+  }, [read, refresh, setError, treeKey]);
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -113,9 +134,7 @@ export default function useFileTree(
         return;
       // The folders on screen, not every folder listed this session: a
       // collapsed folder is read again when it opens.
-      const folders = shownFolders.current
-        .filter((folder) => latest.current[folder])
-        .slice(0, MAX_POLLED);
+      const folders = pollPage(shownFolders.current, cursor, "");
       if (!folders.length) return;
       running = true;
       try {
@@ -124,10 +143,15 @@ export default function useFileTree(
         // Older adapters without a verified listing stamp still need the
         // initial reread to close the race with a simultaneous rename.
         const changed = result.filter(
-          ({ path, stamp }) => stamps.current[path] !== stamp,
+          ({ path, stamp, unavailable }) =>
+            !unavailable &&
+            (!latest.current[path] || stamps.current[path] !== stamp),
         );
-        for (const { path, stamp } of result) stamps.current[path] = stamp;
-        if (changed.length) await refresh(changed.map((c) => c.path));
+        if (changed.length)
+          await refresh(
+            changed.map((c) => c.path),
+            new Map(changed.map(({ path, stamp }) => [path, stamp])),
+          );
       } catch {
         /* The next check retries. */
       } finally {
@@ -144,7 +168,6 @@ export default function useFileTree(
     () => visibleRows(listings, expanded),
     [listings, expanded],
   );
-  const shownFolders = useRef<string[]>([]);
   shownFolders.current = [
     "",
     ...rows

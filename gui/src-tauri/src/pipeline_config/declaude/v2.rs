@@ -40,6 +40,7 @@ fn editor_step(index: usize) -> StepConfig {
         phase: Phase::Parallel,
         context: StepContext {
             include: v1::source_context(),
+            ..Default::default()
         },
         output_schema: Some(crate::pipeline::editorial::v2::schemas::edits()),
         ..Default::default()
@@ -70,6 +71,7 @@ fn checker_step() -> StepConfig {
                 },
                 ArtifactSelector::Survey,
             ],
+            ..Default::default()
         },
         output_schema: Some(crate::pipeline::editorial::v2::schemas::verdicts()),
         ..Default::default()

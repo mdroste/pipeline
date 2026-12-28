@@ -11,7 +11,7 @@ import {
 import { appEvents } from "../../lib/appEvents";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import Select from "../../ui/Select";
-import { actions, useRows } from "./data";
+import { useActionItems } from "./useActionItems";
 import {
   date,
   Action,
@@ -44,14 +44,9 @@ export default function Actions({
     projects.length === 1
       ? projects[0].id
       : projects.find((p) => p.id === selected)?.id;
-  const data = useRows(
-    tile.query ? "actions:" + tile.query : "actions",
-    projects.filter((p) => p.nextTask !== null).map((p) => p.id),
-    revision,
-    tile.query
-      ? (id) => projectClient.taskPage(id, null, tile.query, "open")
-      : actions,
-  );
+  const data = useActionItems(projects, plan.due, revision, {
+    query: tile.query,
+  });
   const items = projects
     .flatMap((p) =>
       (data.rows.get(p.id)?.data?.records ?? []).map((t) => ({

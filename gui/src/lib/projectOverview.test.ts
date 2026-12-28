@@ -68,6 +68,7 @@ const paper = (id: string, capturedAt: string): PaperWithRevision => ({
     workspaceId: "ws",
     title: "Minimum wage",
     role: "manuscript",
+    revision: 1,
     currentRevisionId: id,
     createdAt: capturedAt,
     updatedAt: capturedAt,

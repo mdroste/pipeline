@@ -1,7 +1,9 @@
 /** A discovery's detail pane, in the order every automation type shares:
- * name, status and reason; Results; Pause, Resume, Stop, Open
+ * name, status and reason; shortlist link; Results; Pause, Resume, Stop, Open
  * conversation and Delete; activity, proposals and papers; Technical details. */
 import useAction from "../../hooks/useAction";
+import useLoaded from "../../hooks/useLoaded";
+import { taskTime } from "../../lib/taskPresentation";
 import Checkbox from "../../ui/Checkbox";
 import { Icon } from "../../ui/icons";
 import IconButton from "../../ui/IconButton";
@@ -18,14 +20,13 @@ import Results from "../tasks/Results";
 import { RecordView, TechnicalDetails } from "../tasks/TechnicalDetails";
 import ClaimAssessment from "../tasks/ClaimAssessment";
 import { RecordedUsage } from "../tasks/Budget";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import {
   discoveryClient,
   discoveryNames,
   discoveryTitle,
   discoveryPaperState,
   discoveryTerminal,
-  type Candidate,
   type DiscoveryPaper,
   type DiscoveryRun,
 } from "../../lib/discoveryClient";
@@ -50,15 +51,34 @@ export default function Detail({
   onConversation?: (id: string) => void | Promise<void>;
   onDelete?: () => Promise<void>;
 }) {
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [selected, setSelected] = useState<number[]>([]);
+  const [candidateAttempt, setCandidateAttempt] = useState(0);
+  const selectionId = useId();
+  const selectionHeading = useRef<HTMLHeadingElement>(null);
+  function showSelection() {
+    selectionHeading.current?.focus({ preventScroll: true });
+    selectionHeading.current?.scrollIntoView?.({
+      block: "start",
+      behavior: scrollBehavior(),
+    });
+  }
+  const [selectionOverride, setSelectionOverride] = useState<number[] | null>(
+    null,
+  );
+  const selected = selectionOverride ?? run.selection?.recommended ?? [];
   const [showCandidates, setShowCandidates] = useState(false);
   const [paper, setPaper] = useState<DiscoveryPaper | null>(null);
   const [paperId, setPaperId] = useState<number | null>(null);
   // Bumped on every "Read paper" click so a repeated click on the same
   // paper starts a new load instead of only invalidating the one in flight.
   const [paperLoad, setPaperLoad] = useState(0);
-  const { busy, error, setError, run: perform } = useAction();
+  const { busy: acting, error, setError, run: perform } = useAction();
+  const {
+    busy: selecting,
+    error: selectionError,
+    setError: setSelectionError,
+    run: submitSelection,
+  } = useAction();
+  const busy = acting || selecting;
   const operation = useRef(crypto.randomUUID());
   const paperRequest = useRef(0);
   const paperSection = useRef<HTMLElement>(null);
@@ -66,35 +86,43 @@ export default function Detail({
   const paperOpener = useRef<HTMLElement | null>(null);
   const choosing = run.state === "awaitingSelection";
   useEffect(() => {
-    setSelected(run.selection?.recommended ?? []);
+    setSelectionOverride(null);
+    setSelectionError("");
     operation.current = crypto.randomUUID();
-  }, [run.id, run.selectionHash]);
-  useEffect(() => {
-    let live = true;
-    if ((showCandidates || choosing) && run.candidateCount)
-      void Promise.all(
+  }, [run.id, run.selectionHash, setSelectionError]);
+  // Only a fully loaded, current shortlist can be submitted. An older
+  // response must not populate the next selection with stale checkboxes.
+  const {
+    value: candidates,
+    loading: loadingCandidates,
+    error: candidateError,
+  } = useLoaded(
+    (showCandidates || choosing) && run.candidateCount
+      ? JSON.stringify([
+          run.id,
+          run.revision,
+          run.selectionHash,
+          run.candidateCount,
+          choosing,
+          candidateAttempt,
+        ])
+      : null,
+    async () => {
+      const pages = await Promise.all(
         Array.from({ length: Math.ceil(run.candidateCount / 25) }, (_, i) =>
           discoveryClient.candidates(run.id, i * 25),
         ),
-      )
-        .then((pages) => {
-          if (live) setCandidates(pages.flat());
-        })
-        .catch((e) => {
-          if (live) setError(workbenchErrorMessage(e));
-        });
-    return () => {
-      live = false;
-    };
-  }, [
-    run.id,
-    run.revision,
-    run.candidateCount,
-    run.selectionHash,
-    choosing,
-    showCandidates,
-    setError,
-  ]);
+      );
+      const all = pages.flat();
+      if (
+        choosing &&
+        !run.selection?.shortlist.every((id) => all.some((c) => c.id === id))
+      ) {
+        throw new Error("The full shortlist could not be loaded.");
+      }
+      return all;
+    },
+  );
   useEffect(() => {
     if (paperId == null) return;
     let live = true;
@@ -118,15 +146,16 @@ export default function Detail({
     },
     [],
   );
+  const openedPaperId = paper?.candidateId;
   useEffect(() => {
     // The reader renders below the lists; bring it into view and focus.
-    if (!paper) return;
+    if (openedPaperId == null) return;
     paperSection.current?.scrollIntoView?.({
       block: "start",
       behavior: scrollBehavior(),
     });
     paperHeading.current?.focus({ preventScroll: true });
-  }, [paper?.candidateId]);
+  }, [openedPaperId]);
   const act = (work: () => Promise<DiscoveryRun | unknown>) =>
     perform(async () => {
       const result = await work();
@@ -156,8 +185,9 @@ export default function Detail({
   const retrying = run.state === "running" && !!run.retryAt;
   const shown = retrying ? "retrying" : run.state;
   const choices = choosing
-    ? candidates.filter((c) => run.selection?.shortlist.includes(c.id))
-    : candidates;
+    ? (candidates?.filter((c) => run.selection?.shortlist.includes(c.id)) ?? [])
+    : (candidates ?? []);
+  const title = discoveryTitle(run.definition.prompt);
   const current = paper?.versions[paper.versions.length - 1];
   return (
     <section
@@ -165,18 +195,40 @@ export default function Detail({
       aria-label="Discovery progress"
     >
       <div className="task-section-heading">
-        <h2>{discoveryTitle(run.definition.prompt)}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
         <IconButton label="Close discovery details" onClick={onClose}>
           <Icon name="close" />
         </IconButton>
       </div>
       <p className="task-muted">{discoveryNames[run.definition.mode]}</p>
-      <p>{run.definition.prompt}</p>
+      {!choosing && <p>{run.definition.prompt}</p>}
       <p role="status">
         <strong>{run.phaseLabel}</strong> · <Status state={shown} />
         <StatusDetail state={shown} kind="discovery" />
       </p>
-      <p>{run.reason}</p>
+      {run.reason && run.reason !== run.phaseLabel && <p>{run.reason}</p>}
+      {choosing && (
+        <div className="task-actions">
+          <Button
+            size="sm"
+            variant="primary"
+            aria-controls={selectionId}
+            onClick={showSelection}
+          >
+            Review shortlist
+          </Button>
+          <span className="task-muted">
+            {run.selection?.shortlist.length ?? 0} shortlisted · Deadline paused
+            while you choose
+          </span>
+        </div>
+      )}
+      {choosing && title !== run.definition.prompt.trim() && (
+        <details className="task-disclosure">
+          <summary>Research topics and questions</summary>
+          <p>{run.definition.prompt}</p>
+        </details>
+      )}
       <p className="task-muted">
         {run.candidateCount} candidates · {run.papers.length} projects developed
         · {run.actionsReserved}/{run.definition.maxActions} actions ·{" "}
@@ -208,9 +260,14 @@ export default function Detail({
       />
       <div className="task-actions">
         {retrying && (
-          <Button disabled={busy} onClick={() => void control("tryNow")}>
-            Try now
-          </Button>
+          <>
+            <span className="task-muted">
+              Next retry {taskTime(run.retryAt!)}
+            </span>
+            <Button disabled={busy} onClick={() => void control("tryNow")}>
+              Try now
+            </Button>
+          </>
         )}
         {run.state === "paused" ? (
           <Button
@@ -251,13 +308,13 @@ export default function Detail({
           <DeleteButton disabled={busy} onDelete={() => void act(onDelete)} />
         )}
       </div>
-      <RecordedUsage id={run.id} revision={run.revision} />
-      <Activity run={run} onUpdated={onUpdated} />
       {error && (
         <Notice tone="error" role="alert">
           {error} <ReportIssueLink />
         </Notice>
       )}
+      <RecordedUsage id={run.id} revision={run.revision} />
+      <Activity run={run} onUpdated={onUpdated} />
       {run.state === "attention" && (
         <Notice
           tone="warning"
@@ -297,35 +354,47 @@ export default function Detail({
           )}
         </details>
       )}
-      {run.selection && <p>{run.selection.rationale}</p>}
+      {run.selection && !choosing && <p>{run.selection.rationale}</p>}
       {choosing && (
-        <div className="discovery-selection">
-          <h3>Choose projects to develop</h3>
-          <p>
-            {selected.length} selected · target {run.definition.paperCount}. You
-            can select fewer when the eligible shortlist is smaller.
+        <div className="discovery-selection" id={selectionId}>
+          <h3 ref={selectionHeading} tabIndex={-1}>
+            Choose projects to develop
+          </h3>
+          {run.selection?.rationale && <p>{run.selection.rationale}</p>}
+          <p className="task-muted" aria-live="polite">
+            {selected.length} selected · Choose up to{" "}
+            {run.definition.paperCount}.
           </p>
           <Button
             variant="primary"
             disabled={
               busy ||
               !run.selectionHash ||
+              !choices.length ||
+              !selected.every((id) => choices.some((c) => c.id === id)) ||
               !selected.length ||
               selected.length > run.definition.paperCount
             }
             onClick={() =>
-              void act(() =>
-                discoveryClient.select(
-                  run.id,
-                  run.selectionHash!,
-                  selected,
-                  operation.current,
+              void submitSelection(async () =>
+                onUpdated(
+                  await discoveryClient.select(
+                    run.id,
+                    run.selectionHash!,
+                    selected,
+                    operation.current,
+                  ),
                 ),
               )
             }
           >
             Develop selected projects
           </Button>
+          {selectionError && (
+            <Notice tone="error" role="alert">
+              {selectionError} <ReportIssueLink />
+            </Notice>
+          )}
         </div>
       )}
       {!choosing && (
@@ -341,6 +410,23 @@ export default function Detail({
       )}
       {(choosing || showCandidates) && (
         <div className="discovery-candidates">
+          {loadingCandidates && <Spinner label="Loading proposals…" />}
+          {candidateError && (
+            <Notice
+              tone="error"
+              role="alert"
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => setCandidateAttempt((n) => n + 1)}
+                >
+                  Retry loading proposals
+                </Button>
+              }
+            >
+              {candidateError}
+            </Notice>
+          )}
           {choices.map((c) => (
             <article className="discovery-candidate" key={c.id}>
               {choosing ? (
@@ -352,10 +438,11 @@ export default function Detail({
                       selected.length >= run.definition.paperCount)
                   }
                   onChange={() => {
-                    setSelected((s) =>
-                      s.includes(c.id)
-                        ? s.filter((id) => id !== c.id)
-                        : [...s, c.id],
+                    setSelectionError("");
+                    setSelectionOverride(
+                      selected.includes(c.id)
+                        ? selected.filter((id) => id !== c.id)
+                        : [...selected, c.id],
                     );
                     operation.current = crypto.randomUUID();
                   }}
@@ -434,6 +521,19 @@ export default function Detail({
               </details>
             </article>
           ))}
+          {choosing && choices.length > 0 && (
+            <div className="task-actions">
+              <Button
+                variant="link"
+                size="sm"
+                aria-controls={selectionId}
+                onClick={showSelection}
+              >
+                Back to selection
+              </Button>
+              <span className="task-muted">{selected.length} selected</span>
+            </div>
+          )}
         </div>
       )}
       {!!run.papers.length && (

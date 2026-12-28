@@ -229,10 +229,11 @@ function ExtraInputsEditor({
         Extra inputs
       </label>
       <p className="text-ui-meta text-ink-muted mb-2 leading-relaxed">
-        Additional files/folders Start review asks for. A step can select the
-        extracted text, original source, or both; selected text is available as{" "}
-        <code className="font-mono">{"{input:key}"}</code>. Useful for a
-        response letter, rubric, or prior report alongside the main input.
+        Give a rubric, response letter or prior report its own field in New
+        review. Each step can read the source, its text at{" "}
+        <code className="font-mono">{"{input:key}"}</code>, or both. For
+        background files that vary by review, use Optional documents in New
+        review.
       </p>
       <div className="space-y-2">
         {slots.map((s, i) => (

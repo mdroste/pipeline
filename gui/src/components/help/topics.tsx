@@ -125,8 +125,8 @@ function SetupBody() {
         ]}
       />
       <p>
-        The bottom of the sidebar reads <Label>System ready</Label> once setup
-        is complete.
+        The sidebar shows <Label>Tools ready</Label> when the general check
+        passes. Each review checks the connections it needs before it starts.
       </p>
 
       <h2>If you review PDFs</h2>
@@ -257,8 +257,8 @@ function WorkflowsBody() {
       <p>
         Each paragraph that reads as AI says why under{" "}
         <Label>Reads as AI</Label>. <Label>Sentences</Label> is a separate check
-        of its writing, which up to 40 paragraphs get. A paragraph can read as
-        AI and have no sentence to edit. You can choose:
+        of its writing. A paragraph can read as AI and have no sentence to edit.
+        You can choose:
       </p>
       <Terms
         items={[
@@ -283,7 +283,7 @@ function WorkflowsBody() {
           {
             name: "Open in Files",
             description:
-              "Opens the paragraph in your project’s LaTeX, at its line.",
+              "Opens the paragraph in your project’s LaTeX, at its line, or the closest one if the text has changed.",
           },
         ]}
       />
@@ -297,7 +297,8 @@ function WorkflowsBody() {
       <p>
         Open a workflow in the{" "}
         <Place name="Workflow designer" onOpen={open.page("pipeline")} /> and
-        choose <Label>Duplicate to edit</Label>. In your copy, you can:
+        choose <Label>More workflow actions → Duplicate to edit…</Label>. In
+        your copy, you can
       </p>
       <ul>
         <li>Add, remove, reorder, or rewrite steps</li>

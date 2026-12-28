@@ -13,28 +13,36 @@ import type {
   ResearchSearchEntry,
 } from "../lib/researchSearch";
 
-// Native reads cannot be aborted. Keep the bound across query changes and
-// dialog remounts, and discard obsolete queued reads before invoking native code.
+// Native reads cannot be aborted. Keep one queue entry per search, even for
+// thousands of documents. Closing it releases all reads that haven't started.
 let activeReads = 0;
-const waiting: (() => void)[] = [];
-async function readWhenAvailable(
-  action: () => Promise<void>,
-  current: () => boolean,
-) {
-  await new Promise<void>((resolve) => {
-    const start = () => {
+type Read = () => Promise<void>;
+const waiting = new Set<() => void>();
+function scheduleSearch(jobs: Read[], done: () => void) {
+  let left = jobs.length;
+  // Pop in source order so completed reads don't keep their closures alive.
+  jobs.reverse();
+  const start = () => {
+    while (jobs.length && activeReads < 3) {
+      const read = jobs.pop()!;
       activeReads++;
-      resolve();
-    };
-    if (activeReads < 3) start();
-    else waiting.push(start);
-  });
-  try {
-    if (current()) await action();
-  } finally {
-    activeReads--;
-    waiting.shift()?.();
+      void read().finally(() => {
+        activeReads--;
+        if (--left === 0) done();
+        waiting.values().next().value?.();
+      });
+    }
+    if (!jobs.length) waiting.delete(start);
+  };
+  if (!left) done();
+  else {
+    waiting.add(start);
+    start();
   }
+  return () => {
+    waiting.delete(start);
+    jobs.length = 0;
+  };
 }
 
 interface Results {
@@ -81,10 +89,10 @@ export default function useFullTextSearch(
     limit,
   ]);
   const [result, setResult] = useState<Results>(() => empty(key));
-  const sources = useMemo(
-    () => documents.filter((d) => projects.some((p) => p.id === d.project.id)),
-    [documents, projects],
-  );
+  const sources = useMemo(() => {
+    const ids = new Set(projects.map((p) => p.id));
+    return documents.filter((d) => ids.has(d.project.id));
+  }, [documents, projects]);
   useEffect(() => {
     let current = true;
     const next = {
@@ -104,8 +112,20 @@ export default function useFullTextSearch(
           notices: [...next.notices],
         });
     };
+    // Each published batch rebuilds the result index. Merge hits arriving
+    // within one frame, and always publish the final batch immediately.
+    let frame: number | undefined;
+    const showProgress = () => {
+      if (!current || frame !== undefined) return;
+      frame = requestAnimationFrame(() => {
+        frame = undefined;
+        publish();
+      });
+    };
+    let cancel: (() => void) | undefined;
     const timer = setTimeout(() => {
-      const jobs: (() => Promise<void>)[] = [];
+      const jobs: Read[] = [];
+      const matchedQuery = phrase.toLocaleLowerCase();
       if (kind !== "Files")
         for (const source of sources) {
           const { project, revision, title } = source;
@@ -141,7 +161,7 @@ export default function useFullTextSearch(
                   group: "Documents",
                   label: title,
                   text: hit.excerpt,
-                  matchedQuery: phrase.toLocaleLowerCase(),
+                  matchedQuery,
                   hint: `${project.name} · Version ${hit.contentHash.slice(0, 8)} · ${hit.page ? `Page ${hit.page}` : `Line ${hit.line}`}`,
                   route: {
                     page: "workspace",
@@ -161,7 +181,7 @@ export default function useFullTextSearch(
                   `${project.name} · ${title}: document text search unavailable. Retry to search this version.`,
                 );
             }
-            publish();
+            showProgress();
           });
         }
       if (kind !== "Documents")
@@ -198,7 +218,7 @@ export default function useFullTextSearch(
                   label: fileName(hit.path) || hit.path,
                   hint: `${place} · Current file · ${hit.path}:${hit.line}`,
                   text: hit.text,
-                  matchedQuery: phrase.toLocaleLowerCase(),
+                  matchedQuery,
                   route: {
                     page: "workspace",
                     projectId: project.id,
@@ -214,19 +234,22 @@ export default function useFullTextSearch(
                   `${place}: file text search unavailable. Check that the project folder is accessible, then retry.`,
                 );
             }
-            publish();
+            showProgress();
           };
           jobs.push(async () => {
             await search(null);
+            if (!current) return;
             const folders = await folderClient.list(project.id).catch(() => []);
-            for (const folder of folders)
+            for (const folder of folders) {
+              if (!current) return;
               if (!folder.main && folder.root) await search(folder);
+            }
           });
         }
-      publish();
-      void Promise.all(
-        jobs.map((job) => readWhenAvailable(job, () => current)),
-      ).then(() => {
+      if (next.notices.length && jobs.length) publish();
+      cancel = scheduleSearch(jobs, () => {
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        frame = undefined;
         next.loading = false;
         publish();
       });
@@ -234,6 +257,8 @@ export default function useFullTextSearch(
     return () => {
       current = false;
       clearTimeout(timer);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancel?.();
     };
   }, [
     key,

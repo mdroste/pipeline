@@ -33,6 +33,8 @@ export function notificationsAllowed(
 }
 
 export function workspaceNotice(event: WorkbenchEvent): AppNotice | null {
+  if (event.kind !== "serverRequest" && event.kind !== "turnCompleted")
+    return null;
   const action: AppNotice["action"] = event.sessionId
     ? {
         label: "Open conversation",
@@ -53,7 +55,6 @@ export function workspaceNotice(event: WorkbenchEvent): AppNotice | null {
       title: "Conversation needs attention",
       body: "Open Projects to review a chat request.",
     };
-  if (event.kind !== "turnCompleted") return null;
   if (event.status === "completed")
     return {
       action,

@@ -19,6 +19,10 @@ export interface PageArtifactIndex {
 export interface RunManifest {
   input_identity?: { review_handoff_id?: string | null };
   author_note?: string | null;
+  /** Run-relative readable copies, keyed by workflow input or optional document. */
+  extra_inputs?: Record<string, string>;
+  /** Selected paths supply names only. Sources opens the saved copy. */
+  extra_input_sources?: Record<string, string>;
   artifact_schema_version?: number;
   run_id: string;
   created: string;

@@ -179,7 +179,16 @@ export function RecipientChip({ second }: { second: SecondModelView }) {
       : second.name;
   return (
     <div className="workspace-recipient">
-      <span>{second.name ? <>To {to}</> : to}</span>
+      <span>
+        <span>{second.name ? <>To {to}</> : to}</span>
+        {second.name && (
+          <span className="text-ink-muted">
+            {second.recipient === "both"
+              ? ` · ${second.name} is read only`
+              : " · Read only"}
+          </span>
+        )}
+      </span>
       <Tooltip label={`Send to ${first} only`}>
         <button
           type="button"

@@ -83,6 +83,9 @@ describe("WorkflowGalleryPage", () => {
       }),
     );
     const notice = await screen.findByRole("status");
+    expect(
+      within(card).queryByRole("button", { name: "Add workflow" }),
+    ).toBeNull();
     expect(notice).toHaveTextContent(
       "Added “Revision Response Check” to your workflows.",
     );
@@ -93,7 +96,7 @@ describe("WorkflowGalleryPage", () => {
     expect(onInstalled).not.toHaveBeenCalled();
 
     await user.click(
-      within(notice).getByRole("button", { name: "Use for a new review" }),
+      within(card).getByRole("button", { name: "Use for a new review" }),
     );
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("switch_profile", {

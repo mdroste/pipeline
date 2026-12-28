@@ -10,7 +10,8 @@
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import { MenuGroups, MenuItem } from "../../ui/Menu";
 import { type KeyboardEventHandler, type MouseEventHandler } from "react";
-import { relativeTime } from "../../lib/time";
+import Tooltip from "../../ui/Tooltip";
+import { dateTimeLabel, relativeTime } from "../../lib/time";
 import { taskTime } from "../../lib/taskPresentation";
 import { workStatus } from "../../lib/workStatus";
 import {
@@ -40,53 +41,48 @@ function activeGroup(state: string): Group {
 const future = (run: AutomationSummary) =>
   run.dueAt !== null && run.dueAt > Date.now() / 1000;
 
-/** "12 min ago" on Active; "Finished Dec 14" on History. */
-function when(run: AutomationSummary, history: boolean) {
-  const at = relativeTime(run.updatedAt * 1000);
-  return history ? `${workStatus(run.state, run.kind).label} ${at}` : at;
-}
-
 function Row({
   run,
-  history,
   selected,
   onOpen,
   ...menu
 }: {
   run: AutomationSummary;
-  history: boolean;
   selected: boolean;
-  onOpen: (ref: AutomationRef) => void;
+  onOpen: (run: AutomationSummary, keyboard: boolean) => void;
   onContextMenu?: MouseEventHandler<HTMLElement>;
   onKeyDown?: KeyboardEventHandler<HTMLElement>;
 }) {
   const line =
     run.reason || (future(run) ? `Starts ${taskTime(run.dueAt)}` : null);
   return (
-    <button
-      aria-pressed={selected}
-      className={`task-list-row ${selected ? "is-selected" : ""}`}
-      onClick={() => onOpen({ kind: run.kind, id: run.id })}
-      {...menu}
-    >
-      <div>
-        <strong>{run.name}</strong>
-        <small className="task-muted">
-          {automationTypeLabel(run)}
-          {run.projectName ? ` · ${run.projectName}` : ""}
-        </small>
-        {line && <span>{line}</span>}
-      </div>
-      <div className="task-list-row-end">
-        <Status state={run.state} />
-        <time
-          className="task-muted"
-          dateTime={new Date(run.updatedAt * 1000).toISOString()}
-        >
-          {when(run, history)}
-        </time>
-      </div>
-    </button>
+    <Tooltip label={dateTimeLabel(run.updatedAt * 1000)}>
+      <button
+        type="button"
+        aria-pressed={selected}
+        className={`task-list-row ${selected ? "is-selected" : ""}`}
+        onClick={(event) => onOpen(run, event.detail === 0)}
+        {...menu}
+      >
+        <div>
+          <strong>{run.name}</strong>
+          <small className="task-muted">
+            {automationTypeLabel(run)}
+            {run.projectName ? ` · ${run.projectName}` : ""}
+          </small>
+          {line && <span>{line}</span>}
+        </div>
+        <div className="task-list-row-end">
+          <Status state={run.state} />
+          <time
+            className="task-muted"
+            dateTime={new Date(run.updatedAt * 1000).toISOString()}
+          >
+            {relativeTime(run.updatedAt * 1000)}
+          </time>
+        </div>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -100,7 +96,7 @@ export default function AutomationRows({
   runs: AutomationSummary[];
   history: boolean;
   selected: AutomationRef | null;
-  onOpen: (ref: AutomationRef) => void;
+  onOpen: (run: AutomationSummary, keyboard: boolean) => void;
   onDelete: (run: AutomationSummary) => void;
 }) {
   const menu = useContextMenu<AutomationSummary>();
@@ -109,7 +105,6 @@ export default function AutomationRows({
     <Row
       key={`${run.kind}:${run.id}`}
       run={run}
-      history={history}
       selected={selected?.kind === run.kind && selected.id === run.id}
       onOpen={onOpen}
       {...(history
@@ -132,11 +127,7 @@ export default function AutomationRows({
             <MenuGroups
               groups={[
                 [
-                  <MenuItem
-                    onSelect={() =>
-                      onOpen({ kind: target.kind, id: target.id })
-                    }
-                  >
+                  <MenuItem onSelect={() => onOpen(target, !menu.point)}>
                     Open
                   </MenuItem>,
                 ],

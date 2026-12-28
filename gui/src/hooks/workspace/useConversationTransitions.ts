@@ -320,7 +320,9 @@ export function useConversationTransitions({
       observeActiveTurn(payload);
       if (REQUEST_EVENT_KINDS.has(payload.kind)) requestEventsRef.current += 1;
       const owner = submissionRef.current;
-      const sends = [
+      // Only terminal events and warnings need every send. Streaming deltas
+      // use the selected conversation's own lookup.
+      const sends = () => [
         ...(owner ? [owner] : []),
         ...backgroundSendsRef.current.values(),
       ];
@@ -345,15 +347,14 @@ export function useConversationTransitions({
       if (payload.kind === "connectionClosed") {
         for (const [turn, said] of turnTextRef.current)
           if (said.epoch === payload.epoch) turnTextRef.current.delete(turn);
-        completedTurnsRef.current.set(terminalKey(payload.epoch, "", ""), {
-          status: "connection closed",
-          reason: null,
-        });
-        // Each conversation's turn has its own connection, so this ends only
-        // the sends it carried.
-        for (const send of sends)
+        // A close can beat the acknowledgement that names its connection.
+        // Remember it only for sends still waiting for that acknowledgement.
+        for (const send of sends()) {
           if (send.epoch === payload.epoch)
             finishSubmission("connection closed", null, send);
+          else if (send.epoch === undefined && !send.adopted)
+            (send.closedEpochs ??= new Set()).add(payload.epoch);
+        }
         const hostHere = turnIn(activeTurnsRef.current, sessionRef.current);
         if (
           !ownerHere &&
@@ -379,7 +380,9 @@ export function useConversationTransitions({
               .catch(() => undefined);
         }
         setRequests((old) =>
-          old.filter((request) => request.epoch !== payload.epoch),
+          old.some((request) => request.epoch === payload.epoch)
+            ? old.filter((request) => request.epoch !== payload.epoch)
+            : old,
         );
       }
 
@@ -442,7 +445,7 @@ export function useConversationTransitions({
       ) {
         reportConnectionWarning(
           { missedProblemsRef, sessionRef, setError, setWarnings },
-          sends.find((send) => send.epoch === payload.epoch)?.sessionId ??
+          sends().find((send) => send.epoch === payload.epoch)?.sessionId ??
             owner?.sessionId ??
             (activeRef.current ? sessionRef.current : null),
           payload.message,
@@ -500,11 +503,12 @@ export function useConversationTransitions({
         typeof payload.turnId === "string"
       ) {
         const said = turnTextRef.current;
+        const key = JSON.stringify([payload.threadId, payload.turnId]);
         said.set(
-          payload.turnId,
+          key,
           Object.assign(
             addTurnText(
-              said.get(payload.turnId) ?? null,
+              said.get(key) ?? null,
               payload.turnId,
               typeof payload.itemId === "string" ? payload.itemId : null,
               String(payload.delta ?? ""),
@@ -529,7 +533,9 @@ export function useConversationTransitions({
 
       if (payload.kind === "turnCompleted") {
         if (typeof payload.turnId === "string")
-          turnTextRef.current.delete(payload.turnId);
+          turnTextRef.current.delete(
+            JSON.stringify([payload.threadId, payload.turnId]),
+          );
         const key = terminalKey(
           payload.epoch,
           payload.threadId,
@@ -544,7 +550,7 @@ export function useConversationTransitions({
           const oldest = completedTurnsRef.current.keys().next().value;
           if (oldest) completedTurnsRef.current.delete(oldest);
         }
-        const send = sends.find(owns);
+        const send = sends().find(owns);
         if (send) finishSubmission(status, reason, send);
         else if (
           !ownerHere &&

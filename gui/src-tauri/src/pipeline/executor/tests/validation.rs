@@ -1,7 +1,7 @@
 //! Validation with real step dispatch and a local, non-billable model fixture.
 use super::*;
 use crate::pipeline::executor::{sequential::run_sequential_step, tests::run_inputs};
-use crate::pipeline_config::StepArtifactPart;
+use crate::pipeline_config::{ArtifactSelector, StepArtifactPart};
 use std::sync::Arc;
 
 fn step() -> StepConfig {

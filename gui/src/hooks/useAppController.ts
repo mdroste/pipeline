@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { NAV_RAIL_WIDTH } from "../components/NavRail";
 import { appClient } from "../lib/appClient";
-import { latestBatch } from "../lib/reviewBatch";
+import { batchRows } from "../lib/reviewBatch";
 import { EMPTY_USAGE } from "../lib/runViews";
 import { router } from "../lib/router";
 import type { PipelineState } from "../lib/reviewRuntimeTypes";
@@ -54,10 +54,18 @@ export function useAppController() {
   // Finished reviews the user has not opened since they finished.
   const [seenRuns, setSeenRuns] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    if (!selectedRun || seenRuns.has(selectedRun.key)) return;
-    if (["done", "failed", "cancelled"].includes(selectedRun.status))
-      setSeenRuns((seen) => new Set(seen).add(selectedRun.key));
-  }, [selectedRun, seenRuns]);
+    const live = new Set(runQueue.runs.map((run) => run.key));
+    setSeenRuns((seen) => {
+      const next = new Set([...seen].filter((key) => live.has(key)));
+      const pruned = next.size !== seen.size;
+      if (
+        selectedRun &&
+        ["done", "failed", "cancelled"].includes(selectedRun.status)
+      )
+        next.add(selectedRun.key);
+      return pruned || next.size !== seen.size ? next : seen;
+    });
+  }, [selectedRun, runQueue.runs]);
   const projects = useRecentProjects(page);
   useRememberAppPage(page);
   const [navRailWidth, setNavRailWidth] = usePersistentPanelWidth(
@@ -77,13 +85,10 @@ export function useAppController() {
 
   // A batch from New review is a set of queued reviews; Reviews lists Batch
   // reviews while any of them is still in the activity list.
-  const batchActive = useMemo(() => {
-    const batch = latestBatch();
-    return (
-      batch !== null &&
-      runQueue.runs.some((run) => batch.keys.includes(run.key))
-    );
-  }, [runQueue.runs]);
+  const batchActive = useMemo(
+    () => batchRows(runQueue.runs).rows.length > 0,
+    [runQueue.runs],
+  );
   const theme = useAppTheme();
   useAppRouteCommits(
     navigation,

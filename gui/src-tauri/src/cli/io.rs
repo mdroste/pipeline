@@ -49,11 +49,18 @@ pub(super) fn absolutize(path: &str) -> Result<String, String> {
 
 pub(super) fn absolutize_inputs(
     inputs: HashMap<String, String>,
+    attachments: Vec<String>,
 ) -> Result<HashMap<String, String>, String> {
-    inputs
+    let mut inputs = inputs
         .into_iter()
         .map(|(key, value)| absolutize(&value).map(|value| (key, value)))
-        .collect()
+        .collect::<Result<_, _>>()?;
+    let attachments = attachments
+        .iter()
+        .map(|path| absolutize(path))
+        .collect::<Result<_, _>>()?;
+    crate::commands::attachments::add(&mut inputs, attachments)?;
+    Ok(inputs)
 }
 
 pub(super) fn finish_single_run(value: &serde_json::Value, out: Option<&str>, force: bool) -> i32 {

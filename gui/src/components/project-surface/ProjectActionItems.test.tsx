@@ -12,8 +12,14 @@ import { chooseOption } from "../../test/selectHelpers";
 import { requestComposer } from "./composerRequest";
 import type { SurfaceApi } from "./shared";
 import type { ProjectRecord, ResearchTask } from "../../lib/projectClient";
-const mocks = vi.hoisted(() => ({ taskPage: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  taskPage: vi.fn(),
+  addToDashboard: vi.fn(),
+}));
 vi.mock("../../lib/projectClient", () => ({ projectClient: mocks }));
+vi.mock("../dashboard/AddToDashboard", () => ({
+  addToDashboard: mocks.addToDashboard,
+}));
 const older: ProjectRecord<ResearchTask> = {
   id: "old",
   workspaceId: "A",
@@ -104,6 +110,72 @@ it("discards stale query responses and offers retry", async () => {
   expect(screen.queryByText("Older open action")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("No matches.");
+});
+
+it("keeps the filtered list available to Dashboard from the keyboard", async () => {
+  const user = userEvent.setup();
+  mocks.taskPage.mockResolvedValue({ records: [], nextCursor: null });
+  render(<ProjectActionItems {...props()} />);
+  await user.type(screen.getByRole("searchbox"), "  verify  ");
+  const options = screen.getByRole("button", {
+    name: "Action item list options",
+  });
+  screen.getByRole("button", { name: "Add action item" }).focus();
+  await user.tab();
+  expect(options).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(
+    screen.getByRole("menuitem", { name: "Add to Dashboard" }),
+  ).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(mocks.addToDashboard).toHaveBeenCalledWith({
+    kind: "actions",
+    scope: "A",
+    query: "verify",
+  });
+  expect(options).toHaveFocus();
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Action items filter" }),
+    "Completed",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Action item list options" }),
+  ).toBeNull();
+});
+
+it("resets both filters without clearing a draft, then cancels all three fields", async () => {
+  const api = props();
+  const user = userEvent.setup();
+  mocks.taskPage.mockResolvedValue({ records: [], nextCursor: null });
+  render(<ProjectActionItems {...api} />);
+  const add = screen.getByRole("button", { name: "Add action item" });
+  await user.click(add);
+  const objective = screen.getByRole("textbox", { name: "New action item" });
+  expect(objective).toHaveFocus();
+  await user.type(objective, "Check Table 4");
+  await user.click(screen.getByText("Intended outputs and checks (optional)"));
+  await user.type(screen.getByLabelText("Intended outputs"), "Table 4");
+  await user.type(screen.getByLabelText("Checks to run"), "Rebuild");
+  await chooseOption(
+    user,
+    screen.getByRole("combobox", { name: "Action items filter" }),
+    "Completed",
+  );
+  await user.type(screen.getByRole("searchbox"), "narrow");
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(localStorage.getItem("pipeline.actionItems.filter")).toBe("open");
+  expect(objective).toHaveValue("Check Table 4");
+  expect(screen.getByLabelText("Intended outputs")).toHaveValue("Table 4");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(add).toHaveFocus();
+  expect(api.run).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox", { name: "New action item" })).toBeNull();
+  await user.click(add);
+  expect(screen.getByLabelText("New action item")).toHaveValue("");
+  expect(screen.getByLabelText("Intended outputs")).toHaveValue("");
+  expect(screen.getByLabelText("Checks to run")).toHaveValue("");
 });
 
 it("opens the new action item form when Overview's Add asks for it", async () => {

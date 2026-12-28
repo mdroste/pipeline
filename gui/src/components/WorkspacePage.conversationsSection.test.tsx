@@ -141,7 +141,7 @@ it("lists the project's used conversations in its Conversations section and open
     within(recent).queryByRole("button", { name: "Opened and never used" }),
   ).toBeNull();
   expect(
-    within(recent).getByRole("button", { name: /^Show all/ }),
+    within(recent).getByRole("button", { name: /^All conversations/ }),
   ).toHaveAttribute("aria-current", "page");
   expect(
     within(sidebar).queryByRole("button", { name: "Conversations" }),

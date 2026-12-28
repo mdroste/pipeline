@@ -6,8 +6,15 @@ use super::types::{ExecutionOutput, ExecutionProfile};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
+#[cfg(unix)]
+use std::os::fd::AsRawFd as Pipe;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle as Pipe;
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, OnceLock,
+};
 use std::time::{Duration, Instant};
 
 static EXECUTION_PIDS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
@@ -20,22 +27,93 @@ pub(crate) fn cancelled_executions() -> &'static Mutex<HashSet<String>> {
     CANCELLED_EXECUTIONS.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-fn drain_capped<R: Read>(mut reader: R, limit: usize, job: &str, stream: &str) -> (Vec<u8>, bool) {
+// A detached helper can hold a write end after the group has stopped.
+// Each pipe has just one reader, so once data is available no other reader
+// can consume it before read(). Periodic wakeups also cover an idle pipe.
+#[cfg(unix)]
+fn readable(pipe: &impl Pipe) -> std::io::Result<bool> {
+    let mut fd = libc::pollfd {
+        fd: pipe.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: fd describes one descriptor borrowed from the live reader.
+    let n = unsafe { libc::poll(&mut fd, 1, 50) };
+    if n < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(n != 0)
+}
+#[cfg(windows)]
+fn readable(pipe: &impl Pipe) -> std::io::Result<bool> {
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+    let mut available = 0;
+    // SAFETY: only the available byte count is requested on this borrowed handle.
+    let ok = unsafe {
+        PeekNamedPipe(
+            pipe.as_raw_handle(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            &mut available,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    if available == 0 {
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    Ok(available != 0)
+}
+
+fn drain_capped<R: Read + Pipe>(
+    mut reader: R,
+    limit: usize,
+    job: &str,
+    generation: u64,
+    stream: &str,
+    stop: &AtomicBool,
+) -> (Vec<u8>, bool) {
     let mut kept = Vec::new();
     let mut truncated = false;
     let mut buffer = [0u8; 16 * 1024];
-    loop {
+    while !stop.load(Ordering::Acquire) {
+        match readable(&reader) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => break,
+            Err(_) => {
+                truncated = true;
+                break;
+            }
+        }
         match reader.read(&mut buffer) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                continue
+            }
             Ok(0) | Err(_) => break,
             Ok(count) => {
-                crate::workbench::research::jobs::append_log(job, stream, &buffer[..count]);
+                crate::workbench::research::jobs::append_log(
+                    job,
+                    generation,
+                    stream,
+                    &buffer[..count],
+                );
                 let take = count.min(limit.saturating_sub(kept.len()));
                 kept.extend_from_slice(&buffer[..take]);
                 truncated |= take < count;
             }
         }
     }
-    (kept, truncated)
+    (kept, truncated || stop.load(Ordering::Acquire))
 }
 
 /// On Windows, Python encodes a piped stdout in the ANSI code page and stops
@@ -249,19 +327,37 @@ pub(crate) fn run_profile_process(
     let stderr = child.stderr.take();
     let stdout_id = execution_id.to_string();
     let stderr_id = execution_id.to_string();
-    let (stdout_tx, stdout_rx) = std::sync::mpsc::sync_channel(1);
-    let (stderr_tx, stderr_rx) = std::sync::mpsc::sync_channel(1);
+    let generation = crate::workbench::research::jobs::start_log(execution_id);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stdout_stop = stop.clone();
+    let stderr_stop = stop.clone();
     let stdout_thread = std::thread::spawn(move || {
-        let output = stdout
-            .map(|pipe| drain_capped(pipe, 4 * 1024 * 1024, &stdout_id, "stdout"))
-            .unwrap_or_default();
-        let _ = stdout_tx.send(output);
+        stdout
+            .map(|pipe| {
+                drain_capped(
+                    pipe,
+                    4 * 1024 * 1024,
+                    &stdout_id,
+                    generation,
+                    "stdout",
+                    &stdout_stop,
+                )
+            })
+            .unwrap_or_default()
     });
     let stderr_thread = std::thread::spawn(move || {
-        let output = stderr
-            .map(|pipe| drain_capped(pipe, 4 * 1024 * 1024, &stderr_id, "stderr"))
-            .unwrap_or_default();
-        let _ = stderr_tx.send(output);
+        stderr
+            .map(|pipe| {
+                drain_capped(
+                    pipe,
+                    4 * 1024 * 1024,
+                    &stderr_id,
+                    generation,
+                    "stderr",
+                    &stderr_stop,
+                )
+            })
+            .unwrap_or_default()
     });
     let started = Instant::now();
     let waits_for_launcher = adapters::waits_for_stata_launcher(&profile.adapter, &profile.argv);
@@ -361,16 +457,16 @@ pub(crate) fn run_profile_process(
     // Every exit from the loop stopped the group before reaping the leader.
     // Signalling the PID again now could reach a process that reused it.
     crate::process_tree::unregister_independent_child_pid(pid);
-    // Even a failed OS cleanup must not strand the execution in a pipe join.
-    let stdout_result = stdout_rx.recv_timeout(Duration::from_secs(2)).ok();
-    let stderr_result = stderr_rx.recv_timeout(Duration::from_secs(2)).ok();
-    if stdout_result.is_some() {
-        let _ = stdout_thread.join();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !(stdout_thread.is_finished() && stderr_thread.is_finished()) && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
     }
-    if stderr_result.is_some() {
-        let _ = stderr_thread.join();
-    }
-    if stdout_result.is_none() || stderr_result.is_none() {
+    let timed_out = !(stdout_thread.is_finished() && stderr_thread.is_finished());
+    stop.store(true, Ordering::Release);
+    let stdout_result = stdout_thread.join().ok();
+    let stderr_result = stderr_thread.join().ok();
+    if timed_out || stdout_result.is_none() || stderr_result.is_none() {
         outcome = "outcome_unknown".into();
         wait_error = Some("Output pipes did not close after stopping the process tree. Check for a detached helper before running again.".into());
     }
@@ -491,4 +587,48 @@ mod tests {
             std::thread::sleep(Duration::from_millis(25));
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn an_inherited_writer_cannot_strand_a_reader_or_revive_a_closed_job_log() {
+    use crate::workbench::research::jobs;
+    use std::io::Write;
+    let id = "late-output-test";
+    let generation = jobs::start_log(id);
+    let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let cancel = stop.clone();
+    let worker =
+        std::thread::spawn(move || drain_capped(reader, 1024, id, generation, "stdout", &cancel));
+    writer.write_all(b"before").unwrap();
+    for _ in 0..200 {
+        if jobs::artifact_log(id).0 == "before" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(jobs::artifact_log(id).0, "before");
+    jobs::forget_artifact_log(id);
+    jobs::append_log(id, generation, "stdout", b"late");
+    assert_eq!(jobs::artifact_log(id).0, "");
+    let current = jobs::start_log(id);
+    jobs::append_log(id, current, "stdout", b"fresh");
+    writer.write_all(b"late").unwrap();
+    std::thread::sleep(Duration::from_millis(80));
+    stop.store(true, Ordering::Release);
+    for _ in 0..100 {
+        if worker.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        worker.is_finished(),
+        "reader must exit before the writer closes"
+    );
+    assert!(worker.join().unwrap().1);
+    assert_eq!(jobs::artifact_log(id).0, "fresh");
+    jobs::forget_artifact_log(id);
+    drop(writer);
 }

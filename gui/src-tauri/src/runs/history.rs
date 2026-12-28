@@ -380,6 +380,7 @@ fn prior_reports(
 /// de-duplicated; empties are dropped.
 pub fn update_run_meta(run_id: &str, title: &str, tags: &[String]) -> Result<(), String> {
     validate_run_id(run_id)?;
+    let _protection = super::retention::lock_protections()?;
     let mut manifest = load_manifest(run_id)?;
     if manifest.status == "running" {
         return Err("A running job cannot be renamed or retagged".to_string());

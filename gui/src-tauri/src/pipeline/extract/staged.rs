@@ -40,7 +40,7 @@ impl Resource {
         format!("{kind}\n{legacy}")
     }
 
-    fn accepts(self, target: &str, path: &Path) -> bool {
+    pub(super) fn accepts(self, target: &str, path: &Path) -> bool {
         match self {
             Self::Source => {
                 ext_eq(path, "tex")
@@ -62,6 +62,15 @@ impl Resource {
 pub(crate) struct SourceMap {
     pub main: PathBuf,
     pub references: HashMap<String, PathBuf>,
+    /// Authored name and destination at each occurrence in the expanded
+    /// paper. A missing image keeps its place in the order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) graphics: Vec<(String, Option<PathBuf>)>,
+    /// Per-file commands in the disposable TeX build point to the same
+    /// occurrences. A repeated source with two resolutions keeps its own
+    /// search paths in that build.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(super) graphic_calls: HashMap<PathBuf, Vec<Option<usize>>>,
     /// Other top-level documents in a selected folder, by name, so the run
     /// can say which file it chose and what else was there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -69,6 +78,40 @@ pub(crate) struct SourceMap {
 }
 
 impl SourceMap {
+    pub(super) fn included(&self, directory: &Path, target: &str) -> Option<PathBuf> {
+        self.references
+            .get(&Resource::Source.typed_key(&key(directory, target)))
+            .cloned()
+    }
+
+    pub(super) fn record_graphic(
+        &mut self,
+        source: &Path,
+        ordinal: usize,
+        name: &str,
+        mapped: Option<PathBuf>,
+    ) {
+        let calls = self.graphic_calls.entry(source.into()).or_default();
+        if let Some(previous) = calls.get_mut(ordinal) {
+            if previous.is_some_and(|index| self.graphics[index].1 != mapped) {
+                *previous = None;
+            }
+        } else {
+            calls.push(Some(self.graphics.len()));
+        }
+        self.graphics.push((name.into(), mapped));
+    }
+
+    /// Keep the first match for consumers that have only a name, including
+    /// legacy readers of a captured project.
+    pub(super) fn add_graphic(&mut self, directory: &Path, name: &str, path: &Path) {
+        for base in [directory, Path::new("")] {
+            self.references
+                .entry(Resource::Graphic.typed_key(&key(base, name)))
+                .or_insert_with(|| path.to_path_buf());
+        }
+    }
+
     pub fn insert(&mut self, kind: Resource, directory: &Path, target: &str, destination: PathBuf) {
         self.references
             .insert(kind.typed_key(&key(directory, target)), destination);
@@ -152,7 +195,7 @@ pub(crate) enum Captured {
     /// The project was captured, but its map cannot be read: resolve nothing.
     Broken,
     Map {
-        map: SourceMap,
+        map: Box<SourceMap>,
         canonical_root: PathBuf,
     },
 }
@@ -163,7 +206,7 @@ pub(crate) fn open(root: &Path) -> Captured {
         Some(Err(_)) => Captured::Broken,
         Some(Ok(map)) => match root.canonicalize() {
             Ok(canonical_root) => Captured::Map {
-                map,
+                map: Box::new(map),
                 canonical_root,
             },
             Err(_) => Captured::Broken,
@@ -172,6 +215,50 @@ pub(crate) fn open(root: &Path) -> Captured {
 }
 
 impl Captured {
+    /// Return None for a legacy source, and Some(None) to leave the
+    /// authored path alone if there is no unique file to rebase it to.
+    pub(super) fn build_graphic(
+        &self,
+        root: &Path,
+        file: &Path,
+        ordinal: usize,
+        name: &str,
+    ) -> Option<Option<PathBuf>> {
+        let Self::Map { map, .. } = self else {
+            return None;
+        };
+        let calls = map.graphic_calls.get(file)?;
+        Some(
+            calls
+                .get(ordinal)
+                .copied()
+                .flatten()
+                .and_then(|index| self.graphic(root, index, name).flatten()),
+        )
+    }
+
+    /// Older maps only indexed graphics by name. A new map is authoritative
+    /// even if a file went missing or a supplied name disagrees with it.
+    pub(crate) fn graphic(&self, root: &Path, index: usize, name: &str) -> Option<Option<PathBuf>> {
+        if let Self::Map {
+            map,
+            canonical_root,
+        } = self
+        {
+            if !map.graphics.is_empty() {
+                return Some(
+                    map.graphics
+                        .get(index)
+                        .filter(|(target, _)| target == name)
+                        .and_then(|(_, path)| path.as_deref())
+                        .and_then(|path| resolve_with(canonical_root, root, path))
+                        .filter(|path| Resource::Graphic.accepts(name, path)),
+                );
+            }
+        }
+        self.reference(Resource::Graphic, root, root, name)
+    }
+
     /// Some(None) means a captured project has no such reference: never fall
     /// back to live paths, even when an absolute or parent-relative path still
     /// exists. None means the project was not captured.

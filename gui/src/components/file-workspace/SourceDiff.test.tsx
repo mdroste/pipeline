@@ -44,6 +44,10 @@ it("pages a large whole-file preview while accepting its complete text", async (
     screen.getByRole("button", { name: "Line 1 after: next preview section" }),
   );
   expect(view.container.querySelectorAll("code")[1].textContent).toBe("😀tail");
+  const change = screen.getByLabelText("Accept change at line 1");
+  expect(change).not.toBeChecked();
+  expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
+  fireEvent.click(change);
   fireEvent.click(
     screen.getByRole("button", { name: "Accept 1 selected change" }),
   );
@@ -51,14 +55,12 @@ it("pages a large whole-file preview while accepting its complete text", async (
   expect(accept).toHaveBeenCalledWith(after);
 });
 
-it("disables acceptance while comparing and ignores a replaced result", async () => {
+it("withholds acceptance while comparing and ignores a replaced result", async () => {
   const accept = vi.fn(async () => {});
   const view = render(
     <SourceDiff before="a" after="b" path="x.txt" onAccept={accept} />,
   );
-  expect(
-    screen.getByRole("button", { name: /Accept 0 selected/ }),
-  ).toBeDisabled();
+  expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
   view.rerender(
     <SourceDiff before="a" after="c" path="x.txt" onAccept={accept} />,
   );
@@ -74,6 +76,10 @@ it("disables acceptance while comparing and ignores a replaced result", async ()
       { id: 0, from: 0, to: 1, before: "a", after: "c", line: 1 },
     ]),
   );
+  const change = screen.getByLabelText("Accept change at line 1");
+  expect(change).not.toBeChecked();
+  expect(screen.queryByRole("button", { name: /^Accept / })).toBeNull();
+  fireEvent.click(change);
   fireEvent.click(
     screen.getByRole("button", { name: "Accept 1 selected change" }),
   );
@@ -106,6 +112,7 @@ it("bounds rendered hunks while preserving choices on other pages", async () => 
     ),
   );
   expect(screen.getAllByRole("checkbox")).toHaveLength(40);
+  fireEvent.click(screen.getByRole("button", { name: "Select all changes" }));
   fireEvent.click(screen.getByLabelText("Accept change at line 1"));
   fireEvent.click(screen.getByRole("button", { name: "Next changes" }));
   expect(screen.getAllByRole("checkbox")).toHaveLength(40);

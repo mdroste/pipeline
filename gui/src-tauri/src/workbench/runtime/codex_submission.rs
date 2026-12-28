@@ -106,8 +106,6 @@ pub(super) async fn submit_codex(
                 recovery: None,
             })?;
     let sent_text = request.text.clone();
-    // The thread opened with the chosen model, or the automatic one.
-    let answer_model = connection.model.clone();
     let turn_request = StartTurnRequest {
         workbench_binding_id: binding_id.clone(),
         thread_id: connection.thread_id.clone(),
@@ -116,7 +114,7 @@ pub(super) async fn submit_codex(
         model: request.model,
         effort: request.effort,
     };
-    let turn_id = dispatch_codex_turn(
+    let (turn_id, model) = dispatch_codex_turn(
         &supervisor,
         &owner_session,
         control,
@@ -126,6 +124,8 @@ pub(super) async fn submit_codex(
         dispatched,
     )
     .await?;
+    // A resumed thread reports its default, which a turn can override.
+    let answer_model = model.unwrap_or(connection.model);
     let snapshot_binding = binding_id.clone();
     let snapshot_submission = request.client_submission_id.clone();
     let config_snapshot = prepared.config_snapshot_id;
@@ -176,7 +176,7 @@ pub(crate) async fn dispatch_codex_turn(
     fingerprint: String,
     instruction_sources: Vec<String>,
     dispatched: &mut Option<Arc<AppServerSupervisor>>,
-) -> Result<String, RuntimeCommandError> {
+) -> Result<(String, Option<String>), RuntimeCommandError> {
     control
         .preflight(async { supervisor.validate_turn(&request).await.map_err(Into::into) })
         .await?;

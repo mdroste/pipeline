@@ -36,6 +36,7 @@ export default function HistoryToolbar({
   clearFilters,
   counts,
   matching,
+  total,
   filtersOpen,
   setFiltersOpen,
   compareMode,
@@ -54,6 +55,7 @@ export default function HistoryToolbar({
   clearFilters: () => void;
   counts: Record<HistoryStatusTab, number>;
   matching: number;
+  total: number;
   filtersOpen: boolean;
   setFiltersOpen: (open: boolean) => void;
   compareMode: boolean;
@@ -145,9 +147,14 @@ export default function HistoryToolbar({
             onChange={setSortOrder}
             align="end"
           />
-          <span className="text-ui-meta text-ink-muted tabular-nums">
-            {matching} matching
-          </span>
+          {matching < total && (
+            <span
+              role="status"
+              className="text-ui-meta text-ink-muted tabular-nums"
+            >
+              {matching} of {total}
+            </span>
+          )}
         </div>
       </div>
       <div
@@ -220,18 +227,20 @@ export default function HistoryToolbar({
               </Button>
             </li>
           ))}
-          <li>
-            <Button
-              size="sm"
-              variant="quiet"
-              onClick={() => {
-                clearFilters();
-                focusSearch();
-              }}
-            >
-              Clear filters
-            </Button>
-          </li>
+          {matching > 0 && (
+            <li>
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => {
+                  clearFilters();
+                  focusSearch();
+                }}
+              >
+                Clear filters
+              </Button>
+            </li>
+          )}
         </ul>
       )}
     </>

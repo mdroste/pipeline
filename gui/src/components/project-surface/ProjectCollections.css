@@ -1,0 +1,83 @@
+/* Project notes and action items share a toolbar and use the width of their
+   own pane, including the narrow project context beside Overview. */
+.project-collection {
+  container: project-collection / inline-size;
+  min-width: 0;
+}
+.project-collection-toolbar,
+.project-note-meta,
+.project-note-actions,
+.project-note-line,
+.project-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}
+.project-note-group {
+  padding: var(--ui-space-1) 0 var(--ui-space-2);
+  font-size: var(--ui-text-label);
+  font-weight: 600;
+}
+.project-note-list > :not(:first-child) > .project-note-group {
+  padding-top: var(--ui-space-5);
+}
+.project-note,
+.project-action-row {
+  border-top: 1px solid var(--ui-border);
+  padding-block: var(--ui-space-3);
+  overflow-wrap: anywhere;
+}
+.project-collection[data-compact] .project-note {
+  padding-block: var(--ui-space-2);
+}
+.project-note-meta {
+  gap: var(--ui-space-0-5) var(--ui-space-1-5);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+}
+.project-note-line {
+  margin-top: var(--ui-space-1);
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--ui-space-4);
+}
+.project-note-body {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  font-size: var(--ui-text-body);
+  line-height: var(--ui-leading-normal);
+}
+.project-note-actions {
+  gap: var(--ui-space-1);
+}
+.project-note-actions:empty,
+.project-action-rows:empty {
+  display: none;
+}
+.project-action-text {
+  min-width: 0;
+  flex: 1 1 14rem;
+  font-size: var(--ui-text-body);
+}
+.project-action-criteria {
+  display: grid;
+  gap: var(--ui-space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+@container project-collection (max-width: 36rem) {
+  .project-collection-toolbar {
+    gap: var(--ui-space-1-5);
+  }
+}
+@container project-collection (max-width: 30rem) {
+  .project-note-line {
+    flex-direction: column;
+    gap: var(--ui-space-1);
+    align-items: stretch;
+  }
+  .project-action-text {
+    flex-basis: 100%;
+  }
+}

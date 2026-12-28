@@ -19,7 +19,13 @@ import {
 import { Card, isOpenTask, muted, type SurfaceApi } from "../shared";
 import { formatBytes } from "../../../lib/format";
 
-export default function StartEdit({ api }: { api: SurfaceApi }) {
+export default function StartEdit({
+  api,
+  onCreated,
+}: {
+  api: SurfaceApi;
+  onCreated: (id: string) => void;
+}) {
   const { data, workspace, workspaceId, run, taskId, setTaskId, setTab } = api;
   const [fileQuery, setFileQuery] = useState("");
   const [paths, setPaths] = useState<string[]>([]);
@@ -233,13 +239,17 @@ export default function StartEdit({ api }: { api: SurfaceApi }) {
               disabled={!ready}
               onClick={() =>
                 void run(async () => {
-                  await projectClient.mutate<Checkpoint>(workspaceId, {
-                    action: "checkpoint",
-                    taskId,
-                    paths,
-                    backend,
-                  });
+                  const edit = await projectClient.mutate<Checkpoint>(
+                    workspaceId,
+                    {
+                      action: "checkpoint",
+                      taskId,
+                      paths,
+                      backend,
+                    },
+                  );
                   setPaths([]);
+                  onCreated(edit.id);
                 })
               }
             >

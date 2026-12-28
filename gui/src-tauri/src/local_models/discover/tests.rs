@@ -178,7 +178,9 @@ fn the_shared_folder_lists_each_file_once_and_never_what_an_app_has() {
     let pipe = toy.join("snapshots/111/pipe.gguf");
     let pipe = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) }, 0);
-    let found = hugging_face::scan(root.path());
+    let selected = toy.join("snapshots/222/Toy-Q8_0.gguf");
+    let found = hugging_face::scan(root.path(), &HashSet::from([selected.clone()]));
+    assert_eq!(found[0].file.as_ref(), Some(&selected));
     assert_eq!(names(&found), ["Toy"]);
     let studio = tempfile::tempdir().unwrap();
     let copy = studio.path().join("Qwen/Toy-GGUF/Toy-Q8_0.gguf");

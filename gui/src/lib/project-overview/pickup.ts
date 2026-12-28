@@ -1,5 +1,5 @@
 // Keep the working source and a saved copy as separate destinations.
-// The preview shares its four rows with the pinned documents below it.
+// The Overview owns the three-row preview and can expand all categories.
 
 import type { RecentWork } from "./continuation";
 import type { LeftOff } from "./conversations";
@@ -106,5 +106,5 @@ export function pickUpTiles(
       work: file,
     });
   const rank = (tile: PickUpTile) => (tile.work ? work.indexOf(tile.work) : -1);
-  return tiles.sort((a, b) => rank(a) - rank(b)).slice(0, 4);
+  return tiles.sort((a, b) => rank(a) - rank(b));
 }

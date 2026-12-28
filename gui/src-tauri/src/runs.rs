@@ -58,6 +58,7 @@ mod stored;
 mod trash;
 mod unlisted;
 mod visuals;
+pub(crate) mod waves;
 mod writer;
 
 pub use artifacts::{

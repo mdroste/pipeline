@@ -49,8 +49,8 @@ describe("conversation access", () => {
       "Edits files without asking. Claude reviews requests to run commands and allows the ones it judges safe.",
     );
     expect(
-      accessOptions("OpenAI", false).map((option) => option.short),
-    ).toEqual(["Read", "Ask", "Work"]);
+      accessOptions("OpenAI", false).map((option) => option.label),
+    ).toEqual(["Read only", "Ask before changes", "Work freely"]);
   });
 
   it("labels a conversation from what it saved or inherits, never a guess", () => {

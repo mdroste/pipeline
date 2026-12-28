@@ -7,14 +7,13 @@ import {
   subscribeFileDrafts,
   fileDraftKey,
   listFileDraftPaths,
-  removeFileDraft,
   moveFileDrafts,
 } from "../../lib/sharedFileDrafts";
 // Open files and their drafts. Unsaved text survives tab switches, restarts and
 // eviction from memory; a clean file can always be read again.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FileAdapter, FilePreview } from "../../lib/fileWorkspaceClient";
-import { movedPath } from "../../lib/fileTree";
+import { movedPath, pathIndex } from "../../lib/fileTree";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import {
   alreadyExists,
@@ -76,7 +75,7 @@ export function useFileBuffers({
   onConflict: (path: string) => void;
   setError: (message: string) => void;
 }) {
-  const [buffers, setBuffers] = useState<Record<string, Buffer>>({});
+  const [buffers, setBuffers] = useState(() => pathIndex<Buffer>());
   const latest = useRef(buffers);
   latest.current = buffers;
   const owner = useRef({});
@@ -100,15 +99,16 @@ export function useFileBuffers({
         if (source === owner.current) return;
         const old = latest.current[value.file.path];
         if (!old || !old.file.editable) return;
-        commit((buffers) => ({
-          ...buffers,
-          [value.file.path]: {
-            ...old,
-            file: { ...old.file, ...value.file },
-            draft: value.draft,
-            status: "",
-          },
-        }));
+        commit((buffers) =>
+          pathIndex(buffers, {
+            [value.file.path]: {
+              ...old,
+              file: { ...old.file, ...value.file },
+              draft: value.draft,
+              status: "",
+            },
+          }),
+        );
       }),
     [adapter.id, commit],
   );
@@ -186,7 +186,9 @@ export function useFileBuffers({
           // read since a restart) opens the draft rather than losing its tab.
           const retained = reload ? null : missingFileDraft(path, cause);
           if (!retained || !alive.current) throw cause;
-          commit((old) => (old[path] ? old : { ...old, [path]: retained }));
+          commit((old) =>
+            old[path] ? old : pathIndex(old, { [path]: retained }),
+          );
           return;
         }
         let draft = file.text ?? "";
@@ -231,16 +233,17 @@ export function useFileBuffers({
           if (!edited) release(file);
           return;
         }
-        commit((old) => ({
-          ...old,
-          [path]: kept(old[path])
-            ? {
-                ...old[path],
-                status:
-                  "The file was not reloaded because you made more edits. Your draft is still open.",
-              }
-            : { file: base, draft, status, stale: file.hash !== base.hash },
-        }));
+        commit((old) =>
+          pathIndex(old, {
+            [path]: kept(old[path])
+              ? {
+                  ...old[path],
+                  status:
+                    "The file was not reloaded because you made more edits. Your draft is still open.",
+                }
+              : { file: base, draft, status, stale: file.hash !== base.hash },
+          }),
+        );
       })();
       pending.current.set(path, operation);
       try {
@@ -308,7 +311,7 @@ export function useFileBuffers({
       recent.current = recent.current.filter((p) => !excess.includes(p));
       for (const path of excess) release(latest.current[path]?.file);
       commit((old) => {
-        const next = { ...old };
+        const next = pathIndex(old);
         for (const path of excess) delete next[path];
         return next;
       });
@@ -320,7 +323,7 @@ export function useFileBuffers({
       const current = latest.current[path];
       if (!current) return;
       const buffer = change(current);
-      commit((old) => ({ ...old, [path]: buffer }));
+      commit((old) => pathIndex(old, { [path]: buffer }));
       if (buffer.file.editable)
         publishFileDraft(
           adapter.id,
@@ -486,7 +489,7 @@ export function useFileBuffers({
   const saveAsNew = async (
     path: string,
     target: string,
-    follow: (from: string, to: string) => void,
+    follow: (from: string, to: string) => boolean | void,
   ) => {
     const buffer = latest.current[path];
     if (!buffer || !adapter.saveNew || !buffer.file.editable || saving) return;
@@ -509,8 +512,12 @@ export function useFileBuffers({
       if (!current) release(read);
       if (!alive.current) return;
       if (target !== path) {
-        release(latest.current[target]?.file);
-        follow(path, target);
+        const prior = latest.current[target]?.file;
+        if (follow(path, target) === false) {
+          release(current);
+          return;
+        }
+        release(prior);
       }
       update(target, (old) => ({
         ...old,
@@ -549,39 +556,30 @@ export function useFileBuffers({
       setSaving(null);
     }
   };
-  /** Tabs not read since a restart hold their drafts only in storage. */
-  const moveRetainedDrafts = useCallback(
-    (from: string, to: string) => {
-      try {
-        moveFileDrafts(adapter.id, from, to);
-      } catch {
-        setError(
-          "Couldn't keep your draft because draft storage is full. Save your files before closing Pipeline.",
-        );
-      }
-    },
-    [adapter.id, setError],
-  );
   /** Carry open files, and their drafts, across a rename or move. */
   const remap = useCallback(
     (from: string, to: string) => {
+      try {
+        const collision = Object.entries(latest.current).find(
+          ([path, b]) => isDirty(b) && movedPath(path, to, "") !== null,
+        );
+        if (collision) throw new Error(hasOwnDraft(collision[0]));
+        moveFileDrafts(adapter.id, from, to);
+      } catch (e) {
+        setError(
+          `The file moved, but the drafts kept their original names. Save them before closing Pipeline. ${workbenchErrorMessage(e)}`,
+        );
+        return null;
+      }
       // React may defer the render that cancels the old draft's pending write.
       if (retainTimer.current !== null) clearTimeout(retainTimer.current);
-      moveRetainedDrafts(from, to);
       const moved = Object.keys(latest.current).flatMap((path) => {
         const next = movedPath(path, from, to);
         return next ? [[path, next] as const] : [];
       });
       recent.current = recent.current.map((p) => movedPath(p, from, to) ?? p);
-      for (const [path] of moved) {
-        try {
-          removeFileDraft(adapter.id, path);
-        } catch {
-          /* The next retain rewrites the draft under its new path. */
-        }
-      }
       commit((old) => {
-        const next = { ...old };
+        const next = pathIndex(old);
         for (const [path, target] of moved) {
           if (!old[path]) continue;
           delete next[path];
@@ -594,7 +592,7 @@ export function useFileBuffers({
       });
       return moved.map(([, target]) => target);
     },
-    [commit, draftKey, moveRetainedDrafts],
+    [adapter.id, commit, setError],
   );
   /** Drop a file that left the project, unless it holds unsaved text. */
   const forget = useCallback(
@@ -604,7 +602,7 @@ export function useFileBuffers({
       release(buffer.file);
       recent.current = recent.current.filter((p) => p !== path);
       commit((old) => {
-        const next = { ...old };
+        const next = pathIndex(old);
         delete next[path];
         return next;
       });

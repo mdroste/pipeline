@@ -350,18 +350,25 @@
 
 /* The research question: muted, up to two lines, then its Edit link. */
 .ov-brief {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
   max-width: 72ch;
   color: var(--ui-muted);
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-normal);
 }
 .ov-brief-text {
-  margin-right: var(--ui-space-2);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ov-brief .ov-link {
+  flex-shrink: 0;
 }
 .ov-link,
 .ov-see-all {

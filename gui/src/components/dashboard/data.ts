@@ -7,8 +7,8 @@ import {
   automationListQuery,
   type AutomationSummary,
 } from "../../lib/automationClient";
-import { projectClient } from "../../lib/projectClient";
 import { projectMapClient } from "../../lib/project-map/client";
+import { projectClient } from "../../lib/projectClient";
 import type { HistoryCommit } from "../../lib/project-map/types";
 import { folderClient } from "../../lib/projectFolders";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
@@ -20,26 +20,46 @@ import type { Tile } from "./layout";
 
 export type Project = ProjectIndexItem;
 export type Source<T> = { data?: T; error?: string; pending: boolean };
-const reads = new Map<string, Promise<unknown>>();
+type Read<T> = { result: Promise<T>; subscribers: number };
+const reads = new Map<string, Read<unknown>>();
 const queue: Array<() => void> = [];
 let active = 0;
 function next() {
   while (active < 4 && queue.length) queue.shift()!();
 }
+/** Reserve the key before queueing. Other sections can then join a waiting
+ * read as well as an active one, without spending another slot. */
 function shared<T>(key: string, read: () => Promise<T>) {
-  let request = reads.get(key) as Promise<T> | undefined;
+  let request = reads.get(key) as Read<T> | undefined;
   if (!request) {
-    request = Promise.resolve()
-      .then(read)
-      .finally(() => {
-        reads.delete(key);
-        active--;
-        next();
+    const result = new Promise<T>((resolve, reject) => {
+      queue.push(() => {
+        if (!request!.subscribers) {
+          reads.delete(key);
+          return;
+        }
+        active++;
+        void Promise.resolve()
+          .then(read)
+          .then(resolve, reject)
+          .finally(() => {
+            reads.delete(key);
+            active--;
+            next();
+          });
       });
-    active++;
+    });
+    request = { result, subscribers: 0 };
     reads.set(key, request);
   }
-  return request;
+  request.subscribers++;
+  next();
+  return {
+    result: request.result,
+    unsubscribe: () => {
+      request.subscribers--;
+    },
+  };
 }
 export function useSource<T>(
   key: string,
@@ -55,26 +75,23 @@ export function useSource<T>(
     set((old) =>
       old.key === key ? { ...old, pending: true } : { key, pending: true },
     );
-    const run = () => {
-      if (live)
-        void shared(JSON.stringify([key, revision]), read).then(
-          (data) => {
-            if (live) set({ key, data, pending: false });
-          },
-          (cause) => {
-            if (live)
-              set((old) => ({
-                ...old,
-                error: workbenchErrorMessage(cause),
-                pending: false,
-              }));
-          },
-        );
-    };
-    queue.push(run);
-    next();
+    const request = shared(JSON.stringify([key, revision]), read);
+    void request.result.then(
+      (data) => {
+        if (live) set({ key, data, pending: false });
+      },
+      (cause) => {
+        if (live)
+          set((old) => ({
+            ...old,
+            error: workbenchErrorMessage(cause),
+            pending: false,
+          }));
+      },
+    );
     return () => {
       live = false;
+      request.unsubscribe();
     };
     // The key includes the read parameters, not the render's function identity.
   }, [key, revision]);
@@ -243,12 +260,13 @@ export function runRoute(run: AutomationSummary, history: boolean): AppRoute {
   };
 }
 export function useRows<T>(
-  key: string,
+  key: string | ((id: string) => string),
   ids: string[],
   revision: number,
   read: (id: string) => Promise<T>,
 ) {
-  const signature = JSON.stringify([key, ids]);
+  const keys = ids.map((id) => (typeof key === "string" ? key : key(id)));
+  const signature = JSON.stringify([keys, ids]);
   const [state, set] = useState<{ key: string; rows: Map<string, Source<T>> }>({
     key: signature,
     rows: new Map(),
@@ -278,17 +296,19 @@ export function useRows<T>(
           }),
         }));
     };
-    for (const id of ids)
-      queue.push(() => {
-        if (live)
-          void shared(JSON.stringify([key, id, revision]), () => read(id)).then(
-            (data) => update(id, { data, error: undefined }),
-            (e) => update(id, { error: workbenchErrorMessage(e) }),
-          );
-      });
-    next();
+    const requests = ids.map((id, i) => {
+      const request = shared(JSON.stringify([keys[i], id, revision]), () =>
+        read(id),
+      );
+      void request.result.then(
+        (data) => update(id, { data, error: undefined }),
+        (e) => update(id, { error: workbenchErrorMessage(e) }),
+      );
+      return request;
+    });
     return () => {
       live = false;
+      for (const request of requests) request.unsubscribe();
     };
   }, [signature, revision]);
   const rows =

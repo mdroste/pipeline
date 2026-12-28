@@ -1,10 +1,9 @@
-// Overview's one section shape: a quiet heading, at most a few rows, and a
-// "See all" that opens the matching project view (or, where there is none,
-// shows the rest in place). Sections never open a modal for their full list.
+// Overview previews share a heading and a named destination or an inline
+// expansion button. Only the latter reports an expanded state.
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "../../../ui/icons";
 
-/** How many rows a section shows before "See all". */
+/** How many rows a section shows before the section action. */
 export const SECTION_ROWS = 3;
 
 export function OverviewSection({
@@ -22,14 +21,11 @@ export function OverviewSection({
   label?: string;
   count?: number;
   meta?: ReactNode;
-  /** Small secondary actions beside "See all", such as Mark seen. */
+  /** Small secondary actions beside the section action, such as Mark seen. */
   actions?: ReactNode;
-  seeAll?: {
-    onClick: () => void;
-    /** "Show fewer" when the rest is already shown in place. */
-    label?: string;
-    expanded?: boolean;
-  };
+  seeAll?: { onClick: () => void } & (
+    { label: string; expanded?: never } | { expanded: boolean; label?: never }
+  );
   className?: string;
   children: ReactNode;
 }) {
@@ -50,8 +46,8 @@ export function OverviewSection({
               aria-expanded={seeAll.expanded}
               onClick={seeAll.onClick}
             >
-              {seeAll.label ?? "See all"}
-              {!seeAll.label && <Icon name="chevron-right" />}
+              {seeAll.label ?? (seeAll.expanded ? "Show fewer" : "Show more")}
+              {seeAll.label && <Icon name="chevron-right" />}
             </button>
           )}
         </span>

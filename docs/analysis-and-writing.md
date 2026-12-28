@@ -95,24 +95,19 @@ externally** for the linked deck and **Capture and compare saved version**
 after saving it in PowerPoint. Add a PDF to inspect slide layouts. Typst
 files open as source text. Use the working file to edit the source.
 
-When no document is open, **Documents** lists every document in a table with
-its type, number of versions, when it was last saved, and when it was last
-reviewed. Choose a row to read it. While reading, **All documents** shows the
-list again; choose it once more, or choose the open document's row, to go back
-to reading. Above the list, **Find a document…** searches names, the type menu
-narrows the list, and **Archived** shows archived documents instead. **Add
-document**, **Discover outputs**, and **Lock multiple outputs…** sit beside
-them. Right-click a row for the same actions as the document's **More** menu.
+**All documents** shows the list of saved documents. Choose **Current** or
+**Archived**, then search by name or filter by type. Choose a row to read it.
+**Return to document** goes back to the copy you were reading. The menu at the
+end of each row also opens with a right-click or Shift+F10. Use **Add document**
+for a new document, or open **Document list actions** for **Discover outputs**
+and **Lock multiple outputs…**.
 
-While reading, the document's name above the reader is a quick switcher: it
-finds another current document by name and lists the open document's versions.
-**Document details** changes the name or type, pins a document, or archives and
-restores it. These actions preserve its versions and annotations.
-
-**Add new version** captures another version of the selected document.
-The version list in the quick switcher shows that document's history; **Make
-current version** selects an earlier version without deleting newer ones. Selecting another
-version for reading leaves the document's current version unchanged.
+While reading, choose the title to switch documents or open an earlier version.
+**More** includes **Document details…** for the name, type, and pin, and
+**Archive document** or **Restore document**. These actions preserve the
+versions and annotations. **Add version…** captures another version.
+**Make current version** makes the open version current without deleting any
+other version. Reading an earlier version alone leaves the current one unchanged.
 A short conference deck and a seminar deck should be separate documents when
 they evolve independently.
 
@@ -122,12 +117,24 @@ versions to that document. An imported PDF without an associated source or
 build configuration starts with the file chooser. Existing project build
 settings remain available with the main paper.
 
-Select a passage to **Ask**, **Add note**, **Create action item**, or
-**Propose revision**. Saved passages reopen the exact version they came from.
-**Compare** pins the open copy. Choose a second version or document from the
-quick switcher.
-Use **Swap** to reverse the panes or **Sync scrolling** to link their positions.
-**Add to conversation** adds the selected version as a source.
+New versions open in **Text / source**. Pipeline remembers the view and
+position for each version. **Find in document** searches the **Whole document**
+or **This segment**. Choose **Find** to open the first match in the source.
+Press Enter for the next match or Shift+Enter for the previous one. Choose
+the match count to see excerpts and jump to a particular match. Escape closes
+the list first, then the search bar.
+
+Long documents show **Next text segment** at the bottom. **Start** returns
+to the beginning.
+
+Select text in **Text / source** and choose **Add selection to conversation**
+to attach just that passage. **More → Add document to conversation** attaches
+the entire open version. You can also **Ask**, **Add note**, **Create action
+item**, or **Propose revision**. Saved passages reopen the version they came from.
+
+**More → Compare** pins the open copy. Choose a second version or document from
+the title menu. Use **Swap** to reverse the panes or **Sync scrolling** to link
+their positions.
 
 ### Tables and figures
 
@@ -139,7 +146,7 @@ this from the paper and the code in the folder, as described under
 
 - **Behind** and **Not in code** narrow the list. In a Word paper, **Older
   than file** lists the pictures that are earlier copies of their files.
-  **By script** groups the list by the script that writes each file.
+  **More → By script** groups the list by the script that writes each file.
 - A table or figure a Quarto or R Markdown chunk makes has that chunk as its
   script. It is behind when the paper or its data changed after the last
   render.
@@ -156,9 +163,9 @@ this from the paper and the code in the folder, as described under
   last change, read from Git. Text shows the changed lines, images and PDFs
   show both copies, and a table shows the cells that changed value. If the
   file has uncommitted changes, it is compared with the last commit.
-- **Copy as README table** copies the list of tables, programs, lines, and
+- **More → Copy as README table** copies the list of tables, programs, lines, and
   output files as Markdown for a replication README.
-- **Read again** reads the folder now. Pipeline also reads it again when the
+- **More → Read again** reads the folder now. Pipeline also reads it again when the
   folder's files change.
 
 **Flow** draws the same map in four lanes: **Data**, **Code**, **Tables &
@@ -206,8 +213,11 @@ appear among review collections.
    original report, or save a revision note. Choose **Add to revision list**
    for changes you want to make. Choose **Dismiss** to set a finding aside.
 2. Choose **Discuss** to ask about one finding or **Propose a revision** to
-   request an edit. To work on several, open **Revision list** and choose
-   **Work through these revisions**. Search first to narrow the list.
+   request an edit. To work on several, open **Revision list**, narrow the
+   list if needed and choose **Select revisions**. Check the findings to
+   include and choose **Work through these revisions**. The count shows how
+   many findings will go into the draft. Changing the search clears the
+   selection.
 3. Check the draft message and the quoted passages before sending it.
    Discussion opens a read-only conversation. Revision requests use a review
    copy when a folder is attached. Check the proposed changes in
@@ -236,25 +246,30 @@ and account, and project notes stay out of it. See [Reviews](reviews.md).
 
 **Responses** organizes your replies to referees and editors.
 
-1. Under **Import referee or editor comments**, choose
-   **Import local report**, then **Preview paragraph split**. Check the
-   numbering and choose **Import selected comments**. One import holds 500
-   comments, and the preview says if a report has more. You can also import
-   findings from a finished review with **Import findings from a review**.
-2. In the **Response matrix**, give each comment a category, severity, and
-   disposition: addressed, deferred, or rejected. Draft the reply and link the
-   manuscript change, run, or evidence behind it. Choose
-   **Save response decision**.
-3. Under **Response-letter export**, choose Markdown or LaTeX, then
-   **Preview selected responses and check links**.
+1. Choose **Import…** and select **Referee or editor report** or **Review
+   findings**. For a report, choose a saved version or **Import local
+   report**, then **Preview paragraph split**. Check the numbering and
+   choose **Import selected comments**. One import holds 500 comments, and
+   the preview says if a report has more.
+2. Choose a comment to read the original and draft your reply. The editor
+   opens beside the list or below the comment in a narrow pane. Set the
+   disposition and choose **Save response**. Under **Comment details and
+   rationale**, you can change the number, category, and severity or explain
+   your decision. **Evidence and linked work** connects the reply to a
+   manuscript, accepted edit, check, or passage.
+3. Check the replies to include in the letter. **Preview letter** shows the
+   count and uses only their saved versions. You can edit a different reply
+   while keeping the same selection. Choose Markdown or LaTeX in the preview.
+   After changing the format, choose **Update preview**.
 
 The preview flags replies that claim an added analysis without linked
 evidence, empty drafts, and deferrals or rejections with no reason. A flagged
 letter exports as a draft.
 
-**Focused re-review** sends only the passages you changed, and their
-context, to a new review. Choose them, then
-**Preview review of selected passages**.
+In **Focused re-review**, choose the changed passages and their supporting
+passages. If you want to include comments, choose them under **Include comments
+in this review**. This selection is separate from the letter. Choose
+**Preview review of selected passages** to check the handoff before starting.
 
 ## Changes
 
@@ -287,9 +302,11 @@ For a smaller selection of files, create a copy yourself:
    Then start the edit.
 3. Choose **Open conversation** to work with the assistant in the copy.
 4. When it's done, choose **Check for changes** and read each file's diff.
-5. Tick the files to keep and accept them. Within a text file, you can accept
-   only selected changes. The edit then shows what is left, and you can accept
-   the rest later. **Discard this edit** drops what you haven't accepted and
+5. Choose a filename to inspect its diff. Check the files you want to
+   accept, then verify the destination folder beside the file count before
+   accepting. To accept part of a text file, select individual changes in
+   the diff and use its separate acceptance button. The edit then shows
+   what is left, and you can accept the rest later. **Discard this edit** drops what you haven't accepted and
    keeps the copy for reference.
 
 Wait for the assistant to finish before you check for or accept changes. A

@@ -443,7 +443,7 @@ it("shows which referee comments have no reply", () => {
   expect(card).toHaveTextContent("1 of 2 addressed · 1 with no reply");
   const rows = within(card)
     .getAllByRole("button")
-    .filter((row) => row.textContent !== "See all");
+    .filter((row) => row.textContent !== "All responses");
   expect(rows[0]).toHaveTextContent("R1.2 Add a placebo.No reply yet");
   expect(rows[1]).toHaveAttribute(
     "title",

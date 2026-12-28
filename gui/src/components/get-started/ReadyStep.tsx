@@ -1,18 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { DepsReport } from "../../lib/settingsTypes";
 import { Badge, Button, Notice } from "../../ui";
 import { Icon, type IconName } from "../../ui/icons";
 import EnginesPanel from "../EnginesPanel";
 import ReportIssueLink from "../ReportIssueLink";
-import {
-  bundledPdfTools,
-  connectionRows,
-  foundToolNames,
-  fullParserInstalled,
-  pdfMethodStatus,
-  readyConnections,
-  type Tone,
-} from "./guide";
+import { foundToolNames, type setupSummary, type Tone } from "./guide";
 import ToolsDetails from "./ToolsDetails";
 import type { GuideStatus } from "./useGuideStatus";
 
@@ -65,8 +56,7 @@ function StatusRow({
  * background after the guide closes.
  */
 export default function ReadyStep({
-  dependencies,
-  dependenciesLoading,
+  summary,
   status,
   onStepChange,
   onCheckDependencies,
@@ -77,8 +67,7 @@ export default function ReadyStep({
   onNewProject,
   headingId,
 }: {
-  dependencies: DepsReport | null;
-  dependenciesLoading: boolean;
+  summary: ReturnType<typeof setupSummary>;
   status: GuideStatus;
   onStepChange: (step: number) => void;
   onCheckDependencies: () => void;
@@ -97,39 +86,11 @@ export default function ReadyStep({
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const connections = connectionRows({
-    dependencies,
-    dependenciesLoading,
-    account: status.account,
-    accountError: status.accountError,
-    apiCheck: status.apiCheck,
-    settings: status.settings,
-  });
-  const ready = readyConnections(connections);
-  const unconnected =
-    !ready.length && !connections.some((row) => row.state === "checking");
-  const parserInstalled =
-    status.parserInstalled ?? fullParserInstalled(dependencies);
-  const pdf = pdfMethodStatus({
-    settings: status.settings,
-    parserInstalled,
-    parserDamaged: status.parserDamaged,
-  });
+  const { model, pdf, missingTools, parserInstalled } = summary;
+  const connected = model.tone === "ok";
   const tools = report
     ? foundToolNames(report.tools.map((tool) => tool.kind))
     : [];
-
-  const modelStatus = ready.length
-    ? ready.join(", ")
-    : status.apiCheck?.failed.length
-      ? "API connection check failed"
-      : connections.some(
-            (row) => row.id === "api" && row.state === "not-checked",
-          )
-        ? "API key saved · connection unverified"
-        : connections.some((row) => row.state === "checking")
-          ? "Checking…"
-          : "None connected yet";
 
   const examples: {
     title: string;
@@ -158,7 +119,7 @@ export default function ReadyStep({
     >
       {/* The step's pill names it on screen; this takes focus on arrival. */}
       <h3 id={headingId} tabIndex={-1} className="sr-only">
-        You’re ready
+        Setup summary
       </h3>
 
       <ul
@@ -166,37 +127,34 @@ export default function ReadyStep({
         className="divide-y divide-line rounded-ui-md border border-line"
       >
         <StatusRow
-          label="Model"
-          tone={ready.length ? "ok" : "attention"}
-          status={modelStatus}
+          label="Model access"
+          {...model}
           action={
             <Button
               variant="link"
-              aria-label={ready.length ? "Change model" : "Connect a model"}
+              aria-label={connected ? "Change model" : "Connect a model"}
               onClick={() => onStepChange(0)}
             >
-              {ready.length ? "Change" : "Connect"}
+              {connected ? "Change" : "Connect a model"}
             </Button>
           }
         />
         <StatusRow
-          label="Reading PDFs"
-          tone={pdf.tone}
-          status={pdf.checking ? "Checking…" : `With ${pdf.method}`}
-          detail={pdf.checking ? undefined : pdf.detail}
+          label="PDF reading"
+          {...pdf}
           action={
             <Button variant="link" onClick={onOpenPdfSettings}>
               PDF settings
             </Button>
           }
         >
-          {bundledPdfTools(dependencies) === "missing" && (
+          {missingTools && (
             <Notice tone="error" role="alert" className="mb-3">
               Pipeline’s bundled PDF tools are missing, so no method can read
               PDFs. Reinstall Pipeline.
             </Notice>
           )}
-          {parserInstalled !== true && (
+          {!missingTools && parserInstalled !== true && (
             <EnginesPanel
               allowUninstall={false}
               onSystemChange={onCheckDependencies}
@@ -205,7 +163,7 @@ export default function ReadyStep({
           )}
         </StatusRow>
         <StatusRow
-          label="Research tools"
+          label="Optional tools"
           tone={tools.length ? "ok" : "idle"}
           status={
             report
@@ -222,7 +180,7 @@ export default function ReadyStep({
             <Button
               variant="link"
               aria-expanded={toolsOpen}
-              aria-label="Research tools details"
+              aria-label="Optional tools details"
               onClick={() => setToolsOpen((open) => !open)}
             >
               {toolsOpen ? "Hide details" : "Details"}
@@ -251,7 +209,7 @@ export default function ReadyStep({
         </StatusRow>
       </ul>
 
-      {unconnected && (
+      {model.tone === "attention" && (
         <p className="text-ui-label text-ink-muted">
           Both examples run without a model.
         </p>

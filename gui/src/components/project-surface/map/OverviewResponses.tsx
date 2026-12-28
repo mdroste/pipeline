@@ -43,7 +43,7 @@ export default function OverviewResponses({
       meta={`${addressed} of ${rows.length} addressed${
         unanswered ? ` · ${unanswered} with no reply` : ""
       }`}
-      seeAll={{ onClick: () => open() }}
+      seeAll={{ label: "All responses", onClick: () => open() }}
       className="map-responses"
     >
       {shown.map((row) => (

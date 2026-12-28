@@ -57,6 +57,43 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each([
+  { kind: "Next step", success: true, remount: false },
+  { kind: "Action item", success: true, remount: true },
+  { kind: "Next step", success: false, remount: true },
+  { kind: "Action item", success: false, remount: false },
+])(
+  "keeps a second capture while saving a $kind (success $success, remount $remount)",
+  async ({ kind, success, remount }) => {
+    let finish!: () => void;
+    invoke.mockImplementationOnce(
+      () =>
+        new Promise((resolve, reject) => {
+          finish = () =>
+            success ? resolve({ id: "saved" }) : reject(new Error("Offline"));
+        }),
+    );
+    const user = userEvent.setup();
+    const options = props("capture", [projects[0]]);
+    const first = render(<Capture {...options} />);
+    const editor = () => screen.getByRole("textbox", { name: "Capture" });
+    const add = () => screen.getByRole("button", { name: "Add" });
+    await user.click(screen.getByRole("radio", { name: kind }));
+    await user.type(editor(), "First");
+    await user.click(add());
+    if (remount) {
+      first.unmount();
+      render(<Capture {...options} />);
+    }
+    expect(add()).toBeDisabled();
+    await user.clear(editor());
+    await user.type(editor(), "Second");
+    await act(async () => finish());
+    expect(editor()).toHaveValue("Second");
+    expect(add()).toBeEnabled();
+  },
+);
+
 it("captures a note or an action item into the chosen project", async () => {
   invoke.mockResolvedValue({ id: "made" });
   const user = userEvent.setup();
@@ -463,7 +500,7 @@ it("shows new papers with arXiv's acknowledgement and switches to the weekly ran
     <NewPapers
       {...props("papers")}
       tile={{ ...tile("papers"), query: "minimum wage" }}
-      change={change}
+      setup={change}
     />,
   );
   expect(await screen.findByText("Fresh result")).toBeVisible();
@@ -476,7 +513,7 @@ it("shows new papers with arXiv's acknowledgement and switches to the weekly ran
     <NewPapers
       {...props("papers")}
       tile={{ ...tile("papers"), query: "minimum wage", automation: "sched" }}
-      change={change}
+      setup={change}
     />,
   );
   expect(await screen.findByText("Ranked paper")).toBeVisible();
@@ -514,7 +551,7 @@ it("summarizes the week per project and shows the assistant's last review", asyn
     <Weekly
       {...props("review")}
       tile={{ ...tile("review"), automation: "s" }}
-      change={vi.fn()}
+      setup={vi.fn()}
     />,
   );
   expect(await screen.findByText("Prices moved forward.")).toBeVisible();

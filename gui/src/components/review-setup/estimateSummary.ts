@@ -7,6 +7,7 @@
 import type { ExecutionPlanEnvelope } from "../../lib/appRunPreparation";
 import { PROVIDER_LABELS, type Provider } from "../../lib/providers";
 import type { RosterEntry } from "../../lib/reviewModelTypes";
+import { matchingColumns, type ColumnAliases } from "./modelColumns";
 import {
   formatDuration,
   formatTokens,
@@ -196,12 +197,17 @@ export function planLimits(plan: ExecutionPlanEnvelope): string | null {
 }
 
 /** "ChatGPT gpt-5.2 (high)", the models a prepared plan calls. */
-export function modelSummary(roster?: RosterEntry[]): string | null {
+export function modelSummary(
+  roster?: RosterEntry[],
+  columnAliases?: ColumnAliases,
+): string | null {
   const calls = (roster ?? []).filter((entry) => entry.stage !== "fallback");
   if (!calls.length) return null;
   const models = [
     ...new Set(
-      calls.map((entry) => {
+      calls.flatMap((entry) => {
+        const columns = matchingColumns(entry, columnAliases);
+        if (columns.length) return columns;
         const name = providerName(entry.provider);
         const model =
           entry.model.mode === "pinned" && entry.model.model

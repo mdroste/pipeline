@@ -124,7 +124,7 @@ pub(super) fn build_units(
     step: &StepConfig,
     settings: &crate::settings::Settings,
     source_path: &str,
-    artifact_source: &[String],
+    artifact_source: &[&str],
     app: &crate::emit::EventBus,
 ) -> Result<UnitPlan, String> {
     let agents: Vec<String> = if step.agents.is_empty() {
@@ -252,7 +252,7 @@ pub(super) fn build_artifact_units(
     step: &StepConfig,
     source: &crate::pipeline_config::ForEachArtifact,
     fe: &crate::pipeline_config::ForEach,
-    artifact_source: &[String],
+    artifact_source: &[&str],
     agents: Vec<String>,
     multi: bool,
     app: &crate::emit::EventBus,
@@ -322,11 +322,14 @@ pub(super) fn build_artifact_units(
     })
 }
 
-pub(super) fn source_artifacts(outputs: &[crate::models::StepOutput], step: &str) -> Vec<String> {
+pub(super) fn source_artifacts<'a>(
+    outputs: &'a [crate::models::StepOutput],
+    step: &str,
+) -> Vec<&'a str> {
     outputs
         .iter()
         .filter(|out| !out.skipped && out.step_id.split('/').next() == Some(step))
-        .map(|out| out.raw_text.clone())
+        .map(|out| out.raw_text.as_str())
         .collect()
 }
 
@@ -336,7 +339,7 @@ pub(super) fn artifact_fan_out_elements(
     step: &StepConfig,
     source: &crate::pipeline_config::ForEachArtifact,
     fe: &crate::pipeline_config::ForEach,
-    artifact_source: &[String],
+    artifact_source: &[&str],
     app: &crate::emit::EventBus,
 ) -> Result<(Vec<serde_json::Value>, usize), String> {
     if artifact_source.is_empty() {
@@ -354,35 +357,33 @@ pub(super) fn artifact_fan_out_elements(
     let mut picked = Vec::new();
     let mut total = 0;
     for text in artifact_source {
-        let value = serde_json::from_str::<serde_json::Value>(text.trim()).map_err(|error| {
-            format!(
-                "Fan-out step '{}' needs structured JSON from step '{}': {error}",
-                step.label, source.step
-            )
-        })?;
+        let mut value =
+            serde_json::from_str::<serde_json::Value>(text.trim()).map_err(|error| {
+                format!(
+                    "Fan-out step '{}' needs structured JSON from step '{}': {error}",
+                    step.label, source.step
+                )
+            })?;
         let target = if source.pointer.is_empty() {
-            &value
+            &mut value
         } else {
-            value.pointer(&source.pointer).ok_or_else(|| {
+            value.pointer_mut(&source.pointer).ok_or_else(|| {
                 format!(
                     "Fan-out step '{}' found no value at '{}' in the artifact from step '{}'",
                     step.label, source.pointer, source.step
                 )
             })?
         };
-        let elements = target.as_array().ok_or_else(|| {
-            format!(
+        let serde_json::Value::Array(elements) = target.take() else {
+            return Err(format!(
                 "Fan-out step '{}' expects an array at '{}' in the artifact from step '{}'",
                 step.label, source.pointer, source.step
-            )
-        })?;
+            ));
+        };
+        // Even after the cap, each remaining artifact must parse and count
+        // toward the coverage note. Move only the elements selected for use.
         total += elements.len();
-        picked.extend(
-            elements
-                .iter()
-                .take(max.saturating_sub(picked.len()))
-                .cloned(),
-        );
+        picked.extend(elements.into_iter().take(max.saturating_sub(picked.len())));
     }
     if total > max {
         crate::pipeline::logging::emit(

@@ -59,6 +59,7 @@ function home(): ProjectHome {
           workspaceId: "ws",
           title: "Minimum wage draft",
           role: "manuscript",
+          revision: 1,
           currentRevisionId: "rev",
           createdAt: "",
           updatedAt: "",
@@ -201,19 +202,21 @@ it("shows tables, figures and checks as short sections that open their views", a
     name: "Tables and figures",
   });
   expect(within(exhibits).getAllByRole("button").length).toBeLessThanOrEqual(4);
-  fireEvent.click(within(exhibits).getByRole("button", { name: "See all" }));
+  fireEvent.click(
+    within(exhibits).getByRole("button", { name: "All tables & figures" }),
+  );
   expect(setTab).toHaveBeenLastCalledWith("exhibits");
   const checksRegion = await screen.findByRole("region", { name: "Checks" });
   expect(
     within(checksRegion).getAllByRole("button", { name: /./ }),
   ).toHaveLength(4);
   fireEvent.click(
-    within(checksRegion).getByRole("button", { name: "See all" }),
+    within(checksRegion).getByRole("button", { name: "All checks" }),
   );
   expect(setTab).toHaveBeenLastCalledWith("checks");
   // The paper's outline lists its sections in place, not in a panel.
   const paper = screen.getByRole("region", { name: "Paper" });
-  fireEvent.click(within(paper).getByRole("button", { name: "See all" }));
+  fireEvent.click(within(paper).getByRole("button", { name: "Show more" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(
     within(paper).getByRole("button", { name: "Show fewer" }),
@@ -532,7 +535,9 @@ it("fills Pick up with saved documents and opens the full library from See all",
   expect(within(pickUp).getByText("Document 2")).toBeVisible();
   expect(within(pickUp).getByText("Document 4")).toBeVisible();
   expect(within(pickUp).queryByText("Document 5")).toBeNull();
-  fireEvent.click(within(pickUp).getByRole("button", { name: "See all" }));
+  fireEvent.click(
+    within(pickUp).getByRole("button", { name: "All documents" }),
+  );
   expect(handlers.setTab).toHaveBeenCalledWith("documents");
 });
 
@@ -666,4 +671,39 @@ it("opens project settings from the page, not a panel", () => {
   fireEvent.click(button("Project settings"));
   expect(setTab).toHaveBeenCalledWith("project-settings");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps mixed work in Overview and lets the researcher resume the fourth row", async () => {
+  backend({ workbench_project_map: projectMapFixture().map });
+  localStorage.setItem(
+    "pipeline.project.recent-work.ws",
+    JSON.stringify(
+      ["model.do", "draft.tex", "table.csv"].map((path, i) => ({
+        id: path,
+        tab: "files",
+        location: { path },
+        at: new Date(Date.now() - i * 60000).toISOString(),
+        title: path,
+      })),
+    ),
+  );
+  const onOpenWork = vi.fn();
+  const handlers = mount(home(), {
+    sessions: [session("Discuss revisions", "2025-01-01T00:00:00Z")],
+    onOpenWork,
+  });
+  await folderRead();
+  const list = within(screen.getByRole("region", { name: "Resume work" }));
+  expect(list.queryByText("table.csv")).toBeNull();
+  fireEvent.click(list.getByRole("button", { name: "Show more" }));
+  expect(list.getByRole("button", { name: "Show fewer" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  expect(handlers.onResume).not.toHaveBeenCalled();
+  expect(handlers.setTab).not.toHaveBeenCalled();
+  fireEvent.click(list.getByText("table.csv"));
+  expect(onOpenWork).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "table.csv" }),
+  );
 });

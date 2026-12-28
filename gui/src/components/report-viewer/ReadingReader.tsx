@@ -40,7 +40,7 @@ import type { DocumentEdit, EditReading, EditSet } from "../../lib/reviewTypes";
 import Button from "../../ui/Button";
 import EmptyState from "../../ui/EmptyState";
 import IconButton from "../../ui/IconButton";
-import Notice from "../../ui/Notice";
+import DecisionNotice from "./DecisionNotice";
 import SegmentedControl from "../../ui/SegmentedControl";
 import { Icon } from "../../ui/icons";
 import useFindingNotes from "../report-workspace/useFindingNotes";
@@ -146,6 +146,8 @@ interface Props {
   loadSource?: LoadSource;
   /** Opens the paragraph of an edit in the project's LaTeX. */
   onSource?: (edit: DocumentEdit) => void;
+  /** The paragraph to return to after checking the project file. */
+  initialEditId?: string;
   /** Picks the project that LaTeX is in. */
   latexControl?: ReactNode;
 }
@@ -166,6 +168,7 @@ function Reading({
   notice,
   loadSource,
   onSource,
+  initialEditId,
   latexControl,
 }: Props & { reading: EditReading }) {
   const instance = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -202,7 +205,7 @@ function Reading({
   const compact = readerWidth !== null && readerWidth < 760;
 
   const notes = useFindingNotes(runId);
-  const { setChoice, error } = notes;
+  const { setChoice } = notes;
   const sections = useMemo(() => readingSections(set), [set]);
   const ordered = useMemo(
     () => workOrder(sections.filter((section) => section.cards.length > 0)),
@@ -349,6 +352,23 @@ function Reading({
 
   // Where to go once the page shows it.
   const [target, setTarget] = useState<{ id: string } | null>(null);
+  const returned = useRef<string | null>(null);
+  useEffect(() => {
+    // Decisions can change a card's height. Restore the passage after they load.
+    if (
+      !initialEditId ||
+      returned.current === initialEditId ||
+      (!notes.loaded && !notes.error)
+    )
+      return;
+    const card = [...cards.values()].find(
+      (item) => item.whole?.id === initialEditId,
+    );
+    if (!card) return;
+    returned.current = initialEditId;
+    if (sectionOf.get(card.number)?.behind) setBehindOpen(true);
+    setTarget({ id: cardId(card.number) });
+  }, [initialEditId, notes.loaded, notes.error, cards, sectionOf, cardId]);
   useEffect(() => {
     if (!target) return;
     const go = () => {
@@ -740,25 +760,7 @@ function Reading({
               style={text}
             >
               {notice}
-              {error && (
-                <Notice
-                  tone="error"
-                  role="alert"
-                  className="mb-4"
-                  title={
-                    error.operation === "load"
-                      ? "Couldn't load your decisions."
-                      : "Couldn't save your decisions."
-                  }
-                  action={
-                    <Button size="sm" onClick={notes.retry}>
-                      Retry
-                    </Button>
-                  }
-                >
-                  {error.message}
-                </Notice>
-              )}
+              <DecisionNotice notes={notes} />
               {view === "paper" ? (
                 <ShadedPaper
                   paragraphs={paper}

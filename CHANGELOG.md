@@ -5,6 +5,10 @@ public release was not tracked as a stable release series.
 
 ## Unreleased
 
+- Add reference papers, appendices, scripts, or folders of code under
+  **Optional documents** in **New review**. **Details** shows which steps
+  can read them. Change access in the **Workflow designer**, or use
+  `--attach` to supply files on the command line.
 - See what each provider allows when you first open Pipeline. A **Welcome** card
   shows that ChatGPT and Claude work with your plan or an API key and Gemini with
   an API key only. **Settings → Advanced → Diagnostics → Welcome card** shows it
@@ -20,11 +24,18 @@ public release was not tracked as a stable release series.
   the reader's reason, and **Sentences** says how many sentences to edit, **No
   habits found**, or **Not checked**. Reports you already have show the same.
 - Open a paragraph of a **Deslopify** report in your LaTeX with **Open in
-  Files**. It finds the paragraph in the project's paper and opens the file at
-  that line, for a review of a PDF as well as of LaTeX.
+  Files**. It finds the paragraph in the project's paper, or in a file the paper
+  includes, and opens that file at the line, for a review of a PDF as well as of
+  LaTeX. If the text has changed since, it opens the closest paragraph and says
+  so.
 - See where the suggestions are in a **Deslopify** report. The table counts the
   sentences to edit in each section, and a line under it says how many
   paragraphs had their sentences checked.
+- Get suggestions for the whole paper. **Deslopify** checked the sentences of
+  only the first 40 paragraphs that read as AI, so a long paper had none past
+  its first sections. It now checks every one, up to 300. A review of a paper
+  that mostly reads as AI takes longer and uses more than it did. A report you
+  already have keeps what it checked.
 - Follow a reason that names another paragraph. It used to show the reader's
   own numbering, such as “P5”, and now links to that edit or names its page.
 - Stop calling a paragraph AI when the reader takes it for your own. **Deslopify**

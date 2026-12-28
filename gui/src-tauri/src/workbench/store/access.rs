@@ -2,14 +2,14 @@
 //! that a move, a restore or an import takes for itself.
 
 use super::{Store, WorkbenchError, WorkbenchResult};
+use crate::storage::RESEARCH_DATA_GATE as DATABASE_GATE;
 use crate::workbench::timing::Timing;
 use std::any::Any;
 use std::future::Future;
-use tokio::sync::{RwLock, Semaphore};
+use tokio::sync::Semaphore;
 
 pub(crate) const DATABASE_WORKER_LIMIT: usize = 4;
 static DATABASE_WORKERS: Semaphore = Semaphore::const_new(DATABASE_WORKER_LIMIT);
-pub(crate) static DATABASE_GATE: RwLock<()> = RwLock::const_new(());
 
 mod phases;
 pub(crate) use phases::{run_gated_files_then_store, run_store_phased};

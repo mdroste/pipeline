@@ -91,7 +91,12 @@ export function useWorkspaceSessionPersistence({
     [readRecipient],
   );
 
+  // Track only drafts with an outstanding queue write. The visible store
+  // forgets a draft on navigation and a completed flush removes its cache.
+  const queueWrites = useRef(new Map<string, { text: string }>());
   const editDraft = (text: string) => {
+    const writing = sessionId && queueWrites.current.get(sessionId);
+    if (writing) writing.text = text;
     // A message box left meanwhile can still finish an edit, which must not
     // reach the conversation now on screen.
     const here = sessionRef.current === sessionId;
@@ -103,6 +108,25 @@ export function useWorkspaceSessionPersistence({
         /* Server debounce remains available. */
       }
     if (here && sessionId) draftStore.set(sessionId, text);
+  };
+  const beginQueue = (sent: string) => {
+    if (!sessionId) return;
+    const pending = { text: sent };
+    queueWrites.current.set(sessionId, pending);
+    return (accepted: boolean) => {
+      if (queueWrites.current.get(sessionId) !== pending) return;
+      queueWrites.current.delete(sessionId);
+      if (!accepted) return;
+      const attached =
+        sessionRef.current === sessionId &&
+        snapshotRef.current?.session.id === sessionId;
+      const latest = attached ? draftStore.get(sessionId) : pending.text;
+      if (!latest.startsWith(sent)) return;
+      const rest = latest.slice(sent.length).trimStart();
+      editDraft(rest);
+      if (!attached)
+        void persistDraft(sessionId, rest, latest).catch(() => undefined);
+    };
   };
   useEffect(
     () => () => {
@@ -251,6 +275,7 @@ export function useWorkspaceSessionPersistence({
   return {
     persistDraft,
     editDraft,
+    beginQueue,
     saveCurrentDraft,
     saveSelection,
     saveSecondModel,

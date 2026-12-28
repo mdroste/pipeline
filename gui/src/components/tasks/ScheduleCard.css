@@ -1,0 +1,84 @@
+/* Timed and event schedules share a flat row. Keep the actions beside the
+   name when the next occurrence needs a line of its own. */
+.task-schedule {
+  container: schedule-card / inline-size;
+  border-bottom: 1px solid var(--ui-border);
+  padding-block: var(--ui-row-padding);
+}
+.schedule-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) auto;
+  grid-template-areas: "name timing actions";
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-4);
+  overflow-wrap: anywhere;
+}
+.schedule-identity {
+  grid-area: name;
+}
+.schedule-identity h3 {
+  margin: 0;
+}
+.schedule-name,
+.schedule-last,
+.schedule-previous {
+  min-height: var(--ui-space-6);
+  padding: 0;
+  gap: var(--ui-space-1);
+}
+.schedule-name {
+  color: var(--ui-text);
+  font-size: var(--ui-text-body);
+  font-weight: 600;
+}
+.schedule-name svg {
+  flex: none;
+  color: var(--ui-muted);
+}
+.schedule-meta,
+.schedule-last {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-meta);
+  font-weight: 400;
+}
+.schedule-meta {
+  display: block;
+  line-height: var(--ui-leading-normal);
+}
+.schedule-last:hover:not(:disabled),
+.schedule-name:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.schedule-timing {
+  grid-area: timing;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-next {
+  font-size: var(--ui-text-label);
+  font-weight: var(--ui-weight-medium);
+  line-height: var(--ui-leading-normal);
+}
+.schedule-previous {
+  font-size: var(--ui-text-meta);
+}
+.schedule-actions {
+  grid-area: actions;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1-5);
+}
+.schedule-actions > .ui-button {
+  font-size: var(--ui-text-label);
+}
+@container schedule-card (max-width: 44rem) {
+  .schedule-summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name actions" "timing timing";
+    align-items: start;
+    column-gap: var(--ui-space-2);
+  }
+}

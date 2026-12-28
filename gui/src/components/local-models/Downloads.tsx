@@ -25,15 +25,17 @@ export default function Downloads({
           : 0;
         const active = item.state === "downloading" || item.state === "waiting";
         return (
-          <li key={name}>
+          <li key={item.job}>
             <div className="local-downloads-copy">
               <span>{name}</span>
               <span className="settings-row-description">
-                {item.state === "failed"
-                  ? item.problem
-                  : item.state === "waiting"
-                    ? "Waiting"
-                    : `${formatBytes(item.received)} of ${formatBytes(item.bytes)}${item.state === "paused" ? " · Paused" : ""}`}
+                {item.cancelling
+                  ? "Cancelling…"
+                  : item.state === "failed"
+                    ? item.problem
+                    : item.state === "waiting"
+                      ? "Waiting"
+                      : `${formatBytes(item.received)} of ${formatBytes(item.bytes)}${item.state === "paused" ? " · Paused" : ""}`}
               </span>
               <div
                 role="progressbar"
@@ -46,6 +48,7 @@ export default function Downloads({
               </div>
             </div>
             <Button
+              disabled={item.cancelling}
               size="sm"
               onClick={() => (active ? onPause(item) : onResume(item))}
             >
@@ -55,7 +58,12 @@ export default function Downloads({
                   ? "Try again"
                   : "Resume"}
             </Button>
-            <Button size="sm" variant="quiet" onClick={() => onRemove(item)}>
+            <Button
+              disabled={item.cancelling}
+              size="sm"
+              variant="quiet"
+              onClick={() => onRemove(item)}
+            >
               Cancel
             </Button>
           </li>

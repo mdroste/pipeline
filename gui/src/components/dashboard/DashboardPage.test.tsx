@@ -304,7 +304,7 @@ it("reads lightweight sources and opens the owning conversation and discovery ru
 });
 it("shares commit entries across projects and distinguishes account allowance from review totals", async () => {
   const { user } = await mount();
-  await user.click(screen.getByRole("tab", { name: "Activity" }));
+  await user.click(screen.getByRole("tab", { name: "Recent work" }));
   await screen.findByText("Update Table 3");
   await waitFor(() =>
     expect(screen.getByText(/Prices, Credit · Lisa/)).toBeVisible(),
@@ -537,7 +537,7 @@ it("moves focus into the layout editor and back to Customize", async () => {
 });
 it("refreshes on return at most once a minute and reads allowances at most every five minutes", async () => {
   const { user } = await mount();
-  await user.click(screen.getByRole("tab", { name: "Activity" }));
+  await user.click(screen.getByRole("tab", { name: "Recent work" }));
   expect(await screen.findByText("See usage in ChatGPT")).toBeVisible();
   const count = (command: string) =>
     invoke.mock.calls.filter((c) => c[0] === command).length;
@@ -582,7 +582,7 @@ it("refreshes on return at most once a minute and reads allowances at most every
 });
 it("refreshes once for a burst of conversation events", async () => {
   const { user } = await mount();
-  await user.click(screen.getByRole("tab", { name: "Activity" }));
+  await user.click(screen.getByRole("tab", { name: "Recent work" }));
   expect(await screen.findByText("See usage in ChatGPT")).toBeVisible();
   const reads = () => invoke.mock.calls.filter((c) => c[0] === "list_runs");
   await waitFor(() => expect(reads().length).toBeGreaterThan(0));
@@ -606,7 +606,7 @@ it("keeps saved views as tabs however many there are and shows the date under th
   const data = defaults();
   expect(data.views.map((v) => v.name)).toEqual([
     "Today",
-    "Activity",
+    "Recent work",
     "Automations",
   ]);
   for (const name of ["Grant applications and reports", "Teaching", "Refs"])
@@ -627,4 +627,44 @@ it("keeps saved views as tabs however many there are and shows the date under th
   await user.click(screen.getByRole("tab", { name: "Teaching" }));
   expect(readLayout(key).active).toBe("Teaching");
   expect(screen.getByRole("tabpanel", { name: "Teaching" })).toBeVisible();
+});
+
+it("fits a new Today and preserves a saved grid, tab names and pins on Cancel", async () => {
+  const first = await mount();
+  expect(first.view.container.querySelector(".dash-grid")).toHaveAttribute(
+    "data-fit",
+  );
+  first.view.unmount();
+  const saved = defaults();
+  delete saved.views[0].fitContent;
+  saved.views[0].tiles[0].rows = 10;
+  saved.views[0].tiles[2].scope = "p1";
+  saved.views[1].name = "Activity";
+  localStorage.setItem(key, JSON.stringify(saved));
+  const { view, user } = await mount();
+  expect(screen.getByRole("tab", { name: "Activity" })).toBeVisible();
+  expect(view.container.querySelector(".dash-grid")).not.toHaveAttribute(
+    "data-fit",
+  );
+  await user.click(button("Customize"));
+  await user.click(button("Remove Schedule"));
+  await user.click(button("Cancel"));
+  expect(readLayout(key)).toEqual(saved);
+  expect(
+    screen.getByRole("combobox", { name: "Conversations scope" }),
+  ).toHaveTextContent("Credit");
+});
+
+it("keeps the calendar and unfiled conversations with one invitation on a blank Today", async () => {
+  const fallback = invoke.getMockImplementation()!;
+  invoke.mockImplementation(async (command, args) =>
+    command === "workbench_project_index" ? [] : fallback(command, args),
+  );
+  render(<DashboardPage onConversation={vi.fn()} />);
+  expect(await screen.findByText("Design an instrument")).toBeVisible();
+  expect(screen.getByText("Repeat checks")).toBeVisible();
+  expect(screen.getByText("No projects yet.")).toBeVisible();
+  expect(
+    screen.queryByText("Open a project to add an action item."),
+  ).toBeNull();
 });

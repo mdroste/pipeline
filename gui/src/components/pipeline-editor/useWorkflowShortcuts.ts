@@ -28,7 +28,7 @@ export function useWorkflowShortcuts(
     schemaDraftValid,
     history: { undo, redo },
   } = editor;
-  const { saving, handleSave } = profiles;
+  const { saving, handleSave, profileMutationPending } = profiles;
   const saveShortcutRef = useRef<() => void>(() => {});
   const undoShortcutRef = useRef<() => void>(() => {});
   const redoShortcutRef = useRef<() => void>(() => {});
@@ -52,8 +52,13 @@ export function useWorkflowShortcuts(
   }, []);
 
   saveShortcutRef.current = () => {
-    if (dirty && schemaDraftValid && !saving) void handleSave();
+    if (dirty && schemaDraftValid && !saving && !profileMutationPending)
+      void handleSave();
   };
-  undoShortcutRef.current = undo;
-  redoShortcutRef.current = redo;
+  undoShortcutRef.current = () => {
+    if (!profileMutationPending) undo();
+  };
+  redoShortcutRef.current = () => {
+    if (!profileMutationPending) redo();
+  };
 }

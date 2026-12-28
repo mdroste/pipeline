@@ -2,11 +2,14 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FileWorkspace from "./FileWorkspace";
+import useFileChanges from "./useFileChanges";
+import { flushDrafts } from "../../lib/flushDrafts";
 import type { FileAdapter, FilePreview } from "../../lib/fileWorkspaceClient";
 
 vi.mock("./SourceEditor", () => ({
@@ -85,6 +88,98 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(() => vi.useRealTimers());
+
+it("protects a memory-only draft after closing Files until a retry succeeds", async () => {
+  const adapter = polled(
+    async (path) => file(path),
+    () => "stamp-1",
+  );
+  const view = render(
+    <FileWorkspace
+      adapter={adapter}
+      paths={[]}
+      initial={{ path: "pending.py" }}
+    />,
+  );
+  const editor = await screen.findByLabelText("Source editor: pending.py");
+  const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  const key = "pipeline.files.draft.live.pending.py";
+  try {
+    fireEvent.change(editor, { target: { value: "Still unsaved" } });
+    act(() => {
+      expect(() => flushDrafts()).toThrow(/pending.py/);
+    });
+    view.unmount();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(() => flushDrafts()).toThrow(/pending.py/);
+  } finally {
+    storage.mockRestore();
+  }
+  flushDrafts();
+  expect(JSON.parse(localStorage.getItem(key)!).draft).toBe("Still unsaved");
+});
+
+it.each(["constructor", "__proto__", "toString"])(
+  "opens, edits and restores the file %s",
+  async (path) => {
+    const adapter = polled(
+      async (path) => file(path),
+      () => "stamp-1",
+    );
+    const view = render(
+      <FileWorkspace adapter={adapter} paths={[path]} initial={{ path }} />,
+    );
+    const label = "Source editor: " + path;
+    const editor = await screen.findByLabelText(label);
+    expect(editor).toHaveValue("Original");
+    fireEvent.change(editor, { target: { value: "Edited" } });
+    view.unmount();
+    render(<FileWorkspace adapter={adapter} paths={[path]} />);
+    expect(await screen.findByLabelText(label)).toHaveValue("Edited");
+  },
+);
+
+it("polls the active file every time and rotates through all other drafts", async () => {
+  vi.useFakeTimers();
+  const paths = Array.from({ length: 67 }, (_, i) => i + ".py");
+  const adapter = polled(
+    async (path) => file(path),
+    () => "stamp-1",
+  );
+  const root = document.createElement("div");
+  const buffers = Object.fromEntries(
+    paths.map((path) => [
+      path,
+      { file: file(path), draft: "Edited", status: "" },
+    ]),
+  );
+  renderHook(() =>
+    useFileChanges({
+      adapter,
+      latest: { current: buffers },
+      root: { current: root },
+      activePath: "66.py",
+      update: vi.fn(),
+      load: vi.fn(),
+      release: vi.fn(),
+    }),
+  );
+  await tick();
+  root.hidden = true;
+  await tick();
+  root.hidden = false;
+  await tick();
+  expect(adapter.stat).toHaveBeenCalledTimes(2);
+  for (const [page] of adapter.stat.mock.calls) {
+    expect(page.length).toBeLessThanOrEqual(64);
+    expect(page).toContain("66.py");
+  }
+  expect(new Set(adapter.stat.mock.calls.flatMap(([page]) => page))).toEqual(
+    new Set(paths),
+  );
+});
 
 it("reloads a clean file that changed on disk", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -273,53 +368,60 @@ it("says when an open file was removed and keeps its draft", async () => {
   expect(screen.getByLabelText("Source editor: a.py")).toHaveValue("My draft");
 });
 
-it("carries tabs and drafts across a rename", async () => {
-  dialogs.promptDialog.mockResolvedValue("b.py");
-  const read = vi.fn(async (path: string) => file(path));
-  const adapter: FileAdapter = {
-    id: "moves",
-    read,
-    save: vi.fn(async () => "saved"),
-    list: vi.fn(async (directory) => ({
-      directory,
-      truncated: false,
-      entries: [
-        {
-          name: "a.py",
-          path: "a.py",
-          kind: "file" as const,
-          size: 1,
-          modifiedMs: 0,
-          ignored: false,
-          executable: false,
-        },
-      ],
-    })),
-    move: vi.fn(async () => undefined),
-  };
-  render(
-    <FileWorkspace adapter={adapter} paths={[]} initial={{ path: "a.py" }} />,
-  );
-  fireEvent.change(await screen.findByLabelText("Source editor: a.py"), {
-    target: { value: "My draft" },
-  });
-  fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "a.py" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
-  expect(await screen.findByLabelText("Source editor: b.py")).toHaveValue(
-    "My draft",
-  );
-  expect(screen.getByRole("tab", { name: "b.py •" })).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() =>
-    expect(adapter.save).toHaveBeenCalledWith(
-      expect.objectContaining({ path: "b.py", hash: "first" }),
-      "My draft",
-    ),
-  );
-  await waitFor(() =>
-    expect(localStorage.getItem("pipeline.files.draft.moves.a.py")).toBeNull(),
-  );
-});
+it.each(["b.py", "__proto__", "constructor", "toString"])(
+  "carries tabs and drafts across a rename to %s",
+  async (target) => {
+    dialogs.promptDialog.mockResolvedValue(target);
+    const read = vi.fn(async (path: string) => file(path));
+    const adapter: FileAdapter = {
+      id: "moves",
+      read,
+      save: vi.fn(async () => "saved"),
+      list: vi.fn(async (directory) => ({
+        directory,
+        truncated: false,
+        entries: [
+          {
+            name: "a.py",
+            path: "a.py",
+            kind: "file" as const,
+            size: 1,
+            modifiedMs: 0,
+            ignored: false,
+            executable: false,
+          },
+        ],
+      })),
+      move: vi.fn(async () => undefined),
+    };
+    render(
+      <FileWorkspace adapter={adapter} paths={[]} initial={{ path: "a.py" }} />,
+    );
+    fireEvent.change(await screen.findByLabelText("Source editor: a.py"), {
+      target: { value: "My draft" },
+    });
+    fireEvent.contextMenu(
+      await screen.findByRole("treeitem", { name: "a.py" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename…" }));
+    expect(
+      await screen.findByLabelText("Source editor: " + target),
+    ).toHaveValue("My draft");
+    expect(screen.getByRole("tab", { name: target + " •" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(adapter.save).toHaveBeenCalledWith(
+        expect.objectContaining({ path: target, hash: "first" }),
+        "My draft",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        localStorage.getItem("pipeline.files.draft.moves.a.py"),
+      ).toBeNull(),
+    );
+  },
+);
 
 it("releases a viewer's stream when its tab closes", async () => {
   const release = vi.fn();
@@ -556,4 +658,43 @@ it("names what it cannot show and offers the system's viewer", async () => {
   expect(await screen.findByText(/Binary file · 2 KB/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Open externally" }));
   expect(external).toHaveBeenCalledWith("a.heic");
+});
+it("keeps newer edits if a pending discard read fails", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  dialogs.confirmDialog.mockResolvedValue(true);
+  let stamp = "stamp-1";
+  let failing = false;
+  let reject!: (e: Error) => void;
+  const read = vi.fn(async (path: string) => {
+    if (failing)
+      return new Promise<FilePreview>((_, fail) => {
+        reject = fail;
+      });
+    return file(
+      path,
+      stamp === "stamp-1"
+        ? {}
+        : { hash: "second", text: "From a collaborator", stamp },
+    );
+  });
+  render(
+    <FileWorkspace
+      adapter={polled(read, () => stamp)}
+      paths={[]}
+      initial={{ path: "a.py" }}
+    />,
+  );
+  const editor = await screen.findByLabelText("Source editor: a.py");
+  fireEvent.change(editor, { target: { value: "My draft" } });
+  stamp = "stamp-2";
+  await tick();
+  await screen.findByText(/The file changed on disk/);
+  failing = true;
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" })),
+  );
+  fireEvent.change(editor, { target: { value: "newer typing" } });
+  await act(async () => reject(new Error("busy")));
+  expect(editor).toHaveValue("newer typing");
+  expect(await screen.findByText(/newer draft is still open/)).toBeVisible();
 });

@@ -5,13 +5,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   enqueueSave,
   parseNotes,
-  pendingDecisions,
-  readNotes,
+  openNotes,
   type Annotation,
   type Annotations,
-  type DecisionBase,
   type Verdict,
 } from "./findingNotes";
+import {
+  forgetReportDraft,
+  observeDecisions,
+  publishDecisions,
+  reportDraft,
+  type DecisionBase,
+} from "../../lib/reportDraftRecovery";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export interface NotesError {
@@ -46,6 +51,26 @@ export default function useFindingNotes(runId: string | null) {
   const loadVersionRef = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Findings and Edits can stay mounted together. Let the next change in
+  // either tab start from the same revision, with only its author writing it.
+  useEffect(() => {
+    if (!runId) return;
+    return observeDecisions((changed) => {
+      if (changed !== runId || loadedRunRef.current !== runId) return;
+      const draft = reportDraft(runId);
+      if (draft?.value === annotationsRef.current) return;
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      dirtyRunRef.current = null;
+      if (!draft) {
+        setLoadAttempt((attempt) => attempt + 1);
+        return;
+      }
+      baseRef.current = draft.base;
+      annotationsRef.current = draft.value as Annotations;
+      setAnnotations(annotationsRef.current);
+    });
+  }, [runId]);
+
   // Load saved notes for this run.
   useEffect(() => {
     const version = ++loadVersionRef.current;
@@ -60,11 +85,11 @@ export default function useFindingNotes(runId: string | null) {
       setLoaded(true);
       return;
     }
-    readNotes(runId)
-      .then(({ text, recovered, base }) => {
+    openNotes(runId)
+      .then(({ text, recovered, base, value }) => {
         if (loadVersionRef.current !== version) return;
         try {
-          const notes = parseNotes(text);
+          const notes = value ?? parseNotes(text);
           baseRef.current = base ?? { text };
           annotationsRef.current = notes;
           setAnnotations(notes);
@@ -74,8 +99,7 @@ export default function useFindingNotes(runId: string | null) {
             recovered
               ? {
                   operation: "save",
-                  message:
-                    "Your notes are kept in this window. Retry to save them.",
+                  message: "Recovered unsaved notes. Retry to save them.",
                 }
               : null,
           );
@@ -107,12 +131,11 @@ export default function useFindingNotes(runId: string | null) {
   const save = useCallback(
     (value: Annotations) => {
       if (!runId) return;
-      const snapshot = JSON.stringify(value);
       enqueueSave(runId, value, baseRef.current)
         .then(() => {
           if (runId !== loadedRunRef.current) return;
           setError(null);
-          if (JSON.stringify(annotationsRef.current) === snapshot) {
+          if (annotationsRef.current === value) {
             dirtyRunRef.current = null;
             setSavedAt(new Date());
           }
@@ -150,6 +173,8 @@ export default function useFindingNotes(runId: string | null) {
       if (runId && loadedRunRef.current !== runId) return;
       if (runId) dirtyRunRef.current = runId;
       annotationsRef.current = update(annotationsRef.current);
+      if (runId)
+        publishDecisions(runId, annotationsRef.current, baseRef.current);
       setAnnotations(annotationsRef.current);
     },
     [runId],
@@ -199,8 +224,8 @@ export default function useFindingNotes(runId: string | null) {
     if (!runId || loadedRunRef.current !== runId) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     dirtyRunRef.current = null;
-    if (pendingDecisions.get(runId)?.base === baseRef.current)
-      pendingDecisions.delete(runId);
+    if (reportDraft(runId)?.base === baseRef.current)
+      forgetReportDraft(runId, true);
     setLoadAttempt((attempt) => attempt + 1);
   };
 
@@ -216,6 +241,9 @@ export default function useFindingNotes(runId: string | null) {
     retry,
     discardAndReload,
     /** Whether the notes shown belong to this run, for a confirm dialog. */
-    isCurrent: () => !!runId && loadedRunRef.current === runId,
+    isCurrent: () =>
+      !!runId &&
+      loadedRunRef.current === runId &&
+      annotationsRef.current === annotations,
   };
 }

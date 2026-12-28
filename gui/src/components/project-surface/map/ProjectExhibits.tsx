@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import useProjectMap from "../../../hooks/useProjectMap";
 import { copyText } from "../../../lib/clipboard";
 import type { FileLocation } from "../../../lib/fileLinks";
@@ -21,6 +21,8 @@ import {
 import type { MapExhibit, ProjectMap } from "../../../lib/project-map/types";
 import { workbenchErrorMessage } from "../../../lib/workbenchError";
 import { Icon } from "../../../ui/icons";
+import WorkspaceMenu from "../../WorkspaceMenu";
+import { MenuItem, MenuLabel, MenuSeparator } from "../../../ui/Menu";
 import IconButton from "../../../ui/IconButton";
 import SegmentedControl from "../../../ui/SegmentedControl";
 import ExhibitUses from "./ExhibitUses";
@@ -227,7 +229,7 @@ export default function ProjectExhibits({
         <div className="exhibits-main">
           <div className="exhibits-toolbar">
             {switcher}
-            <div>
+            <div className="exhibits-filters">
               <SegmentedControl<View>
                 label="View"
                 value={view}
@@ -266,15 +268,11 @@ export default function ProjectExhibits({
                       },
                     ]}
                   />
-                  <SegmentedControl<Order>
-                    label="Order"
-                    value={order}
-                    onChange={setOrder}
-                    options={[
-                      { value: "paper", label: "Paper order" },
-                      { value: "script", label: "By script" },
-                    ]}
-                  />
+                  {order === "script" && (
+                    <span className="text-ui-meta text-ink-muted">
+                      By script
+                    </span>
+                  )}
                 </>
               )}
             </div>
@@ -288,24 +286,39 @@ export default function ProjectExhibits({
                   Bring {counts.behind} up to date…
                 </button>
               )}
-              <button
-                type="button"
-                className="ui-button"
-                onClick={() =>
-                  void copyText(readmeTable(map), "the list as a README table")
-                }
-              >
-                <Icon name="copy" />
-                Copy as README table
-              </button>
-              <button
-                type="button"
-                className="ui-button"
-                disabled={loading}
-                onClick={reload}
-              >
-                {loading ? "Reading…" : "Read again"}
-              </button>
+              <WorkspaceMenu label="More" text="More">
+                {view === "list" && (
+                  <>
+                    <MenuLabel>Order</MenuLabel>
+                    <MenuItem
+                      checked={order === "paper"}
+                      onSelect={() => setOrder("paper")}
+                    >
+                      Paper order
+                    </MenuItem>
+                    <MenuItem
+                      checked={order === "script"}
+                      onSelect={() => setOrder("script")}
+                    >
+                      By script
+                    </MenuItem>
+                    <MenuSeparator />
+                  </>
+                )}
+                <MenuItem
+                  onSelect={() =>
+                    void copyText(
+                      readmeTable(map),
+                      "the list as a README table",
+                    )
+                  }
+                >
+                  Copy as README table
+                </MenuItem>
+                <MenuItem disabled={loading} onSelect={reload}>
+                  {loading ? "Reading…" : "Read again"}
+                </MenuItem>
+              </WorkspaceMenu>
             </div>
           </div>
           {view === "flow" ? (
@@ -322,9 +335,7 @@ export default function ProjectExhibits({
           ) : (
             <>
               <p className="exhibits-hint">
-                Every table and figure in{" "}
-                <span className="map-mono">{map.paper.root}</span>, the file it
-                shows, and the code that writes that file.
+                <span className="map-mono">{map.paper.root}</span>
               </p>
               <table className="exhibits-table">
                 <thead>
@@ -436,6 +447,25 @@ function Empty({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Keep a path's file name and line number together where the column permits.
+function ExhibitPath({ path, line }: { path: string; line?: number | null }) {
+  return (
+    <span className="map-mono">
+      {path.split(/(?<=[/\\_])/).map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+      {line != null && (
+        <>
+          :<span className="whitespace-nowrap">{line}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function ExhibitRow({
   exhibit,
   map,
@@ -463,17 +493,17 @@ function ExhibitRow({
         <small>{exhibit.caption ?? exhibit.label ?? "No caption"}</small>
       </th>
       <td>
-        <span className="map-mono">
-          {exhibit.path}:{exhibit.line}
-        </span>
+        <ExhibitPath path={exhibit.path} line={exhibit.line} />
         <small>{exhibitPlace(exhibit, map)}</small>
       </td>
       <td>
-        <span className="map-mono">
-          {producer
-            ? `${producer.script}:${producer.line}`
-            : (file?.path ?? "In the paper’s own source")}
-        </span>
+        {producer ? (
+          <ExhibitPath path={producer.script} line={producer.line} />
+        ) : file ? (
+          <ExhibitPath path={file.path} />
+        ) : (
+          "In the paper’s own source"
+        )}
         <small>
           {producer
             ? matchLabel(producer.match)

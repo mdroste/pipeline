@@ -28,7 +28,8 @@ export default function TemplateTools({
   saved: SavedTemplate[];
   /** The saved template the setup started from, or "". */
   chosen: string;
-  onChoose: (template: SavedTemplate) => void;
+  /** Only a standalone editor needs its own template picker. */
+  onChoose?: (template: SavedTemplate) => void;
   saveDisabled: boolean;
   onSave: () => void;
   onImport: (chain: Chain) => void;
@@ -41,22 +42,24 @@ export default function TemplateTools({
   return (
     <>
       <div className="automation-step-row">
-        <SelectField
-          label="My templates"
-          placeholder={
-            saved.length ? "Choose a template" : "No saved templates yet"
-          }
-          disabled={!saved.length}
-          value={chosen}
-          onChange={(id) => {
-            const item = saved.find((v) => v.id === id);
-            if (item) onChoose(item);
-          }}
-          options={saved.map((item) => ({
-            value: item.id,
-            label: item.chain.name,
-          }))}
-        />
+        {onChoose && (
+          <SelectField
+            label="My templates"
+            placeholder={
+              saved.length ? "Choose a template" : "No saved templates yet"
+            }
+            disabled={!saved.length}
+            value={chosen}
+            onChange={(id) => {
+              const item = saved.find((v) => v.id === id);
+              if (item) onChoose(item);
+            }}
+            options={saved.map((item) => ({
+              value: item.id,
+              label: item.chain.name,
+            }))}
+          />
+        )}
         <div className="self-end">
           <Button size="sm" disabled={saveDisabled} onClick={onSave}>
             Save as template

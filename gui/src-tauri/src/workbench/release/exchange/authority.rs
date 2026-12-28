@@ -165,6 +165,7 @@ fn unmarked(mut marked: &str) -> &str {
 /// as a change, while a decision made here still does.
 pub(super) fn as_sent(kind: &str, value: &mut Value) {
     match kind {
+        "execution" if value.get("command").is_some() => *value = super::receipt::portable(value),
         "note" => restore(value, "origin", "state", "proposed"),
         "evidence" => restore(value, "assessor", "assessment", "not_checked"),
         "claim" => {

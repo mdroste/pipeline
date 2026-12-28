@@ -404,3 +404,66 @@ fn a_plan_made_without_the_catalog_in_its_template_names_the_reviewers() {
     assert!(unlisted.plan["reviewers"].is_string());
     assert!(unlisted.version_1.is_none());
 }
+
+#[test]
+fn attachment_text_and_folder_contents_only_invalidate_readers() {
+    let root = tempfile::tempdir().unwrap();
+    let mut writer = RunWriter::create_in(root.path(), "attachments").unwrap();
+    let settings = Settings::default();
+    let workflow = crate::pipeline_config::workflow_template().unwrap().config;
+    let recipe = OrientationRecipe::new(
+        &workflow,
+        &settings,
+        "document",
+        "paper",
+        None,
+        None,
+        &[],
+        &[],
+    )
+    .unwrap();
+    let key = "attachment-01-folder";
+    let rel = "context/inputs/00_attachment-01-folder.txt";
+    let record = format!(
+        "named-sources/{}/context/source-snapshot.json",
+        crate::runs::step_slug(key)
+    );
+    writer
+        .add_text(rel, "Inventory", "context", "main.py")
+        .unwrap();
+    writer
+        .add_text(&record, "Folder identity", "context", "first revision")
+        .unwrap();
+    let named = HashMap::from([(key.into(), rel.into())]);
+    let build = |inputs: &HashMap<String, String>, artifacts: &[ArtifactEntry]| {
+        ExecutionContract::build(
+            &workflow,
+            &settings,
+            &recipe,
+            &serde_json::json!({}),
+            vec![],
+            None,
+            &HashMap::new(),
+            inputs,
+            artifacts,
+        )
+        .unwrap()
+    };
+    let original = build(&named, writer.artifacts());
+    let check = |next: ExecutionContract| {
+        assert_eq!(
+            next.changed_steps(Some(&original)),
+            HashSet::from(["analysis".to_string()])
+        );
+    };
+    check(build(&HashMap::new(), writer.artifacts()));
+    for changed in [rel, &record] {
+        let mut artifacts = writer.artifacts().to_vec();
+        artifacts
+            .iter_mut()
+            .find(|file| file.rel_path == changed)
+            .unwrap()
+            .sha256 = "changed".into();
+        check(build(&named, &artifacts));
+    }
+}

@@ -53,9 +53,13 @@ pub(super) fn original(
 ) -> WorkbenchResult<files::SafeRoot> {
     let p = root(store, ws)?;
     if store::root_identity(&p)? != identity {
-        return Err(WorkbenchError::conflict(
-            "Project root identity changed; application cannot be replayed",
-        ));
+        return Err(WorkbenchError {
+            retryable: false,
+            recovery: Some(
+                "In Changes, choose Verify the new folder before restoring files.".into(),
+            ),
+            ..WorkbenchError::conflict("This edit belongs to another folder.")
+        });
     }
     files::SafeRoot::for_records(&p)
 }
@@ -414,6 +418,10 @@ fn run_application(
     for f in application.files.iter().filter(|f| f.before.is_some()) {
         source.ensure_not_open(&f.path)?;
     }
+    // Persist the complete manifest before touching any file. The per-file
+    // claims and before/after identities are the durable progress record.
+    // restore_files already examines every path, including a replacement
+    // interrupted before any status update could have been written.
     let mut saved = put(store, ws, app_id, "application", revision, &application)?;
     for n in 0..application.files.len() {
         let f = &application.files[n];
@@ -467,14 +475,6 @@ fn run_application(
             return Err(WorkbenchError::conflict(format!("Application {app_id} needs recovery. Existing edits and original snapshots are retained.")));
         }
         application.files[n].state = "applied".into();
-        saved = put(
-            store,
-            ws,
-            app_id,
-            "application",
-            saved.revision,
-            &application,
-        )?;
     }
     application.state = "applied".into();
     saved = put(
@@ -749,6 +749,83 @@ fn restore_files(
     }
     Ok(())
 }
+/// Explicitly associate a restored journal with the folder previewed in
+/// Changes. This never writes project files. Undo and recovery still perform
+/// their own identity and content checks at the time of use.
+pub(in crate::workbench::project) fn revalidate_application(
+    store: &Store,
+    ws: &str,
+    application_id: &str,
+    revision: i64,
+    expected_root: &str,
+    expected_identity: &str,
+) -> WorkbenchResult<ProjectRecord> {
+    let r = record(store, ws, application_id, "application")?;
+    let mut a: Application = decode(&r)?;
+    if r.revision != revision
+        || a.root_identity == expected_identity
+        || !matches!(
+            a.state.as_str(),
+            "applied" | "applying" | "recovery_required"
+        )
+    {
+        return Err(WorkbenchError::conflict(
+            "This edit changed. Check the folder and files again.",
+        ));
+    }
+    let folder = root(store, ws)?;
+    if folder != std::path::Path::new(expected_root) {
+        return Err(WorkbenchError::conflict(
+            "The selected project folder changed. Check its location again.",
+        ));
+    }
+    let source = original(store, ws, expected_identity)?;
+    ensure_job_free(store, ws, &a)?;
+    record(store, ws, &a.checkpoint_id, "checkpoint")?;
+    for (index, file) in a.files.iter().enumerate() {
+        let current = source.optional_read(&file.path)?.as_deref().map(hash);
+        let mode = source.executable(&file.path)?;
+        let applied = current == file.after && mode == file.after_executable;
+        let original = current == file.before && mode == file.before_executable;
+        if !(applied || a.state != "applied" && original)
+            || source.claimed(&file.path, &file.claim)?
+            || source.claimed(&file.path, &format!("recover-{application_id}-{index}"))?
+        {
+            return Err(WorkbenchError::invalid(format!(
+                "{} does not match the saved edit or has unfinished file operations. The folder is unchanged. Check the project location and file before trying again.", file.path
+            )));
+        }
+        if let Some(digest) = &file.before {
+            blob_read(store, ws, digest)?;
+        }
+    }
+    a.root_identity = expected_identity.to_owned();
+    put_checked(
+        store,
+        ws,
+        application_id,
+        "application",
+        revision,
+        &a,
+        |tx| {
+            let unchanged: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM workspaces
+                     WHERE id=?1 AND root=?2 AND root_identity=?3)",
+                    params![ws, expected_root, expected_identity],
+                    |row| row.get(0),
+                )
+                .map_err(err)?;
+            if !unchanged || store::root_identity(&folder)? != expected_identity {
+                return Err(WorkbenchError::conflict(
+                    "The project folder changed during verification.",
+                ));
+            }
+            Ok(())
+        },
+    )
+}
+
 pub(in crate::workbench::project) fn undo(
     store: &Store,
     ws: &str,

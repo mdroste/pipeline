@@ -92,7 +92,12 @@ export default function AssistantSetup({
         >
           Set up
         </Button>
-        <Button size="sm" variant="quiet" onClick={() => setSessions(null)}>
+        <Button
+          size="sm"
+          variant="quiet"
+          disabled={busy}
+          onClick={() => setSessions(null)}
+        >
           Cancel
         </Button>
       </div>

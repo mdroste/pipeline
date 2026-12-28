@@ -139,6 +139,15 @@ export default function WorkflowPanel({
           disabled={disabled || switching}
           className="review-design-select"
         />
+        <Button
+          size="sm"
+          variant="quiet"
+          aria-label="Compare workflows"
+          disabled={disabled || switching}
+          onClick={() => setComparing(true)}
+        >
+          Compare
+        </Button>
         <IconButton
           ref={actionsRef}
           label="Workflow actions"
@@ -156,9 +165,6 @@ export default function WorkflowPanel({
           label="Workflow actions"
           align="end"
         >
-          <MenuItem onSelect={() => setComparing(true)}>
-            Compare workflows…
-          </MenuItem>
           <MenuItem
             description={
               active?.builtin

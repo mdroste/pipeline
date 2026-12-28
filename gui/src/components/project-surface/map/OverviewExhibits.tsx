@@ -41,7 +41,7 @@ export default function OverviewExhibits({
       title="Tables & figures"
       label="Tables and figures"
       meta={exhibitSummary(map)}
-      seeAll={{ onClick: () => open() }}
+      seeAll={{ label: "All tables & figures", onClick: () => open() }}
       className="map-exhibits"
     >
       {shown.map((exhibit) => {

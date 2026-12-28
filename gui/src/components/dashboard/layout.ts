@@ -3,7 +3,7 @@
  * Sections sit on a two-column grid. `wide` spans both columns and `rows`
  * sets the height: the stored values 3, 5 and 10 keep their old meaning for
  * earlier versions and here mean one, two and three grid rows. A section
- * keeps exactly the size it was given. Layouts saved before sizes were
+ * keeps the size it was given. Only a fresh Today fits its contents. Layouts saved before sizes were
  * explicit let a lone half-width section fill its row; reading one marks
  * those sections wide once, so the page looks as it did. */
 import type { IconName } from "../../ui/icons";
@@ -63,6 +63,8 @@ export type Board = {
   name: string;
   projects: string[];
   tiles: Tile[];
+  /** Absent in saved grids that predate content sizing. */
+  fitContent?: boolean;
 };
 /** `sized` marks a layout whose section widths are explicit. */
 export type Layout = { active: string; views: Board[]; sized?: boolean };
@@ -100,7 +102,8 @@ export const tile = (kind: Kind, scope = "follow"): Tile => ({
 export function starter(id: string): Board {
   return {
     id,
-    name: id,
+    name: id === "Activity" ? "Recent work" : id,
+    ...(id === "Today" && { fitContent: true }),
     projects: [],
     tiles: starters[id].map(([kind, height = 1, wide = false]) => ({
       ...tile(kind),
@@ -217,7 +220,9 @@ export function addToActive(data: Layout, item: Tile): Layout {
   return {
     ...data,
     views: data.views.map((b) =>
-      b.id === data.active ? { ...b, tiles: [item, ...b.tiles] } : b,
+      b.id === data.active
+        ? { ...b, fitContent: undefined, tiles: [item, ...b.tiles] }
+        : b,
     ),
   };
 }

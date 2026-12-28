@@ -141,6 +141,7 @@ pub enum PlanResponse {
 pub async fn get_execution_plan(
     variables: Option<std::collections::HashMap<String, String>>,
     extra_inputs: Option<std::collections::HashMap<String, String>>,
+    attachments: Option<Vec<String>>,
     expected_profile_config_snapshot_id: Option<String>,
     diff: Option<bool>,
     paper_path: Option<String>,
@@ -151,7 +152,8 @@ pub async fn get_execution_plan(
     readiness_only: Option<bool>,
 ) -> Result<PlanResponse, String> {
     let variables = variables.unwrap_or_default();
-    let extra_inputs = extra_inputs.unwrap_or_default();
+    let mut extra_inputs = extra_inputs.unwrap_or_default();
+    super::attachments::add(&mut extra_inputs, attachments.unwrap_or_default())?;
     crate::safety::validate_runtime_context(&variables, "Planned run variables")?;
     crate::safety::validate_runtime_context(&extra_inputs, "Planned named input paths")?;
     let snapshot = load_run_snapshot()?;
@@ -295,12 +297,13 @@ pub async fn get_execution_plan(
         merge_agent,
         backup_unavailable,
         usage_estimate,
-        model_roster: super::model_roster::model_roster(
+        model_roster: super::model_roster::model_roster_for_inputs(
             &snapshot.settings,
             &planning_config,
             &raw_config,
             run_parallel_overrides.as_ref(),
             diff,
+            Some(&extra_inputs),
         ),
         host_checks: crate::pipeline::analyzers::registry::host_checks(&planning_config),
         input_notices,

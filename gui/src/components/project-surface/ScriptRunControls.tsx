@@ -1,9 +1,9 @@
 import CommandReview, { rememberApproval } from "../CommandReview";
-// Run controls beside a project script's tabs. Play runs the script with its
+// The primary Run action runs the script with its
 // saved run profile; a profile whose test has not passed runs its test first.
 // Host execution stays behind its review: whenever the command or the script
-// has changed since it was last authorized, Play shows the exact command and
-// runs it only once the researcher authorizes it. Run… opens the full setup.
+// has changed since it was last authorized, Run shows the exact command and
+// runs it only once the researcher authorizes it. Run settings opens the full setup.
 
 import { useContext, useEffect, useState } from "react";
 import { comboAria, comboLabel } from "../app/shortcuts";
@@ -22,7 +22,10 @@ import type {
 import type { HostExecutionPreview } from "../../lib/projectTypes";
 import { notify } from "../DialogService";
 import { Icon } from "../../ui/icons";
-import { Button, Tooltip } from "../../ui";
+import { Button } from "../../ui";
+import ScriptRunMenu, {
+  type ExecuteScript,
+} from "../file-workspace/ScriptRunMenu";
 import OverviewDialog from "./OverviewDialog";
 
 const ACTIVE: ReadonlySet<ResearchExecution["outcome"]> = new Set([
@@ -54,14 +57,16 @@ export default function ScriptRunControls({
   path,
   dirty,
   save,
+  execute,
   onSetup,
   onShowRun,
 }: {
   workspaceId: string;
   path: string;
-  /** The script has unsaved changes, so neither Play nor Run… is offered. */
+  /** Run the saved profile only after a successful save. */
   dirty: boolean;
   save?: () => Promise<boolean | undefined>;
+  execute?: ExecuteScript;
   /** Opens the run setup for this script. */
   onSetup: (path: string) => void;
   /** Opens a run's output. */
@@ -155,7 +160,7 @@ export default function ScriptRunControls({
         path,
       );
       if (!profile) {
-        notify(`Set up how to run ${name}, then press Play.`, "info");
+        notify(`Set up how to run ${name}, then press Run.`, "info");
         onSetup(path);
         return;
       }
@@ -183,72 +188,68 @@ export default function ScriptRunControls({
       if (run) await executionClient.cancelExecution(run.id);
     });
 
+  const action = running ? "Stop" : dirty && save ? "Save and run" : "Run";
+  const label = action === "Save and run" ? action : `${action} ${name}`;
+  const status = run && `${test ? "Test: " : ""}${LABELS[run.outcome]}`;
   return (
     <>
-      {running ? (
-        <Tooltip label={`Stop ${name}`}>
-          <button
-            type="button"
-            className="file-play"
-            data-running="true"
-            aria-label={`Stop ${name}`}
-            disabled={busy}
-            onClick={() => void stop()}
-          >
-            <Icon name="stop" className="h-4 w-4" />
-          </button>
-        </Tooltip>
-      ) : (
-        <Tooltip label={`Run ${name} (${comboLabel(RUN_KEYS)})`}>
-          <button
-            type="button"
-            aria-keyshortcuts={comboAria(RUN_KEYS)}
-            className="file-play"
-            data-play-script={dirty ? undefined : ""}
-            aria-label={`Run ${name}`}
-            disabled={busy || dirty}
-            onClick={() => void play()}
-          >
-            <Icon name="play" className="h-4 w-4" />
-          </button>
-        </Tooltip>
-      )}
-      {dirty && save && !running && (
-        <Tooltip label={`Save and run (${comboLabel(RUN_KEYS)})`}>
-          <button
-            type="button"
-            aria-keyshortcuts={comboAria(RUN_KEYS)}
-            className="file-action"
-            data-play-script=""
-            disabled={busy}
-            onClick={() => void play()}
-          >
-            Save and run
-          </button>
-        </Tooltip>
-      )}
       {run && (
-        <Tooltip label="Show this run's output">
-          <button
-            type="button"
-            className="file-run-status"
-            data-outcome={run.outcome}
-            onClick={() => onShowRun(path, run.id)}
-          >
-            {test ? `Test: ${LABELS[run.outcome]}` : LABELS[run.outcome]}
-          </button>
-        </Tooltip>
-      )}
-      <Tooltip label="Set up how this script runs">
-        <button
-          type="button"
-          className="file-action"
-          disabled={dirty}
-          onClick={() => onSetup(path)}
+        <Button
+          size="sm"
+          variant="quiet"
+          aria-label={status ?? undefined}
+          tooltip={`${status} · Show this run's output`}
+          className="file-run-status"
+          data-outcome={run.outcome}
+          onClick={() => onShowRun(path, run.id)}
         >
-          Run…
-        </button>
-      </Tooltip>
+          <span>{status}</span>
+          <Icon
+            size="sm"
+            name={
+              running
+                ? "clock"
+                : run.outcome === "completed"
+                  ? "check"
+                  : run.outcome === "interrupted"
+                    ? "stop"
+                    : "warning"
+            }
+          />
+        </Button>
+      )}
+      <div
+        className="file-run-controls"
+        role="group"
+        aria-label={`Run ${path}`}
+      >
+        <Button
+          size="sm"
+          variant={running ? "danger" : "default"}
+          tooltip={
+            running ? label : `${action} ${path} (${comboLabel(RUN_KEYS)})`
+          }
+          tooltipSide="bottom"
+          aria-label={label}
+          aria-keyshortcuts={running ? undefined : comboAria(RUN_KEYS)}
+          data-play-script={running ? undefined : ""}
+          disabled={busy || (!running && dirty && !save)}
+          onClick={() => void (running ? stop() : play())}
+        >
+          <Icon
+            name={running ? "stop" : "play"}
+            size="sm"
+            className="file-run-symbol"
+          />
+          {action}
+        </Button>
+        <ScriptRunMenu
+          execute={execute}
+          busy={scripts?.busy}
+          dirty={dirty}
+          onSetup={() => onSetup(path)}
+        />
+      </div>
       <OverviewDialog
         title="Review command before running"
         open={review !== null}

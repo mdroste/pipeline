@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vitest";
@@ -63,10 +63,9 @@ it("shows the project's sections and opens the overview", async () => {
   const sections = within(
     screen.getByRole("navigation", { name: "Project sections" }),
   );
-  expect(sections.getByRole("button", { name: "Reviews" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(
+    sections.getByRole("button", { name: "Reviews · Trade paper" }),
+  ).toHaveAttribute("aria-current", "page");
   await user.click(sections.getByRole("button", { name: "Overview" }));
   expect(props.onNavigate).toHaveBeenCalledWith("overview");
 });
@@ -99,14 +98,13 @@ it("lists a project's recent conversations below its six sections", async () => 
     "aria-current",
     "true",
   );
-  expect(sections.getByRole("button", { name: "Reviews" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(
+    sections.getByRole("button", { name: "Reviews · Trade paper" }),
+  ).toHaveAttribute("aria-current", "page");
 
   await user.click(list.getByRole("button", { name: "Conversation 2" }));
   expect(props.onSelectSession).toHaveBeenCalledWith("2");
-  await user.click(list.getByRole("button", { name: "Show all 5" }));
+  await user.click(list.getByRole("button", { name: "All conversations · 5" }));
   expect(props.onNavigate).toHaveBeenCalledWith("conversations");
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(props.onCreateSession).toHaveBeenCalledOnce();
@@ -125,10 +123,9 @@ it("marks the conversation as the current page when it fills the page", () => {
 
 it("marks Show all while the project's conversation list is open", () => {
   renderNavigation({ destination: "conversations", sessions: [session("1")] });
-  expect(screen.getByRole("button", { name: "Show all 1" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(
+    screen.getByRole("button", { name: "All conversations · 1" }),
+  ).toHaveAttribute("aria-current", "page");
 });
 
 it("lists a few unfiled conversations, keeps the open one, and shows the rest on request", async () => {
@@ -148,7 +145,7 @@ it("lists a few unfiled conversations, keeps the open one, and shows the rest on
   );
   expect(list.queryByRole("button", { name: "Conversation 4" })).toBeNull();
 
-  await user.click(list.getByRole("button", { name: "Show all 5" }));
+  await user.click(list.getByRole("button", { name: "Show more · 5" }));
   await user.click(list.getByRole("button", { name: "Conversation 4" }));
   expect(props.onSelectSession).toHaveBeenCalledWith("4");
   await user.click(screen.getByRole("button", { name: "New conversation" }));
@@ -169,9 +166,9 @@ it("marks a conversation running elsewhere or waiting for approval", () => {
   ).toBeVisible();
   // One past the short list shows on Show all.
   expect(
-    within(screen.getByRole("button", { name: /^Show all/ })).getByLabelText(
-      "Responding",
-    ),
+    within(
+      screen.getByRole("button", { name: /^All conversations/ }),
+    ).getByLabelText("Responding"),
   ).toBeVisible();
 });
 
@@ -203,7 +200,7 @@ it("switches between active projects and reaches every project", async () => {
   expect(props.onAllProjects).toHaveBeenCalledOnce();
 
   await open();
-  await user.click(screen.getByRole("menuitem", { name: "New project" }));
+  await user.click(screen.getByRole("menuitem", { name: "New project…" }));
   expect(props.onNewProject).toHaveBeenCalledOnce();
 });
 
@@ -219,7 +216,7 @@ it("lists unfiled conversations without project controls", () => {
 
 it("holds every control while an editor is busy", () => {
   renderNavigation({ disabled: true });
-  for (const name of ["Switch project: Trade paper", "Reviews"])
+  for (const name of ["Switch project: Trade paper", "Reviews · Trade paper"])
     expect(screen.getByRole("button", { name })).toBeDisabled();
 });
 
@@ -235,9 +232,56 @@ it("offers older conversations past the end of a long list", async () => {
   expect(
     screen.queryByRole("button", { name: "Show older conversations" }),
   ).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Show all 5+" }));
+  await user.click(screen.getByRole("button", { name: "Show more · 5+" }));
   await user.click(
     screen.getByRole("button", { name: "Show older conversations" }),
   );
   expect(onLoadOlderSessions).toHaveBeenCalledOnce();
+});
+
+it("hands the project switcher to the desk when the sidebar row scrolls away", () => {
+  let change: (visible: number) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(
+        callback: (entries: { intersectionRatio: number }[]) => void,
+      ) {
+        change = (intersectionRatio) => callback([{ intersectionRatio }]);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    const onSwitcherVisible = vi.fn();
+    renderNavigation({ onSwitcherVisible });
+    const trigger = screen.getByRole("button", { name: /Switch project/ });
+    expect(onSwitcherVisible).toHaveBeenLastCalledWith(true);
+    act(() => change(0));
+    expect(onSwitcherVisible).toHaveBeenLastCalledWith(false);
+    expect(trigger.closest("[inert]")).toBeTruthy();
+    act(() => change(1));
+    expect(onSwitcherVisible).toHaveBeenLastCalledWith(true);
+    expect(trigger.closest("[inert]")).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+it("disambiguates same-name projects and searches folders with the keyboard", async () => {
+  const user = userEvent.setup();
+  const projects = [
+    project("trade", "Trade paper"),
+    project("unavailable", "Trade paper", { missingRootAt: "2026-01-01" }),
+    ...Array.from({ length: 7 }, (_, i) => project(String(i), "Other " + i)),
+  ];
+  const props = renderNavigation({ projects });
+  await user.click(screen.getByRole("button", { name: /Switch project/ }));
+  expect(screen.getByText("/papers/trade")).toBeVisible();
+  expect(screen.getByText(/Folder not found.*unavailable/)).toBeVisible();
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search projects" }),
+    "unavailable{ArrowDown}{Enter}",
+  );
+  expect(props.onSelectProject).toHaveBeenCalledWith("unavailable");
 });

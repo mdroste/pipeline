@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   describeTrigger,
   intervalUnit,
+  occurrenceTime,
   scheduledTime,
   schedulePreset,
   zoneLabel,
@@ -28,6 +29,30 @@ it("shows the selected zone across daylight-saving changes", () => {
     zoneLabel("America/New_York", Date.parse("2026-11-02T14:00:00Z") / 1000),
   ).toContain("GMT-5");
 });
+it("distinguishes two occurrences of the same local clock reading without changing either instant", () => {
+  const zone = "America/New_York";
+  const first = Date.parse("2026-11-01T05:30:00Z") / 1000;
+  const second = first + 3600;
+  expect(scheduledTime(first, zone)).toEqual(scheduledTime(second, zone));
+  expect(occurrenceTime(first, zone)).toContain("America/New_York (GMT-4)");
+  expect(occurrenceTime(second, zone)).toContain("America/New_York (GMT-5)");
+  expect(occurrenceTime(first, "UTC")).toBe(
+    `${scheduledTime(first, "UTC")} · UTC`,
+  );
+});
+
+it("shows the actual dates supplied by the scheduler across a skipped spring clock hour", () => {
+  const zone = "America/New_York";
+  const before = Date.parse("2026-03-07T07:30:00Z") / 1000;
+  const after = Date.parse("2026-03-09T06:30:00Z") / 1000;
+  expect(occurrenceTime(before, zone)).toBe(
+    `${scheduledTime(before, zone)} · America/New_York (GMT-5)`,
+  );
+  expect(occurrenceTime(after, zone)).toBe(
+    `${scheduledTime(after, zone)} · America/New_York (GMT-4)`,
+  );
+});
+
 it("keeps calendar presets in their selected zone and chooses exact interval units", () => {
   expect(schedulePreset("weekly", "Asia/Tokyo")).toMatchObject({
     kind: "calendar",

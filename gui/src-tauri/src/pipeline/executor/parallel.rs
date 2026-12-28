@@ -59,25 +59,29 @@ pub(super) async fn run_parallel_wave(
     let mut announced = Announced::new();
 
     for (idx, step) in steps.iter().enumerate() {
-        let step_owned = (*step).clone();
+        let step_config = Arc::new((*step).clone());
+        let discovery_step = step_config.clone();
         let settings_owned = run.settings.clone();
         let source_owned = run.source_path.clone();
         let app_owned = app.clone();
-        // Artifact fan-out reads its completed upstream product here, before
-        // unit discovery moves onto a blocking thread.
-        let artifact_source_owned = step
+        // Only artifact discovery needs the prior outputs. Borrow the selected
+        // answers inside the worker so the dispatch list owns only its items.
+        let artifact = step
             .for_each
             .as_ref()
             .and_then(|for_each| for_each.artifact.as_ref())
-            .map(|source| super::units::source_artifacts(&prior_outputs, &source.step))
-            .unwrap_or_default();
+            .map(|source| (source.step.clone(), prior_outputs.clone()));
         let discovery = crate::cancellation::await_or_cancel(
             crate::run_scope::spawn_blocking(move || {
+                let sources = artifact
+                    .as_ref()
+                    .map(|(id, outputs)| super::units::source_artifacts(outputs, id))
+                    .unwrap_or_default();
                 build_units(
-                    &step_owned,
+                    &discovery_step,
                     &settings_owned,
                     &source_owned,
-                    &artifact_source_owned,
+                    &sources,
                     &app_owned,
                 )
             }),
@@ -130,7 +134,6 @@ pub(super) async fn run_parallel_wave(
             continue;
         }
 
-        let step_config = Arc::new((*step).clone());
         let readers = readers.get(&step.id).copied().unwrap_or(1);
         for unit in units {
             let names = unit_names(step, &unit, idx);

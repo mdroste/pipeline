@@ -415,3 +415,82 @@ fn count_only_candidates_are_independent_of_artifact_sizes() {
         }
     }
 }
+
+#[test]
+fn rechecks_new_tags_project_links_and_notes_before_moving_a_review() {
+    use crate::runs::retention::{protected, recheck};
+    let root = tempfile::tempdir().unwrap();
+    let writer = RunWriter::create_in(root.path(), "late_protection").unwrap();
+    let mut summary = writer.current_manifest().to_summary();
+    summary.status = "done".into();
+    let mut members = std::collections::HashSet::new();
+    assert!(!protected(root.path(), &summary, &members));
+    let plan = retention_plan_from_state(
+        &[
+            ("newest".into(), false, 1),
+            (summary.run_id.clone(), false, 1),
+        ],
+        1,
+        0,
+    );
+    assert_eq!(plan.candidates.len(), 1);
+    let verify = |summary: &RunSummary, members: &std::collections::HashSet<String>| {
+        let eligible = |_: &str| !protected(root.path(), summary, members);
+        assert!(recheck(plan.candidates.clone(), false, eligible)
+            .unwrap()
+            .is_empty());
+        assert!(recheck(plan.candidates.clone(), true, eligible)
+            .unwrap_err()
+            .contains("preview"));
+    };
+    summary.tags.push(" Keep ".into());
+    verify(&summary, &members);
+    summary.tags.clear();
+    members.insert(summary.run_id.clone());
+    verify(&summary, &members);
+    members.clear();
+    let notes = writer.dir().join("annotations.json");
+    fs::write(&notes, r#"{"finding":{"note":"Keep this"}}"#).unwrap();
+    verify(&summary, &members);
+    fs::write(&notes, "{").unwrap();
+    verify(&summary, &members);
+    fs::write(&notes, "{}").unwrap();
+    assert!(!protected(root.path(), &summary, &members));
+}
+
+#[test]
+fn shared_bytes_leave_history_only_with_the_final_active_owner() {
+    use crate::runs::retention::size_retention_state;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("history");
+    let trash = temp.path().join("trash");
+    for name in ["a", "b", "c"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    fs::create_dir(&trash).unwrap();
+    let size = 100 * 1024;
+    fs::write(root.join("a/shared"), vec![1; size]).unwrap();
+    fs::hard_link(root.join("a/shared"), root.join("b/shared")).unwrap();
+    fs::hard_link(root.join("a/shared"), trash.join("old")).unwrap();
+    fs::write(root.join("c/unique"), "new").unwrap();
+    let mut state = vec![
+        ("c".to_string(), false, 0),
+        ("b".to_string(), false, 0),
+        ("a".to_string(), true, 0),
+    ];
+    size_retention_state(&root, &mut state).unwrap();
+    let plan = retention_plan_from_state(&state, 0, 50 * 1024);
+    assert_eq!(plan.candidates, ["b"]);
+    assert_eq!(plan.preview.delete_bytes, 0);
+    assert_eq!(plan.preview.remaining_bytes, size as u64 + 3);
+    fs::rename(root.join("b"), trash.join("b")).unwrap();
+    let (_, bytes) = run_folders_usage(&root, "Test", &mut Default::default()).unwrap();
+    assert_eq!(plan.preview.remaining_bytes, bytes);
+    fs::rename(trash.join("b"), root.join("b")).unwrap();
+    state[2].1 = false;
+    size_retention_state(&root, &mut state).unwrap();
+    let plan = retention_plan_from_state(&state, 0, 50 * 1024);
+    assert_eq!(plan.candidates, ["a", "b"]);
+    assert_eq!(plan.preview.delete_bytes, size as u64);
+    assert_eq!(plan.preview.remaining_bytes, 3);
+}

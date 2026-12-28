@@ -40,6 +40,35 @@ describe("BatchPanel", () => {
     localStorage.clear();
   });
 
+  it("distinguishes identical filenames and opens the partial result by keyboard", async () => {
+    const open = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <BatchPanel
+        onOpenRun={open}
+        runs={[
+          run("a", { batchId: "batch", inputPath: "/papers/old/out/main.pdf" }),
+          run("b", {
+            batchId: "batch",
+            inputPath: "C:\\papers\\new\\out\\main.pdf",
+            partial: true,
+          }),
+          run("c", { batchId: "batch", inputPath: "/papers/other/main.pdf" }),
+        ]}
+      />,
+    );
+    expect(screen.getByText("old/out")).toBeVisible();
+    expect(screen.getByText("other")).toBeVisible();
+    const label = screen.getByText("new/out");
+    label.parentElement!.focus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "C:\\papers\\new\\out\\main.pdf",
+    );
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(open).toHaveBeenCalledWith("run-b");
+  });
+
   it("offers New review when there is no batch", async () => {
     const onNewReview = vi.fn();
     render(
@@ -128,5 +157,59 @@ describe("BatchPanel", () => {
     expect(invoke).not.toHaveBeenCalledWith("cancel_pipeline", {
       runKey: "a",
     });
+  });
+
+  it("uses the newest accepted legacy keys when storage is full", async () => {
+    rememberBatch({ keys: ["old"], startedAt: Date.now() - 3000 });
+    const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      rememberBatch({ keys: ["new", "next"], startedAt: Date.now() });
+    } finally {
+      storage.mockRestore();
+    }
+    expect(localStorage.getItem("pipeline.review.latestBatch")).toBeNull();
+    const rows = ["old", "new", "next"].map((k) =>
+      run(k, { status: "queued", finishedAt: null }),
+    );
+    render(<BatchPanel onOpenRun={vi.fn()} runs={rows} />);
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Stop batch" }));
+    expect(invoke.mock.calls).toEqual([
+      ["cancel_pipeline", { runKey: "new" }],
+      ["cancel_pipeline", { runKey: "next" }],
+    ]);
+  });
+
+  it("stops a large batch with one request and never substitutes a different batch", async () => {
+    const runs = [
+      run("old", { batchId: "previous", status: "running" }),
+      ...Array.from({ length: 100 }, (_, i) =>
+        run(String(i), {
+          batchId: "current",
+          status: i % 3 === 0 ? "done" : i === 1 ? "running" : "queued",
+        }),
+      ),
+    ];
+    const panel = render(<BatchPanel onOpenRun={vi.fn()} runs={runs} />);
+    expect(
+      screen.getByRole("heading", { name: /100 documents/ }),
+    ).toBeVisible();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Stop batch" }));
+    expect(invoke.mock.calls).toEqual([
+      ["cancel_review_batch", { batchId: "current" }],
+    ]);
+    panel.rerender(
+      <BatchPanel batchId="previous" onOpenRun={vi.fn()} runs={runs} />,
+    );
+    expect(screen.getByText("old.pdf")).toBeVisible();
+    panel.rerender(
+      <BatchPanel batchId="dismissed" onOpenRun={vi.fn()} runs={runs} />,
+    );
+    expect(screen.queryByRole("button", { name: "Stop batch" })).toBeNull();
   });
 });

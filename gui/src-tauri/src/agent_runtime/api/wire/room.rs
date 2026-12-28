@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 /// Tool images one request carries. Anthropic tightens its size limit on every
 /// image of a request holding more than 20, and a rendered page can exceed it.
-const MAX_REQUEST_IMAGES: usize = 20;
+pub(crate) const MAX_REQUEST_IMAGES: usize = 20;
 
 /// What the model reads in place of an image a later request left out.
 pub(super) const IMAGE_LEFT_OUT: &str = "An image from this result was left out to keep the request within its size limit. The result's text still identifies it. Request it again if you need to see it.";

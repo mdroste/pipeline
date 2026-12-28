@@ -14,6 +14,8 @@ vi.mock("./file-workspace/PdfReader", () => ({
     return <>{props.fallback}</>;
   },
 }));
+const attach = vi.hoisted(() => vi.fn());
+vi.mock("./WorkspaceContextTray", () => ({ addContextObject: attach }));
 const paperSearch = vi.hoisted(() => vi.fn());
 vi.mock("../lib/workbench/researchClient", () => ({
   researchClient: { paperSearch },
@@ -27,6 +29,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import ReactMarkdown from "react-markdown";
+import { fileMarkdownComponents } from "./file-workspace/markdownComponents";
 import WorkspaceDocumentReader from "./WorkspaceDocumentReader";
 import type { DocumentSelection, DocumentView } from "../lib/projectClient";
 const read = vi.hoisted(() => vi.fn());
@@ -35,7 +39,20 @@ vi.mock("../lib/projectClient", async (importOriginal) => ({
   projectClient: { read },
 }));
 vi.mock("./ReportViewer", () => ({
-  default: ({ markdown }: { markdown: string }) => <div>{markdown}</div>,
+  default: ({ markdown }: { markdown: string }) => (
+    <ReactMarkdown components={fileMarkdownComponents}>
+      {markdown}
+    </ReactMarkdown>
+  ),
+}));
+const capture = vi.hoisted(() => ({ read: vi.fn(), release: vi.fn() }));
+vi.mock("../lib/fileWorkspaceClient", () => ({
+  workspaceFileAdapter: () => capture,
+}));
+vi.mock("./file-workspace/FileWorkspace", () => ({
+  default: ({ initial }: { initial: { path: string } }) => (
+    <div>{initial.path}</div>
+  ),
 }));
 const view = (text: string): DocumentView => ({
   title: "Paper",
@@ -63,6 +80,10 @@ const view = (text: string): DocumentView => ({
 beforeEach(() => {
   localStorage.clear();
   read.mockReset();
+  capture.read.mockReset();
+  capture.release.mockReset();
+  paperSearch.mockReset();
+  attach.mockReset();
 });
 afterEach(cleanup);
 it("reading source and math needs no conversation action", async () => {
@@ -81,6 +102,38 @@ it("reading source and math needs no conversation action", async () => {
   fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
   await screen.findByText("Use Text / source to attach an exact selection.");
   expect(action).not.toHaveBeenCalled();
+});
+it("releases captured PDFs probed as images and links, even after closing the reader", async () => {
+  read.mockResolvedValue(view("![Plot](plot.pdf) [Appendix](appendix.pdf)"));
+  capture.read.mockResolvedValueOnce({
+    mime: "application/pdf",
+    streamToken: "image",
+  });
+  const { unmount } = render(reader(position));
+  await screen.findByText("Paper");
+  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+  await screen.findByText(/Image unavailable: plot.pdf/);
+  expect(capture.release).toHaveBeenCalledWith("image");
+
+  const link = screen.getByRole("link", { name: "Appendix" });
+  capture.read.mockResolvedValueOnce({ streamToken: "link" });
+  fireEvent.click(link);
+  await screen.findByText("appendix.pdf");
+  expect(capture.release).toHaveBeenCalledWith("link");
+  fireEvent.click(screen.getByRole("button", { name: "Return to document" }));
+
+  let finish!: () => void;
+  capture.read.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ streamToken: "late" });
+      }),
+  );
+  fireEvent.click(link);
+  unmount();
+  finish();
+  await waitFor(() => expect(capture.release).toHaveBeenCalledWith("late"));
+  expect(capture.release).toHaveBeenCalledTimes(3);
 });
 it("attaches the immutable selection when opening an annotation", async () => {
   read.mockResolvedValue(view("Original passage"));
@@ -451,6 +504,16 @@ it("saves the passage on screen from a highlighted file with Windows line ending
   const start = new TextEncoder().encode(before).length;
   expect(selection.start).toBe(start);
   expect(selection.end).toBe(start + wanted.length);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Add selection to conversation" }),
+  );
+  expect(attach).toHaveBeenCalledWith("workspace", {
+    kind: "paper",
+    id: "revision",
+    revision: "abcdef",
+    start,
+    end: start + wanted.length,
+  });
 });
 
 it("says when a search finds nothing and when its list is cut", async () => {
@@ -465,6 +528,8 @@ it("says when a search finds nothing and when its list is cut", async () => {
     />,
   );
   await screen.findByText("Paper");
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
   const box = screen.getByRole("searchbox", { name: "Search document" });
   const find = () =>
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
@@ -483,4 +548,165 @@ it("says when a search finds nothing and when its list is cut", async () => {
   expect(screen.queryByText("No matches.")).toBeNull();
   find();
   expect(await screen.findByText("First 20 matches")).toBeVisible();
+});
+
+it("finds a literal in just this segment and opens its byte offset in the source", async () => {
+  read.mockResolvedValue({
+    ...view("café π [x]"),
+    start: 80,
+    end: 92,
+    totalBytes: 215,
+  });
+  const tools = document.createElement("div");
+  document.body.append(tools);
+  try {
+    render(
+      <WorkspaceDocumentReader
+        tools={tools}
+        workspaceId="workspace"
+        revisionId="revision"
+        annotations={[]}
+        onSelection={vi.fn()}
+        onError={vi.fn()}
+      />,
+    );
+    await screen.findByText("Continues");
+    expect(screen.queryByText("Paper")).toBeNull();
+    const find = screen.getByRole("button", { name: "Find in document" });
+    expect(tools).toContainElement(find);
+    fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+    fireEvent.click(find);
+    fireEvent.click(screen.getByRole("combobox", { name: "Search scope" }));
+    fireEvent.click(screen.getByRole("option", { name: "This segment" }));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "[x]" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    expect(screen.getByText("1 match")).toBeVisible();
+    expect(screen.queryByRole("menu", { name: "Matches" })).toBeNull();
+    expect(screen.getByRole("searchbox")).toHaveValue("[x]");
+    expect(read).toHaveBeenLastCalledWith("workspace", "revision", 89, null);
+    expect(paperSearch).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("radio", { name: "Text / source" }),
+    ).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Close find" }));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  } finally {
+    tools.remove();
+  }
+});
+it("opens a whole-document hit beyond the current segment and returns focus after Escape", async () => {
+  read.mockResolvedValue({ ...view("First segment"), totalBytes: 500 });
+  paperSearch.mockResolvedValueOnce([
+    { start: 267, excerpt: "Matching passage" },
+  ]);
+  render(
+    <WorkspaceDocumentReader
+      workspaceId="workspace"
+      revisionId="revision"
+      annotations={[]}
+      onSelection={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  await screen.findByText("First segment");
+  const find = screen.getByRole("button", { name: "Find in document" });
+  fireEvent.click(find);
+  fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+  expect(find).toHaveFocus();
+  fireEvent.click(find);
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "passage" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  const count = await screen.findByRole("button", {
+    name: "Show matches, 1 of 1",
+  });
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 267, null);
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.click(count);
+  expect(
+    screen.getByRole("menuitemradio", { name: "Matching passage" }),
+  ).toBeVisible();
+});
+
+it("cycles through the matches without repeating a search or expanding the excerpts", async () => {
+  read.mockImplementation(async (_workspace, _revision, start: number) => ({
+    ...view("example"),
+    start,
+    end: start + 7,
+    totalBytes: 500,
+  }));
+  paperSearch.mockResolvedValueOnce([
+    { start: 45, excerpt: "first example" },
+    { start: 118, excerpt: "next example" },
+  ]);
+  render(
+    <WorkspaceDocumentReader
+      workspaceId="workspace"
+      revisionId="revision"
+      annotations={[]}
+      onSelection={vi.fn()}
+      onError={vi.fn()}
+    />,
+  );
+  await screen.findByText("Paper");
+  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
+  const field = screen.getByRole("searchbox");
+  fireEvent.change(field, { target: { value: "example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  await screen.findByRole("button", { name: "Show matches, 1 of 2" });
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 45, null);
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 118, null);
+  fireEvent.click(screen.getByRole("button", { name: "Next match" }));
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 45, null);
+  fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 118, null);
+  fireEvent.click(screen.getByRole("button", { name: "Show matches, 2 of 2" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "first example" }));
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 45, null);
+  expect(paperSearch).toHaveBeenCalledOnce();
+  const passage = screen.getByText("example", { selector: "pre" });
+  passage.focus();
+  fireEvent.keyDown(passage, { key: "f", metaKey: true });
+  expect(field).toHaveFocus();
+  expect(field).toHaveProperty("selectionStart", 0);
+  expect(field).toHaveProperty("selectionEnd", "example".length);
+  fireEvent.change(field, { target: { value: "new search" } });
+  expect(screen.queryByRole("button", { name: "Next match" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Find" })).toBeEnabled();
+});
+
+it("marks each occurrence on a repeated line and returns from a linked preview on a search hit", async () => {
+  read.mockResolvedValue(view("[Appendix](appendix.pdf)"));
+  capture.read.mockResolvedValueOnce({ streamToken: "link" });
+  const excerpt = "labor supply and labor demand";
+  paperSearch.mockResolvedValueOnce([
+    { start: 100, line: 2, excerpt },
+    { start: 117, line: 2, excerpt },
+  ]);
+  render(reader(position));
+  await screen.findByText("Paper");
+  fireEvent.click(screen.getByRole("radio", { name: "Read with math" }));
+  fireEvent.click(await screen.findByRole("link", { name: "Appendix" }));
+  await screen.findByText("appendix.pdf");
+  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "labor" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Find" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show matches, 1 of 2" }),
+  );
+  expect(screen.queryByText("appendix.pdf")).toBeNull();
+  const [first, second] = screen.getAllByRole("menuitemradio");
+  expect(first.querySelector("mark")?.previousSibling).toBeNull();
+  expect(second.querySelector("mark")?.previousSibling?.textContent).toBe(
+    "labor supply and ",
+  );
+  fireEvent.click(second);
+  expect(read).toHaveBeenLastCalledWith("workspace", "revision", 117, null);
 });

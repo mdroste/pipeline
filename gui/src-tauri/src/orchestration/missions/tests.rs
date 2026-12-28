@@ -140,10 +140,11 @@ fn completed(s: &Store, m: &mut Mission, output: Value) -> TaskRun {
     };
     let chain = child_chain(m).unwrap();
     let mut child = storage::admit(s, m, chain, scope).unwrap();
+    let finished = now();
     let receipt = Receipt {
         label: "Test research action".into(),
-        started_at: now() - 10,
-        finished_at: Some(now()),
+        started_at: finished - 10,
+        finished_at: Some(finished),
         output: Some(output.clone()),
         ..receipt("action", "completed")
     };
@@ -219,11 +220,15 @@ async fn a_waiting_mission_observes_its_deadline_without_a_timer() {
 #[tokio::test]
 async fn pausing_adopts_finished_work_without_launching_an_investigation() {
     let (_temp, s, mut m) = fixture();
-    let child = completed(
+    let mut child = completed(
         &s,
         &mut m,
         json!({"text":serde_json::to_string(&plan()).unwrap()}),
     );
+    assert!(child.progress.active_allowance.is_some());
+    child.progress.archived_seconds = 40;
+    s.save(&mut child, "completed", "Including an earlier attempt")
+        .unwrap();
     m.state = "paused".into();
     storage::save(&s, &mut m, "pause", "Paused").unwrap();
     let coordinator = Arc::new(coordinator(s.clone()));
@@ -232,7 +237,9 @@ async fn pausing_adopts_finished_work_without_launching_an_investigation() {
     assert_eq!(m.phase, Phase::Investigate);
     assert_eq!(m.child_ids, vec![child.id]);
     assert!(m.active_child.is_none());
-    assert_eq!(m.active_seconds, 10);
+    assert_eq!(m.active_seconds, 50);
+    advance(&coordinator, &mut m).await.unwrap();
+    assert_eq!(m.active_seconds, 50);
     advance(&coordinator, &mut m).await.unwrap();
     assert_eq!(m.actions_reserved, 1);
 }

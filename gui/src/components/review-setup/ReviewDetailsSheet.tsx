@@ -56,6 +56,7 @@ export default function ReviewDetailsSheet({
           }
           onEditAuthorNote={busy ? undefined : summary.onEditAuthorNote}
           extraInputs={prepared.extraInputs}
+          attachments={prepared.snapshot.attachments}
           plan={prepared.plan}
           sendsAppendices={
             prepared.parallelOverrides?.pangram?.appendices === true

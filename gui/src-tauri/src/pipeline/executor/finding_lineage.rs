@@ -54,19 +54,7 @@ pub(super) fn normalized_finding_hash(value: &serde_json::Value) -> Result<Strin
     Ok(format!("sha256:{}", crate::sha256::hex(bytes)))
 }
 
-/// The artifact `step` fans out over when its schema preserves the findings
-/// of that same source, so each unit validates one source finding.
-pub(super) fn preserving_fan_out_source<'s>(
-    step: &'s StepConfig,
-    schema: &serde_json::Value,
-) -> Option<&'s crate::pipeline_config::ForEachArtifact> {
-    let source = step.for_each.as_ref()?.artifact.as_ref()?;
-    (schema
-        .get(crate::pipeline::structured::PRESERVE_FINDINGS_KEY)
-        .and_then(serde_json::Value::as_str)
-        == Some(source.step.as_str()))
-    .then_some(source)
-}
+pub(super) use crate::pipeline_config::order::preserving_fan_out_source;
 
 /// Every source element of a findings fan-out, across all of the source
 /// step's outputs and ignoring the dispatch cap. Units and merge groups are

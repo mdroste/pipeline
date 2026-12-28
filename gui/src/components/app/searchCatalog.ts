@@ -10,6 +10,8 @@ export interface SearchEntry {
   id: string;
   label: string;
   hint: string;
+  /** In a single-kind group the heading already identifies the type. */
+  context?: string;
   group: string;
   current?: boolean;
   updated?: number;
@@ -51,13 +53,13 @@ export type SearchChip =
   | "automations"
   | "settings";
 
-/** Each chip and the result groups it keeps; "All" keeps every group. */
+/** Each chip and the result groups it keeps; "All types" keeps every group. */
 export const SEARCH_CHIPS: readonly {
   id: SearchChip;
   label: string;
   groups?: readonly string[];
 }[] = [
-  { id: "all", label: "All" },
+  { id: "all", label: "All types" },
   { id: "projects", label: "Projects", groups: ["Projects", "Project views"] },
   {
     id: "conversations",
@@ -112,14 +114,14 @@ export const GROUP_ICON: Record<string, IconName> = {
   Reviews: "review",
   Automations: "tasks",
   Settings: "settings",
-  "Go to": "arrow",
+  Pages: "arrow",
 };
 
 /** Pages search opens directly, with extra words they answer to. */
 export const SEARCH_PAGES: readonly (readonly [string, AppRoute, string?])[] = [
   ["Home", { page: "home" }],
   ["Dashboard", { page: "dashboard" }],
-  ["Activity", { page: "activity" }, "running queued live all activity"],
+  ["All activity", { page: "activity" }, "running queued live all activity"],
   ["Projects", { page: "project-index" }, "all projects chats conversations"],
   ["New review", { page: "main" }, "start review"],
   ["Review history", { page: "history" }, "past reviews"],

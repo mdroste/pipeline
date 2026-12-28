@@ -422,3 +422,48 @@ fn the_last_request_turns_tools_off_for_every_provider() {
         assert_eq!(plain, before, "{provider:?} has no tools to turn off");
     }
 }
+
+#[test]
+fn one_large_batch_fits_before_conversion_and_preserves_every_call() {
+    for provider in PROVIDERS {
+        let conn = connection(provider);
+        let mut messages = wire::initial(provider, "instructions", "question");
+        let calls: Vec<_> = (0..32)
+            .map(|n| wire::Call {
+                id: format!("call-{n}"),
+                name: "tool".into(),
+                arguments: json!({}),
+                response_id: None,
+            })
+            .collect();
+        let mut budget = super::result_budget::ResultBudget::new(
+            &conn,
+            "instructions",
+            &mut messages,
+            &[],
+            &calls,
+        )
+        .unwrap();
+        let responses:Vec<_>=calls.iter().enumerate().map(|(n,c)|{
+        let value=if n<24{page(n,128*1024)}else{json!({"success":true,"contentItems":[{"type":"inputText","text":"x".repeat(1024*1024)}]})};
+        (c,budget.fit(c,value))
+    }).collect();
+        assert!(
+            responses
+                .iter()
+                .map(|(_, r)| wire::encoded(r))
+                .sum::<usize>()
+                < wire::MAX_BODY
+        );
+        assert_eq!(responses.len(), 32);
+        assert!(responses
+            .last()
+            .unwrap()
+            .1
+            .to_string()
+            .contains("Do not repeat"));
+        assert!(responses[23].1.to_string().contains("Image omitted"));
+        messages.extend(wire::tool_results(provider, responses));
+        assert!(wire::encoded(&wire::body(&conn, "instructions", &messages, &[])) < wire::MAX_BODY);
+    }
+}

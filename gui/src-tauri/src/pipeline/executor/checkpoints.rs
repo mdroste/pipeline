@@ -214,7 +214,9 @@ pub(super) async fn checkpoint_wave<T: AsRef<[StepOutput]> + Send + 'static>(
         crate::runs::receipts::record(&root, &steps, outputs.as_ref())?;
         let destination = directory.join(format!(
             "wave_{start:04}_{}.json",
-            step_slug(&steps.join("_"))
+            // A cached sibling and the fresh wave can share a start. A slash
+            // cannot occur in a step ID, and the slug hashes the original key.
+            step_slug(&steps.join("/"))
         ));
         let temp = tempfile::NamedTempFile::new_in(&directory).map_err(|e| e.to_string())?;
         {
@@ -231,7 +233,7 @@ pub(super) async fn checkpoint_wave<T: AsRef<[StepOutput]> + Send + 'static>(
             writer.flush().map_err(|e| e.to_string())?;
         }
         crate::safety::sync_file(temp.as_file()).map_err(|e| e.to_string())?;
-        crate::safety::persist_file(temp, destination).map_err(|e| e.to_string())?;
+        crate::runs::waves::publish(temp, &destination, &steps)?;
         #[cfg(unix)]
         std::fs::File::open(&directory)
             .and_then(|directory| crate::safety::sync_file(&directory))

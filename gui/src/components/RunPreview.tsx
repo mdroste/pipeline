@@ -1,4 +1,5 @@
 import { makesOverview as runMakesOverview } from "../lib/callsModel";
+import { AttachmentList } from "./review-setup/OptionalDocuments";
 import { isBookkeeping } from "../lib/analyzers";
 import { PangramSentText } from "./review-setup/PangramCheckRows";
 import { reviewStage, MAX_REVIEW_GROUPS } from "../lib/reviewStages";
@@ -27,7 +28,7 @@ import Button from "../ui/Button";
 import Notice from "../ui/Notice";
 import { inputKindLabel } from "./review-setup/estimateSummary";
 import {
-  selectorLabel,
+  stepReads,
   stepResultLabels,
   toolLabels,
 } from "./review-setup/stepAccess";
@@ -54,6 +55,7 @@ interface Props {
   busy?: boolean;
   error?: string | null;
   extraInputs?: Record<string, string>;
+  attachments?: string[];
   designName?: string;
   authorNote?: string | null;
   onEditAuthorNote?: () => void;
@@ -119,6 +121,7 @@ interface AccessRow {
 function fixedAccessRow(
   step: StepConfig,
   stepResults: Map<string, string>,
+  hasAttachments: boolean,
 ): AccessRow {
   if (step.kind === "analyzer") {
     return {
@@ -136,9 +139,6 @@ function fixedAccessRow(
     };
   }
   const units = declaredUnits(step);
-  const reads = step.context.include.map((selector) =>
-    selectorLabel(selector, stepResults),
-  );
   return {
     id: step.id,
     label: reviewStepLabel(step.id, step.label),
@@ -151,7 +151,7 @@ function fixedAccessRow(
           : units.maximum > units.minimum
             ? `up to ${units.maximum} calls`
             : `${units.minimum} call${units.minimum === 1 ? "" : "s"}`,
-    reads: reads.length > 0 ? reads : ["Nothing from the document"],
+    reads: stepReads(step, stepResults, hasAttachments),
     tools: toolLabels(step.tools),
     conditional: !!step.run_if,
   };
@@ -165,6 +165,7 @@ export default function RunPreview({
   busy = false,
   error,
   extraInputs,
+  attachments = [],
   designName,
   authorNote,
   onEditAuthorNote,
@@ -205,14 +206,23 @@ export default function RunPreview({
   const specialistDonor = steps.find(
     (step) => step.phase === "parallel" && step.kind !== "analyzer",
   );
-  const specialistProviders = Math.max(1, specialistDonor?.agents.length ?? 0);
+  // Specialists inherit file access from the first parallel reviewer. Their
+  // models can be assigned separately, as recorded in the prepared plan.
+  const specialistProviders = useMemo(() => {
+    const assigned = plan.modelRoster
+      ?.filter((entry) => entry.stage === "adaptive")
+      .map((entry) => entry.provider);
+    return assigned?.length ? assigned : (specialistDonor?.agents ?? []);
+  }, [plan.modelRoster, specialistDonor]);
+  const modelsPerSpecialist = Math.max(1, specialistProviders.length);
   const adaptiveMinimum = adaptiveCount ?? adaptiveRange.totalMin;
   const adaptiveMaximum = adaptiveCount ?? adaptiveRange.totalMax;
   const adaptiveCallLabel = countRange(
-    adaptiveMinimum * specialistProviders,
-    adaptiveMaximum * specialistProviders,
+    adaptiveMinimum * modelsPerSpecialist,
+    adaptiveMaximum * modelsPerSpecialist,
   );
   const makesOverview = runMakesOverview(config);
+  const hasAttachments = attachments.length > 0;
   const accessRows = useMemo(() => {
     const stepResults = stepResultLabels(config.steps);
     const rows: AccessRow[] = [];
@@ -240,11 +250,11 @@ export default function RunPreview({
       rows.push({
         id: "auto_adaptive_agents",
         label: "Subject and method specialists",
-        providers: specialistDonor?.agents ?? [],
+        providers: specialistProviders,
         unitLabel: `${adaptiveCallLabel} calls`,
-        reads: (specialistDonor?.context.include ?? []).map((selector) =>
-          selectorLabel(selector, stepResults),
-        ),
+        reads: specialistDonor
+          ? stepReads(specialistDonor, stepResults, hasAttachments)
+          : [],
         tools: toolLabels(
           specialistDonor?.tools.filter((tool) => tool === "WebSearch") ?? [],
         ),
@@ -253,7 +263,7 @@ export default function RunPreview({
     for (const step of steps) {
       if (step.phase === "sequential") insertAdaptiveRows();
       if (isBookkeeping(step)) continue;
-      const row = fixedAccessRow(step, stepResults);
+      const row = fixedAccessRow(step, stepResults, hasAttachments);
       if (
         autoAssembled &&
         (reviewStage(step) === "checked-findings" ||
@@ -283,9 +293,11 @@ export default function RunPreview({
     autoAssembled,
     config.steps,
     makesOverview,
+    hasAttachments,
     config.extraction.extra_inputs,
     plan.orientationAgent,
     specialistDonor,
+    specialistProviders,
     steps,
   ]);
   const summary = useMemo(() => {
@@ -300,8 +312,8 @@ export default function RunPreview({
     }
     if (autoAssembled) {
       const callsPerSpecialist =
-        specialistProviders +
-        Number(config.merge.enabled && specialistProviders > 1);
+        modelsPerSpecialist +
+        Number(config.merge.enabled && modelsPerSpecialist > 1);
       minimumUnits += adaptiveMinimum * callsPerSpecialist;
       maximumUnits += adaptiveMaximum * callsPerSpecialist;
     }
@@ -327,7 +339,7 @@ export default function RunPreview({
     batchCount,
     config.merge.enabled,
     makesOverview,
-    specialistProviders,
+    modelsPerSpecialist,
     steps,
   ]);
   const workLabel = countRange(summary.minimumUnits, summary.maximumUnits);
@@ -476,6 +488,15 @@ export default function RunPreview({
         What will be sent
       </h3>
       <dl className="mt-3 space-y-3">
+        {hasAttachments && (
+          <SummaryRow label="Optional documents">
+            <AttachmentList paths={attachments} />
+            <p className={SUMMARY_NOTE}>
+              {batched && "Every review in the batch shares these files. "}
+              The estimate excludes extracting and reading optional documents.
+            </p>
+          </SummaryRow>
+        )}
         {extraInputs &&
           Object.entries(extraInputs).map(
             ([key, path]) =>

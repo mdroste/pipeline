@@ -30,7 +30,7 @@
 }
 .review-setup .ui-page-header {
   margin-block: 0;
-  padding: var(--ui-space-6) 0 var(--ui-space-5);
+  padding: var(--ui-space-4) 0 var(--ui-space-3);
   border-bottom: 0;
 }
 .review-setup-cards {
@@ -52,15 +52,31 @@
 .review-setup h3 {
   font-size: var(--ui-text-label);
 }
-.review-setup-card > h2 {
+.review-setup-card > h2,
+.review-input-section > h2 {
   display: block;
-  margin-bottom: var(--ui-space-3);
+  margin-bottom: var(--ui-space-2);
 }
 .review-setup-card > .review-section-heading {
   margin-bottom: var(--ui-space-3);
 }
 .review-setup-note {
-  margin-top: var(--ui-space-4);
+  margin-top: var(--ui-space-3);
+}
+.review-attachments {
+  display: grid;
+  gap: var(--ui-space-2);
+  margin-top: var(--ui-space-3);
+  min-width: 0;
+}
+.review-attachments h3 {
+  font-weight: 500;
+}
+.review-attachments[data-drag-over],
+.review-input-picker[data-drag-over] {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 3px;
+  border-radius: var(--ui-radius-sm);
 }
 .review-setup
   :is(
@@ -124,9 +140,10 @@
 .review-selected-files summary {
   cursor: pointer;
 }
-/* Settings: the workflow, the models, then rows that open in place. The
+/* Settings: the models, then rows that open in place. The
    heading keeps Reset's height, so nothing moves when it appears. */
 .review-settings-card > .review-section-heading {
+  margin-bottom: 0;
   min-height: var(--ui-control-height-sm);
 }
 .review-settings-rows > * + * {
@@ -134,6 +151,8 @@
 }
 .review-design-section {
   padding-bottom: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+  border-bottom: 1px solid var(--ui-border);
 }
 .review-design-row {
   display: flex;
@@ -254,6 +273,7 @@
     width: 100%;
   }
 }
+.review-input-section > p,
 .review-setup-card > p,
 .review-meta {
   font-size: var(--ui-text-meta);
@@ -327,8 +347,8 @@
 .review-instructions textarea {
   display: block;
   width: 100%;
-  min-height: 5.5rem;
-  height: 5.5rem;
+  min-height: var(--ui-control-height);
+  height: 2.625rem;
   resize: vertical;
   border: 1px solid var(--ui-control-border);
   border-radius: var(--ui-radius-sm);
@@ -336,6 +356,10 @@
   padding: var(--ui-space-2-5) var(--ui-space-3);
   font-size: var(--ui-text-label);
   line-height: var(--ui-leading-normal);
+}
+.review-instructions
+  textarea:is(:focus, :not(:placeholder-shown), [aria-invalid="true"]) {
+  min-height: 5.5rem;
 }
 .review-instructions textarea[aria-invalid="true"] {
   border-color: var(--ui-danger);
@@ -378,7 +402,7 @@
 }
 /* One model: a single control in line with Workflow's. */
 .review-models {
-  padding-block: var(--ui-space-3);
+  padding-block: var(--ui-space-1) var(--ui-space-3);
 }
 .review-model-single {
   display: flex;
@@ -807,11 +831,6 @@
 @media (max-width: 1050px) {
   .review-setup-frame {
     --ui-page-gutter: var(--ui-space-4);
-  }
-}
-@media (max-height: 34rem) {
-  .review-summary-meta:not([role]) {
-    display: none;
   }
 }
 @container review-setup (max-width: 40rem) {

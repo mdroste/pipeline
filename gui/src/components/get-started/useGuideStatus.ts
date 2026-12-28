@@ -53,7 +53,7 @@ export interface GuideStatus {
   detectTools: () => void;
   /**
    * Whether the Full Parser is installed, from the installer's own engine
-   * list; undefined until the Reading PDFs row has loaded it.
+   * list; undefined until the PDF reading row has loaded it.
    */
   parserInstalled: boolean | undefined;
   /** The Full Parser was installed and no longer works. */

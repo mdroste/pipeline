@@ -158,11 +158,36 @@ it("records the task and user-specified outputs and checks", async () => {
 it("starts an edit from a task and copies only the explicitly selected files", async () => {
   const data = home();
   data.tasks = [openTask];
+  // Existing proposals normally keep setup closed. An explicit request
+  // from Action items opens setup for the requested task anyway.
+  data.changes = [
+    {
+      ...openTask,
+      kind: "checkpoint",
+      id: "existing",
+      body: {
+        taskId: "task",
+        backend: "copy",
+        rootIdentity: "root",
+        taskRoot: "/copy",
+        taskRootIdentity: "copy",
+        base: {},
+        proposed: {},
+        state: "isolated",
+        instruction: "Revise the appendix",
+        git: null,
+        limitations: [],
+        checkedExecutionIds: [],
+        capturedAt: "now",
+      },
+    },
+  ];
   mocks.home.mockResolvedValue(data);
   await mount();
   fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   fireEvent.click(screen.getByRole("button", { name: "Action items" }));
   fireEvent.click(screen.getByRole("button", { name: "Start an edit" }));
+  expect(screen.getByRole("heading", { name: "Start an edit" })).toBeVisible();
   expect(screen.getByLabelText("Action item for this edit")).toHaveAttribute(
     "data-value",
     "task",

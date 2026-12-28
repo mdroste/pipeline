@@ -238,11 +238,10 @@ pub(super) fn load_object(
             if e.workspace_id != ws {
                 return Ok(None);
             }
+            let mut e = e;
+            e.stdout = truncate(e.stdout, &mut pkg.limitations, "stdout");
+            e.stderr = truncate(e.stderr, &mut pkg.limitations, "stderr");
             let mut v = serde_json::to_value(&e).map_err(err)?;
-            v["stdout"] = json!(truncate(e.stdout.clone(), &mut pkg.limitations, "stdout"));
-            v["stderr"] = json!(truncate(e.stderr.clone(), &mut pkg.limitations, "stderr"));
-            v["profileId"] = Value::Null;
-            v["sessionId"] = Value::Null;
             let mut stmt = conn.prepare("SELECT result_id,body_json FROM structured_results WHERE execution_id=?1 ORDER BY result_id").map_err(err)?;
             let results = stmt
                 .query_map([id], |r| {
@@ -257,15 +256,13 @@ pub(super) fn load_object(
             }
             v["structuredResults"] = Value::Array(encoded);
             if let Some(inputs) = e.input_manifest.get("files").and_then(Value::as_array) {
-                for input in inputs {
-                    let path = input
-                        .get("path")
-                        .and_then(Value::as_str)
-                        .unwrap_or("declared input");
+                for index in 1..=inputs.len() {
                     pkg.external.push(ExternalReference {
                         kind: "execution_input".into(),
-                        id: format!("{id}:{path}"),
-                        reason: "Declared execution input (possibly raw data) is not packaged; its hash remains in the receipt".into(),
+                        id: format!("{id}:input-{index}"),
+                        reason:
+                            "Declared input omitted. The receipt includes its hash when available."
+                                .into(),
                     });
                 }
             }
@@ -279,7 +276,7 @@ pub(super) fn load_object(
                 }
             }
             let title = format!("{} · {}", e.adapter, e.outcome);
-            Some((v, title))
+            Some((super::receipt::portable(&v), title))
         }
         "source" => {
             let Ok(s) = research::source_by_id(store, ws, id) else {
@@ -701,7 +698,9 @@ pub(super) fn collect(
     } else if !papers.is_empty() {
         pkg.limitations.insert("Paper files are not included, so the recipient gets extracted text only: no page views and no Reviews of these papers.".into());
     }
-    pkg.limitations.insert("Execution receipts are historical evidence from the exporting machine; their profiles, commands, working directories and declared inputs do not run or transfer.".into());
+    if pkg.objects.keys().any(|(kind, _)| kind == "execution") {
+        pkg.limitations.insert("Run receipts omit commands, working directories, profiles and declared input files. Check logs, results and output files before sharing. Their contents can include commands, local paths or private data.".into());
+    }
     if pkg
         .objects
         .keys()

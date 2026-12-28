@@ -3,7 +3,7 @@ import {
   type ProjectRecord,
 } from "../../../lib/projectClient";
 import { dateTimeLabel } from "../../../lib/time";
-import { Button } from "../../../ui";
+import ApplicationAction from "./ApplicationAction";
 import { type SurfaceApi } from "../shared";
 
 /** Files saved in Files or Editor, or before Pipeline recorded who saved them. */
@@ -41,17 +41,7 @@ export default function OwnSaves({
                 · {dateTimeLabel(save.updatedAt)}
               </span>
             </span>
-            {save.body.state === "applied" && (
-              <Button
-                size="sm"
-                aria-label={`Undo the save of ${save.body.files[0]?.path}`}
-                onClick={() =>
-                  void act({ action: "undo", applicationId: save.id })
-                }
-              >
-                Undo
-              </Button>
-            )}
+            <ApplicationAction record={save} act={act} ownSave />
           </li>
         ))}
       </ul>

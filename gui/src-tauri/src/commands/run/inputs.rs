@@ -1,7 +1,7 @@
 //! Fresh named-input capture, extraction, and model-readable temporary files.
 
 use super::super::{extra_input_artifact_path, write_run_input_file};
-use crate::pipeline::extract;
+use crate::pipeline::{attachments, extract};
 use std::collections::HashMap;
 
 pub(super) struct NamedInputs {
@@ -34,7 +34,11 @@ pub(super) async fn capture_named_inputs(
         std::collections::HashMap::new();
     let mut extra_sources: std::collections::HashMap<String, String> =
         std::collections::HashMap::new();
-    for (input_index, slot) in config.extraction.extra_inputs.iter().enumerate() {
+    for (input_index, slot) in attachments::slots(config, provided_inputs).enumerate() {
+        if crate::cancellation::is_cancelled() {
+            return Err("Pipeline cancelled".into());
+        }
+        let attachment = attachments::kind(&slot.key).is_some();
         let provided = provided_inputs
             .get(&slot.key)
             .map(|s| s.trim())
@@ -53,6 +57,14 @@ pub(super) async fn capture_named_inputs(
                 continue;
             }
         };
+        // Primary extraction or an earlier file can take a while. Check the
+        // selection again before staging, including links and kind changes.
+        if attachment {
+            let metadata = crate::commands::attachments::inspect(std::path::Path::new(path))?;
+            if metadata.is_dir() != (slot.mode == "folder") {
+                return Err(format!("{} changed. Select it again.", slot.label));
+            }
+        }
         extra_sources.insert(slot.key.clone(), path.to_string());
         writer
             .record_extra_input_source(&slot.key, path)
@@ -78,10 +90,22 @@ pub(super) async fn capture_named_inputs(
             .into_owned();
         crate::commands::reuse_artifacts::retain_named_source(&slot.key, &captured, writer)?;
         runtime_extra_sources.insert(slot.key.clone(), captured_path.clone());
-        let ex = match slot.mode.as_str() {
+        let mut ex = match slot.mode.as_str() {
+            "folder" if attachment => extract::ingest_attached_folder(&captured_path).await?,
             "folder" => extract::ingest_folder_async(&captured_path).await?,
+            _ if attachment && attachments::research_text(path) => {
+                let file = std::path::PathBuf::from(&captured_path);
+                crate::run_scope::spawn_blocking(move || extract::read_text_document(&file))
+                    .await
+                    .map_err(|e| format!("Could not read {}: {e}", slot.label))?
+                    .map_err(|e| format!("{}: {e}", slot.label))?
+            }
             _ => extract::extract(app, &captured_path, &config.extraction).await?,
         };
+        if attachment {
+            let name = crate::commands::basename(path);
+            ex.text.insert_str(0, &attachments::heading(&name));
+        }
         let rel_path = extra_input_artifact_path(input_index, &slot.key);
         let label = if slot.label.is_empty() {
             &slot.key
@@ -111,15 +135,19 @@ pub(super) async fn capture_named_inputs(
             app,
             format!(
                 "Extra input '{}' extracted via {} ({} chars)",
-                slot.key,
+                if attachment { label } else { &slot.key },
                 ex.method,
                 ex.text.len()
             ),
         );
-        planning_inputs.push(crate::pipeline::orient::SupportingInput {
-            key: slot.key.clone(),
-            text: ex.text,
-        });
+        // Attachments are reference material for selected model steps.
+        // Only workflow-declared inputs contribute to planning.
+        if !attachment {
+            planning_inputs.push(crate::pipeline::orient::SupportingInput {
+                key: slot.key,
+                text: ex.text,
+            });
+        }
     }
     Ok(NamedInputs {
         resolved_inputs,

@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type RefObject,
   type KeyboardEvent,
@@ -20,10 +21,13 @@ import {
 } from "../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { notify } from "../DialogService";
-import { Select, Tooltip } from "../../ui";
+import { Button, Popover, Select, TextField } from "../../ui";
+import { Icon } from "../../ui/icons";
 import { ScriptContext } from "../project-surface/scriptContext";
 import { blockAt, formatEdits, scriptLint, symbols } from "./scriptTools";
 import { comboAria, comboLabel } from "../app/shortcuts";
+
+export const interactiveScript = (path: string) => /\.(do|py)$/i.test(path);
 
 export function useScriptTools(
   view: RefObject<EditorView | null>,
@@ -34,10 +38,19 @@ export function useScriptTools(
 ) {
   const app = useContext(ScriptContext);
   const ws = app?.workspaceId;
-  const enabled = !!ws && !!path && /\.(do|py)$/i.test(path);
+  const enabled = !!ws && !!path && interactiveScript(path);
   const stata = /\.do$/i.test(path ?? "");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dictionaryInput = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
   const dictionaryOptions = useId();
   const [dictionary, setDictionary] = useState("");
+  const closeTools = () => {
+    // An outside press closes the popover before the field can lose focus.
+    if (dictionaryInput.current)
+      setDictionary(dictionaryInput.current.value.trim());
+    setOpen(false);
+  };
   const [variables, setVariables] = useState<DataVariable[]>([]);
   const [count, setCount] = useState(0);
   const [layer] = useState(() => new Compartment());
@@ -156,59 +169,134 @@ export function useScriptTools(
     if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey || e.shiftKey)) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!e.repeat) execute(e.shiftKey ? "cell" : "line");
+    // Mod+Shift+Enter belongs to the profile action, even while it is
+    // unavailable (for instance when it has been replaced by Stop).
+    if (!e.repeat && !(e.shiftKey && (e.metaKey || e.ctrlKey)))
+      execute(e.shiftKey ? "cell" : "line");
   };
-  const controls = enabled && app && (
-    <div className="file-toolbar" role="toolbar" aria-label="Script tools">
-      <Tooltip
-        label={`Run selection or current line (${comboLabel(["mod", "enter"])})`}
-      >
-        <button
-          disabled={app.busy}
-          aria-keyshortcuts={comboAria(["mod", "enter"])}
-          onClick={() => execute("line")}
-        >
-          Run selection / line
-        </button>
-      </Tooltip>
-      <Tooltip
-        label={`Run cell (${comboLabel(["shift", "enter"])}). Mark cells with # %% or * %%.`}
-      >
-        <button
-          disabled={app.busy}
-          aria-keyshortcuts={comboAria(["shift", "enter"])}
-          onClick={() => execute("cell")}
-        >
-          Run cell
-        </button>
-      </Tooltip>
-      <Tooltip label="Run the current editor text in a fresh interpreter and capture plots">
-        <button disabled={app.busy} onClick={() => execute("all")}>
-          Run clean
-        </button>
-      </Tooltip>
-      <Select
+  const controls = enabled && (
+    <>
+      <Button
         size="sm"
-        label="Go to definition"
-        className="max-w-36"
-        value=""
-        placeholder={`Outline · ${list.length}`}
-        disabled={!list.length}
-        onChange={(line) => goToLine(Number(line))}
-        options={list.map((s) => ({
-          value: String(s.line),
-          label: `${s.name} · ${s.line}`,
-        }))}
-      />
-      <Tooltip label="Jump to the definition under the cursor (F12)">
-        <button onClick={definition}>Definition</button>
-      </Tooltip>
-      <Tooltip label="Choose a dataset or enter a relative .dta or .parquet path">
-        <input
-          aria-label="Variable dictionary"
+        variant="quiet"
+        tooltip="Go to the next error or warning"
+        disabled={!count}
+        onClick={() => {
+          if (view.current) nextDiagnostic(view.current);
+        }}
+      >
+        {count} {count === 1 ? "issue" : "issues"}
+      </Button>
+      <Button
+        ref={trigger}
+        size="sm"
+        variant="quiet"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => (open ? closeTools() : setOpen(true))}
+      >
+        Tools <Icon name="chevron-down" className="h-3.5 w-3.5" />
+      </Button>
+      <Popover
+        label="Script tools"
+        anchorRef={trigger}
+        align="end"
+        width={288}
+        open={open}
+        onClose={closeTools}
+        className="flex flex-col gap-2 p-3"
+      >
+        <Select
+          size="sm"
+          label="Go to definition"
+          value=""
+          placeholder={`Outline · ${list.length}`}
+          disabled={!list.length}
+          onChange={(line) => {
+            setOpen(false);
+            goToLine(Number(line));
+          }}
+          options={list.map((s) => ({
+            value: String(s.line),
+            label: `${s.name} · ${s.line}`,
+          }))}
+        />
+        <Button
+          size="sm"
+          variant="quiet"
+          align="start"
+          aria-keyshortcuts="F12"
+          onClick={() => {
+            setOpen(false);
+            view.current?.focus();
+            definition();
+          }}
+        >
+          Definition
+          <kbd
+            className="ml-auto font-sans text-ui-meta text-ink-muted"
+            aria-hidden="true"
+          >
+            F12
+          </kbd>
+        </Button>
+        {!readOnly && (
+          <>
+            <Button
+              size="sm"
+              variant="quiet"
+              align="start"
+              aria-keyshortcuts={comboAria(["ctrl", "Space"])}
+              onClick={() => {
+                setOpen(false);
+                const editor = view.current;
+                if (editor) {
+                  editor.focus();
+                  startCompletion(editor);
+                }
+              }}
+            >
+              Complete
+              <kbd
+                className="ml-auto font-sans text-ui-meta text-ink-muted"
+                aria-hidden="true"
+              >
+                {comboLabel(["ctrl", "Space"])}
+              </kbd>
+            </Button>
+            <Button
+              size="sm"
+              variant="quiet"
+              align="start"
+              tooltip="Format assignment spacing and the final newline"
+              onClick={() => {
+                setOpen(false);
+                const editor = view.current;
+                if (editor) {
+                  editor.dispatch({
+                    changes: formatEdits(editor.state, stata),
+                    userEvent: "input.format",
+                  });
+                  editor.focus();
+                }
+              }}
+            >
+              Format
+            </Button>
+          </>
+        )}
+        <TextField
+          ref={dictionaryInput}
+          className="border-t border-line pt-2"
+          label="Variable dictionary"
           list={dictionaryOptions}
-          placeholder="Variable dictionary…"
-          className="w-40"
+          defaultValue={dictionary}
+          placeholder="Choose or enter a dataset path"
+          help={
+            dictionary && variables.length
+              ? `${variables.length} ${variables.length === 1 ? "variable" : "variables"}`
+              : "Use a relative .dta or .parquet path."
+          }
           onChange={(e) => {
             const name = e.target.value;
             if (!name || datasets.includes(name)) setDictionary(name);
@@ -221,61 +309,13 @@ export function useScriptTools(
             }
           }}
         />
-      </Tooltip>
-      <datalist id={dictionaryOptions}>
-        {datasets.map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
-      {dictionary && variables.length > 0 && (
-        <span title={dictionary}>
-          {variables.length} {variables.length === 1 ? "variable" : "variables"}
-        </span>
-      )}
-      {!readOnly && (
-        <>
-          <Tooltip label="Show completions (Ctrl Space)">
-            <button
-              onClick={() => {
-                const editor = view.current;
-                if (editor) {
-                  editor.focus();
-                  startCompletion(editor);
-                }
-              }}
-            >
-              Complete
-            </button>
-          </Tooltip>
-          <Tooltip label="Format assignment spacing and final newline">
-            <button
-              onClick={() => {
-                const editor = view.current;
-                if (editor) {
-                  editor.dispatch({
-                    changes: formatEdits(editor.state, stata),
-                    userEvent: "input.format",
-                  });
-                  editor.focus();
-                }
-              }}
-            >
-              Format
-            </button>
-          </Tooltip>
-        </>
-      )}
-      <Tooltip label="Go to the next error or warning">
-        <button
-          disabled={!count}
-          onClick={() => {
-            if (view.current) nextDiagnostic(view.current);
-          }}
-        >
-          {count} {count === 1 ? "issue" : "issues"}
-        </button>
-      </Tooltip>
-    </div>
+        <datalist id={dictionaryOptions}>
+          {datasets.map((p) => (
+            <option key={p} value={p} />
+          ))}
+        </datalist>
+      </Popover>
+    </>
   );
-  return { layer, enabled, key, controls };
+  return { enabled, key, controls, execute, busy: app?.busy };
 }

@@ -15,12 +15,15 @@ export const MAX_FIND_MARKS = 1000;
  *  original text so a fresh search starts clean. Exported for testing. */
 export function clearHighlights(container: HTMLElement): void {
   const marks = container.querySelectorAll("mark.search-hit");
+  const parents = new Set<Node>();
   marks.forEach((m) => {
     const parent = m.parentNode;
     if (!parent) return;
     parent.replaceChild(document.createTextNode(m.textContent || ""), m);
-    parent.normalize();
+    parents.add(parent);
   });
+  // Normalizing walks every child. A paragraph can hold hundreds of hits.
+  for (const parent of parents) parent.normalize();
 }
 
 /** Wrap case-insensitive occurrences of `query` in `container` in a
@@ -35,41 +38,32 @@ export function applyHighlights(
 ): { marks: HTMLElement[]; capped: boolean } {
   const q = query.toLowerCase();
   if (!q) return { marks: [], capped: false };
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => {
-      const text = node.textContent;
-      if (!text || !text.toLowerCase().includes(q))
-        return NodeFilter.FILTER_REJECT;
-      const parent = (node as Text).parentElement;
-      if (
-        parent &&
-        (parent.tagName === "SCRIPT" || parent.tagName === "STYLE")
-      ) {
-        return NodeFilter.FILTER_REJECT;
-      }
-      // KaTeX renders a hidden MathML copy of the raw LaTeX; matches inside it
-      // are invisible, so counting or jumping to them strands the user.
-      if (parent?.closest(".katex-mathml")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  const textNodes: Text[] = [];
-  let n: Node | null;
-  while ((n = walker.nextNode())) textNodes.push(n as Text);
-
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
   const marks: HTMLElement[] = [];
   let capped = false;
-  for (const textNode of textNodes) {
+  let node = walker.nextNode();
+  while (node) {
+    // Advance before replacing this node so the walker skips the new marks.
+    const textNode = node as Text;
+    node = walker.nextNode();
+    const text = textNode.data;
+    const lower = text.toLowerCase();
+    let idx = lower.indexOf(q);
+    if (idx === -1) continue;
+    const parent = textNode.parentElement;
+    // KaTeX renders a hidden MathML copy of the raw LaTeX.
+    if (
+      parent?.tagName === "SCRIPT" ||
+      parent?.tagName === "STYLE" ||
+      parent?.closest(".katex-mathml")
+    )
+      continue;
     if (marks.length >= limit) {
       capped = true;
       break;
     }
-    const text = textNode.textContent || "";
-    const lower = text.toLowerCase();
     const frag = document.createDocumentFragment();
     let from = 0;
-    let idx = lower.indexOf(q, from);
-    if (idx === -1) continue;
     while (idx !== -1) {
       if (marks.length >= limit) {
         capped = true;
@@ -88,6 +82,7 @@ export function applyHighlights(
     if (from < text.length)
       frag.appendChild(document.createTextNode(text.slice(from)));
     textNode.parentNode?.replaceChild(frag, textNode);
+    if (capped) break;
   }
   return { marks, capped };
 }
@@ -110,9 +105,9 @@ export function useFindBar(
   const [mutations, setMutations] = useState(0);
   const marksRef = useRef<HTMLElement[]>([]);
 
-  const focusMark = useCallback((i: number) => {
+  const focusMark = useCallback((i: number, previous?: number) => {
     const marks = marksRef.current;
-    marks.forEach((m) => m.classList.remove("current"));
+    if (previous !== undefined) marks[previous]?.classList.remove("current");
     const mark = marks[i];
     if (mark) {
       mark.classList.add("current");
@@ -124,7 +119,6 @@ export function useFindBar(
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    clearHighlights(container);
     if (!open || !query) {
       marksRef.current = [];
       setCount(0);
@@ -137,16 +131,19 @@ export function useFindBar(
     marksRef.current = marks;
     setCount(marks.length);
     setCapped(hitCap);
-    setCurrent(marks.length > 0 ? 0 : 0);
+    setCurrent(0);
     if (marks.length > 0) focusMark(0);
-    return () => clearHighlights(container);
+    return () => {
+      marksRef.current = [];
+      if (marks.length) clearHighlights(container);
+    };
   }, [query, open, resetKey, containerRef, focusMark]);
 
   const next = useCallback(() => {
     setCurrent((c) => {
       if (marksRef.current.length === 0) return 0;
       const nc = (c + 1) % marksRef.current.length;
-      focusMark(nc);
+      focusMark(nc, c);
       return nc;
     });
   }, [focusMark]);
@@ -155,7 +152,7 @@ export function useFindBar(
     setCurrent((c) => {
       if (marksRef.current.length === 0) return 0;
       const nc = (c - 1 + marksRef.current.length) % marksRef.current.length;
-      focusMark(nc);
+      focusMark(nc, c);
       return nc;
     });
   }, [focusMark]);

@@ -1,6 +1,7 @@
 //! One dependency algorithm for preview and runtime readiness.
 use crate::models::{StepFailure, StepOutput};
-use crate::pipeline_config::{Phase, PipelineConfig, StepConfig};
+pub(super) use crate::pipeline_config::order::{base_id, EMPTY_FAN_OUT};
+use crate::pipeline_config::{order::ReadySteps, Phase, PipelineConfig, StepConfig};
 use std::collections::HashSet;
 
 /// One authoritative row in the profile's planned execution timeline.
@@ -110,6 +111,10 @@ pub(super) struct Wave<'a> {
 }
 
 impl Wave<'_> {
+    pub(super) fn order(&self, outputs: &mut [StepOutput]) {
+        crate::pipeline_config::order::order_wave(&self.steps, outputs);
+    }
+
     pub(super) fn is_parallel(&self) -> bool {
         self.steps.iter().any(|step| step.phase == Phase::Parallel)
     }
@@ -161,12 +166,8 @@ fn labels(steps: &[&StepConfig]) -> Vec<String> {
 /// the waves it never starts.
 #[derive(Clone)]
 pub(super) struct Schedule<'a> {
-    steps: Vec<&'a StepConfig>,
-    deps: Vec<HashSet<String>>,
+    ready: ReadySteps<'a>,
     merges: bool,
-    remaining: Vec<usize>,
-    /// Steps that ended, whatever the outcome, so their dependents can start.
-    done: HashSet<String>,
     waves: usize,
     parallel_waves: usize,
     sequential_waves: usize,
@@ -174,55 +175,30 @@ pub(super) struct Schedule<'a> {
 
 impl<'a> Schedule<'a> {
     pub(super) fn new(config: &'a PipelineConfig) -> Self {
-        let steps: Vec<_> = config.steps.iter().filter(|step| step.enabled).collect();
         Self {
-            deps: resolve_dependencies(&steps),
+            ready: ReadySteps::new(config),
             merges: config.merge.enabled,
-            remaining: (0..steps.len()).collect(),
-            done: HashSet::new(),
             waves: 0,
             parallel_waves: 0,
             sequential_waves: 0,
-            steps,
         }
     }
 
     pub(super) fn steps(&self) -> &[&'a StepConfig] {
-        &self.steps
+        self.ready.steps()
     }
 
-    /// The steps no wave has taken yet.
     pub(super) fn remaining(&self) -> Vec<&'a StepConfig> {
-        self.remaining.iter().map(|&i| self.steps[i]).collect()
+        self.ready.remaining()
     }
 
     pub(super) fn finish(&mut self, step: &StepConfig) {
-        self.done.insert(step.id.clone());
+        self.ready.finish(step)
     }
 
-    /// Takes the next wave: every parallel step whose dependencies ended, or
-    /// else the first sequential one. None when no step is left, or when the
-    /// remaining ones wait for each other or for a step that is off.
     pub(super) fn next_wave(&mut self) -> Option<Wave<'a>> {
-        let ready: Vec<usize> = self
-            .remaining
-            .iter()
-            .copied()
-            .filter(|&i| self.deps[i].iter().all(|id| self.done.contains(id)))
-            .collect();
-        let parallel: Vec<usize> = ready
-            .iter()
-            .copied()
-            .filter(|&i| self.steps[i].phase == Phase::Parallel)
-            .collect();
-        let taken = if parallel.is_empty() {
-            vec![*ready.iter().min()?]
-        } else {
-            parallel
-        };
-        self.remaining.retain(|i| !taken.contains(i));
+        let steps = self.ready.next_wave()?;
         self.waves += 1;
-        let steps: Vec<_> = taken.iter().map(|&i| self.steps[i]).collect();
         Some(if steps[0].phase == Phase::Parallel {
             self.parallel_wave(steps)
         } else {
@@ -295,9 +271,6 @@ impl<'a> Schedule<'a> {
         }
     }
 }
-
-/// The placeholder text of a fan-out that had no files or items to run on.
-pub(super) const EMPTY_FAN_OUT: &str = "_(skipped: fan-out matched no files)_";
 
 /// Why a step could not run, when the only thing missing is a required
 /// fan-out that had nothing to run on. That fan-out did not fail, so the
@@ -398,11 +371,6 @@ pub(super) fn phase_name(step: &StepConfig) -> &'static str {
         Phase::Parallel => "parallel",
         Phase::Sequential => "sequential",
     }
-}
-
-/// Base id of a (possibly composite) step key: "technical/claude" → "technical".
-pub(super) fn base_id(step_key: &str) -> &str {
-    step_key.split('/').next().unwrap_or(step_key)
 }
 
 /// Delegate to the configuration module so validation and scheduling use the

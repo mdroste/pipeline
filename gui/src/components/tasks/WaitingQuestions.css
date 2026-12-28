@@ -1,0 +1,21 @@
+.task-questions {
+  display: grid;
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-3);
+  margin-bottom: var(--ui-space-3);
+  border-block: 1px solid var(--ui-border);
+  overflow-wrap: anywhere;
+}
+.task-question-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-text-meta);
+  color: var(--ui-muted);
+}
+.task-question-heading > span {
+  margin-right: auto;
+}
+.task-questions > .ui-button {
+  justify-self: start;
+}

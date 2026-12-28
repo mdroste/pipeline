@@ -153,6 +153,104 @@ describe("usePipeline run queue", () => {
     hook.unmount();
   });
 
+  it.each([true, false])(
+    "releases reports after batch eviction, including pending reads (loaded %s)",
+    async (loaded) => {
+      const hook = renderHook((key: string | null) => usePipeline(key), {
+        initialProps: RUN as string | null,
+      });
+      await waitFor(() =>
+        expect(hook.result.current.listenersReady).toBe(true),
+      );
+      let finish!: () => void;
+      invokeMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                run_id: "run-1",
+                markdown: "paper",
+                report: {},
+                extracted_text: "text",
+              });
+          }),
+      );
+      const rows = Array.from({ length: 25 }, (_, i) =>
+        queued("batch-" + i, "done", { resultRetained: true }),
+      );
+      const row = (held: boolean) =>
+        queued(RUN, "done", {
+          resultAvailable: held,
+          resultRetained: held,
+          runId: "run-1",
+        });
+      act(() => emitQueue([row(true), ...rows]));
+      if (loaded) await act(async () => finish());
+      act(() => emitQueue([row(false), ...rows]));
+      if (loaded)
+        expect(hook.result.current.views[RUN].state.kind).toBe("done");
+      hook.rerender(null);
+      if (!loaded) await act(async () => finish());
+      expect(hook.result.current.views[RUN].state.kind).toBe("idle");
+      hook.unmount();
+    },
+  );
+
+  it("ignores out-of-order native snapshots, including a late initial read", async () => {
+    let resolve!: (snapshot: unknown) => void;
+    invokeMock.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+    const hook = await renderReady();
+    const update = (sequence: number, runs: QueuedRun[]) =>
+      act(() =>
+        handlers["runs:queue"]({ payload: { sequence, runs, limit: 2 } }),
+      );
+    const running = [queued(RUN, "running")];
+    update(3, [
+      queued(RUN, "done", { resultRetained: true }),
+      queued("other", "cancelled"),
+    ]);
+    update(2, running);
+    await act(async () => resolve({ sequence: 1, limit: 1, runs: running }));
+    expect(hook.result.current.queue.runs.map((r) => r.status)).toEqual([
+      "done",
+      "cancelled",
+    ]);
+    update(5, []);
+    update(4, running);
+    expect(hook.result.current.queue.runs).toHaveLength(0);
+    expect(hook.result.current.views).toEqual({});
+    hook.unmount();
+  });
+
+  it("accepts a newer initial snapshot captured after a queued event", async () => {
+    let finish!: () => void;
+    invokeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              sequence: 3,
+              limit: 2,
+              runs: [queued(RUN, "cancelled")],
+            });
+        }),
+    );
+    const hook = await renderReady();
+    act(() =>
+      handlers["runs:queue"]({
+        payload: { sequence: 2, limit: 2, runs: [queued(RUN, "running")] },
+      }),
+    );
+    await act(async () => finish());
+    expect(hook.result.current.queue.runs[0].status).toBe("cancelled");
+    hook.unmount();
+  });
+
   it("buffers response snapshots independently for concurrent runs", async () => {
     showPage("main");
     const { result } = await renderReady();

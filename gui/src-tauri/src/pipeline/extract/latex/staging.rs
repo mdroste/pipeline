@@ -2,6 +2,7 @@
 //! what was left out.
 
 use super::expand::push_warning;
+use super::graphics::Graphics;
 use super::references::shadowed_source;
 use super::{
     ext_eq, latex_references, open_regular_file, parent_or_current_dir, read_latex_capped,
@@ -137,6 +138,7 @@ fn stage_latex_closure(
     // asset can only ever use up what the source text left over.
     let mut sources = VecDeque::from([main_file.clone()]);
     let mut assets = VecDeque::new();
+    let mut graphics = Graphics::default();
     // TeX reads `<main>.bbl` without any command naming it, and a source that
     // ships without its `.bib`, as arXiv sources do, has no other bibliography.
     let compiled_bibliography = main_file.with_extension("bbl");
@@ -155,6 +157,14 @@ fn stage_latex_closure(
         ..Default::default()
     };
     loop {
+        if sources.is_empty() && !graphics.is_empty() {
+            assets.extend(std::mem::take(&mut graphics).resolve(
+                &project_root,
+                destination_root,
+                &mut source_map,
+                &mut skipped,
+            )?);
+        }
         let (source, recurse) = match sources.pop_front() {
             Some(source) => (source, true),
             None => match assets.pop_front() {
@@ -230,6 +240,11 @@ fn stage_latex_closure(
             Ok((content, _)) => content,
             Err(_) => continue,
         };
+        graphics.record(
+            destination.strip_prefix(destination_root).unwrap(),
+            &source,
+            &content,
+        )?;
         let current_dir = source.parent().unwrap_or(&project_root);
         let including_imported = imported.contains(&source);
         for reference in latex_references(&content) {
@@ -288,17 +303,6 @@ fn stage_latex_closure(
                         &reference.target,
                         mapped.strip_prefix(destination_root).unwrap().into(),
                     );
-                    if let Some(alias) = &reference.alias {
-                        // The bundle resolves \includegraphics names at the
-                        // project root; when two files reuse a bare name the
-                        // last staged wins, which matches tex_graphic_names.
-                        source_map.insert(
-                            staged::Resource::Graphic,
-                            Path::new(""),
-                            alias,
-                            mapped.strip_prefix(destination_root).unwrap().into(),
-                        );
-                    }
                     if reference.recursive {
                         sources.push_back(path);
                     } else {
@@ -354,7 +358,7 @@ const MAX_LISTED_OMISSIONS: usize = 20;
 /// Map a bounded external source file into the private staged view. The
 /// `_external/up{N}/` prefix encodes which project-root ancestor the path is
 /// relative to, so two distinct external files can never collide.
-fn external_staging_destination(
+pub(super) fn external_staging_destination(
     source: &Path,
     project_root: &Path,
     destination_root: &Path,

@@ -1,9 +1,8 @@
 //! Reads a LaTeX paper as one text, with its included files in place.
 
+use super::super::core::read_latex_with_limit;
 use super::references::BARE_INPUT_PATTERN;
-use super::{
-    ext_eq, read_latex_capped, staged, tex_file_name, MAX_LATEX_SIZE, MAX_SCOPED_SOURCE_FILES,
-};
+use super::{ext_eq, staged, tex_file_name, MAX_LATEX_SIZE, MAX_SCOPED_SOURCE_FILES};
 use crate::pipeline::extract::latex::references::within_external_read_bound;
 use regex::Regex;
 use std::path::{Path, PathBuf};
@@ -28,27 +27,58 @@ pub(in crate::pipeline::extract) fn extract_latex(
     let mut context = ExpandContext {
         captured: staged::open(root_dir),
         visits: 0,
+        output: String::new(),
     };
-    let text = extract_latex_inner(path, root_dir, warnings, &mut stack, &mut context)?;
-    Ok(crate::document_bundle::beamer::annotate(text, warnings))
+    extract_latex_inner(path, root_dir, warnings, &mut stack, &mut context, None)?;
+    crate::document_bundle::beamer::annotate(context.output, warnings, MAX_LATEX_SIZE)
+        .ok_or_else(too_large)
 }
 
 /// Files one extraction may open through includes. A tree where each file
 /// includes the next several times would otherwise read exponentially many
 /// files while producing almost no text.
-const MAX_INCLUDE_VISITS: usize = MAX_SCOPED_SOURCE_FILES * 8;
+pub(super) const MAX_INCLUDE_VISITS: usize = MAX_SCOPED_SOURCE_FILES * 8;
 
 /// State shared by one `extract_latex` call: the capture map, read once, and
 /// the count of included files opened so far.
 struct ExpandContext {
     captured: staged::Captured,
     visits: usize,
+    output: String,
 }
 
-static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
+fn too_large() -> String {
+    format!("LaTeX extraction exceeded the {MAX_LATEX_SIZE} byte limit")
+}
+
+impl ExpandContext {
+    /// All levels append into this one buffer. Reserve only after the
+    /// cumulative size check, including for a file's last literal segment.
+    fn append(&mut self, text: &str) -> Result<(), String> {
+        if text.len() > MAX_LATEX_SIZE - self.output.len() {
+            return Err(too_large());
+        }
+        self.output.push_str(text);
+        Ok(())
+    }
+}
+
+pub(super) static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"\\(?:input|include|subfile)\s*\{{([^}}]+)\}}|\\(?:import|subimport|inputfrom|includefrom)\s*\{{([^}}]+)\}}\s*\{{([^}}]+)\}}|{BARE_INPUT_PATTERN}"))
         .expect("LaTeX include regex is invalid")
 });
+
+pub(super) fn include_name(cap: &regex::Captures<'_>) -> String {
+    if let Some(name) = cap.get(1).or(cap.get(4)) {
+        tex_file_name(name.as_str())
+    } else {
+        format!(
+            "{}/{}",
+            tex_file_name(&cap[2]).trim_end_matches('/'),
+            tex_file_name(&cap[3]).trim_start_matches('/')
+        )
+    }
+}
 
 fn extract_latex_inner(
     path: &Path,
@@ -56,16 +86,33 @@ fn extract_latex_inner(
     warnings: &mut Vec<String>,
     stack: &mut Vec<PathBuf>,
     context: &mut ExpandContext,
-) -> Result<String, String> {
+    include: Option<(&str, &str)>,
+) -> Result<(), String> {
     if stack.len() > 10 {
         push_warning(
             warnings,
             "LaTeX \\input{} nesting exceeds 10 levels. Output may be incomplete.".to_string(),
         );
-        return Ok(String::new());
+        return Ok(());
     }
 
-    let (content, encoding_note) = read_latex_capped(path, MAX_LATEX_SIZE)?;
+    let (content, encoding_note) = match read_latex_with_limit(path, MAX_LATEX_SIZE) {
+        Ok(Some(read)) => read,
+        Ok(None) => return Err(too_large()),
+        Err(error) => {
+            let Some((name, command)) = include else {
+                return Err(error);
+            };
+            if crate::cancellation::is_pipeline_cancellation_error(&error) {
+                return Err(error);
+            }
+            push_warning(
+                warnings,
+                format!("\\input{{{name}}} — could not be read ({error}); left unexpanded."),
+            );
+            return context.append(command);
+        }
+    };
     if let Some(note) = encoding_note {
         push_warning(warnings, note);
     }
@@ -82,27 +129,6 @@ fn extract_latex_inner(
     result
 }
 
-/// True when the byte offset falls inside a LaTeX comment (an unescaped `%`
-/// earlier on the same line). Mirrors `latex_without_comments`' escape rule:
-/// `%` starts a comment unless preceded by an odd run of backslashes.
-fn inside_latex_comment(content: &str, offset: usize) -> bool {
-    let line_start = content[..offset]
-        .rfind('\n')
-        .map_or(0, |position| position + 1);
-    let mut slash_count = 0usize;
-    for character in content[line_start..offset].chars() {
-        if character == '%' && slash_count & 1 == 0 {
-            return true;
-        }
-        if character == '\\' {
-            slash_count += 1;
-        } else {
-            slash_count = 0;
-        }
-    }
-    false
-}
-
 fn expand_latex_includes(
     content: &str,
     path: &Path,
@@ -110,9 +136,8 @@ fn expand_latex_includes(
     warnings: &mut Vec<String>,
     stack: &mut Vec<PathBuf>,
     context: &mut ExpandContext,
-) -> Result<String, String> {
+) -> Result<(), String> {
     let parent = path.parent().unwrap_or(Path::new("."));
-    let mut result = String::new();
     let mut last_end = 0;
 
     for cap in INCLUDE.captures_iter(content) {
@@ -121,25 +146,17 @@ fn expand_latex_includes(
         // stale content mid-comment into the text every reviewer reads (or
         // emit a spurious file-not-found note). Leaving last_end untouched
         // keeps the commented line verbatim in the output.
-        if inside_latex_comment(content, full_match.start()) {
+        if crate::latex_text::inside_latex_comment(content, full_match.start()) {
             continue;
         }
-        result.push_str(&content[last_end..full_match.start()]);
+        context.append(&content[last_end..full_match.start()])?;
         last_end = full_match.end();
         if crate::cancellation::is_cancelled() {
             return Err("Pipeline cancelled".into());
         }
 
         // Named the way staging recorded it in the capture map.
-        let include_name = if let Some(name) = cap.get(1).or(cap.get(4)) {
-            tex_file_name(name.as_str())
-        } else {
-            format!(
-                "{}/{}",
-                tex_file_name(&cap[2]).trim_end_matches('/'),
-                tex_file_name(&cap[3]).trim_start_matches('/')
-            )
-        };
+        let include_name = include_name(&cap);
         let include_name = include_name.as_str();
         let with_extension = |base: &Path| {
             let mut path = base.join(include_name);
@@ -188,7 +205,7 @@ fn expand_latex_includes(
                     warnings,
                     format!("\\input{{{include_name}}} — circular include skipped."),
                 );
-                result.push_str(&content[full_match.start()..full_match.end()]);
+                context.append(full_match.as_str())?;
             } else if context.visits >= MAX_INCLUDE_VISITS {
                 push_warning(
                     warnings,
@@ -196,7 +213,7 @@ fn expand_latex_includes(
                         "LaTeX include expansion stopped after {MAX_INCLUDE_VISITS} included files; the remaining includes are left unexpanded."
                     ),
                 );
-                result.push_str(&content[full_match.start()..full_match.end()]);
+                context.append(full_match.as_str())?;
             } else {
                 context.visits += 1;
                 if external {
@@ -208,23 +225,14 @@ fn expand_latex_includes(
                         ),
                     );
                 }
-                match extract_latex_inner(resolved, root_dir, warnings, stack, context) {
-                    Ok(included) => result.push_str(&included),
-                    Err(error) if crate::cancellation::is_pipeline_cancellation_error(&error) => {
-                        return Err(error);
-                    }
-                    Err(error) => {
-                        // Reviewers must know a referenced chapter is absent;
-                        // the not-found and blocked paths already warn.
-                        push_warning(
-                            warnings,
-                            format!(
-                                "\\input{{{include_name}}} — could not be read ({error}); left unexpanded."
-                            ),
-                        );
-                        result.push_str(&content[full_match.start()..full_match.end()]);
-                    }
-                }
+                extract_latex_inner(
+                    resolved,
+                    root_dir,
+                    warnings,
+                    stack,
+                    context,
+                    Some((include_name, full_match.as_str())),
+                )?;
             }
         } else {
             // Diagnose why the include failed
@@ -237,17 +245,9 @@ fn expand_latex_includes(
                     "\\input{{{include_name}}} — resolves outside the selected directory (blocked). Only nearby .tex files explicitly referenced by the project are read from outside it; move this file into the project folder to include it.",
                 ));
             }
-            result.push_str(&content[full_match.start()..full_match.end()]);
-        }
-
-        if result.len() > MAX_LATEX_SIZE {
-            return Err(format!(
-                "LaTeX extraction exceeded {} byte limit — paper has too many includes",
-                MAX_LATEX_SIZE
-            ));
+            context.append(full_match.as_str())?;
         }
     }
 
-    result.push_str(&content[last_end..]);
-    Ok(result)
+    context.append(&content[last_end..])
 }

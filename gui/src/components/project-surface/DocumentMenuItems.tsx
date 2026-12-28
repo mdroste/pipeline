@@ -8,6 +8,8 @@ import { MenuGroups, MenuItem } from "../../ui";
 
 export interface DocumentMenuActions {
   source?: () => void;
+  chooseSource?: () => void;
+  attach?: () => void;
   askSource?: () => void;
   fileLocks?: () => void;
   captureOffice?: () => void;
@@ -49,6 +51,14 @@ export default function DocumentMenuItems({
       groups={[
         [
           read && <MenuItem onSelect={read}>Read</MenuItem>,
+          actions.attach && (
+            <MenuItem onSelect={actions.attach}>
+              Add document to conversation
+            </MenuItem>
+          ),
+          actions.chooseSource && (
+            <MenuItem onSelect={actions.chooseSource}>Choose source</MenuItem>
+          ),
           actions.source && (
             <MenuItem onSelect={actions.source}>Edit source</MenuItem>
           ),

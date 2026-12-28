@@ -73,11 +73,40 @@ pub async fn export_item(
 }
 
 #[tauri::command]
-pub async fn import_item(path: String) -> Result<serde_json::Value, String> {
+pub async fn import_item(
+    path: String,
+    merge_enabled: Option<bool>,
+    cache_enabled: Option<bool>,
+) -> Result<serde_json::Value, String> {
     tokio::task::spawn_blocking(move || {
         let content = read_import_file(&path)?;
         let envelope = pipeline_config::import_envelope(&content)?;
-        serde_json::to_value(&envelope).map_err(|e| format!("Serialize error: {e}"))
+        let mut preview =
+            serde_json::to_value(&envelope).map_err(|e| format!("Serialize error: {e}"))?;
+        let (steps, merge, cache, other) = match &envelope {
+            pipeline_config::ExportEnvelope::Profile {
+                steps,
+                merge,
+                context_cache,
+                ..
+            } => (steps.as_slice(), merge.enabled, context_cache.enabled, 4),
+            pipeline_config::ExportEnvelope::Step { data } => (
+                std::slice::from_ref(data),
+                merge_enabled.unwrap_or(true),
+                cache_enabled.unwrap_or(true),
+                0,
+            ),
+            pipeline_config::ExportEnvelope::Bundle { .. } => return Ok(preview),
+        };
+        let estimate = pipeline_config::run_limits::estimate_steps(
+            steps,
+            merge,
+            cache,
+            &crate::settings::load_persisted(),
+            other,
+        )?;
+        preview["providerAttempts"] = estimate.provider_attempts_upper_bound.into();
+        Ok(preview)
     })
     .await
     .map_err(|e| format!("Import failed: {e}"))?

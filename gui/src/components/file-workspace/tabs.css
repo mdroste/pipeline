@@ -1,5 +1,5 @@
 /* The tab row, dragging tabs, and the open file's header: breadcrumbs,
-   view modes, actions, the Play button and its output. */
+   view modes, actions, the Run button and its output. */
 /* In a narrow pane the actions wrap below, so the tabs keep room. */
 .file-tabbar {
   display: flex;
@@ -181,26 +181,6 @@
   font-weight: 500;
   text-overflow: ellipsis;
 }
-.file-modes {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2);
-}
-.file-modes button {
-  min-height: var(--ui-control-height-sm);
-  padding: var(--ui-space-1);
-  border-radius: var(--ui-radius-sm);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-label);
-}
-.file-modes button:hover {
-  color: var(--ui-text);
-}
-.file-modes button[aria-pressed="true"] {
-  background: var(--ui-border);
-  color: var(--ui-selection);
-  font-weight: 500;
-}
 .file-action {
   flex-shrink: 0;
   min-height: var(--ui-control-height-sm);
@@ -226,38 +206,84 @@
 .file-action:disabled {
   opacity: 0.5;
 }
-/* Play runs the script with its saved setup; while it runs, it stops it.
-   It is an action, so it takes the neutral action color, never green. */
-.file-play {
+/* Keep the editor controls on one line beside a conversation. The editor's
+   menus and dialogs live outside this bar and keep their usual density. */
+.file-pane[data-script] {
+  container: script-pane / inline-size;
+}
+.file-editor-bar {
+  --ui-control-height-sm: var(--ui-space-6);
+  min-height: var(--ui-space-8);
+  padding: var(--ui-space-0-5) var(--ui-space-2);
+  gap: var(--ui-space-1);
+  font-size: var(--ui-text-meta);
+}
+.file-editor-bar .file-crumbs {
+  flex-basis: 0;
+}
+.file-editor-bar .file-modes {
+  padding: 1px;
+}
+.file-editor-bar .file-modes button,
+.file-editor-bar .ui-button {
+  min-height: var(--ui-control-height-sm);
+  gap: var(--ui-space-1);
+  padding: 0 var(--ui-space-1-5);
+  font-size: var(--ui-text-meta);
+  line-height: var(--ui-leading-snug);
+  white-space: nowrap;
+}
+.file-editor-bar .file-modes button[aria-pressed="false"],
+.file-editor-bar .ui-button--quiet {
+  font-weight: var(--ui-weight-regular);
+}
+/* Run and its scope chooser share a soft outline. Save stays separate. */
+.file-editor-bar .file-run-controls {
   display: inline-flex;
-  flex-shrink: 0;
+  flex: none;
   align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.5rem;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-action);
-  color: var(--ui-on-action);
-}
-.file-play:hover:not(:disabled) {
   background: var(--ui-sunken);
+  box-shadow: inset 0 0 0 1px var(--ui-border-strong);
 }
-.file-play[data-running="true"] {
-  background: transparent;
-  color: var(--ui-danger);
+.file-run-controls .ui-button:not(.ui-button--danger) {
+  border-color: transparent;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
 }
-.file-play:disabled {
-  opacity: 0.45;
+.file-run-controls .ui-icon-button {
+  border-left: 1px solid var(--ui-border-strong);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.file-run-controls .ui-button:not(.ui-button--danger):hover:not(:disabled),
+.file-run-controls .ui-icon-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--ui-hover);
+}
+.file-run-status > svg {
+  display: none;
+}
+@container script-pane (max-width: 660px) {
+  .file-editor-bar {
+    gap: var(--ui-space-0-5);
+    padding-inline: var(--ui-space-1-5);
+  }
+  .file-editor-bar .ui-button--quiet,
+  .file-editor-bar .file-modes button {
+    padding-inline: var(--ui-space-1);
+  }
+  .file-run-status > span {
+    display: none;
+  }
+  .file-run-status > svg {
+    display: block;
+  }
 }
 .file-run-status {
   flex-shrink: 0;
-  max-width: 8rem;
-  overflow: hidden;
-  padding: 0 var(--ui-space-1);
   border-radius: var(--ui-radius-sm);
   color: var(--ui-muted);
   font-size: var(--ui-text-meta);
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .file-run-status:hover {

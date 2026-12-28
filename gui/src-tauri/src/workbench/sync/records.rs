@@ -30,7 +30,7 @@ pub const SPECS: &[Spec] = &[
     // Unsent drafts remain local: an open composer's autosave must never
     // overwrite a remotely received draft during navigation or teardown.
     Spec { kind:"sessions", columns:&["id","workspace_id","paper_id","title","archived_at","created_at"], optional:&[], revision:true, updated:true, filter:"" },
-    Spec { kind:"papers", columns:&["id","workspace_id","title","role","current_revision_id","created_at"], optional:&["document_type","pinned","archived"], revision:false, updated:true, filter:"" },
+    Spec { kind:"papers", columns:&["id","workspace_id","title","role","current_revision_id","created_at"], optional:&["document_type","pinned","archived"], revision:true, updated:true, filter:"" },
     Spec { kind:"artifacts", columns:&["id","workspace_id","content_hash","media_kind","size_bytes","origin","storage_reference","created_at"], optional:&[], revision:false, updated:false, filter:"" },
     Spec { kind:"paper_revisions", columns:&["id","paper_id","input_kind","entrypoint","dependency_manifest_json","content_hash","text_reference","compiled_artifact_id","extraction_json","capture_complete","captured_at"], optional:&[], revision:false, updated:false, filter:"" },
     Spec { kind:"research_notes", columns:&["id","workspace_id","paper_id","kind","body","state","origin","pinned","created_at"], optional:&[], revision:true, updated:true, filter:"" },
@@ -56,7 +56,7 @@ const MESSAGE_COLUMNS: &[&str] = &[
 ];
 fn columns(kind: &str) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match kind {
-        "turns" => Some((TURN_COLUMNS, &[])),
+        "turns" => Some((TURN_COLUMNS, &["second_kind"])),
         "transcript_items" => Some((MESSAGE_COLUMNS, &[])),
         _ => SPECS
             .iter()
@@ -134,6 +134,12 @@ pub fn validate(kind: &str, id: &str, value: &Value) -> WorkbenchResult<()> {
         return Err(WorkbenchError::invalid(
             "The sync record has unknown fields or a mismatched identity.",
         ));
+    }
+    if kind == "turns" {
+        if let Some(field) = map.get("second_kind") {
+            serde_json::from_value::<crate::workbench::second::SecondKind>(field.clone())
+                .map_err(|_| WorkbenchError::invalid("Unknown second model turn kind."))?;
+        }
     }
     for column in columns
         .iter()
@@ -330,6 +336,21 @@ fn read_value(row: &rusqlite::Row<'_>, names: &[&str]) -> WorkbenchResult<Value>
                 ))
             }
         };
+        if *name == "second_kind" {
+            // The query returns the original local submission identifier.
+            // Only its presentation role is portable. Omit the field entirely
+            // for ordinary turns so their existing fingerprints do not change.
+            if let Some(kind) = field
+                .as_str()
+                .and_then(|id| id.strip_prefix("second-"))
+                .and_then(|tail| tail.split_once('-'))
+                .map(|(kind, _)| kind)
+                .filter(|kind| matches!(*kind, "opinion" | "independent" | "reply"))
+            {
+                value.insert((*name).into(), json!(kind));
+            }
+            continue;
+        }
         value.insert((*name).into(), field);
     }
     Ok(Value::Object(value))
@@ -372,7 +393,7 @@ pub fn kinds_with_files() -> Vec<&'static str> {
         .collect()
 }
 /// The latest of the delivered revisions that refer to stored files.
-pub fn with_files(delivered: &[Version]) -> Vec<Version> {
+pub fn with_files(delivered: &[Version]) -> Vec<usize> {
     let kinds = kinds_with_files();
     let superseded = delivered
         .iter()
@@ -380,10 +401,11 @@ pub fn with_files(delivered: &[Version]) -> Vec<Version> {
         .collect::<HashSet<_>>();
     delivered
         .iter()
-        .filter(|version| {
+        .enumerate()
+        .filter(|(_, version)| {
             kinds.contains(&version.kind.as_str()) && !superseded.contains(&version.id)
         })
-        .cloned()
+        .map(|(index, _)| index)
         .collect()
 }
 
@@ -502,7 +524,9 @@ pub fn capture(
         })
         .collect::<Vec<_>>();
     let (turns, messages) = super::transcripts::queries(connection)?;
-    queries.push(("turns", turns, TURN_COLUMNS.to_vec()));
+    let mut turn_fields = TURN_COLUMNS.to_vec();
+    turn_fields.push("second_kind");
+    queries.push(("turns", turns, turn_fields));
     queries.push(("transcript_items", messages, MESSAGE_COLUMNS.to_vec()));
     for (kind, query, names) in queries {
         let mut statement = connection.prepare(&query).map_err(err)?;
@@ -826,7 +850,22 @@ pub fn apply(
         }
         let binding = binding(connection, session)?;
         if kind == "turns" {
-            connection.execute("INSERT INTO turns(id,binding_id,client_submission_id,state,error_json,created_at,updated_at,terminal_at) VALUES(?1,?2,?1,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET state=excluded.state,error_json=excluded.error_json,updated_at=excluded.updated_at,terminal_at=excluded.terminal_at",params![value["id"].as_str(),binding,value["state"].as_str(),sql_value("error_json",&value["error_json"])?,value["created_at"].as_str(),now,value["terminal_at"].as_str()]).map_err(err)?;
+            let id = value["id"].as_str().unwrap_or_default();
+            let submission = match value["second_kind"].as_str() {
+                Some(kind) => format!("second-{kind}-sync-{id}"),
+                None if id.starts_with("second-") => format!("sync-{id}"),
+                None => id.to_owned(),
+            };
+            // An earlier receiver saved just the turn ID. Upgrade that copy
+            // without changing a live provider's own submission identity.
+            connection.execute(
+                "INSERT INTO turns(id,binding_id,client_submission_id,state,error_json,created_at,updated_at,terminal_at)
+                 VALUES(?1,?2,?8,?3,?4,?5,?6,?7) ON CONFLICT(id) DO UPDATE SET
+                 client_submission_id=CASE WHEN turns.binding_id=excluded.binding_id AND turns.client_submission_id=turns.id
+                    THEN excluded.client_submission_id ELSE turns.client_submission_id END,
+                 state=excluded.state,error_json=excluded.error_json,updated_at=excluded.updated_at,terminal_at=excluded.terminal_at",
+                params![id,binding,value["state"].as_str(),sql_value("error_json",&value["error_json"])?,value["created_at"].as_str(),now,value["terminal_at"].as_str(),submission],
+            ).map_err(err)?;
         } else {
             connection.execute("INSERT INTO transcript_items(id,binding_id,turn_id,provider_item_id,item_kind,payload_json,is_final,created_at,updated_at) VALUES(?1,?2,?3,?1,?4,?5,1,?6,?7) ON CONFLICT(id) DO UPDATE SET turn_id=excluded.turn_id,item_kind=excluded.item_kind,payload_json=excluded.payload_json,is_final=1,updated_at=excluded.updated_at",params![value["id"].as_str(),binding,value["turn_id"].as_str(),value["item_kind"].as_str(),value["payload_json"].to_string(),value["created_at"].as_str(),now]).map_err(err)?;
         }

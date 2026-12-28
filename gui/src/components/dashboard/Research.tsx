@@ -116,7 +116,7 @@ export function Conversations({
             key={session.id}
             title={session.title}
             meta={
-              (projectName || "No project") +
+              (projectName || "Unfiled") +
               " · " +
               relativeTime(session.updatedAt)
             }

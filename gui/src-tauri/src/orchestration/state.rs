@@ -56,6 +56,12 @@ pub struct Progress {
     /// Steps allowed beyond the automation's limit, from each Retry past it.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub extra_actions: u32,
+    /// A managed child is one step, possibly tried several times. Closed
+    /// time and backoff consume none of the parent's active allowance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_allowance: Option<u64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub archived_seconds: u32,
     /// Automatic attempts each step has used, by address.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub retries: BTreeMap<String, u32>,
@@ -75,6 +81,33 @@ pub struct Ready {
     pub groups: Vec<(String, u32)>,
     pub timeout_secs: u32,
 }
+impl Progress {
+    pub(crate) fn archive_time(&mut self, attempts: &[Receipt], timeout: u32) {
+        for r in attempts {
+            let elapsed = r
+                .finished_at
+                .unwrap_or(r.started_at)
+                .saturating_sub(r.started_at)
+                .clamp(0, i64::from(timeout));
+            self.archived_seconds = self.archived_seconds.saturating_add(elapsed as u32);
+        }
+    }
+    /// Include prior attempts exactly once. A turn lost during restart can
+    /// charge at most its timeout, regardless of how long the app was closed.
+    pub(crate) fn active_seconds(&self, timeout: u32, now: i64) -> u64 {
+        self.receipts
+            .values()
+            .fold(u64::from(self.archived_seconds), |sum, r| {
+                let elapsed = r.finished_at.unwrap_or(now).saturating_sub(r.started_at);
+                sum.saturating_add(elapsed.clamp(0, i64::from(timeout)) as u64)
+            })
+    }
+    pub(crate) fn remaining_active(&self) -> u64 {
+        self.active_allowance
+            .unwrap_or(u64::MAX)
+            .saturating_sub(u64::from(self.archived_seconds))
+    }
+}
 impl Ready {
     pub(crate) fn cutoff(&self, progress: &Progress, deadline: i64, start: i64) -> i64 {
         self.groups
@@ -82,7 +115,9 @@ impl Ready {
             .filter_map(|(prefix, _)| progress.group_deadlines.get(prefix.trim_end_matches('/')))
             .copied()
             .fold(
-                deadline.min(start.saturating_add(i64::from(self.timeout_secs))),
+                deadline.min(start.saturating_add(
+                    u64::from(self.timeout_secs).min(progress.remaining_active()) as i64,
+                )),
                 i64::min,
             )
     }

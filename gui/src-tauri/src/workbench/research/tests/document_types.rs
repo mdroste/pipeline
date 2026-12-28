@@ -28,11 +28,11 @@ fn edit(f: &Fixture, p: &Paper) -> UpdateDocumentRequest {
     UpdateDocumentRequest {
         workspace_id: f.workspace_id.clone(),
         paper_id: p.id.clone(),
-        expected_updated_at: p.updated_at.clone(),
-        title: "Conference presentation".into(),
-        document_type: "slides".into(),
-        pinned: true,
-        archived: false,
+        expected_revision: p.revision,
+        title: Some("Conference presentation".into()),
+        document_type: Some("slides".into()),
+        pinned: Some(true),
+        archived: Some(false),
         current_revision_id: None,
         operation_id: "edit-document".into(),
     }
@@ -88,6 +88,8 @@ fn metadata_edits_preserve_versions_and_reject_stale_or_cross_document_writes() 
         "Version two",
         "second",
     );
+    assert!(second.paper.revision > first.paper.revision);
+    assert!(update_document(&f.store, edit(&f, &first.paper)).is_err());
     let updated = update_document(&f.store, edit(&f, &second.paper)).unwrap();
     assert_eq!(updated.paper.id, first.paper.id);
     assert_eq!(updated.paper.document_type, "slides");
@@ -105,7 +107,7 @@ fn metadata_edits_preserve_versions_and_reject_stale_or_cross_document_writes() 
     assert!(update_document(&f.store, request).is_err());
     let mut request = edit(&f, &updated.paper);
     request.current_revision_id = first.paper.current_revision_id.clone();
-    request.archived = true;
+    request.archived = Some(true);
     request.operation_id = "archive-and-select".into();
     let archived = update_document(&f.store, request).unwrap();
     assert!(archived.paper.archived);

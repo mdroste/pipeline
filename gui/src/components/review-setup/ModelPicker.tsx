@@ -80,6 +80,7 @@ export default function ModelPicker({
   variant = "field",
   disabled = false,
   column,
+  columnDetail,
   children,
   onChange,
 }: {
@@ -92,6 +93,8 @@ export default function ModelPicker({
   disabled?: boolean;
   /** This control's column, so focus can move to it. */
   column?: number;
+  /** Distinguishes columns with the same displayed model name. */
+  columnDetail?: string;
   children?: ReactNode;
   onChange: (choice: ReviewModelChoice) => void;
 }) {
@@ -141,9 +144,11 @@ export default function ModelPicker({
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label={
-            text
-              ? `${label}: ${[text.full, text.thinking].filter(Boolean).join(" · ")}`
-              : undefined
+            !text
+              ? undefined
+              : columnDetail
+                ? `${text.full} · ${columnDetail}`
+                : `${label}: ${[text.full, text.thinking].filter(Boolean).join(" · ")}`
           }
           data-model-column={column}
           disabled={disabled}
@@ -159,7 +164,9 @@ export default function ModelPicker({
           ) : variant === "column" && text ? (
             <>
               <span>{text.name}</span>
-              {text.thinking && <small>{text.thinking}</small>}
+              {(columnDetail || text.thinking) && (
+                <small>{columnDetail || text.thinking}</small>
+              )}
             </>
           ) : (
             children

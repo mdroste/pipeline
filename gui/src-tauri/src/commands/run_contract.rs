@@ -308,6 +308,22 @@ impl ExecutionContract {
         let source_record = artifact_digest("context/source-snapshot.json");
         let document = artifact_digest(crate::runs::DOCUMENT_TEXT_PATH);
         let bundle = artifact_digest("context/document_bundle.json");
+        // Only selected reviewers see these inputs. Preserve earlier keys
+        // verbatim when none were attached. For a code folder the inventory
+        // alone is insufficient, since contents can change at the same size.
+        let attachments: Vec<_> = crate::pipeline::attachments::ordered(named)
+            .into_iter()
+            .map(|(key, kind)| {
+                let text = artifact_digest(&named[key]);
+                let source = (kind == "folder").then(|| {
+                    artifact_digest(&format!(
+                        "named-sources/{}/context/source-snapshot.json",
+                        crate::runs::step_slug(key)
+                    ))
+                });
+                (key, text, source)
+            })
+            .collect();
         for step in config.steps.iter().filter(|s| s.enabled) {
             let mut inputs = Vec::new();
             for selector in &step.context.include {
@@ -395,6 +411,9 @@ impl ExecutionContract {
                 .transpose()?;
             let mut effective = serde_json::json!({"step": step,"resolved_schema":schema.as_ref().filter(|schema|Some(*schema)!=step.output_schema.as_ref()),
                 "agents":agents,"merge":merge,"selected_input_digests":inputs,"uses_reentered_secret":has_secret});
+            if step.reads_attachments() && !attachments.is_empty() {
+                effective["attachments"] = json(&attachments)?;
+            }
             // A check lists as many items as the step that fans out over it runs.
             if let Some(limit) = (!model)
                 .then(|| crate::pipeline::executor::fan_out_limit(step, &config.steps))

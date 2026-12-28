@@ -236,7 +236,10 @@ pub fn admit(s: &Store, p: &mut Portfolio, mut chain: Chain, scope: Scope) -> Re
         chain,
         scope: scope.clone(),
         inputs,
-        progress: Progress::default(),
+        progress: Progress {
+            active_allowance: Some(remaining),
+            ..Default::default()
+        },
         created_at: time,
         updated_at: time,
         due_at: Some(time),

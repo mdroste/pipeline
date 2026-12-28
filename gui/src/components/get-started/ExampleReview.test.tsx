@@ -128,8 +128,8 @@ it("can skip to the real report, inspect evidence, and save nothing", async () =
 
   await user.click(within(dialog).getByRole("tab", { name: /Findings/ }));
   await within(dialog).findByRole(
-    "heading",
-    { name: "Findings (10)" },
+    "textbox",
+    { name: "Search findings" },
     lazyPanelWait,
   );
 

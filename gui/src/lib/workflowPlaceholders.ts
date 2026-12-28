@@ -145,10 +145,9 @@ export function placeholdersFor(ctx: PromptContext): PlaceholderEntry[] {
   }
 }
 
-/** File types the named-input picker offers: the slot's own, or every document
- *  type a run accepts for a named input. */
-export function inputSlotExtensions(slot: InputSlot): string[] {
-  return slot.extensions?.length
+/** A workflow's own file types, or every supported extra document type. */
+export function inputSlotExtensions(slot?: InputSlot): string[] {
+  return slot?.extensions?.length
     ? slot.extensions
     : ["pdf", "tex", "docx", "pptx", "md", "markdown", "txt"];
 }

@@ -64,7 +64,7 @@ it("summarizes the tables and figures that need a look and opens the full list",
   );
   const rows = within(card)
     .getAllByRole("button")
-    .filter((row) => row.textContent !== "See all");
+    .filter((row) => row.textContent !== "All tables & figures");
   // Three rows; the exhibits behind their code are never the ones left out.
   expect(rows).toHaveLength(3);
   for (const row of rows) expect(row).toHaveTextContent(/Behind its/);
@@ -72,7 +72,9 @@ it("summarizes the tables and figures that need a look and opens the full list",
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "exhibits", targetId: expect.any(String) }),
   );
-  fireEvent.click(within(card).getByRole("button", { name: "See all" }));
+  fireEvent.click(
+    within(card).getByRole("button", { name: "All tables & figures" }),
+  );
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "exhibits", targetId: undefined }),
   );
@@ -90,7 +92,7 @@ it("summarizes the checks that need a look first", () => {
   const card = screen.getByRole("region", { name: "Checks" });
   const rows = within(card)
     .getAllByRole("button")
-    .filter((row) => row.textContent !== "See all");
+    .filter((row) => row.textContent !== "All checks");
   expect(rows).toHaveLength(3);
   expect(rows[0]).toHaveTextContent("References point at labels");
   expect(rows[0]).toHaveTextContent("Needs a look");
@@ -98,7 +100,7 @@ it("summarizes the checks that need a look first", () => {
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "checks", targetId: "numbers" }),
   );
-  fireEvent.click(within(card).getByRole("button", { name: "See all" }));
+  fireEvent.click(within(card).getByRole("button", { name: "All checks" }));
   expect(onAction).toHaveBeenLastCalledWith(
     expect.objectContaining({ tab: "checks", targetId: undefined }),
   );
@@ -159,7 +161,9 @@ it("lists every exhibit and filters and regroups the list", async () => {
   expect(names()).toEqual(["Figure 1", "Table A1"]);
 
   fireEvent.click(screen.getByRole("radio", { name: "All 11" }));
-  fireEvent.click(screen.getByRole("radio", { name: "By script" }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: "By script" }));
+  expect(screen.getByText("By script")).toBeVisible();
   const groups = screen
     .getAllByRole("columnheader")
     .map((cell) => cell.textContent)
@@ -174,7 +178,10 @@ it("lists every exhibit and filters and regroups the list", async () => {
     "Not written by any script",
   ]);
 
-  fireEvent.click(screen.getByRole("button", { name: /Copy as README table/ }));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: /Copy as README table/ }),
+  );
   expect(copyText).toHaveBeenCalledWith(
     expect.stringContaining("| Table 3 | code/03_regressions.do | 210 |"),
     expect.any(String),

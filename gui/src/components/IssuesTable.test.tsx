@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import IssuesTable from "./IssuesTable";
+import * as revisions from "./report-workspace/ReportRevisions";
 import { detectReportIssues } from "../lib/issues";
 import type { PipelineReport } from "../lib/reviewTypes";
 import findingsV2 from "../../tests/fixtures/workflow/findings-v2.json";
@@ -166,7 +167,9 @@ describe("IssuesTable annotation lifecycle", () => {
     const user = userEvent.setup();
     render(<IssuesTable issues={issues} runId="" />);
 
-    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+    );
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Couldn't export the findings.");
@@ -261,7 +264,9 @@ describe("IssuesTable annotation lifecycle", () => {
         runId=""
       />,
     );
-    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+    );
 
     expect(invoke).toHaveBeenCalledWith("save_text_file", {
       suggestedName: "Pipeline findings.md",
@@ -333,10 +338,14 @@ describe("IssuesTable sticky controls", () => {
     render(<IssuesTable issues={many} runId="" />);
 
     const toolbar = screen
-      .getByRole("heading", { name: "Findings (30)" })
+      .getByRole("textbox", { name: "Search findings" })
       .closest(".sticky");
+    expect(screen.queryByRole("heading", { name: /Findings/ })).toBeNull();
+    expect(screen.queryByText("30 of 30")).toBeNull();
     expect(toolbar).toHaveClass("top-0");
-    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Export all 30 findings with notes" }),
+    );
     expect(toolbar).toContainElement(await screen.findByRole("alert"));
 
     expect(screen.queryByRole("checkbox")).toBeNull();
@@ -416,7 +425,9 @@ describe("IssuesTable outside-source evidence", () => {
     invoke.mockResolvedValue("/tmp/decisions.md");
     const user = userEvent.setup();
     render(<IssuesTable issues={published} runId="" />);
-    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Export 1 finding with notes" }),
+    );
     const { content } = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
     )![1];
@@ -521,8 +532,14 @@ describe("IssuesTable filters and notes", () => {
         ]}
       />,
     );
-    expect(screen.getByRole("radio", { name: "High 1" })).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: "Unrated 2" }));
+    await user.click(
+      screen.getByRole("combobox", { name: "Filter by severity" }),
+    );
+    expect(screen.getByRole("option", { name: /^High/ })).toHaveTextContent(
+      "1 finding",
+    );
+    await user.click(screen.getByRole("option", { name: /^Unrated/ }));
+    expect(screen.getByText("2 of 3")).toBeVisible();
     expect(screen.getByRole("button", { name: /^Blank/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /^Custom/ })).toBeVisible();
     expect(
@@ -530,10 +547,13 @@ describe("IssuesTable filters and notes", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("offers no unrated filter when every issue has a severity", () => {
+  it("offers no unrated filter when every issue has a severity", async () => {
     render(<IssuesTable runId={null} issues={issues} />);
+    await userEvent
+      .setup()
+      .click(screen.getByRole("combobox", { name: "Filter by severity" }));
     expect(
-      screen.queryByRole("radio", { name: /Unrated/ }),
+      screen.queryByRole("option", { name: /Unrated/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -622,10 +642,14 @@ describe("IssuesTable filters and notes", () => {
 
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Export findings" }),
+        screen.getByRole("button", {
+          name: "Export all 2 findings with notes",
+        }),
       ).toBeEnabled(),
     );
-    await user.click(screen.getByRole("button", { name: "Export findings" }));
+    await user.click(
+      screen.getByRole("button", { name: "Export all 2 findings with notes" }),
+    );
     const { content } = invoke.mock.calls.find(
       ([command]) => command === "save_text_file",
     )![1];
@@ -670,7 +694,9 @@ describe("IssuesTable numbering and order", () => {
   it("numbers findings as the report does and keeps that order by default", () => {
     render(<IssuesTable runId={null} issues={findings} paperOrder />);
     expect(rowText()).toEqual(["#1 Low", "#2 High", "#3 Medium"]);
-    expect(screen.getByRole("radio", { name: "Report order" })).toBeChecked();
+    expect(
+      screen.getByRole("combobox", { name: "Sort findings" }),
+    ).toHaveTextContent("Report order");
   });
 
   it("numbers by category when the report was not a ranked paper review", () => {
@@ -681,7 +707,8 @@ describe("IssuesTable numbering and order", () => {
   it("sorts by severity without renumbering", async () => {
     const user = userEvent.setup();
     render(<IssuesTable runId={null} issues={findings} paperOrder />);
-    await user.click(screen.getByRole("radio", { name: "Severity" }));
+    await user.click(screen.getByRole("combobox", { name: "Sort findings" }));
+    await user.click(screen.getByRole("option", { name: "Severity" }));
     expect(rowText()).toEqual(["#2 High", "#3 Medium", "#1 Low"]);
   });
 
@@ -742,9 +769,16 @@ describe("IssuesTable triage", () => {
     expect(toggle("Typo")).toHaveFocus();
     await user.keyboard("k");
     expect(toggle("Sample window")).toHaveFocus();
-    expect(screen.getByLabelText("Keyboard shortcuts")).toHaveTextContent(
-      "evidence",
-    );
+    const keys = screen.getByRole("button", { name: "Keyboard shortcuts" });
+    expect(
+      screen.queryByRole("dialog", { name: "Finding shortcuts" }),
+    ).toBeNull();
+    await user.click(keys);
+    expect(
+      screen.getByRole("dialog", { name: "Finding shortcuts" }),
+    ).toHaveTextContent("evidence");
+    await user.keyboard("{Escape}");
+    expect(keys).toHaveFocus();
   });
 
   it("opens evidence with E and the note with N", async () => {
@@ -778,13 +812,14 @@ describe("IssuesTable triage", () => {
     expect(onOpenEvidence).toHaveBeenCalledTimes(1);
   });
 
-  it("filters by quote check, as the header's chip asks", () => {
+  it("filters by quote check, as the header's chip asks", async () => {
+    const user = userEvent.setup();
     const { rerender } = render(
       <IssuesTable runId={null} issues={triage} paperOrder />,
     );
     expect(
-      screen.getByRole("combobox", { name: "Filter by quote check" }),
-    ).toHaveTextContent("All quotes");
+      screen.queryByRole("combobox", { name: "Filter by quote check" }),
+    ).toBeNull();
     rerender(
       <IssuesTable
         runId={null}
@@ -796,6 +831,76 @@ describe("IssuesTable triage", () => {
     expect(toggle("Sign error")).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Sample window/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Typo/ })).toBeNull();
+    expect(screen.getByText("1 of 3")).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Remove filter: Needs checking" }),
+    );
+    expect(toggle("Typo")).toBeVisible();
+    expect(screen.queryByText("1 of 3")).toBeNull();
+    const filters = screen.getByRole("button", { name: "Filters" });
+    expect(filters).toHaveFocus();
+    await user.click(filters);
+    await user.click(
+      screen.getByRole("combobox", { name: "Filter by quote check" }),
+    );
+    await user.click(screen.getByRole("option", { name: /Quote found/ }));
+    await user.keyboard("{Escape}");
+    expect(filters).toHaveFocus();
+    expect(toggle("Sample window")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Remove filter: Quote found" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(toggle("Typo")).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Search findings" }),
+    ).toHaveFocus();
+  });
+
+  it("keeps active quote and project filters visible and clears them independently", async () => {
+    const user = userEvent.setup();
+    const linked = vi
+      .spyOn(revisions, "useFindingRevisions")
+      .mockReturnValue((id) => ({
+        status: id === "a" ? "planned" : "new",
+        title: id,
+        busy: false,
+      }));
+    try {
+      render(
+        <IssuesTable
+          runId={null}
+          issues={triage}
+          paperOrder
+          quoteRequest={{ key: 1, filter: "needs" }}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Filters" }));
+      await user.click(
+        screen.getByRole("combobox", { name: "Filter by revision status" }),
+      );
+      await user.click(screen.getByRole("option", { name: /Undecided/ }));
+      await user.keyboard("{Escape}");
+      expect(screen.getByText("0 of 3")).toBeVisible();
+      expect(screen.getByText("No matches.")).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Remove filter: Undecided" }),
+      ).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: "Remove filter: Needs checking" }),
+      );
+      expect(screen.getByText("2 of 3")).toBeVisible();
+      expect(toggle("Sample window")).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: "Remove filter: Undecided" }),
+      );
+      expect(toggle("Sign error")).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Clear filters" }),
+      ).toBeNull();
+    } finally {
+      linked.mockRestore();
+    }
   });
 
   it("finds a finding by a phrase from its quoted evidence", async () => {

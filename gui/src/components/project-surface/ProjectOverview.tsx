@@ -170,10 +170,12 @@ export default function ProjectOverview(props: OverviewProps) {
         </div>
         <div className="overview-actions">
           <AddMenu {...shared} />
-          <Button size="sm" onClick={onStartConversation}>
-            <Icon name="assistant" />
-            Ask
-          </Button>
+          {(waiting || step.run.kind !== "ask") && (
+            <Button size="sm" onClick={onStartConversation}>
+              <Icon name="assistant" />
+              Ask
+            </Button>
+          )}
           <IconButton
             label="Project settings"
             size="sm"

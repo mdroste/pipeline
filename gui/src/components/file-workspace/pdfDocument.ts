@@ -1,9 +1,32 @@
 // PdfReader's document plumbing: reading bytes from base64, serving PDF.js's
 // byte-range requests from a stream URL, page bounds, saved positions, and the
 // words a load failure uses. The viewer itself stays in PdfReader.
-import { PDFDataRangeTransport } from "pdfjs-dist/legacy/build/pdf.mjs";
+import {
+  PDFDataRangeTransport,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
+} from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFViewer } from "pdfjs-dist/legacy/web/pdf_viewer.mjs";
 import { fetchRange, ExpiredStream } from "../../lib/fileWorkspaceClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
+
+/** Sidebar and comparison previews share pages with the main viewer. PDF.js
+ * releases their image data and drawing commands only outside its page buffer.
+ * A render may finish after this reader has closed or switched documents. */
+export function readerDocument(pdf: PDFDocumentProxy, viewer: PDFViewer) {
+  return {
+    pdf,
+    thumbnailRendered(pdfPage: PDFPageProxy) {
+      if (viewer.pdfDocument !== pdf) return;
+      viewer.eventBus.dispatch("thumbnailrendered", {
+        source: pdf,
+        pageNumber: pdfPage.pageNumber,
+        pdfPage,
+      });
+    },
+  };
+}
+export type ReaderDocument = ReturnType<typeof readerDocument>;
 
 /** A whole page number within 1..count, or null for a value that is not a number. */
 export function pageWithin(value: unknown, count: number): number | null {

@@ -73,8 +73,11 @@ pub fn index(connection: &Connection, persist: bool) -> WorkbenchResult<Vec<Meta
             _ => missing.push(id),
         }
     }
-    for version in load(connection, &missing)?.values() {
-        let meta = Meta::from(version);
+    for id in missing {
+        let Some(version) = load(connection, std::slice::from_ref(&id))?.remove(&id) else {
+            continue;
+        };
+        let meta = Meta::from(&version);
         if persist {
             connection
                 .execute(
@@ -212,7 +215,7 @@ pub fn prune(connection: &Connection, id: &str, remote: bool) -> WorkbenchResult
 
 /// Current revisions of `kinds` this computer holds but hasn't applied, such as
 /// documents whose files hadn't arrived.
-pub fn unapplied(connection: &Connection, kinds: &[&str]) -> WorkbenchResult<Vec<Version>> {
+pub fn unapplied(connection: &Connection, kinds: &[&str]) -> WorkbenchResult<Vec<String>> {
     let mut result = Vec::new();
     for kind in kinds {
         let mut statement = connection
@@ -223,22 +226,43 @@ pub fn unapplied(connection: &Connection, kinds: &[&str]) -> WorkbenchResult<Vec
             .map_err(err)?
             .collect::<Result<Vec<_>, _>>()
             .map_err(err)?;
-        result.extend(load(connection, &ids)?.into_values());
+        result.extend(ids);
     }
     Ok(result)
 }
 
-/// Revision ids already handled: stored or deliberately forgotten.
-pub fn known(connection: &Connection) -> WorkbenchResult<BTreeSet<String>> {
+/// All handled revision ids, plus the subset whose canonical files should
+/// still be present. The receiving scan crosses them off as it goes.
+pub fn inventory(connection: &Connection) -> WorkbenchResult<(BTreeSet<String>, HashSet<String>)> {
     let mut statement = connection
-        .prepare("SELECT id FROM sync_versions UNION SELECT id FROM sync_pruned")
+        .prepare("SELECT id,published FROM sync_versions UNION ALL SELECT id,0 FROM sync_pruned")
         .map_err(err)?;
-    let ids = statement
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(err)?
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    Ok(ids)
+    let mut rows = statement.query([]).map_err(err)?;
+    let mut known = BTreeSet::new();
+    let mut expected = HashSet::new();
+    while let Some(row) = rows.next().map_err(err)? {
+        let id: String = row.get(0).map_err(err)?;
+        if row.get::<_, bool>(1).map_err(err)? {
+            expected.insert(id.clone());
+        }
+        known.insert(id);
+    }
+    Ok((known, expected))
+}
+
+/// Read only one device layout at a time even after many missed passes.
+fn latest_layout(connection: &Connection, ids: &[String]) -> WorkbenchResult<Option<Version>> {
+    let mut latest: Option<Version> = None;
+    for id in ids {
+        if let Some(version) = load(connection, std::slice::from_ref(id))?.remove(id) {
+            if latest.as_ref().is_none_or(|prior| {
+                (&version.created_at, &version.id) > (&prior.created_at, &prior.id)
+            }) {
+                latest = Some(version);
+            }
+        }
+    }
+    Ok(latest)
 }
 
 /// A workspace layout is a per-device preference: only the newest one each
@@ -259,10 +283,7 @@ pub fn prune_layouts(connection: &Connection, device: &str) -> WorkbenchResult<(
         groups.entry(entity).or_default().push(id);
     }
     for (entity, ids) in groups.into_iter().filter(|(_, g)| g.len() > 1) {
-        let keep = load(connection, &ids)?
-            .into_values()
-            .max_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)))
-            .map(|v| v.id);
+        let keep = latest_layout(connection, &ids)?.map(|v| v.id);
         for id in ids.iter().filter(|id| Some(*id) != keep.as_ref()) {
             prune(connection, id, entity == device)?;
         }
@@ -378,10 +399,7 @@ pub fn summarize(
         let ids = heads.iter().map(|v| v.id.clone()).collect::<Vec<_>>();
         if kind == LAYOUT {
             // Layouts carry no history worth waiting for: show each device's newest.
-            if let Some(v) = load(connection, &ids)?
-                .into_values()
-                .max_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)))
-            {
+            if let Some(v) = latest_layout(connection, &ids)? {
                 devices.push(DeviceLayout {
                     device_id: v.device_id,
                     device_name: v.device_name,
@@ -421,24 +439,36 @@ pub fn summarize(
         if heads.len() > 1 || deletion {
             conflict_count += 1;
             if conflicts.len() < MAX_PENDING {
-                let versions = load(connection, &ids)?;
                 let local = baseline_value(connection, &(kind.clone(), id.clone()))?;
-                let first = versions
-                    .values()
-                    .next()
-                    .map(|v| v.value.clone())
-                    .unwrap_or_default();
+                let mut versions = Vec::new();
+                let mut title = None;
+                // Only the short previews survive a version, even when the
+                // conflict is larger than the automatic merge budget.
+                for head in &ids {
+                    if let Some(version) =
+                        load(connection, std::slice::from_ref(head))?.remove(head)
+                    {
+                        if title.is_none() {
+                            title = Some(records::described(
+                                connection,
+                                &kind,
+                                if local.is_null() {
+                                    &version.value
+                                } else {
+                                    &local
+                                },
+                                &id,
+                            )?);
+                        }
+                        versions.push(VersionSummary::from(&version));
+                    }
+                }
                 conflicts.push(Conflict {
-                    title: records::described(
-                        connection,
-                        &kind,
-                        if local.is_null() { &first } else { &local },
-                        &id,
-                    )?,
+                    title: title.unwrap_or_else(|| records::title(&kind, &local, &id)),
                     kind,
                     entity_id: id,
                     heads: ids,
-                    versions: versions.values().map(VersionSummary::from).collect(),
+                    versions,
                 });
             }
         } else if !heads[0].deleted() && pending.len() < MAX_PENDING {

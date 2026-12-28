@@ -172,3 +172,42 @@ fn words_that_lead_into_an_equation_or_a_list_are_read() {
         ]
     );
 }
+
+#[test]
+fn optional_stars_preserve_source_offsets() {
+    for star in ["", "*"] {
+        for tail in ["", " Text.", "Économie."] {
+            let source = format!("\\begin{{document}}\\appendix{star}{tail}");
+            let copy = latex::read(&source).unwrap().0;
+            assert_eq!(copy.len(), source.len());
+            assert_eq!(copy.find("#Appendix"), source.find("\\appendix"));
+            assert_eq!(copy.find(tail.trim()), source.find(tail.trim()));
+        }
+        for name in [
+            "begin",
+            "end",
+            "item",
+            "chapter",
+            "section",
+            "subsection",
+            "subsubsection",
+            "bibliography",
+            "printbibliography",
+            "paragraph",
+            "subparagraph",
+            "footnote",
+            "footnotetext",
+            "iffalse",
+            "newpage",
+            "noindent",
+            "caption",
+        ] {
+            let source = format!("\\begin{{document}}\\{name}{star}{{Thé}} Text.\\end{{document}}");
+            assert_eq!(
+                latex::read(&source).unwrap().0.len(),
+                source.len(),
+                "{source}"
+            );
+        }
+    }
+}

@@ -171,6 +171,8 @@ export function NavChild({
   /** Says what a row does when its label only names where it is. */
   ariaLabel?: string;
   ref?: Ref<HTMLButtonElement>;
+  onContextMenu?: React.MouseEventHandler<HTMLButtonElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>;
   "aria-haspopup"?: "menu";
   "aria-expanded"?: boolean;
 }) {

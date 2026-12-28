@@ -50,7 +50,7 @@ export default function Builder({
 }: {
   initialMode: DiscoveryMode;
   initialSessionId?: string | null;
-  onChooseType?: () => void;
+  onChooseType?: (edited: boolean) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onStarted: (run: DiscoveryRun) => void;
   onClose: () => void;
@@ -62,6 +62,7 @@ export default function Builder({
       session: string;
       projectRoot: string | null;
       operation: string;
+      edited?: boolean;
     }>(
       draftKey,
       (value) =>
@@ -71,6 +72,7 @@ export default function Builder({
         typeof value.operation === "string",
       // An earlier version saved the defaults on open: that is no draft.
       (value) =>
+        !value.edited &&
         !value.projectRoot &&
         JSON.stringify({ ...value.definition, acquireLiterature: false }) ===
           JSON.stringify({
@@ -105,7 +107,7 @@ export default function Builder({
   const { busy, error, setError, run } = useAction();
   const draftError = useAutomationDraft(
     draftKey,
-    { definition, session, projectRoot, operation },
+    { definition, session, projectRoot, operation, edited },
     edited,
   );
   const mounted = useRef(true);
@@ -274,6 +276,8 @@ export default function Builder({
       <BuilderHeading
         title="Discover research projects"
         headingRef={heading}
+        dirty={dirty}
+        edited={edited}
         onChangeType={onChooseType}
       />
       <DraftStatus

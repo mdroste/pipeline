@@ -3,7 +3,8 @@
 use super::{
     basename, concurrency_limit, enqueue, enqueue_all, is_finished, lock_queue, new_entry,
     next_run_key, prepare_batch_launch, prepare_foreground_launch, publish, snapshot, Entry,
-    Launch, QueuedRun, QueuedRunStatus, ReviewLaunch, RunModelOverrides, RunQueueSnapshot,
+    Launch, QueuedRun, QueuedRunStatus, ReviewLaunch, ReviewSetup, RunModelOverrides,
+    RunQueueSnapshot,
 };
 use tauri::AppHandle;
 
@@ -46,6 +47,7 @@ pub async fn enqueue_run(
     diff: bool,
     variables: Option<std::collections::HashMap<String, String>>,
     extra_inputs: Option<std::collections::HashMap<String, String>>,
+    attachments: Option<Vec<String>>,
     expected_profile_snapshot_id: Option<String>,
     run_parallel_overrides: Option<RunModelOverrides>,
     author_note: Option<String>,
@@ -53,7 +55,8 @@ pub async fn enqueue_run(
     match_writing: Option<bool>,
 ) -> Result<QueuedRun, String> {
     let variables = variables.unwrap_or_default();
-    let extra_inputs = extra_inputs.unwrap_or_default();
+    let mut extra_inputs = extra_inputs.unwrap_or_default();
+    crate::commands::attachments::add(&mut extra_inputs, attachments.unwrap_or_default())?;
     let mut snapshot = prepare_foreground_launch(
         &paper_path,
         input_interpretation.as_deref(),
@@ -70,7 +73,7 @@ pub async fn enqueue_run(
         bind_review_handoff(review_handoff_id, vec![paper_path.clone()]).await?;
     let profile_name = snapshot.profile_name.clone();
     let plan = snapshot.planned_stages();
-    Ok(enqueue(
+    enqueue(
         crate::emit::from_app(app),
         "review",
         label_for(&paper_path, &profile_name),
@@ -81,11 +84,13 @@ pub async fn enqueue_run(
             paper_path,
             input_interpretation,
             diff,
-            variables,
-            extra_inputs,
-            snapshot,
+            setup: std::sync::Arc::new(ReviewSetup {
+                variables,
+                extra_inputs,
+                snapshot,
+            }),
         })),
-    ))
+    )
 }
 
 async fn bind_review_handoff(
@@ -112,6 +117,7 @@ pub async fn enqueue_batch(
     paths: Vec<String>,
     variables: Option<std::collections::HashMap<String, String>>,
     extra_inputs: Option<std::collections::HashMap<String, String>>,
+    attachments: Option<Vec<String>>,
     expected_profile_config_snapshot_id: Option<String>,
     run_parallel_overrides: Option<RunModelOverrides>,
     author_note: Option<String>,
@@ -119,6 +125,8 @@ pub async fn enqueue_batch(
     expected_profile_snapshot_id: Option<String>,
     match_writing: Option<bool>,
 ) -> Result<Vec<QueuedRun>, String> {
+    let mut extra_inputs = extra_inputs.unwrap_or_default();
+    crate::commands::attachments::add(&mut extra_inputs, attachments.unwrap_or_default())?;
     let mut launch = prepare_batch_launch(
         paths,
         variables,
@@ -133,34 +141,40 @@ pub async fn enqueue_batch(
     launch.snapshot.review_handoff_id =
         bind_review_handoff(review_handoff_id, launch.paths.clone()).await?;
     let bus = crate::emit::from_app(app);
-    let plan = launch.snapshot.planned_stages();
+    let setup = std::sync::Arc::new(ReviewSetup {
+        variables: launch.variables,
+        extra_inputs: launch.extra_inputs,
+        snapshot: launch.snapshot,
+    });
+    let entries = batch_entries(&launch.paths, setup);
+    let queued = entries.iter().map(|entry| entry.info.clone()).collect();
+    enqueue_all(bus, entries)?;
+    Ok(queued)
+}
+
+pub(super) fn batch_entries(paths: &[String], setup: std::sync::Arc<ReviewSetup>) -> Vec<Entry> {
+    let plan = setup.snapshot.planned_stages();
     let batch = next_run_key();
-    let entries: Vec<Entry> = launch
-        .paths
+    paths
         .iter()
         .map(|path| {
             let mut entry = new_entry(
                 "review",
-                label_for(path, &launch.snapshot.profile_name),
+                label_for(path, &setup.snapshot.profile_name),
                 path.clone(),
-                launch.snapshot.profile_name.clone(),
+                setup.snapshot.profile_name.clone(),
                 plan.clone(),
                 Launch::Review(Box::new(ReviewLaunch {
                     paper_path: path.clone(),
                     input_interpretation: Some("document".into()),
                     diff: false,
-                    variables: launch.variables.clone(),
-                    extra_inputs: launch.extra_inputs.clone(),
-                    snapshot: launch.snapshot.clone(),
+                    setup: setup.clone(),
                 })),
             );
-            entry.batch = Some(batch.clone());
+            entry.info.batch_id = Some(batch.clone());
             entry
         })
-        .collect();
-    let queued = entries.iter().map(|entry| entry.info.clone()).collect();
-    enqueue_all(bus, entries);
-    Ok(queued)
+        .collect()
 }
 
 /// Queue a re-run of a past run.
@@ -201,7 +215,7 @@ pub async fn enqueue_rerun(
     } else {
         parent.title.trim().to_string()
     };
-    Ok(enqueue(
+    enqueue(
         crate::emit::from_app(app),
         "rerun",
         format!("Re-run · {title}"),
@@ -209,7 +223,15 @@ pub async fn enqueue_rerun(
         profile_name,
         stages,
         launch,
-    ))
+    )
+}
+
+/// Stop only the batch shown when the researcher confirmed the action.
+#[tauri::command]
+pub async fn cancel_review_batch(batch_id: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || super::cancel_group(Some(&batch_id)))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

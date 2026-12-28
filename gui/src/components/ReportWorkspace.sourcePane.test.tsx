@@ -61,10 +61,16 @@ const report = {
   step_outputs: [],
 } as unknown as PipelineReport;
 
-async function openEvidence() {
+async function openEvidence(highOnly = false) {
   const user = userEvent.setup();
   render(<ReportWorkspace runId="run" markdown="# Report" report={report} />);
   await user.click(await screen.findByRole("tab", { name: /Findings/ }));
+  if (highOnly) {
+    await user.click(
+      await screen.findByRole("combobox", { name: "Filter by severity" }),
+    );
+    await user.click(screen.getByRole("option", { name: /^High/ }));
+  }
   await user.click(
     await screen.findByRole(
       "button",
@@ -85,7 +91,7 @@ describe("evidence opened from Findings", () => {
   });
 
   it("opens Sources at the quotation and offers a way back to the finding", async () => {
-    const user = await openEvidence();
+    const user = await openEvidence(true);
     expect(screen.getByRole("tab", { name: "Sources" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -99,6 +105,10 @@ describe("evidence opened from Findings", () => {
         }),
       }),
     );
+    const row = document.querySelector<HTMLElement>(
+      '[data-review-issue="f2"]',
+    )!;
+    row.scrollIntoView = vi.fn();
     await user.click(
       await screen.findByRole("button", { name: "Back to finding 2" }),
     );
@@ -106,8 +116,15 @@ describe("evidence opened from Findings", () => {
       "aria-selected",
       "true",
     );
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+    expect(screen.getByText("1 of 2")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^First problem/ })).toBeNull();
+    await user.keyboard("n");
     await waitFor(() =>
-      expect(document.querySelector('[data-review-issue="f2"]')).toHaveFocus(),
+      expect(
+        screen.getByRole("textbox", { name: "Note for finding: Sign error" }),
+      ).toHaveFocus(),
     );
     // The way back belongs to that visit to Sources.
     await user.click(screen.getByRole("tab", { name: "Sources" }));

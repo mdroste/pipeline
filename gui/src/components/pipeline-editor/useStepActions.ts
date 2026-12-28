@@ -382,6 +382,7 @@ export function useStepActions(
       }
       if (draft.contextPreset === "input") {
         return {
+          attachments: false,
           include: primaryParts.length
             ? [{ kind: "primary" as const, parts: primaryParts }]
             : [],

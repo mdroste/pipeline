@@ -128,6 +128,69 @@ fn quote_on_another_page_is_partially_verified() {
 }
 
 #[test]
+fn every_supplied_locator_must_agree_with_the_passage() {
+    let paper = paper();
+    for (node, page, reason) in [
+        ("", None, ""),
+        ("", Some(3), ""),
+        ("n4", Some(3), ""),
+        ("", Some(1), "locator_mismatch"),
+        ("", Some(99), "locator_unknown"),
+        ("n4", Some(99), "locator_unknown"),
+        ("n99", Some(3), "locator_unknown"),
+        ("n2", None, "locator_mismatch"),
+        ("n3", Some(3), "locator_mismatch"),
+        ("n4", Some(2), "locator_mismatch"),
+    ] {
+        let mut item = evidence("We conclude that the policy had small effects.");
+        item.page = page;
+        item.node_id = node.into();
+        let outcome = check(&paper, &item);
+        let status = if reason.is_empty() { VERIFIED } else { PARTIAL };
+        assert_eq!(
+            (outcome.status, outcome.reason),
+            (status, reason),
+            "{item:?}"
+        );
+        let found = outcome.matched.unwrap();
+        assert_eq!((found.node_id.as_str(), found.page), ("n4", Some(3)));
+    }
+    let mut item = evidence("Plain text without pages");
+    item.page = Some(1);
+    let index = DocumentIndex::from_text(&item.quote, false);
+    let outcome = verify_evidence(&index, &item, &mut no_source);
+    assert_eq!(
+        (outcome.status, outcome.reason),
+        (PARTIAL, "locator_unknown")
+    );
+}
+
+#[test]
+fn a_crossing_quote_can_cite_either_part_and_a_normalized_local_match_wins() {
+    let paper = paper();
+    for (node, page) in [("n3", 2), ("n3", 3), ("n4", 3)] {
+        let mut item = evidence("of the labor market. We conclude");
+        item.node_id = node.into();
+        item.page = Some(page);
+        let outcome = check(&paper, &item);
+        assert_eq!(outcome.status, VERIFIED);
+        assert_eq!(outcome.matched.unwrap().end_node_id, "n4");
+    }
+    let repeated = bundle(
+        "pdf",
+        vec![
+            node("a", 1, Some(1), "The ﬁrm employs ten people."),
+            node("b", 2, Some(2), "The firm employs ten people."),
+        ],
+    );
+    let mut item = evidence("The firm employs ten people.");
+    item.node_id = "a".into();
+    let outcome = check(&repeated, &item);
+    assert_eq!(outcome.status, VERIFIED_NORMALIZED);
+    assert_eq!(outcome.matched.unwrap().node_id, "a");
+}
+
+#[test]
 fn a_quote_that_crosses_a_page_break_is_found_on_either_page() {
     let mut note = node(
         "n2",

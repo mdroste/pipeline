@@ -363,3 +363,38 @@ fn copied_inputs_do_not_count_as_converter_output() {
     .unwrap_err();
     assert!(error.contains("generated 260000000 bytes"), "{error}");
 }
+
+#[test]
+fn rebasing_same_named_graphics_follows_each_search_path() {
+    let project = tempfile::tempdir().unwrap();
+    for folder in ["estimate", "forecast"] {
+        fs::create_dir(project.path().join(folder)).unwrap();
+        fs::write(project.path().join(folder).join("irf.png"), folder).unwrap();
+    }
+    let source = project.path().join("main.tex");
+    fs::write(
+        &source,
+        r"\documentclass{beamer}
+% \includegraphics{irf}
+\graphicspath{{estimate/}}\includegraphics{irf}
+\graphicspath{{forecast/}}\includegraphics{irf}",
+    )
+    .unwrap();
+    let private = tempfile::tempdir().unwrap();
+    let root = stage_selected_source(&source, "document", private.path())
+        .unwrap()
+        .read_root
+        .unwrap();
+    let build = private.path().join("build");
+    latex_source::copy_project(&root, &build).unwrap();
+    latex_source::rebase_references(&root, &build).unwrap();
+    let text = fs::read_to_string(build.join("main.tex")).unwrap();
+    assert!(
+        text.contains(r"\includegraphics{estimate/irf.png}"),
+        "{text}"
+    );
+    assert!(
+        text.contains(r"\includegraphics{forecast/irf.png}"),
+        "{text}"
+    );
+}

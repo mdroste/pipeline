@@ -15,6 +15,7 @@
 //! - `own` puts in a whole paragraph the author wrote as LaTeX, and gives them
 //!   the LaTeX to write it from.
 //! - `missing` says what such a paragraph no longer has.
+//! - `nearest` finds where to look when the LaTeX reads differently.
 //! - `paper` picks the LaTeX to look in and reads it.
 
 mod accepted;
@@ -23,6 +24,7 @@ mod align;
 mod dollars;
 mod done;
 mod missing;
+mod nearest;
 mod own;
 mod paper;
 mod printed;
@@ -31,12 +33,14 @@ mod tokens;
 mod typed;
 
 pub use accepted::{accepted_changes, passage, AcceptedChange};
+pub use nearest::Near;
 pub use paper::{paragraph_source, review_edit_plan, EditPlan, ParagraphSource};
 pub use rewrite::Reason;
 
 use super::map::tex::without_comments;
 use align::{align, Fate, Index, Match};
 use done::{Among, Old};
+use nearest::nearest;
 use rewrite::{hanging, last_first, rewrite, Source, Splice, Text};
 use serde::Serialize;
 use std::borrow::Cow;
@@ -494,6 +498,22 @@ impl<'a> Reading<'a> {
             whole: change.whole,
         }
     }
+
+    /// Takes off the "Notes:" that a figure's or table's notes start with, which
+    /// is often printed by their environment. False when there is none.
+    fn without_label(&mut self) -> bool {
+        let [word, mark, _, ..] = &self.old.tokens[..] else {
+            return false;
+        };
+        let label = matches!(
+            word.key.to_lowercase().as_str(),
+            "note" | "notes" | "source" | "sources"
+        ) && matches!(mark.key.as_str(), ":" | ".");
+        if label {
+            self.old.tokens.drain(..2);
+        }
+        label
+    }
 }
 
 /// What the author's own wording for a paragraph no longer has.
@@ -525,16 +545,40 @@ pub struct Located {
     pub line: usize,
     /// For the author to write from, when it can be shown whole.
     pub text: Result<String, Reason>,
+    /// Set when this is only the likeliest place.
+    pub near: Option<Near>,
+    /// How likely it is, from 0 to 1.
+    pub score: f32,
 }
 
-/// Find a passage in `files`.
+/// Find a passage in `files`, or the likeliest place when they don't have it as
+/// it is.
 pub fn locate(
     files: &[(String, String)],
     change: &AcceptedChange,
     tex: bool,
 ) -> Result<Located, Reason> {
     let corpus = Corpus::new(files);
-    let found = corpus.find(&Reading::new(change, "", tex))?;
+    let mut reading = Reading::new(change, "", tex);
+    let line = |file: &File, at: usize| file.raw[..at].matches('\n').count() + 1;
+    let mut found = corpus.find(&reading);
+    if found.is_err() && reading.without_label() {
+        found = corpus.find(&reading);
+    }
+    let found = match found {
+        Ok(found) => found,
+        Err(reason) => {
+            let place = nearest(&corpus, &reading).ok_or(reason)?;
+            let file = &corpus.files[place.file];
+            return Ok(Located {
+                path: file.path.to_string(),
+                line: line(file, place.start),
+                text: Err(reason),
+                near: place.near,
+                score: place.score,
+            });
+        }
+    };
     let file = &corpus.files[corpus.file_of(&found)?];
     let (first, last) = (found.span.start, found.span.end - 1);
     let start = corpus.tokens[first].start;
@@ -542,8 +586,10 @@ pub fn locate(
     let end = hanging(file.raw, &corpus.tokens, last);
     Ok(Located {
         path: file.path.to_string(),
-        line: file.raw[..start].matches('\n').count() + 1,
+        line: line(file, start),
         text: own::shown(file.raw, &file.clean, start..end),
+        near: None,
+        score: 1.0,
     })
 }
 

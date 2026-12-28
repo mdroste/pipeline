@@ -14,6 +14,9 @@ import {
   useState,
 } from "react";
 import { basicSetup } from "codemirror";
+import { createPortal } from "react-dom";
+import { PaneToolbar } from "../../ui";
+import ScriptRunMenu, { type ExecuteScript } from "./ScriptRunMenu";
 import { Annotation, Compartment, EditorState, Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { indentWithTab } from "@codemirror/commands";
@@ -121,6 +124,7 @@ function changedSpan(current: string, next: string) {
   };
 }
 export interface SourceEditorHandle {
+  execute?: ExecuteScript;
   insertText: (text: string) => void;
   goToLine: (line: number) => void;
   focus: () => void;
@@ -140,6 +144,8 @@ export interface SourceLineRequest {
 import { useScriptTools } from "./useScriptTools";
 interface Props {
   scriptPath?: string;
+  /** The file pane has its own context bar and Run menu. */
+  scriptSlot?: HTMLElement | null;
   references?: ReferenceNavigation;
   onReviewSelection?: (request: PassageRequest<SourceAnchor>) => void;
   value: string;
@@ -206,6 +212,7 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
       if (focus) editor.focus();
     };
     useImperativeHandle(ref, () => ({
+      execute: tools.enabled ? tools.execute : undefined,
       insertText: (text) => {
         const editor = view.current;
         if (!editor || current.current.readOnly) return;
@@ -486,7 +493,15 @@ const SourceEditor = forwardRef<SourceEditorHandle, Props>(
           if (!e.defaultPrevented) references?.onKeyDown(e);
         }}
       >
-        {tools.controls}
+        {tools.enabled &&
+          (props.scriptSlot === undefined ? (
+            <PaneToolbar>
+              {tools.controls}
+              <ScriptRunMenu execute={tools.execute} busy={tools.busy} />
+            </PaneToolbar>
+          ) : (
+            props.scriptSlot && createPortal(tools.controls, props.scriptSlot)
+          ))}
         {languageError && (
           <p role="status" className="file-status">
             {languageError}

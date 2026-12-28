@@ -9,6 +9,7 @@ import {
   fullParserInstalled,
   pdfMethodStatus,
   readyConnections,
+  setupSummary,
 } from "./guide";
 
 const dep = (overrides: Partial<DepStatus>): DepStatus => ({
@@ -174,6 +175,19 @@ describe("connection rows", () => {
       state: "connected",
       detail: "Verified: Google. Couldn't verify Anthropic.",
     });
+    expect(
+      setupSummary({
+        ...inputs,
+        apiCheck: {
+          checking: false,
+          verified: ["Google"],
+          failed: ["Anthropic"],
+        },
+      }).model,
+    ).toMatchObject({
+      status: "Google API",
+      detail: "Couldn’t verify Anthropic.",
+    });
   });
 
   it("describes a ChatGPT sign-in in progress and a signed-in account", () => {
@@ -223,6 +237,39 @@ describe("PDF reading", () => {
     expect(
       bundledPdfTools(report([dep({ name: "pdftoppm", found: false })])),
     ).toBe("missing");
+  });
+
+  it("distinguishes an account error from an unverified key", () => {
+    const summary = setupSummary({
+      dependencies: null,
+      dependenciesLoading: false,
+      account: null,
+      accountError: "Another Pipeline process is using ChatGPT.",
+      settings: { ...makeSettings(), google_api_key: "key" },
+    });
+    expect(summary.model.tone).toBe("error");
+    expect(summary.model.detail).toMatch(
+      /Check your ChatGPT connection. Saved: Google/,
+    );
+    expect(summary.summaryTone).toBe("error");
+  });
+
+  it("identifies a missing connection when the selected model reads PDFs", () => {
+    const summary = setupSummary({
+      dependencies: report([
+        dep({ name: "pdftoppm" }),
+        dep({ name: "pdftotext" }),
+      ]),
+      dependenciesLoading: false,
+      account: null,
+      accountError: null,
+      settings: { ...makeSettings(), pdf_extractor: "llm" },
+    });
+    expect(summary.pdf).toMatchObject({
+      status: "Needs a model",
+      tone: "attention",
+    });
+    expect(summary.summaryTone).toBe("attention");
   });
 
   it("resolves Automatic the way reviews do", () => {

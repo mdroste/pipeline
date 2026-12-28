@@ -12,11 +12,11 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 // default to import on busy CI runners.
 const lazyPanelWait = { timeout: 5_000 };
 
-function makeReport(): PipelineReport {
+function makeReport(title = "Monetary Policy and Networks"): PipelineReport {
   return {
     orientation: {
       metadata: {
-        title: "Monetary Policy and Networks",
+        title,
         authors: [],
         date: "",
         paper_type: "theory",
@@ -149,6 +149,34 @@ describe("the one-row report header", () => {
       expect(tabRow).not.toContainElement(action);
       expect(tabRow.parentElement).toContainElement(action);
     }
+  });
+
+  it("keeps the full project and paper titles accessible when the trail wraps", async () => {
+    const user = userEvent.setup();
+    const project = "Minimum wage revision and state labor markets";
+    const title = "Minimum wage draft v7 — full review";
+    const report = makeReport(title);
+    router.init({ page: "history", projectId: "labor", runId: "run" });
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "workbench_get_workspace") return { name: project };
+      if (command === "get_run_manifest")
+        return { run_id: "run", artifacts: [] };
+      if (command === "get_run_report") return report;
+      return null;
+    });
+    render(<ReportWorkspace runId="run" report={report} markdown="# Report" />);
+    const trail = await screen.findByRole("button", { name: project });
+    const heading = screen.getByRole("heading", { level: 1, name: title });
+    expect(heading).toHaveAttribute("title", title);
+    expect(heading).toHaveClass("line-clamp-2");
+    await user.hover(trail);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(project);
+    await user.click(screen.getByRole("button", { name: "Reviews" }));
+    expect(router.route).toMatchObject({
+      page: "workspace",
+      projectId: "labor",
+      destination: "reviews",
+    });
   });
 
   it("offers Automate follow-up from the more actions menu", async () => {

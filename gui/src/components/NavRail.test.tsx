@@ -193,7 +193,7 @@ describe("NavRail", () => {
       "page",
     );
     expect(screen.queryByRole("button", { name: "History" })).toBeNull();
-    expect(screen.getByRole("button", { name: "System ready" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Tools ready" })).toBeVisible();
 
     expect(screen.queryByRole("button", { name: "Conversations" })).toBeNull();
     await expand(user, "Projects");
@@ -206,10 +206,12 @@ describe("NavRail", () => {
     // from Review history.
     expect(
       reviews.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["Review history", "Designer"]);
+    ).toEqual(["Review history", "Workflow designer"]);
     await user.click(reviews.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenLastCalledWith("history");
-    await user.click(reviews.getByRole("button", { name: "Designer" }));
+    await user.click(
+      reviews.getByRole("button", { name: "Workflow designer" }),
+    );
     expect(props.onNavigate).toHaveBeenLastCalledWith("pipeline");
     expect(props.onNewRun).not.toHaveBeenCalled();
   });
@@ -434,13 +436,14 @@ describe("NavRail", () => {
     const { rerender } = render(
       <NavRail {...railProps({ activePage: "pipeline" })} />,
     );
-    expect(screen.getByRole("button", { name: "Designer" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      screen.getByRole("button", { name: "Workflow designer" }),
+    ).toHaveAttribute("aria-current", "page");
 
     rerender(<NavRail {...railProps({ activePage: "home" })} />);
-    expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Workflow designer" }),
+    ).toBeNull();
 
     const reviews = screen.getByRole("button", {
       name: "Reviews",
@@ -448,11 +451,15 @@ describe("NavRail", () => {
     });
     await user.click(reviews);
     rerender(<NavRail {...railProps({ activePage: "tasks" })} />);
-    expect(screen.getByRole("button", { name: "Designer" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Workflow designer" }),
+    ).toBeVisible();
 
     // Closing a section by hand does not stop a later visit from opening it.
     await user.click(reviews);
-    expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Workflow designer" }),
+    ).toBeNull();
     rerender(<NavRail {...railProps({ activePage: "history" })} />);
     await waitFor(() =>
       expect(
@@ -466,12 +473,18 @@ describe("NavRail", () => {
     localStorage.setItem(key, JSON.stringify({ reviews: false }));
     const props = railProps();
     const { rerender } = render(<NavRail {...props} />);
-    expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Workflow designer" }),
+    ).toBeNull();
     rerender(<NavRail {...props} activePage="main" transientNavigation />);
-    expect(screen.getByRole("button", { name: "Designer" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Workflow designer" }),
+    ).toBeVisible();
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ reviews: false });
     rerender(<NavRail {...props} />);
-    expect(screen.queryByRole("button", { name: "Designer" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Workflow designer" }),
+    ).toBeNull();
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ reviews: false });
   });
 
@@ -531,8 +544,8 @@ describe("NavRail", () => {
 
   it("marks the row each review page belongs to", () => {
     for (const [page, row] of [
-      ["gallery", "Designer"],
-      ["pipeline", "Designer"],
+      ["gallery", "Workflow designer"],
+      ["pipeline", "Workflow designer"],
       ["batch", "Batch reviews"],
       ["projects", "Review history"],
       ["history", "Review history"],
@@ -653,7 +666,7 @@ describe("NavRail", () => {
     );
     expect(onOpenAutomations).toHaveBeenCalledOnce();
     await open();
-    await user.click(screen.getByRole("button", { name: "See all activity" }));
+    await user.click(screen.getByRole("button", { name: "All activity" }));
     expect(onActivity).toHaveBeenCalledOnce();
   });
 
@@ -667,7 +680,19 @@ describe("NavRail", () => {
     ).toBeNull();
   });
 
-  it("names the system state in words in the footer row", async () => {
+  it.each([
+    { dependenciesLoading: true, expected: "Checking tools" },
+    { dependenciesError: "Offline", expected: "Check failed" },
+  ])(
+    "doesn't claim tools are ready during $expected",
+    ({ expected, ...props }) => {
+      renderRail({ collapsed: true, dependenciesReady: true, ...props });
+      expect(screen.getByRole("button", { name: expected })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Tools ready" })).toBeNull();
+    },
+  );
+
+  it("names the tool check state in words in the footer row", async () => {
     const user = userEvent.setup();
     const props = renderRail({ dependenciesReady: false });
 
@@ -725,7 +750,7 @@ describe("NavRail", () => {
     expect(flyout.queryByRole("button", { name: "Open" })).toBeNull();
     expect(
       flyout.getAllByRole("button").map((button) => button.textContent),
-    ).toEqual(["Review history", "Designer"]);
+    ).toEqual(["Review history", "Workflow designer"]);
     expect(props.onNavigate).toHaveBeenCalledOnce();
     await user.click(flyout.getByRole("button", { name: "Review history" }));
     expect(props.onNavigate).toHaveBeenCalledWith("history");

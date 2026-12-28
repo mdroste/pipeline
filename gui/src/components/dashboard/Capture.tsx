@@ -3,7 +3,7 @@
  * origin "user", never proposals; action items use the project's createTask.
  * Every note belongs to a project, so a capture needs one. Text waiting to be
  * added outlives the section, which other views and Customize take away. */
-import { useEffect, useState } from "react";
+import { useSyncExternalStore, useState } from "react";
 import Button from "../../ui/Button";
 import SegmentedControl from "../../ui/SegmentedControl";
 import Select from "../../ui/Select";
@@ -25,17 +25,30 @@ const kinds: { value: Kind; label: string }[] = [
 ];
 const operation = () => `project-${crypto.randomUUID()}`;
 /** Unfiled text by section, until it is added or Pipeline quits. */
-const waiting = new Map<string, string>();
+type Draft = { text: string; revision: number; busy: boolean };
+const empty: Draft = { text: "", revision: 0, busy: false };
+const waiting = new Map<string, Draft>();
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function write(id: string, draft: Draft) {
+  if (draft.text || draft.busy) waiting.set(id, draft);
+  else waiting.delete(id);
+  for (const listener of listeners) listener();
+}
 
 export default function Capture({ tile, projects, refresh }: Props) {
-  const [text, setText] = useState(() => waiting.get(tile.id) ?? "");
-  useEffect(() => {
-    if (text) waiting.set(tile.id, text);
-    else waiting.delete(tile.id);
-  }, [text, tile.id]);
+  const draft = useSyncExternalStore(
+    subscribe,
+    () => waiting.get(tile.id) ?? empty,
+  );
+  const { text, busy } = draft;
   const [kind, setKind] = useState<Kind>("next_step");
   const [chosen, choose] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const target =
@@ -43,8 +56,9 @@ export default function Capture({ tile, projects, refresh }: Props) {
   async function save() {
     const body = text.trim();
     if (busy || !body || !target) return;
-    setBusy(true);
+    write(tile.id, { ...draft, busy: true });
     setError("");
+    let saved = false;
     try {
       if (kind === "task") {
         await projectClient.mutate(target.id, {
@@ -68,13 +82,21 @@ export default function Capture({ tile, projects, refresh }: Props) {
         });
         appEvents.emit("project-notes-changed", { workspaceId: target.id });
       }
-      setText("");
-      setDone("Added to " + target.name);
+      saved = true;
+      if (waiting.get(tile.id)?.revision === draft.revision)
+        setDone("Added to " + target.name);
       refresh();
     } catch (e) {
       setError(workbenchErrorMessage(e));
     } finally {
-      setBusy(false);
+      const latest = waiting.get(tile.id);
+      if (latest)
+        write(
+          tile.id,
+          saved && latest.revision === draft.revision
+            ? empty
+            : { ...latest, busy: false },
+        );
     }
   }
   return (
@@ -93,7 +115,11 @@ export default function Capture({ tile, projects, refresh }: Props) {
         placeholder="Write it down"
         value={text}
         onChange={(e) => {
-          setText(e.target.value);
+          write(tile.id, {
+            text: e.target.value,
+            busy,
+            revision: draft.revision + 1,
+          });
           setDone("");
         }}
         onKeyDown={(e) => {

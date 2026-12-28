@@ -1,7 +1,7 @@
 //! Which old runs move to the Trash. A run in use is held back.
 use super::{
-    delete_run, list_runs, load_manifest, open_run_lock, read_utf8_at_most, runs_dir,
-    validate_run_id, RunPurgePreview, RunSummary, RunsDiskUsage, MAX_ANNOTATION_BYTES,
+    list_runs, load_manifest, open_run_lock, read_utf8_at_most, runs_dir, validate_run_id,
+    RunPurgePreview, RunSummary, RunsDiskUsage, MAX_ANNOTATION_BYTES,
 };
 use std::fs;
 use std::path::Path;
@@ -163,23 +163,23 @@ fn dir_size(
     Ok(total)
 }
 
-fn sized_runs_for_retention() -> Result<Vec<(RunSummary, u64)>, String> {
-    let summaries = list_runs()?; // already newest-first
-    let root = runs_dir()?;
-    let mut sized = Vec::with_capacity(summaries.len());
-    // Newest first, a shared file counts toward the newest run holding it.
-    // Retention removes the oldest runs first, and removing a run frees only
-    // the files no newer run still links.
+/// Charge a shared file to its last possible owner under the removal order.
+/// Protected runs can outlive every candidate. Of the other owners, a newer
+/// one can never leave before an older one. Thus charging in this order
+/// subtracts the bytes exactly once and only if every active owner leaves.
+pub(super) fn size_retention_state(
+    root: &Path,
+    state: &mut [(String, bool, u64)],
+) -> Result<(), String> {
     let mut counted = Counted::new();
-    for summary in summaries {
-        // Each run directory gets its own walk budget. The scan covers only
-        // app-owned run data, and one budget across the whole store trips at a
-        // few hundred runs — which would silently disable retention forever.
-        let mut walk = crate::safety::WalkBudget::new("Run retention scan").without_time_limit();
-        let bytes = dir_size(&root.join(&summary.run_id), &mut walk, Some(&mut counted))?;
-        sized.push((summary, bytes));
+    for protected in [true, false] {
+        for (id, _, bytes) in state.iter_mut().filter(|(_, keep, _)| *keep == protected) {
+            let mut walk =
+                crate::safety::WalkBudget::new("Run retention scan").without_time_limit();
+            *bytes = dir_size(&root.join(id.as_str()), &mut walk, Some(&mut counted))?;
+        }
     }
-    Ok(sized)
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -270,50 +270,97 @@ pub(super) fn retention_plan_from_state(
     }
 }
 
-fn retention_plan_from_sized_runs(
-    sized: &[(RunSummary, u64)],
-    keep: usize,
-    max_bytes: u64,
-) -> Result<RetentionPlan, String> {
+fn project_members() -> Result<std::collections::HashSet<String>, String> {
     let projects = crate::projects::load_projects()?;
-    let project_runs = projects
+    if !projects.warnings.is_empty() {
+        return Err("Cleanup paused because some review collections could not be read.".into());
+    }
+    Ok(projects
         .projects
-        .iter()
-        .flat_map(|project| project.run_ids.iter().cloned())
-        .collect::<std::collections::HashSet<_>>();
-    let mut state = sized
-        .iter()
-        .map(|(summary, bytes)| {
-            // Fail closed around user state: project membership, annotations,
-            // explicit keep/pin tags, and every recoverable/nonterminal run
-            // make a run ineligible for automatic retention.
-            let annotated = read_annotations(&summary.run_id)
-                .ok()
-                .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
-                .and_then(|value| value.as_object().map(|object| !object.is_empty()))
-                .unwrap_or(true);
-            let explicitly_kept = summary.tags.iter().any(|tag| {
-                matches!(
-                    tag.trim().to_ascii_lowercase().as_str(),
-                    "pinned" | "pin" | "keep" | "retain" | "retained"
-                )
-            });
-            (
-                summary.run_id.clone(),
-                !matches!(summary.status.as_str(), "done" | "degraded")
-                    || summary.resumable
-                    || project_runs.contains(&summary.run_id)
-                    || annotated
-                    || explicitly_kept
-                    || runs_dir()
-                        .map(|d| d.join(&summary.run_id).join(".task-pin").exists())
-                        .unwrap_or(true),
-                *bytes,
+        .into_iter()
+        .flat_map(|project| project.run_ids)
+        .collect())
+}
+
+pub(super) fn protected(
+    root: &Path,
+    summary: &RunSummary,
+    members: &std::collections::HashSet<String>,
+) -> bool {
+    let folder = root.join(&summary.run_id);
+    !matches!(summary.status.as_str(), "done" | "degraded")
+        || summary.resumable
+        || members.contains(&summary.run_id)
+        || summary.tags.iter().any(|tag| {
+            matches!(
+                tag.trim().to_ascii_lowercase().as_str(),
+                "pinned" | "pin" | "keep" | "retain" | "retained"
             )
+        })
+        || !matches!(fs::symlink_metadata(folder.join(".task-pin")), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        || !annotations_in(&folder)
+            .ok()
+            .and_then(|content| {
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&content).ok()
+            })
+            .is_some_and(|annotations| annotations.is_empty())
+}
+
+fn retention_state(size: bool) -> Result<Vec<(String, bool, u64)>, String> {
+    let root = runs_dir()?;
+    let members = project_members()?;
+    let mut state = list_runs()?
+        .into_iter()
+        .map(|summary| {
+            let keep = protected(&root, &summary, &members);
+            (summary.run_id, keep, 0)
         })
         .collect::<Vec<_>>();
     apply_retention_holds(&mut state);
-    Ok(retention_plan_from_state(&state, keep, max_bytes))
+    if size {
+        size_retention_state(&root, &mut state)?;
+    }
+    Ok(state)
+}
+
+/// Notes and tags use the same cross-process lock. Take it only for the
+/// commit phase of retention, never while sizing an entire library.
+pub(super) fn lock_protections() -> Result<fs::File, String> {
+    let lock = open_run_lock(&crate::storage::data_root()?.join("annotations.lock"))?;
+    lock.lock()
+        .map_err(|e| format!("Cannot lock saved decisions: {e}"))?;
+    Ok(lock)
+}
+
+pub(super) fn recheck(
+    mut candidates: Vec<String>,
+    manual: bool,
+    eligible: impl Fn(&str) -> bool,
+) -> Result<Vec<String>, String> {
+    let before = candidates.len();
+    candidates.retain(|id| eligible(id));
+    if manual && candidates.len() != before {
+        return Err("Run history changed after the preview. Review the updated deletion summary before purging.".into());
+    }
+    Ok(candidates)
+}
+
+/// Order locks consistently: project membership, saved decisions and tags,
+/// then short in-process holds. Explicit deletion does not use this policy.
+fn commit_retention(candidates: Vec<String>, manual: bool) -> Result<usize, String> {
+    if candidates.is_empty() {
+        return Ok(0);
+    }
+    let _membership = crate::projects::lock_membership()?;
+    let members = project_members()?;
+    let _protection = lock_protections()?;
+    let root = runs_dir()?;
+    let candidates = recheck(candidates, manual, |id| {
+        load_manifest(id).is_ok_and(|manifest| {
+            manifest.run_id == id && !protected(&root, &manifest.to_summary(), &members)
+        }) && !is_held(id)
+    })?;
+    Ok(trash_unheld(candidates, super::trash::move_to_trash))
 }
 
 /// Calculate the exact completed-run set selected by the current retention
@@ -322,8 +369,7 @@ pub fn preview_purge_runs_with_limits(
     keep: usize,
     max_bytes: u64,
 ) -> Result<RunPurgePreview, String> {
-    let sized = sized_runs_for_retention()?;
-    Ok(retention_plan_from_sized_runs(&sized, keep, max_bytes)?.preview)
+    Ok(retention_plan_from_state(&retention_state(true)?, keep, max_bytes).preview)
 }
 
 /// Read a run's annotations (per-issue accept/reject/note), or "{}" if none.
@@ -332,7 +378,11 @@ pub fn preview_purge_runs_with_limits(
 pub fn read_annotations(run_id: &str) -> Result<String, String> {
     validate_run_id(run_id)?;
     load_manifest(run_id)?;
-    let path = runs_dir()?.join(run_id).join("annotations.json");
+    annotations_in(&runs_dir()?.join(run_id))
+}
+
+fn annotations_in(dir: &Path) -> Result<String, String> {
+    let path = dir.join("annotations.json");
     match fs::symlink_metadata(&path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("{}".to_string()),
         Err(error) => Err(format!("Cannot inspect annotations: {error}")),
@@ -382,9 +432,7 @@ pub(super) fn merge_annotations(
 /// the same cross-process lock. Never create a deleted run's directory.
 pub fn write_annotations(run_id: &str, content: &str, baseline: &str) -> Result<(), String> {
     validate_run_id(run_id)?;
-    let lock = open_run_lock(&crate::storage::data_root()?.join("annotations.lock"))?;
-    lock.lock()
-        .map_err(|e| format!("Cannot lock saved decisions: {e}"))?;
+    let _lock = lock_protections()?;
     let current = read_annotations(run_id)?;
     let content = merge_annotations(baseline, content, &current)?;
     let dir = runs_dir()?.join(run_id);
@@ -433,26 +481,19 @@ pub fn purge_runs_with_limits(keep: usize, max_bytes: u64) -> Result<usize, Stri
     }
     // Only a byte limit or a manual preview uses artifact sizes. Keep
     // manifest listing and all protection checks on the count-only path.
-    let sized = if max_bytes == 0 {
-        list_runs()?
-            .into_iter()
-            .map(|summary| (summary, 0))
-            .collect()
-    } else {
-        sized_runs_for_retention()?
-    };
-    let plan = retention_plan_from_sized_runs(&sized, keep, max_bytes)?;
+    let state = retention_state(max_bytes != 0)?;
+    let plan = retention_plan_from_state(&state, keep, max_bytes);
     if max_bytes == 0 && !plan.candidates.is_empty() {
         // Preserve the previous veto on oversized directory trees before
         // deleting anything. No file sizing or hard-link lookup is needed.
         let root = runs_dir()?;
-        for (summary, _) in &sized {
+        for (id, _, _) in &state {
             let mut walk =
                 crate::safety::WalkBudget::new("Run retention scan").without_time_limit();
-            dir_size(&root.join(&summary.run_id), &mut walk, None)?;
+            dir_size(&root.join(id), &mut walk, None)?;
         }
     }
-    Ok(trash_unheld(plan.candidates, super::trash::move_to_trash))
+    commit_retention(plan.candidates, false)
 }
 
 /// Apply a manually confirmed purge only when the current deletion plan still
@@ -466,8 +507,7 @@ pub fn purge_runs_with_expected_preview(
     if expected_preview_token.is_empty() {
         return Err("A purge preview is required before deleting run history".to_string());
     }
-    let sized = sized_runs_for_retention()?;
-    let plan = retention_plan_from_sized_runs(&sized, keep, max_bytes)?;
+    let plan = retention_plan_from_state(&retention_state(true)?, keep, max_bytes);
     if plan.preview.preview_token != expected_preview_token {
         return Err(
             "Run history changed after the preview. Review the updated deletion summary before purging."
@@ -475,11 +515,5 @@ pub fn purge_runs_with_expected_preview(
         );
     }
 
-    let mut removed = 0usize;
-    for run_id in plan.candidates {
-        if delete_run(&run_id).is_ok() {
-            removed += 1;
-        }
-    }
-    Ok(removed)
+    commit_retention(plan.candidates, true)
 }

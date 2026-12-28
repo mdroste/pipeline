@@ -61,6 +61,12 @@ pub enum ProjectAction {
         checkpoint_id: String,
         expected_revision: i64,
     },
+    RevalidateApplication {
+        application_id: String,
+        expected_revision: i64,
+        expected_root: String,
+        expected_identity: String,
+    },
     Undo {
         application_id: String,
     },
@@ -189,6 +195,19 @@ pub fn mutate(store: &Store, request: ProjectMutation) -> WorkbenchResult<Value>
             }
             return Ok(value);
         }
+        ProjectAction::RevalidateApplication {
+            application_id,
+            expected_revision,
+            expected_root,
+            expected_identity,
+        } => tasks::revalidate_application(
+            store,
+            ws,
+            &application_id,
+            expected_revision,
+            &expected_root,
+            &expected_identity,
+        ),
         ProjectAction::Undo { application_id } => tasks::undo(store, ws, &application_id),
         ProjectAction::Recover { application_id } => tasks::recover(store, ws, &application_id),
         ProjectAction::Reject { checkpoint_id } => tasks::reject(store, ws, &checkpoint_id),

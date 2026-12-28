@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
 import { router } from "../lib/router";
 import { workspaceClient } from "../lib/workbench/workspaceClient";
-import { Icon } from "../ui/icons";
 import Button from "../ui/Button";
 import "../ui/page.css";
 
 /** Keeps project origin available when a result opens outside the project desk. */
 export default function ProjectBreadcrumb({
   projectId,
-  location,
 }: {
   projectId: string;
-  location: string;
 }) {
   const [name, setName] = useState("Project");
   useEffect(() => {
@@ -43,8 +40,6 @@ export default function ProjectBreadcrumb({
       >
         {name}
       </Button>
-      <Icon name="chevron-right" className="h-3.5 w-3.5 shrink-0" />
-      <span aria-current="location">{location}</span>
     </nav>
   );
 }

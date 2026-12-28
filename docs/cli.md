@@ -130,6 +130,17 @@ pipeline-cli run \
 workflow must support that input. Leave out `--input` for workflows that don't
 need a document.
 
+Use `--attach` once per [optional document or folder](reviews.md#add-optional-documents).
+For example, to review a paper with its appendix and code, run
+
+```bash
+pipeline-cli run --input paper.tex --attach appendix.pdf --attach replication/
+```
+
+`check` accepts the same options. With `batch`, every review gets the same
+references. If an attached file is in the batch folder, Pipeline skips it
+when deciding which documents to review.
+
 A custom workflow can declare variables and extra named inputs. Pass each one
 with the key the workflow declares:
 
@@ -308,6 +319,12 @@ selector to the step's `context.include` list, and name the parts in `parts`:
 | `structure` | An index of equations, tables, figures, and captions |
 | `visuals` | Page images and figures |
 | `source` | The original file or folder you selected |
+
+By default, a model step with any `primary` part can read the files supplied
+with `--attach`. Set `context.attachments` to `false` to withhold them or
+`true` to give the step access even when it reads no part of the primary
+input. The workflow stores only that choice. If no files are supplied, the
+step runs with its other inputs.
 
 ### Add a Pipeline check
 
@@ -496,6 +513,10 @@ To delete a model Pipeline downloaded, name the model and its version:
 ```bash
 pipeline-cli models remove Qwen/Qwen3-8B-GGUF Q4_K_M --yes
 ```
+
+If the same name and version match both an installed model and an update,
+the command leaves both in place. To stop just the update, choose **Cancel**
+next to its download in the app.
 
 ## Exit codes
 

@@ -138,8 +138,23 @@ pub async fn workbench_conversation_snapshot(
 pub async fn workbench_transcript_page(
     session_id: String,
     before: Option<TranscriptCursor>,
+    messages: Option<bool>,
+    target: Option<String>,
+    after: Option<TranscriptCursor>,
 ) -> WorkbenchResult<TranscriptPage> {
-    run_store(move |store| store.transcript_page(&session_id, before.as_ref())).await
+    run_store(move |store| {
+        if messages.unwrap_or(false) {
+            store.message_window(
+                &session_id,
+                target.as_deref(),
+                before.as_ref(),
+                after.as_ref(),
+            )
+        } else {
+            store.transcript_page(&session_id, before.as_ref())
+        }
+    })
+    .await
 }
 
 #[tauri::command]

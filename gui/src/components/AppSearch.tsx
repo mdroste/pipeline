@@ -44,12 +44,20 @@ const RECENT_LIMIT = 8;
 const PAGES: SearchEntry[] = SEARCH_PAGES.map(([label, route, text]) => ({
   // Not the route's page: All automations and Schedules are views of one.
   id: `page:${label}`,
-  group: "Go to",
+  group: "Pages",
   label,
   hint: "Page",
+  context: "",
   text: text ?? "",
   run: goTo(route),
 }));
+
+// The index and mixed Recent results retain the kind. Grouped rows
+// already have a heading, so the second line only needs the context.
+function resultHint(kind: string, ...parts: (string | undefined | null)[]) {
+  const context = parts.filter(Boolean).join(" · ");
+  return { hint: context ? `${kind} · ${context}` : kind, context };
+}
 
 const contentEntry = (entry: ResearchSearchEntry): SearchEntry => ({
   ...entry,
@@ -151,27 +159,33 @@ export default function AppSearch({
           ? [current, ...projects]
           : projects;
     const views = targets.flatMap(({ id: viewProject, name: projectName }) =>
-      openDestinations.map((id) => ({
-        id: `view:${viewProject}:${id}`,
-        label: `${workspaceDestinations[id].label} · ${projectName}`,
-        group: "Project views",
-        projectId: viewProject,
-        current: workspace?.projectId === viewProject,
-        hint: `Project view · ${
-          workspaceSections.find(
-            (section) => section.id === workspaceDestinations[id].section,
-          )!.label
-        }`,
-        run:
-          workspace?.projectId === viewProject
-            ? () => workspace.openView(id)
-            : goTo({
-                page: "workspace",
-                projectId: viewProject,
-                surface: "project",
-                destination: id,
-              }),
-      })),
+      openDestinations.map((id) => {
+        const destination = workspaceDestinations[id];
+        const section = workspaceSections.find(
+          (s) => s.id === destination.section,
+        )!.label;
+        return {
+          id: `view:${viewProject}:${id}`,
+          label: destination.label,
+          group: "Project views",
+          projectId: viewProject,
+          current: workspace?.projectId === viewProject,
+          hint: `Project view · ${projectName} · ${section}`,
+          context:
+            section === destination.label
+              ? projectName
+              : `${projectName} · ${section}`,
+          run:
+            workspace?.projectId === viewProject
+              ? () => workspace.openView(id)
+              : goTo({
+                  page: "workspace",
+                  projectId: viewProject,
+                  surface: "project",
+                  destination: id,
+                }),
+        };
+      }),
     );
     const all: SearchEntry[] = [
       ...projects.map((project) => ({
@@ -182,6 +196,7 @@ export default function AppSearch({
         current: project.id === workspace?.projectId,
         label: project.name,
         hint: "Project",
+        context: project.root ?? "",
         run: goTo({
           page: "workspace",
           projectId: project.id,
@@ -198,6 +213,7 @@ export default function AppSearch({
         current:
           !!workspace?.projectId && session.workspaceId === workspace.projectId,
         label: session.title,
+        context: projectName || "Unfiled",
         hint: projectName ? `Conversation · ${projectName}` : "Conversation",
         run: () => onOpenConversation(session.id),
       })),
@@ -215,13 +231,11 @@ export default function AppSearch({
         updated: Date.parse(run.created),
         projectId: research.runProjects.get(run.run_id)?.id,
         label: run.title || run.input_name,
-        hint: [
+        ...resultHint(
           "Review",
           research.runProjects.get(run.run_id)?.name,
           run.profile_name,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        ),
         run: research.runProjects.has(run.run_id)
           ? goTo({
               page: "history",
@@ -235,12 +249,10 @@ export default function AppSearch({
         group: "Automations",
         projectId: task.projectId,
         label: task.name,
-        hint: [
+        ...resultHint(
           "Automation",
           projects.find((p) => p.id === task.projectId)?.name,
-        ]
-          .filter(Boolean)
-          .join(" · "),
+        ),
         run: goTo({
           page: "tasks",
           taskId: task.id,
@@ -273,6 +285,7 @@ export default function AppSearch({
           id: `setting:${setting.section}:${setting.target}`,
           group: "Settings",
           label: setting.label,
+          context: SECTION_INFO[setting.section].title,
           hint: `Settings · ${SECTION_INFO[setting.section].title}`,
           matchedQuery: needle,
           run: goTo({
@@ -291,12 +304,12 @@ export default function AppSearch({
     const found = rankGroups([entries, contents, settingRows], {
       query,
       groupOrder: workspace?.projectId
-        ? ["Project views", "Conversations", "Projects", "Go to", "Reviews"]
-        : ["Projects", "Conversations", "Go to", "Reviews", "Project views"],
+        ? ["Project views", "Conversations", "Projects", "Pages", "Reviews"]
+        : ["Projects", "Conversations", "Pages", "Reviews", "Project views"],
       keep: (entry) =>
         (!scopeId ||
           entry.projectId === scopeId ||
-          entry.group === "Go to" ||
+          entry.group === "Pages" ||
           entry.group === "Settings") &&
         (!kept || kept.includes(entry.group)),
       // The passage found inside a file replaces the row for its name.
@@ -321,7 +334,7 @@ export default function AppSearch({
     return [
       { group: "Recent", items: recent, total: recent.length },
       ...(workspace?.projectId ? pick("Project views") : []),
-      ...pick("Go to"),
+      ...pick("Pages"),
     ].filter(({ items }) => items.length > 0);
   }, [
     entries,
@@ -446,7 +459,7 @@ export default function AppSearch({
             aria-expanded="true"
             aria-autocomplete="list"
             aria-label="Search Pipeline"
-            placeholder="Find projects, conversations, documents, reviews, settings…"
+            placeholder="Search Pipeline"
             value={query}
             aria-controls={`${title}-results`}
             aria-activedescendant={
@@ -579,6 +592,9 @@ export default function AppSearch({
             const preview = entry.excerpt
               ? searchExcerpt(entry.text ?? "", query)
               : undefined;
+            const context = entry.kind
+              ? entry.hint
+              : (entry.context ?? entry.hint);
             return (
               <Fragment key={entry.id}>
                 {matches[row - 1]?.group !== entry.group && (
@@ -605,8 +621,10 @@ export default function AppSearch({
                     {preview && preview.trim() !== entry.label.trim() && (
                       <span className="search-result-preview">{preview}</span>
                     )}
+                    {context && (
+                      <span className="search-result-context">{context}</span>
+                    )}
                   </span>
-                  <small>{entry.hint}</small>
                 </button>
               </Fragment>
             );

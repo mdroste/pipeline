@@ -62,6 +62,10 @@ fn analyzer_steps_cannot_carry_model_call_fields() {
             "cannot have providers",
         ),
         (
+            serde_json::json!({"context": {"attachments": true}}),
+            "cannot have optional documents",
+        ),
+        (
             serde_json::json!({"output_schema": {"type": "object"}}),
             "cannot have an output schema",
         ),

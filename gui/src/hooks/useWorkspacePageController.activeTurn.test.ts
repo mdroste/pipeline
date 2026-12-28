@@ -1,3 +1,4 @@
+import { conversation, hostTurn } from "../test/activeTurnFixture";
 import { openDraft } from "../test/openDraft";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +7,7 @@ import { createWorkspacePageFixture } from "../test/workspacePageFixture";
 import { startupRoute } from "../lib/appPreferences";
 import { router } from "../lib/router";
 import type { EventCallback } from "@tauri-apps/api/event";
-import type { WorkbenchEvent, ActiveTurn } from "../lib/workbench/runtimeTypes";
+import type { WorkbenchEvent } from "../lib/workbench/runtimeTypes";
 import type { Workspace } from "../lib/workbench/sessionTypes";
 
 const events = await vi.hoisted(async () => {
@@ -53,40 +54,6 @@ const settle = () =>
   });
 
 let saved: Record<string, any>;
-const conversation = (id: string, draft = "", binding = true) => ({
-  workspace: null,
-  session: {
-    id,
-    title: `Conversation ${id}`,
-    workspaceId: null,
-    paperId: null,
-    presetId: null,
-    overrides: {},
-    draft,
-    revision: 1,
-    archivedAt: null,
-    createdAt: "now",
-    updatedAt: "now",
-  },
-  sequence: 1,
-  activeBinding: binding
-    ? { id: `binding-${id}`, providerThreadId: `thread-${id}` }
-    : null,
-  turns: [],
-  items: [],
-});
-const hostTurn = (overrides: Partial<ActiveTurn> = {}): ActiveTurn => ({
-  sessionId: "A",
-  title: "Conversation A",
-  threadId: "thread-A",
-  turnId: "turn-1",
-  epoch: 1,
-  setup: false,
-  runtime: "codex",
-  automated: false,
-  composer: true,
-  ...overrides,
-});
 const approval = {
   epoch: 1,
   kind: "serverRequest",
@@ -1174,4 +1141,51 @@ it("sends here while a queued message is on its way in another conversation", as
   });
   expect(mocks.sendTurn).toHaveBeenCalledTimes(1);
   unmount();
+});
+
+it.each([
+  ["queued", ""],
+  ["queued suffix", "suffix"],
+  ["replacement", "replacement"],
+])(
+  "acknowledges a detached queued draft without losing %s",
+  async (latest, expected) => {
+    const hook = await open("A");
+    act(() => hook.result.current.persistence.editDraft("queued"));
+    const finish = hook.result.current.persistence.beginQueue("queued")!;
+    act(() => hook.result.current.persistence.editDraft(latest));
+    await act(async () => {
+      await hook.result.current.navigation.selectSession("B");
+    });
+    await showing(hook, "B");
+    act(() => hook.result.current.persistence.editDraft("B text"));
+    await act(async () => finish(true));
+    expect(openDraft(hook.result.current)).toBe("B text");
+    await act(async () => {
+      await hook.result.current.navigation.selectSession("A");
+    });
+    await showing(hook, "A");
+    expect(openDraft(hook.result.current)).toBe(expected);
+    hook.unmount();
+  },
+);
+
+it("removes Stop and the old stream before a slow conversation loads", async () => {
+  const hook = await sendInA();
+  await emit(delta("Partial answer"));
+  await waitFor(() =>
+    expect(hook.result.current.conversation.streamStore.get()).toBe(
+      "Partial answer",
+    ),
+  );
+  mocks.conversationSnapshot.mockImplementation(async (id: string) =>
+    id === "B" ? new Promise(() => {}) : saved.A,
+  );
+  await act(async () => {
+    await hook.result.current.navigation.selectSession("B");
+  });
+  expect(hook.result.current.conversation.active).toBeNull();
+  expect(hook.result.current.conversation.activeRef.current).toBeNull();
+  expect(hook.result.current.conversation.streamStore.get()).toBe("");
+  hook.unmount();
 });

@@ -8,6 +8,7 @@ export default function FileWorkspaceLayout({
   id,
   open,
   compact,
+  browsing = false,
   onClose,
   browser,
   children,
@@ -15,11 +16,14 @@ export default function FileWorkspaceLayout({
   id: string;
   open: boolean;
   compact: boolean;
+  browsing?: boolean;
   onClose: () => void;
   browser: ReactNode;
   children: ReactNode;
 }) {
   const paneId = useId();
+  const overlay = compact && !browsing;
+  const visible = browsing || open;
   const [width, setWidth] = usePersistentPanelWidth(
     `pipeline.files.explorerWidth.${id}`,
     220,
@@ -29,10 +33,11 @@ export default function FileWorkspaceLayout({
   return (
     <div
       className="file-workspace-body"
-      data-browser={open ? "open" : "closed"}
-      data-compact={compact}
+      data-browser={visible ? "open" : "closed"}
+      data-compact={overlay}
+      data-browsing={browsing || undefined}
     >
-      {compact && open && (
+      {overlay && open && (
         <button
           className="file-explorer-scrim"
           aria-label="Close file list"
@@ -42,17 +47,17 @@ export default function FileWorkspaceLayout({
       <div
         id={paneId}
         className="file-browser-slot"
-        hidden={!open}
-        style={{ width }}
+        hidden={!visible}
+        style={browsing ? undefined : { width }}
         onKeyDown={(event) => {
-          if (compact && event.key === "Escape" && !event.defaultPrevented) {
+          if (overlay && event.key === "Escape" && !event.defaultPrevented) {
             event.preventDefault();
             event.stopPropagation();
             onClose();
           }
         }}
       >
-        {compact && (
+        {overlay && (
           <div className="file-explorer-heading">
             <span>Files</span>
             <IconButton size="sm" label="Hide file list" onClick={onClose}>

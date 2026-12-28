@@ -200,6 +200,7 @@ pub async fn workbench_project_mutate(
             | crate::workbench::project::ProjectAction::Apply { .. }
             | crate::workbench::project::ProjectAction::AcceptChanges { .. }
             | crate::workbench::project::ProjectAction::BringUpToDate { .. }
+            | crate::workbench::project::ProjectAction::RevalidateApplication { .. }
             | crate::workbench::project::ProjectAction::Undo { .. }
             | crate::workbench::project::ProjectAction::Recover { .. }
             | crate::workbench::project::ProjectAction::Reject { .. }

@@ -193,6 +193,24 @@ describe("edits the designer offers save", () => {
     });
   });
 
+  it("excludes optional documents when a new step requests the primary input only", async () => {
+    const { actions: edit, setConfig } = actions({ steps: [] });
+    await act(() =>
+      edit.addStep({
+        mode: "guided",
+        label: "Check the proof",
+        instructions: "Check each line.",
+        phase: "parallel",
+        contextPreset: "input",
+        output: "report",
+      }),
+    );
+    expect(saved(setConfig).steps[0].context).toEqual({
+      include: [{ kind: "primary", parts: expect.any(Array) }],
+      attachments: false,
+    });
+  });
+
   it("cuts a long step name to an id that fits", async () => {
     const { label, source, result } = stepEditing.long_label;
     const { actions: edit, setConfig } = actions(source);

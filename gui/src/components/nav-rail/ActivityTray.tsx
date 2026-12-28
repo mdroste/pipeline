@@ -39,7 +39,7 @@ const NO_CONVERSATIONS: readonly RunningConversation[] = [];
  * Everything live in one place: running and queued reviews, finished reviews
  * not yet opened, conversations waiting for approval, automation updates, and
  * app-wide notices waiting behind the banner on screen. It is a popover, not a
- * page; "See all activity" opens the Activity page.
+ * page; "All activity" opens the Activity page.
  */
 export default function ActivityTray({
   compact = false,
@@ -258,7 +258,7 @@ export default function ActivityTray({
             className="nav-activity-all"
             onClick={choose(onActivity)}
           >
-            See all activity
+            All activity
             <Icon name="arrow" className="h-3.5 w-3.5" />
           </button>
         </div>

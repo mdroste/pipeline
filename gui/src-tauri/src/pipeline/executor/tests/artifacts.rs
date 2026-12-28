@@ -463,3 +463,97 @@ fn selected_reports_share_contiguous_storage_and_never_expose_siblings() {
     );
     assert!(SelectedOutputs::select(&all, |_| false).is_empty());
 }
+
+#[test]
+fn optional_documents_follow_the_step_and_use_private_on_demand_reads() {
+    use crate::pipeline::executor::parallel_prepare::prepare_unit;
+    let root = tempfile::tempdir().unwrap();
+    let paper = root.path().join("paper.md");
+    let attachment = root.path().join("appendix.pdf");
+    let inventory = root.path().join("listing.md");
+    let script = root.path().join("analysis.py");
+    let script_text = root.path().join("analysis.txt");
+    let code = "html = '<span>42</span>'";
+    std::fs::write(&script, code).unwrap();
+    std::fs::write(
+        &script_text,
+        crate::pipeline::attachments::heading("analysis.py") + "html = '42'",
+    )
+    .unwrap();
+    let folder = root.path().join("code");
+    std::fs::write(&paper, "MAIN").unwrap();
+    let appendix = crate::pipeline::attachments::heading("appendix.pdf") + "REFERENCE_ONLY";
+    std::fs::write(&attachment, &appendix).unwrap();
+    let listing = crate::pipeline::attachments::heading("replication") + "analysis.do";
+    std::fs::write(&inventory, listing).unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("analysis.do"), "reg y x").unwrap();
+    let app: crate::emit::EventBus = Arc::new(crate::emit::NullEvents);
+    let settings = crate::settings::Settings::default();
+    let mut run = run_inputs(&app, &settings, "", None);
+    let run = Arc::get_mut(&mut run).unwrap();
+    run.paper_text_path = normalized_path(&paper);
+    run.extra_inputs.extend([
+        (
+            "attachment-03-document".into(),
+            normalized_path(&script_text),
+        ),
+        ("attachment-02-folder".into(), normalized_path(&inventory)),
+        (
+            "attachment-01-document".into(),
+            normalized_path(&attachment),
+        ),
+    ]);
+    run.extra_input_sources.extend([
+        ("attachment-03-document".into(), normalized_path(&script)),
+        ("attachment-02-folder".into(), normalized_path(&folder)),
+        (
+            "attachment-01-document".into(),
+            normalized_path(&attachment),
+        ),
+    ]);
+    let mut step = make_step("reader", Phase::Parallel);
+    step.context.include = vec![ArtifactSelector::Primary {
+        parts: vec![PrimaryArtifactPart::Text],
+    }];
+    let check = |step: &StepConfig, selected: bool| {
+        let units = build_units(step, &settings, "", &[], &app).unwrap();
+        let prepared =
+            prepare_unit(run, &Arc::default(), step, 1, &units.units[0], "reader").unwrap();
+        let view = &prepared.resolved;
+        assert_eq!(view.has_attachments, selected);
+        assert!(view.extra_inputs.is_empty());
+        assert!(!prepared.prompt.contains("REFERENCE_ONLY"));
+        assert!(!prepared.prompt.contains("analysis.do"));
+        assert_eq!(prepared.prompt.contains("\"replication\""), selected);
+        assert!(!view.read_dirs.contains(&normalized_path(root.path())));
+        assert_eq!(view.read_dirs.contains(&normalized_path(&folder)), selected);
+        let path = view
+            ._view
+            .path()
+            .join("input/attachments/attachment-01-document.md");
+        assert_eq!(path.is_file(), selected);
+        let staged_code = path.with_file_name("attachment-03-document.md");
+        assert_eq!(staged_code.is_file(), selected);
+        assert!(!prepared.prompt.contains("html ="));
+        assert_eq!(prepared.prompt.contains("Optional documents"), selected);
+        if selected {
+            assert_eq!(std::fs::read_to_string(staged_code).unwrap(), code);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), appendix);
+            assert!(prepared.tools.iter().any(|tool| tool == "Read"));
+            assert!(
+                prepared.prompt.find("appendix.pdf").unwrap()
+                    < prepared.prompt.find("attachment-02-folder").unwrap()
+            );
+        } else if step.context.include.is_empty() {
+            assert!(!prepared.tools.iter().any(|tool| tool == "Read"));
+        }
+    };
+    check(&step, true);
+    step.context.attachments = Some(false);
+    check(&step, false);
+    step.context = Default::default();
+    check(&step, false);
+    step.context.attachments = Some(true);
+    check(&step, true);
+}

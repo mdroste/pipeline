@@ -106,7 +106,13 @@ fn locate_artifact(run_id: &str, rel_path: &str) -> Result<super::stored::Stored
         .join(run_id)
         .canonicalize()
         .map_err(|_| "Run not found".to_string())?;
-    super::stored::locate(&run_dir, rel_path).ok_or_else(|| "Artifact not found".to_string())
+    super::stored::locate(&run_dir, rel_path).ok_or_else(|| {
+        if rel_path == "report.md" && run_dir.join("report.json").exists() {
+            "The Markdown report is missing. Refresh History after all Reviews finish to retry recovery. If the saved report cannot be read, restore the run from a backup.".to_string()
+        } else {
+            "Artifact not found".to_string()
+        }
+    })
 }
 
 /// The file on disk behind an artifact, for revealing it in the file manager.

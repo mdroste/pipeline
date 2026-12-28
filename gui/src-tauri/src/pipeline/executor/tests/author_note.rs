@@ -144,7 +144,7 @@ async fn review(note: &str, cached: bool) -> Vec<String> {
         .unwrap();
         assert!(result.failed_steps.is_empty(), "{:?}", result.failed_steps);
         assert_eq!(result.outputs.len(), 3);
-        let outputs = ["a", "b"]
+        let outputs: Vec<_> = ["a", "b"]
             .into_iter()
             .map(|agent| StepOutput {
                 step_id: format!("core/{agent}"),
@@ -157,7 +157,7 @@ async fn review(note: &str, cached: bool) -> Vec<String> {
             .collect();
         crate::pipeline::merge::merge_step_outputs(
             &app,
-            outputs,
+            &outputs,
             &crate::pipeline_config::MergeConfig {
                 prompt: "Merge task {topic} {agent_reports}".into(),
                 agents: vec!["local".into()],

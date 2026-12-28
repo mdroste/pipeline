@@ -203,13 +203,13 @@ pub(super) fn folder_file_limit(
     primary_is_folder: bool,
     named: &HashMap<String, String>,
 ) -> usize {
-    let is_selected = |slot: &&crate::pipeline_config::InputSlot| {
+    let is_selected = |slot: &crate::pipeline_config::InputSlot| {
         slot.mode == "folder"
             && named
                 .get(&slot.key)
                 .is_some_and(|path| !path.trim().is_empty())
     };
-    let named_folders = config.extraction.extra_inputs.iter().filter(is_selected);
+    let named_folders = crate::pipeline::attachments::slots(config, named).filter(is_selected);
     let folders = named_folders.count() + usize::from(primary_is_folder);
     let steps = crate::pipeline_config::run_limits::estimate_run_budget(config, settings)
         .map(|estimate| estimate.step_units_upper_bound)
@@ -254,7 +254,7 @@ pub(super) async fn folder_capture_notices(
         .map(str::to_string)
         .into_iter()
         .collect();
-    for slot in &config.extraction.extra_inputs {
+    for slot in crate::pipeline::attachments::slots(config, named) {
         if slot.mode == "folder" {
             folders.extend(named.get(&slot.key).cloned());
         }
@@ -470,6 +470,9 @@ pub(super) fn requires_named_source(
     config: &crate::pipeline_config::PipelineConfig,
     key: &str,
 ) -> bool {
+    if crate::pipeline::attachments::kind(key).is_some() {
+        return true;
+    }
     config.steps.iter().filter(|s| s.enabled).any(|s| s.context.include.iter().any(|selector|
         matches!(selector, crate::pipeline_config::ArtifactSelector::NamedInput { key: selected, parts } if selected == key && parts.contains(&crate::pipeline_config::NamedInputArtifactPart::Source))))
 }

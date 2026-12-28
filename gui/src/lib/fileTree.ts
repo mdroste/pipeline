@@ -1,6 +1,14 @@
 // Pure helpers for the file browser's tree.
 import type { FileListEntry, FileListing } from "./fileWorkspaceClient";
 
+/** File names such as "constructor" have no special meaning in this index. */
+export function pathIndex<T>(
+  prior?: Record<string, T>,
+  updates?: Record<string, T>,
+): Record<string, T> {
+  return Object.assign(Object.create(null), prior, updates);
+}
+
 const compare = (a: FileListEntry, b: FileListEntry) =>
   Number(a.kind !== "folder") - Number(b.kind !== "folder") ||
   a.name.toLowerCase().localeCompare(b.name.toLowerCase());

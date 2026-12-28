@@ -37,7 +37,11 @@ fn bridge_client(
 }
 
 fn bridge_source(client: &crate::workbench::codex::AppServerClient) -> BridgeEvents {
-    BridgeEvents::new(client.subscribe(), client.connection_request_sink())
+    let events = client.subscribe();
+    BridgeEvents::after_subscription(events, !client.is_closed(), || {
+        client.connection_request_sink()
+    })
+    .unwrap()
 }
 
 #[tokio::test]
@@ -61,6 +65,65 @@ async fn the_event_bridge_ends_with_its_connection() {
         .expect("the bridge must finish after its connection closes")
         .unwrap();
     assert_eq!(closed, 1);
+}
+
+#[tokio::test]
+async fn a_late_subscriber_starts_no_reader_and_leaves_a_replacement_alone() {
+    let _gate = crate::test_support::exclusive_turn_state().await;
+    let (old, new) = (851, 852);
+    let (client, _server) = bridge_client(old);
+    client.fail("Closed before subscription", true);
+    let _replacement = Bridge::register(new).unwrap();
+    let request = NormalizedEvent::ServerRequest {
+        epoch: new,
+        request_id: json!(1),
+        method: "item/fileChange/requestApproval".into(),
+        params: json!({"threadId":"thread-1","turnId":"turn-1"}),
+    };
+    record_pending(&json!(1), &request);
+    let bridge = Bridge::register(old).unwrap();
+    assert!(Bridge::register(old).is_none());
+    let events = client.subscribe();
+    let source = BridgeEvents::after_subscription(events, !client.is_closed(), || {
+        panic!("a closed connection cannot ask for approvals")
+    });
+    assert!(source.is_none());
+    drop(bridge);
+    assert!(!bridge_live(old) && !has_pending(old));
+    assert!(bridge_live(new) && has_pending(new));
+    clear_pending(new);
+}
+
+#[tokio::test]
+async fn a_close_during_registration_stays_behind_queued_events() {
+    let (client, mut server) = bridge_client(26);
+    let events = client.subscribe();
+    write_frames(
+        &mut server,
+        &[file_change_started(), file_change_approval()],
+    )
+    .await;
+    drop(server);
+    tokio::time::timeout(std::time::Duration::from_secs(1), client.wait_closed())
+        .await
+        .unwrap();
+    let mut source = BridgeEvents::after_subscription(events, !client.is_closed(), || {
+        client.connection_request_sink()
+    })
+    .unwrap();
+    assert!(matches!(
+        source.next().await,
+        Some(Ok(NormalizedEvent::ItemStarted { .. }))
+    ));
+    assert!(matches!(
+        source.next().await,
+        Some(Ok(NormalizedEvent::ServerRequest { .. }))
+    ));
+    assert!(matches!(
+        source.next().await,
+        Some(Ok(NormalizedEvent::ConnectionClosed { .. }))
+    ));
+    assert!(source.next().await.is_none());
 }
 
 #[tokio::test]

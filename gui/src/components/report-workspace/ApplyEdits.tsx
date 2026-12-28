@@ -19,7 +19,7 @@ import Dialog from "../../ui/Dialog";
 import Notice from "../../ui/Notice";
 import Spinner from "../../ui/Spinner";
 import { InlineMathText } from "../report-viewer/CompactMarkdown";
-import { editDecisions } from "./findingNotes";
+import { editDecisions, useDecisionRevision } from "./findingNotes";
 import LatexPaperFields, {
   latexProjects,
   type ReportOrigin,
@@ -280,12 +280,19 @@ function ApplyDialog({
 /** The report header's button for a prose edit. */
 export default function ApplyEdits(props: Props) {
   const [open, setOpen] = useState(false);
+  const revision = useDecisionRevision(open ? props.runId : null);
   return (
     <>
       <Button size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         Apply to LaTeX…
       </Button>
-      {open && <ApplyDialog {...props} onClose={() => setOpen(false)} />}
+      {open && (
+        <ApplyDialog
+          key={`${props.runId}:${revision}`}
+          {...props}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

@@ -32,6 +32,9 @@ pub(in crate::orchestration) async fn time_limited<F>(
 where
     F: std::future::Future<Output = Result<serde_json::Value>>,
 {
+    if *parent_stop.borrow() {
+        return Err("Task stopped before dispatch".into());
+    }
     if timeout.is_zero() {
         return Err(TIME_LIMIT_REACHED.into());
     }
@@ -237,9 +240,7 @@ impl Coordinator {
                 let was_queued = run.reason.as_deref() == Some("Waiting for an execution slot");
                 let mut queued_due = None;
                 let mut blocked = false;
-                let retries = if ready.iter().any(|a| !a.groups.is_empty())
-                    && run.progress.actions as usize > run.progress.receipts.len()
-                {
+                let retries = if ready.iter().any(|a| !a.groups.is_empty()) {
                     let id = run.id.clone();
                     self.db(move |s| s.retried_addresses(&id)).await?
                 } else {
@@ -281,7 +282,9 @@ impl Coordinator {
                     if let Some((group, limit)) = pending.groups.iter().find(|(prefix, limit)| {
                         run.progress
                             .receipts
-                            .keys()
+                            .iter()
+                            .filter(|(_, r)| r.state != retries::RETRYING)
+                            .map(|(key, _)| key)
                             .chain(retries.iter())
                             .filter(|addr| addr.starts_with(prefix))
                             .count()
@@ -310,6 +313,18 @@ impl Coordinator {
                         self.park(&mut run, "budget", &reason, Due::Keep).await?;
                         break;
                     }
+                    // Reserve before the receipt write. On any early exit the
+                    // reservation drops, including when persistence fails.
+                    let reservation = if control {
+                        None
+                    } else {
+                        let Some(slot) =
+                            self.reserve_worker(format!("{}/{}", run.id, pending.address), kind)
+                        else {
+                            break;
+                        };
+                        Some(slot)
+                    };
                     let Some((operation, cutoff)) =
                         self.open_receipt(&mut run, &pending, queued_due).await?
                     else {
@@ -319,8 +334,8 @@ impl Coordinator {
                     if run.state == "attention" {
                         break;
                     }
-                    if !control {
-                        self.start_worker(&run, pending, kind, operation, cutoff);
+                    if let Some(slot) = reservation {
+                        self.start_worker(&run, pending, slot, operation, cutoff);
                     }
                 }
                 if run.state == "attention" {
@@ -414,6 +429,8 @@ impl Coordinator {
         }
         let again = run.progress.due_retries(now());
         if !again.is_empty() {
+            run.progress
+                .archive_time(&again, run.chain.limits.action_timeout_secs);
             let event = store::retry_event("Trying again after a failed attempt", again)?;
             self.save(run, "retry", &event).await?;
         }
@@ -462,6 +479,11 @@ impl Coordinator {
             Action::Input { prompt, .. } => prompt.clone(),
             _ => pending.step.label.clone(),
         };
+        if run.progress.remaining_active() == 0 {
+            self.park(run, "budget", "Active time budget reached", Due::Clear)
+                .await?;
+            return Ok(None);
+        }
         let cutoff = pending.cutoff(&run.progress, run.deadline_at, timestamp);
         if cutoff <= timestamp {
             run.due_at = Some(timestamp);
@@ -511,21 +533,34 @@ impl Coordinator {
         Ok(Some((operation, cutoff)))
     }
 
-    /// Takes the step's slot and runs it apart from the tick, which holds the gate.
+    pub(in crate::orchestration) fn reserve_worker(
+        self: &Arc<Self>,
+        key: String,
+        kind: String,
+    ) -> Option<Reservation> {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stopping.load(Ordering::Acquire) || active.contains_key(&key) {
+            return None;
+        }
+        let (stop, receiver) = watch::channel(false);
+        active.insert(key.clone(), (kind, stop));
+        Some(Reservation {
+            owner: self.clone(),
+            key,
+            receiver,
+        })
+    }
+
+    /// Runs the reserved step apart from the tick, which holds the gate.
     fn start_worker(
         self: &Arc<Self>,
         run: &TaskRun,
         pending: Ready,
-        kind: String,
+        slot: Reservation,
         operation: String,
         cutoff: i64,
     ) {
-        let (stop, receiver) = watch::channel(false);
-        let key = format!("{}/{}", run.id, pending.address);
-        self.active
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key.clone(), (kind, stop));
+        let receiver = slot.receiver.clone();
         let coordinator = self.clone();
         let owned = run.clone();
         let store = self.store.clone();
@@ -550,15 +585,26 @@ impl Coordinator {
             // Counted before the slot is released, so shutdown
             // never sees neither while the outcome is unsaved.
             let _publishing = super::Publishing::start();
-            coordinator
-                .active
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&key);
+            drop(slot);
             coordinator
                 .publish_completion(&owned.id, &pending.address, &operation, result, cause)
                 .await;
             coordinator.notify();
         });
+    }
+}
+
+pub(in crate::orchestration) struct Reservation {
+    owner: Arc<Coordinator>,
+    key: String,
+    pub(in crate::orchestration) receiver: watch::Receiver<bool>,
+}
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.owner
+            .active
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.key);
     }
 }

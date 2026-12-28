@@ -78,6 +78,7 @@ const DepsCheck = lazy(() => import("./components/DepsCheck"));
 const Console = reviewConsole.Component;
 
 function AppShell() {
+  const [titleActions, setTitleActions] = useState<HTMLDivElement | null>(null);
   const exampleReviewSurface = useExampleReviewSurface();
   useAppAppearance();
   const app = useAppController();
@@ -437,20 +438,18 @@ function AppShell() {
         </Suspense>
       )}
 
-      {/* Invisible window-wide drag strip along the very top edge (macOS).
-          Only 6px tall, so it clears the controls in top bars and banners;
-          those bars' backgrounds drag the window as well ("deep" regions,
-          where buttons and other controls still take their own clicks). It
-          lies over dialogs, which cover those bars. */}
+      {/* Over a modal, preserve the draggable top edge on macOS. Otherwise
+          the title bar handles dragging and controls get their full height. */}
       {isMac && (
         <div
           data-tauri-drag-region
-          className="fixed inset-x-0 top-0 z-ui-window h-1.5"
+          className="fixed inset-x-0 top-0 z-ui-window hidden h-1.5 [body:has([aria-modal=true],dialog[open])_&]:block"
         />
       )}
       {isWindows && <WindowControls />}
 
       <WindowTitleBar
+        actionsRef={setTitleActions}
         collapsed={navRailCollapsed}
         isMac={isMac}
         isWindows={isWindows}
@@ -582,6 +581,7 @@ function AppShell() {
                   // through the shell, like the other review entry points.
                   <HistoryRunOpener.Provider value={openHistoryRun}>
                     <WorkspacePage
+                      titleActions={titleActions}
                       onOpenConversation={openWorkspaceConversation}
                       onAllProjects={showAllWorkspaceProjects}
                       onSaveHandlerChange={registerWorkspaceSave}
@@ -688,6 +688,7 @@ function AppShell() {
                   />
                 ) : page === "batch" ? (
                   <BatchPanel
+                    batchId={route.page === "batch" ? route.batchId : undefined}
                     onClose={() => setPage("main")}
                     showClose={false}
                     onOpenRun={(runId) => void openHistoryRun(runId, null)}

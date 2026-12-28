@@ -25,6 +25,7 @@ import ObjectPane from "../research-desk/ObjectPane";
 import ProjectOverview from "./ProjectOverview";
 import ProjectSettings from "./ProjectSettings";
 import ProjectActionItems from "./ProjectActionItems";
+import { requestComposer } from "./composerRequest";
 import ProjectReviews, { reviewStarter } from "./ProjectReviews";
 import { NotesPage } from "./NotesList";
 import Button from "../../ui/Button";
@@ -201,7 +202,9 @@ export default function ProjectDestination({
         request: previous.request + 1,
       }));
   }, [linkedEdit, revision]);
-  const [reviewsBeside, setReviewsBeside] = useState(false);
+  // Load the list on first use, then retain its unsaved revision notes when hidden.
+  const [reviewsBeside, setReviewsBeside] = useState<boolean>();
+  const [selectingRevisions, setSelectingRevisions] = useState(false);
   const [responseTarget, setResponseTarget] = useState<{
     id?: string;
     request: number;
@@ -688,7 +691,16 @@ export default function ProjectDestination({
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "tasks"}>
         <ProjectPage view="tasks">
-          <ProjectActionItems {...api} />
+          <ProjectActionItems
+            {...api}
+            onStartEdit={() => {
+              // An action item belongs to the main folder, even if Changes
+              // was last inspecting a proposal in a further folder.
+              setFolderId(null);
+              setCheckpointTarget({ request: 0 });
+              requestComposer(workspaceId, "edit");
+            }}
+          />
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "conversations"}>
@@ -717,26 +729,24 @@ export default function ProjectDestination({
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "reviews"}>
-        <ProjectPage
-          view="reviews"
-          action={
-            <Button
-              variant="primary"
-              onClick={reviewStarter(data.papers, () => setTab("review"))}
-            >
-              Start a review
-            </Button>
-          }
-        >
-          {tab === "reviews" && (
-            <ProjectReviews
-              workspaceId={workspaceId}
-              workspaceName={workspace?.name}
-              documents={data.papers}
-              workspaceRoot={workspace?.root ?? null}
-              onChanged={onChanged}
-            />
-          )}
+        <ProjectPage view="reviews">
+          <ProjectReviews
+            workspaceId={workspaceId}
+            workspaceName={workspace?.name}
+            documents={data.papers}
+            workspaceRoot={workspace?.root ?? null}
+            onChanged={onChanged}
+            onSelectingChange={setSelectingRevisions}
+            startReview={
+              <Button
+                variant={selectingRevisions ? "default" : "primary"}
+                onClick={reviewStarter(data.papers, () => setTab("review"))}
+              >
+                Start a review
+              </Button>
+            }
+            active={!object && tab === "reviews"}
+          />
         </ProjectPage>
       </RetainedWorkspaceView>
       <RetainedWorkspaceView active={!object && tab === "project-settings"}>
@@ -868,7 +878,7 @@ export default function ProjectDestination({
                   <button
                     type="button"
                     className="file-action self-start"
-                    aria-expanded={reviewsBeside}
+                    aria-expanded={!!reviewsBeside}
                     onClick={() => setReviewsBeside(!reviewsBeside)}
                   >
                     {reviewsBeside
@@ -878,10 +888,11 @@ export default function ProjectDestination({
                 </div>
                 {studio(view)}
               </div>
-              {reviewsBeside && (
+              {reviewsBeside !== undefined && (
                 <aside
                   className="project-writing-reviews"
                   aria-label="Review findings beside source"
+                  hidden={!reviewsBeside}
                 >
                   <button
                     type="button"
@@ -896,13 +907,13 @@ export default function ProjectDestination({
                     documents={data.papers}
                     workspaceRoot={workspace?.root ?? null}
                     onChanged={onChanged}
-                    active={!object && tab === view}
+                    active={reviewsBeside && !object && tab === view}
                   />
                 </aside>
               )}
             </div>
           ) : (
-            <ProjectPage view={view}>{studio(view)}</ProjectPage>
+            studio(view)
           )}
         </RetainedWorkspaceView>
       ))}

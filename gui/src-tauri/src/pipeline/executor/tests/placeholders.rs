@@ -299,3 +299,26 @@ fn runtime_placeholders_in_inserted_values_are_opaque() {
         "{input:private}"
     );
 }
+
+#[test]
+fn last_answer_does_not_materialize_unrequested_reports() {
+    let reports = [
+        StepOutput {
+            raw_text: "x".repeat(crate::safety::MAX_EXPANDED_PROMPT_BYTES),
+            ..Default::default()
+        },
+        StepOutput {
+            raw_text: "{prior_outputs}".into(),
+            ..Default::default()
+        },
+    ];
+    let expand = |template| expand_template(template, "", "", &reports, "file", "", "");
+    assert_eq!(
+        expand("{last_output} {input_path}").unwrap(),
+        "{prior_outputs} file"
+    );
+    assert_eq!(expand("{editor_synthesis}").unwrap(), "{prior_outputs}");
+    for joined in ["{prior_outputs}", "{referee_reports}"] {
+        assert!(expand(joined).unwrap_err().contains("Prior-step context"));
+    }
+}

@@ -254,6 +254,8 @@ export default function ReportWorkspace({
     setTab,
     setSourceRequest,
   });
+  const openSavedSource = (relPath: string) =>
+    openSource({ key: Date.now(), relPath });
   // The findings are the report, or a report of its own prints them. Either
   // way the reader attaches one only where its number and title both match.
   const review = useMemo(() => {
@@ -286,6 +288,7 @@ export default function ReportWorkspace({
     exportEnabled ? edits : null,
     runManifest,
     origin?.projectId,
+    origin?.sourceEdit?.choose ? origin.sourceEdit.id : undefined,
   );
   // Without page images, the passage opens in the document's readable text.
   const openEdit = useCallback<OpenPassage>(
@@ -543,7 +546,8 @@ export default function ReportWorkspace({
           <div className="h-full">
             <ProvenancePanel
               report={report ?? undefined}
-              authorNote={runManifest?.author_note}
+              runManifest={runManifest}
+              onOpenSource={openSavedSource}
               provenance={provenance}
               quality={report?.quality}
               status={status}
@@ -561,7 +565,7 @@ export default function ReportWorkspace({
             provenance={provenance}
             report={report}
             runManifest={runManifest}
-            onOpenSource={(relPath) => openSource({ key: Date.now(), relPath })}
+            onOpenSource={openSavedSource}
           />
         </div>
       );
@@ -581,6 +585,7 @@ export default function ReportWorkspace({
               onOpen={canOpenEvidence ? openEdit : undefined}
               loadSource={latex.loadSource}
               onSource={latex.openSource}
+              initialEditId={origin?.sourceEdit?.id}
               latexControl={latex.control}
             />
           </ReaderSettingsContext.Provider>

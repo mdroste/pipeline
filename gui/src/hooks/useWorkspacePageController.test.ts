@@ -371,6 +371,43 @@ it("finishes an automation-driven turn on the viewed thread instead of leaving a
   unmount();
 });
 
+it("keeps a close only for the send awaiting its acknowledgement", async () => {
+  const { result, unmount } = await draftFixture();
+  const close = (epoch: number) => {
+    for (const cb of mocks.listeners)
+      cb({ payload: { epoch, kind: "connectionClosed" } });
+  };
+  await act(async () => {
+    for (let epoch = 1; epoch <= 150; epoch++) close(epoch);
+  });
+  const { completedTurnsRef, submissionRef } = result.current.conversation;
+  expect(completedTurnsRef.current.size).toBe(0);
+  let acknowledge!: () => void;
+  mocks.sendTurn.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      acknowledge = resolve;
+    });
+    return { epoch: 151, threadId: "thread-A", turnId: "turn-A" };
+  });
+  act(() => result.current.persistence.editDraft("Question"));
+  let sending!: Promise<unknown>;
+  await act(async () => {
+    sending = result.current.sends.send();
+  });
+  await waitFor(() => expect(acknowledge).toBeDefined());
+  await act(async () => {
+    close(151);
+    close(152);
+    acknowledge();
+    await sending;
+  });
+  expect(result.current.conversation.error).toContain("connection");
+  expect(result.current.conversation.active).toBeNull();
+  expect(submissionRef.current).toBeNull();
+  expect(completedTurnsRef.current.size).toBe(0);
+  unmount();
+});
+
 it("releases a turn restored by hydration when its connection closes", async () => {
   const { result, unmount } = await draftFixture({
     activeBinding: { id: "binding", providerThreadId: "thread-A" },

@@ -8,7 +8,7 @@ use crate::output::normalize_math_delimiters;
 use crate::pipeline::provenance::{call_record, fallback_record, CallFacts};
 use crate::pipeline::response_journal::{AttemptStatus, CapturedAttempt};
 use std::sync::Arc;
-use tokio::sync::Semaphore;
+use tokio::sync::OwnedSemaphorePermit;
 
 /// What one group's merge needs, taken out of the run before its task starts.
 pub(super) struct MergeJob {
@@ -29,7 +29,7 @@ pub(super) struct MergeJob {
     pub fan_out_item: Option<String>,
     pub merge_key: String,
     pub run_artifact_dir: Option<String>,
-    pub semaphore: Arc<Semaphore>,
+    pub permit: OwnedSemaphorePermit,
     pub timeout: u64,
     pub settings: Arc<crate::settings::Settings>,
     pub author_note: Option<String>,
@@ -165,7 +165,7 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, Box<Merge
         fan_out_item,
         merge_key,
         run_artifact_dir,
-        semaphore,
+        permit: _permit,
         timeout,
         settings,
         author_note,
@@ -181,13 +181,6 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, Box<Merge
             None
         }
     };
-    if let Some(error) = cancellation_error() {
-        return Err(early_error(error));
-    }
-    let _permit = crate::cancellation::await_or_cancel(semaphore.acquire(), Some(&merge_key))
-        .await
-        .map_err(early_error)?
-        .map_err(|_| early_error(format!("Semaphore closed during merge for {base_id}")))?;
     if let Some(error) = cancellation_error() {
         return Err(early_error(error));
     }
@@ -241,28 +234,18 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, Box<Merge
         let primary_usage = fallback.map_or(call.usage, |value| value.primary_usage);
         let primary_duration =
             fallback.map_or(call.duration_secs, |value| value.primary_duration_secs);
-        let mut response_capture = match call.output.as_ref() {
-            Ok(raw_text) => match crate::pipeline::response_journal::capture(
-                run_artifact_dir.as_deref(),
-                &merge_key,
-                attempt + 1,
-                "terminal",
-                raw_text,
-            )
-            .await
-            {
-                Ok(capture) => capture,
-                Err(error) => {
-                    crate::pipeline::logging::emit(
-                        &app,
-                        format!(
-                            "WARNING: could not preserve merge response for {base_id}: {error}"
-                        ),
-                    );
-                    None
-                }
-            },
-            Err(_) => None,
+        let capture = match call.output.as_ref() {
+            Ok(raw_text) => {
+                crate::pipeline::response_journal::capture(
+                    run_artifact_dir.as_deref(),
+                    &merge_key,
+                    attempt + 1,
+                    "terminal",
+                    raw_text,
+                )
+                .await
+            }
+            Err(_) => Ok(None),
         };
         spent.add(call.usage, call.duration_secs);
         let merge_call = call_record(
@@ -283,6 +266,22 @@ pub(super) async fn merge_group(job: MergeJob) -> Result<MergeSuccess, Box<Merge
         );
         let fallback_merge_call =
             fallback.map(|fallback| fallback_record("usage_limit_fallback_merge", fallback));
+        // A configured journal is part of acceptance. Charge this attempt
+        // and fall back to the validated inputs without paying to retry a
+        // storage error. Ok(None) is the deliberate no-journal mode.
+        let mut response_capture = match capture {
+            Ok(entry) => entry,
+            Err(error) => {
+                crate::pipeline::logging::emit_pass(&app, &merge_key, "error");
+                spent
+                    .calls
+                    .extend(failed_merge_records(merge_call, fallback));
+                return Err(spent.failure(
+                    index,
+                    format!("Could not save the merge response for {base_id}: {error}"),
+                ));
+            }
+        };
         if let Some(error) = cancellation_error() {
             let entry = response_capture.take();
             close_entry(

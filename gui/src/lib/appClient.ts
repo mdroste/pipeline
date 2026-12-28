@@ -30,6 +30,7 @@ export interface RerunRequirements {
 }
 
 export interface ExecutionPlanRequest {
+  attachments?: string[];
   authorNote?: string | null;
   matchWriting?: boolean;
   variables: Record<string, string> | null;
@@ -42,6 +43,7 @@ export interface ExecutionPlanRequest {
 }
 
 export interface StartBatchRequest {
+  attachments?: string[];
   reviewHandoffId?: string;
   expectedProfileSnapshotId?: string;
   authorNote?: string | null;
@@ -54,6 +56,7 @@ export interface StartBatchRequest {
 }
 
 export interface EnqueueRunRequest {
+  attachments?: string[];
   reviewHandoffId?: string;
   authorNote?: string | null;
   matchWriting?: boolean;
@@ -94,7 +97,11 @@ export const appClient = {
         ? Pick<ExecutionPlanEnvelope, "readiness">
         : ExecutionPlanEnvelope
     >("get_execution_plan", { ...request } as Record<string, unknown>),
-  inputFiles: (dir: string) => invoke<string[]>("list_input_files", { dir }),
+  inputFiles: (dir: string, attachments?: string[]) =>
+    invoke<string[]>("list_input_files", {
+      dir,
+      ...(attachments?.length ? { attachments } : {}),
+    }),
   runQueue: () => invoke<RunQueueSnapshot>("list_run_queue"),
   enqueueRun: (request: EnqueueRunRequest) =>
     invoke<QueuedRun>("enqueue_run", { ...request }),
@@ -121,6 +128,8 @@ export const appClient = {
   setPaddlePaused: (runKey: string, paused: boolean) =>
     invoke<void>("set_paddle_paused", { runKey, paused }),
   cancelRun: (runKey: string) => invoke<void>("cancel_pipeline", { runKey }),
+  cancelBatch: (batchId: string) =>
+    invoke<void>("cancel_review_batch", { batchId }),
   dismissRuns: (key?: string) =>
     invoke<void>("dismiss_queued_runs", { key: key ?? null }),
   leftReviews: () => invoke<LeftReview[]>("list_left_reviews"),

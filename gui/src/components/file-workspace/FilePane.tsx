@@ -4,7 +4,18 @@ import SourcePassageReview, {
 import type { SourceAnchor } from "../../lib/passageReview";
 // One open file: its toolbar and the viewer its kind selects. Heavy viewers are
 // lazy, so opening a text file never loads PDF, table or notebook code.
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { scriptAdapter } from "../../lib/analysisSetup";
+import { ScriptContext } from "../project-surface/scriptContext";
 import type { FileAdapter } from "../../lib/fileWorkspaceClient";
 import { fetchRange, streamUrl } from "../../lib/fileWorkspaceClient";
 import type { FileLocation } from "../../lib/fileLinks";
@@ -37,7 +48,9 @@ import ResearchTablePreview from "../ResearchTablePreview";
 import SplitView from "../SplitView";
 import SourceDiff from "./SourceDiff";
 import type { ReferenceNavigation } from "./useReferenceNavigation";
-import SourceEditor from "./SourceEditor";
+import SourceEditor, { type SourceEditorHandle } from "./SourceEditor";
+import type { ExecuteScript } from "./ScriptRunMenu";
+import { interactiveScript } from "./useScriptTools";
 import { isStranded, type Buffer } from "./useFileBuffers";
 import type { FilePassage } from "./FileWorkspace";
 import type { PdfSelection } from "./PdfReader";
@@ -66,6 +79,7 @@ interface Props {
   adapter: FileAdapter;
   location: FileLocation;
   buffer: Buffer;
+  runControls?: (execute?: ExecuteScript) => ReactNode;
   mode?: FileMode;
   setMode: (mode: FileMode) => void;
   saving: string | null;
@@ -114,6 +128,7 @@ export default function FilePane({
   adapter,
   location,
   buffer,
+  runControls,
   mode: chosen,
   setMode,
   saving,
@@ -152,6 +167,17 @@ export default function FilePane({
   const artifact = useArtifactRun(adapter.artifactSessionId, file);
   const modes = availableModes(file);
   const mode = chosen && modes.includes(chosen) ? chosen : defaultMode(file);
+  const runnable = Boolean(runControls && scriptAdapter(file.path));
+  const projectEditor = Boolean(runControls && (runnable || file.editable));
+  const scripts = useContext(ScriptContext);
+  const editorRef = useRef<SourceEditorHandle>(null);
+  const [scriptSlot, setScriptSlot] = useState<HTMLDivElement | null>(null);
+  const interactive =
+    scripts?.workspaceId &&
+    interactiveScript(file.path) &&
+    mode === "source" &&
+    file.text !== null &&
+    !file.truncated;
   const stream = useMemo(
     () => (file.streamToken ? streamUrl(file.streamToken) : null),
     [file.streamToken],
@@ -231,6 +257,7 @@ export default function FilePane({
   );
   const editor = (
     <SourceEditor
+      ref={editorRef}
       onReviewSelection={
         adapter.reviewScope && !adapter.reviewScope.revisionId
           ? sourceReview.open
@@ -238,7 +265,8 @@ export default function FilePane({
       }
       value={shownText}
       path={`${adapter.id}/${file.path}`}
-      scriptPath={file.path}
+      scriptPath={interactive ? file.path : undefined}
+      scriptSlot={runnable ? scriptSlot : undefined}
       label={`Source editor: ${file.path}`}
       readOnly={!canEdit}
       reveal={
@@ -432,14 +460,20 @@ export default function FilePane({
     );
   };
   return (
-    <div className="file-pane" tabIndex={0}>
-      <PaneToolbar>
-        <div className="file-crumbs" title={file.path}>
-          {folder && <span>{folder.split("/").join(" / ")} /</span>}
-          <strong>{name}</strong>
-        </div>
+    <div className="file-pane" data-script={runnable || undefined} tabIndex={0}>
+      <PaneToolbar className={projectEditor ? "file-editor-bar" : ""}>
+        {!runnable && (
+          <div className="file-crumbs" title={file.path}>
+            {folder && <span>{folder.split("/").join(" / ")} /</span>}
+            <strong>{name}</strong>
+          </div>
+        )}
         {modes.length > 1 && (
-          <div className="file-modes" role="group" aria-label="View">
+          <div
+            className="ui-segmented file-modes"
+            role="group"
+            aria-label="View"
+          >
             {modes.map((m) => (
               <button
                 key={m}
@@ -449,6 +483,14 @@ export default function FilePane({
                 {modeLabel(m)}
               </button>
             ))}
+          </div>
+        )}
+        {runnable && (
+          <div className="file-crumbs" title={file.path}>
+            {folder && <span>{folder.split("/").join(" / ")}</span>}
+            {!dirty && buffer.status === "Saved" && (
+              <span role="status">Saved</span>
+            )}
           </div>
         )}
         {adapter.reviewScope &&
@@ -500,11 +542,14 @@ export default function FilePane({
             {artifact.active ? "Stop" : artifact.busy ? "Starting…" : "Run"}
           </Button>
         )}
+        {runnable && <div className="contents" ref={setScriptSlot} />}
         {file.editable && dirty && (
           <>
-            <Button size="sm" variant="quiet" onClick={() => void discard()}>
-              Discard draft
-            </Button>
+            {(!runnable || stranded) && (
+              <Button size="sm" variant="quiet" onClick={() => void discard()}>
+                Discard draft
+              </Button>
+            )}
             {stranded && !adapter.saveNew ? (
               <Button
                 size="sm"
@@ -517,7 +562,7 @@ export default function FilePane({
               <Tooltip label="Save (⌘S or Ctrl+S)">
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant={projectEditor && !stranded ? "default" : "primary"}
                   disabled={saving !== null}
                   aria-keyshortcuts="Meta+S Control+S"
                   onClick={onSave}
@@ -531,6 +576,11 @@ export default function FilePane({
               </Tooltip>
             )}
           </>
+        )}
+        {runControls?.(
+          interactive
+            ? (scope) => editorRef.current?.execute?.(scope)
+            : undefined,
         )}
         <IconButton
           ref={menuButton}
@@ -556,6 +606,15 @@ export default function FilePane({
           )}
           {!stranded && (
             <MenuItem onSelect={() => void reload()}>Reload</MenuItem>
+          )}
+          {runnable && file.editable && dirty && !stranded && (
+            <MenuItem
+              danger
+              disabled={saving !== null}
+              onSelect={() => void discard()}
+            >
+              Discard draft
+            </MenuItem>
           )}
           {(onOpenInFiles ||
             adapter.openCopyWith ||
@@ -624,6 +683,7 @@ export default function FilePane({
         </Notice>
       )}
       {buffer.status &&
+        !(buffer.status === "Saved" && (runnable || dirty)) &&
         (conflict ? (
           <Notice
             tone="warning"

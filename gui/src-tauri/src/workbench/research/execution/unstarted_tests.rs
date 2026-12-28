@@ -566,10 +566,23 @@ fn authorizing_and_running_hash_inputs_only_where_needed() {
     let authorized = authorize_host_execution(&store, &profile.id, &preview.fingerprint).unwrap();
     assert!(authorized.authorized);
     std::fs::write(&data, "x,y\n1,3\n").unwrap();
-    let changed = prepare("changed");
-    let refused = wait_execution(&changed);
-    assert!(refused.refused_before_launch);
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("Declared inputs changed"));
+    // Reject at snapshot time, even if the original file returns before launch.
+    let result = prepare_execution(
+        &store,
+        RunExecutionRequest {
+            plan_id: None,
+            profile_id: profile.id.clone(),
+            session_id: None,
+            test_only: true,
+            operation_id: "changed".into(),
+        },
+        None,
+    );
+    assert!(result
+        .err()
+        .unwrap()
+        .message
+        .contains("Declared inputs changed"));
 }
 
 #[test]

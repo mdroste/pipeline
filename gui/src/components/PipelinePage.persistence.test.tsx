@@ -304,7 +304,10 @@ describe("PipelinePage persistence", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("button", { name: "More workflow actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
     await user.click(screen.getByRole("button", { name: "Reset to generic" }));
     await user.click(
       screen.getByRole("switch", { name: "Reuse shared input context" }),
@@ -341,7 +344,10 @@ describe("PipelinePage persistence", () => {
     render(<PipelinePage onClose={() => {}} />);
     await screen.findAllByText("Technical");
 
-    await user.click(screen.getByRole("button", { name: "Review settings" }));
+    await user.click(
+      screen.getByRole("button", { name: "More workflow actions" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Review settings" }));
     await user.click(screen.getByRole("button", { name: "Reset to generic" }));
     await waitFor(() => {
       expect(notify).toHaveBeenCalledWith(

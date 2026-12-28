@@ -184,7 +184,20 @@ it("offers nothing for files that are not scripts, and waits for a save", () => 
   expect(
     screen.getByRole("button", { name: "Run 03_panel.do" }),
   ).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Run…" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Run options" }));
+  expect(
+    screen.getByRole("menuitem", { name: /^Run settings/ }),
+  ).toBeDisabled();
+});
+
+it("offers settings without making up interactive scopes for a profile-only script", async () => {
+  show("models/estimate.R");
+  fireEvent.click(screen.getByRole("button", { name: "Run options" }));
+  expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Run settings…" }));
+  expect(onSetup).toHaveBeenCalledWith("models/estimate.R");
+  expect(mocks.previewExecution).not.toHaveBeenCalled();
+  await act(async () => {});
 });
 
 it("prefers a tested profile named for the script", () => {
@@ -221,6 +234,7 @@ it("does not play a stale draft after a refused save", async () => {
       onShowRun={onShowRun}
     />,
   );
+  expect(screen.queryByRole("button", { name: "Run 03_panel.do" })).toBeNull();
   const button = screen.getByRole("button", { name: "Save and run" });
   await act(async () => {
     fireEvent.click(button);

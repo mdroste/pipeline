@@ -66,6 +66,7 @@ export function ComposerChip({
   label,
   text,
   compact,
+  access,
   title = text,
   warning,
   fixed = false,
@@ -78,7 +79,9 @@ export function ComposerChip({
   label: string;
   text: string;
   /** Shown instead of the text when the message box is narrow. */
-  compact: string;
+  compact?: string;
+  /** Combined selectors keep Access visible even when the model truncates. */
+  access?: string;
   /** The tooltip, when it says more than the text. */
   title?: string;
   warning?: boolean;
@@ -105,10 +108,17 @@ export function ComposerChip({
         }`}
       >
         {warning && <Icon name="warning" className="h-4 w-4 shrink-0" />}
-        <span>
-          <span className="workspace-chip-full">{text}</span>
-          <span className="workspace-chip-compact">{compact}</span>
+        <span className="workspace-chip-text">
+          {compact && compact !== text ? (
+            <>
+              <span className="workspace-chip-full">{text}</span>
+              <span className="workspace-chip-compact">{compact}</span>
+            </>
+          ) : (
+            text
+          )}
         </span>
+        {access && <span className="workspace-chip-access">{access}</span>}
         <Icon
           name="chevron-down"
           className="workspace-chip-chevron h-3.5 w-3.5 shrink-0"

@@ -5,6 +5,7 @@ const models = { agents: ["codex"], model_overrides: {}, effort_overrides: {} };
 const seed = JSON.stringify(models);
 const empty = {
   inputSelection: null,
+  attachments: [],
   authorNote: "",
   setupInputs: {},
   matchWriting: true,
@@ -45,6 +46,7 @@ it.each([
     },
   ],
   ["instructions", { authorNote: "Check the instruments." }],
+  ["optional documents", { attachments: ["/appendix.pdf", "/code"] }],
   ["another file", { setupInputs: { data: "/data" } }],
   ["other models", { parallelOverrides: { ...models, agents: ["claude"] } }],
   ["open run options", { optionsOpen: true }],

@@ -18,10 +18,7 @@ import FindingMenuItems, { type FindingMenuActions } from "./FindingMenuItems";
 import { useArtifactLabels } from "./report-viewer/artifactLabels";
 import { evidenceLabel, opensEvidence } from "./report-viewer/evidenceLabel";
 import FindingDetail from "./report-workspace/FindingDetail";
-import {
-  FindingKeyHint,
-  handleFindingKey,
-} from "./report-workspace/findingKeys";
+import { handleFindingKey } from "./report-workspace/findingKeys";
 import {
   findingMarkdown,
   findingQuotes,
@@ -135,9 +132,7 @@ export default function IssuesTable({
   // list, which the tab panel has already scrolled back to where it was.
   useEffect(() => {
     if (!focusRequest) return;
-    const target = rowOf(focusRequest.id);
-    target?.scrollIntoView?.({ block: "nearest" });
-    target?.focus({ preventScroll: true });
+    rowOf(focusRequest.id)?.focus({ preventScroll: true });
   }, [focusRequest]);
   useEffect(() => {
     if (!quoteRequest) return;
@@ -476,19 +471,7 @@ export default function IssuesTable({
         description="The reviewers reported no problems that passed checks."
       />
     ) : visible.length === 0 ? (
-      <EmptyState
-        title="No matches."
-        action={
-          <Button
-            size="sm"
-            onClick={() =>
-              setFilters((old) => ({ ...DEFAULT_FILTERS, sort: old.sort }))
-            }
-          >
-            Clear filters
-          </Button>
-        }
-      />
+      <EmptyState title="No matches." />
     ) : null;
   const list = (
     <div className="finding-list">
@@ -512,6 +495,7 @@ export default function IssuesTable({
     <FindingsToolbar
       filters={{ ...filters, severity: activeSeverity, status: activeStatus }}
       counts={counts}
+      visible={visible.length}
       severities={severities}
       onChange={changeFilters}
       onExport={() => void exportFindings()}
@@ -520,7 +504,6 @@ export default function IssuesTable({
       }
       notesLoading={!annotationsLoaded}
       notice={notice}
-      keyHint={issues.length > 0 && <FindingKeyHint revisions={!!revisions} />}
     />
   );
   const preview = !runId && (

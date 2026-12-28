@@ -231,14 +231,3 @@ details.project-section > summary::marker {
   min-height: 1.5rem;
   margin-bottom: var(--ui-space-1);
 }
-/* Notes: the actions under the list and an open note's details. */
-.overview-notes > .overview-actions {
-  flex-wrap: nowrap;
-  align-items: flex-end;
-}
-.overview-note-detail {
-  margin-top: var(--ui-space-3);
-}
-.overview-note-detail > div + div {
-  margin-top: var(--ui-space-3);
-}

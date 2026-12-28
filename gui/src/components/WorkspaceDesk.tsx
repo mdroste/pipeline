@@ -17,6 +17,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { WorkspacePaneVisibility } from "./workspacePaneVisibility";
 import { DeskToolbarContext } from "./deskToolbar";
 import ErrorBoundary from "./ErrorBoundary";
@@ -109,6 +110,9 @@ export default function WorkspaceDesk({
   assistantFeedback,
   workspaceId,
   projectName,
+  titleActions,
+  switcherVisible,
+  onNewProject,
   toolsDisabled = false,
 }: {
   project: ReactNode;
@@ -128,6 +132,10 @@ export default function WorkspaceDesk({
   assistantFeedback?: ReactNode;
   workspaceId?: string | null;
   projectName?: string;
+  /** On Files the window already names the section and there are no view tabs. */
+  titleActions?: HTMLDivElement | null;
+  switcherVisible?: boolean;
+  onNewProject?: () => void;
   /** True while the project may not change view or project. */
   toolsDisabled?: boolean;
 }) {
@@ -187,7 +195,6 @@ export default function WorkspaceDesk({
   });
   const projectRef = useRef<HTMLDivElement>(null);
   const assistantRef = useRef<HTMLDivElement>(null);
-  const projectButton = useRef<HTMLButtonElement>(null);
   const assistantButton = useRef<HTMLButtonElement>(null);
   const id = useId();
   const fits = bottom
@@ -292,11 +299,138 @@ export default function WorkspaceDesk({
   const [tabSlot, setTabSlot] = useState<HTMLDivElement | null>(null);
   const deskToolbar = useMemo(
     () => ({
-      slot: effective === "assistant" ? null : tabSlot,
+      slot: titleActions || effective === "assistant" ? null : tabSlot,
       disabled: toolsDisabled,
       conversationShown: effective === "split",
     }),
-    [effective, tabSlot, toolsDisabled],
+    [effective, tabSlot, toolsDisabled, titleActions],
+  );
+  // The pane state, shortcut targets and menu stay with this desk even when
+  // the buttons render in the window's title strip.
+  const toolbar = (
+    <div
+      className="workspace-desk-toolbar"
+      aria-label="Desk views"
+      data-in-title={!!titleActions || undefined}
+      data-tauri-drag-region={isMac ? "deep" : undefined}
+    >
+      {workspaceId && projectName ? (
+        !switcherVisible && (
+          <ProjectLocation
+            iconOnly={!!titleActions}
+            onNewProject={onNewProject}
+            projectId={workspaceId}
+            name={projectName}
+            disabled={toolsDisabled}
+          />
+        )
+      ) : (
+        <span className="workspace-desk-title">Unfiled conversations</span>
+      )}
+      {/* The open section's name and its views' tabs land here from the
+            project pane. Sections themselves are chosen in the sidebar. */}
+      {!titleActions && project && (
+        <div ref={setTabSlot} className="workspace-desk-tabs" />
+      )}
+      {!titleActions && <span className="flex-1" />}
+      {project && !assistantOnly && (
+        <>
+          {effective === "assistant" && (
+            <button
+              type="button"
+              className="workspace-desk-button"
+              onClick={() => {
+                assistantButton.current?.focus();
+                choose("project");
+              }}
+            >
+              Back to project
+            </button>
+          )}
+          <button
+            ref={assistantButton}
+            type="button"
+            className="workspace-desk-button"
+            aria-controls={`${id}-assistant`}
+            aria-pressed={effective !== "project"}
+            aria-label={
+              effective === "project"
+                ? "Show conversation"
+                : "Hide conversation"
+            }
+            onClick={() => {
+              if (effective === "project") {
+                setLastPane("assistant");
+                setPreferred(fits ? "split" : "assistant");
+              } else choose("project");
+            }}
+          >
+            <WorkspaceIcon name="message" />
+            Conversation
+            {attentionCount > 0
+              ? ` · ${attentionCount}`
+              : active
+                ? " · Working"
+                : ""}
+          </button>
+          <ViewMenu label="View" scope="This project" onReset={reset}>
+            <div role="group" aria-label="Visible panes">
+              <MenuItem
+                checked={effective === "project"}
+                onSelect={() => choose("project")}
+              >
+                Project only
+              </MenuItem>
+              <MenuItem
+                checked={effective === "assistant"}
+                onSelect={() => choose("assistant")}
+              >
+                Conversation only
+              </MenuItem>
+              {fits && (
+                <MenuItem checked={effective === "split"} onSelect={split}>
+                  Project + conversation
+                </MenuItem>
+              )}
+            </div>
+            <MenuSeparator />
+            <MenuLabel>Conversation position</MenuLabel>
+            <div role="group" aria-label="Conversation position">
+              {(["left", "right", "bottom"] as const).map((side) => (
+                <MenuItem
+                  key={side}
+                  checked={dock === side}
+                  onSelect={() => dockTo(side)}
+                >
+                  {side === "left"
+                    ? "Left"
+                    : side === "right"
+                      ? "Right"
+                      : "Bottom"}
+                </MenuItem>
+              ))}
+            </div>
+          </ViewMenu>
+          {active && onStop && effective === "project" && (
+            <button
+              type="button"
+              className="workspace-desk-button"
+              onClick={onStop}
+              disabled={stopping}
+            >
+              {stopping ? "Stopping…" : "Stop response"}
+            </button>
+          )}
+        </>
+      )}
+      {attentionCount > 0 && (
+        <span role="status" className={titleActions ? "sr-only" : undefined}>
+          {attentionCount === 1
+            ? "1 request needs attention"
+            : `${attentionCount} requests need attention`}
+        </span>
+      )}
+    </div>
   );
   return (
     <div
@@ -305,122 +439,7 @@ export default function WorkspaceDesk({
       className="workspace-desk-area ui-layout-workspace"
       data-workspace-desk
     >
-      {/* On macOS the toolbar's background also drags the window ("deep":
-          its buttons still take their own clicks). */}
-      <div
-        className="workspace-desk-toolbar"
-        aria-label="Desk views"
-        data-tauri-drag-region={isMac ? "deep" : undefined}
-      >
-        {workspaceId && projectName ? (
-          <ProjectLocation
-            projectId={workspaceId}
-            name={projectName}
-            disabled={toolsDisabled}
-          />
-        ) : (
-          <span className="workspace-desk-title">Unfiled conversations</span>
-        )}
-        {/* The open section's name and its views' tabs land here from the
-            project pane. Sections themselves are chosen in the sidebar. */}
-        {project && <div ref={setTabSlot} className="workspace-desk-tabs" />}
-        <span className="flex-1" />
-        {project && !assistantOnly && (
-          <>
-            {effective === "assistant" && (
-              <button
-                ref={projectButton}
-                type="button"
-                className="workspace-desk-button"
-                onClick={() => choose("project")}
-              >
-                Back to project
-              </button>
-            )}
-            <button
-              ref={assistantButton}
-              type="button"
-              className="workspace-desk-button"
-              aria-controls={`${id}-assistant`}
-              aria-pressed={effective !== "project"}
-              aria-label={
-                effective === "project"
-                  ? "Show conversation"
-                  : "Hide conversation"
-              }
-              onClick={() => {
-                if (effective === "project") {
-                  setLastPane("assistant");
-                  setPreferred(fits ? "split" : "assistant");
-                } else choose("project");
-              }}
-            >
-              <WorkspaceIcon name="message" />
-              Conversation
-              {attentionCount > 0
-                ? ` · ${attentionCount}`
-                : active
-                  ? " · Working"
-                  : ""}
-            </button>
-            <ViewMenu label="View" scope="This project" onReset={reset}>
-              <div role="group" aria-label="Visible panes">
-                <MenuItem
-                  checked={effective === "project"}
-                  onSelect={() => choose("project")}
-                >
-                  Project only
-                </MenuItem>
-                <MenuItem
-                  checked={effective === "assistant"}
-                  onSelect={() => choose("assistant")}
-                >
-                  Conversation only
-                </MenuItem>
-                {fits && (
-                  <MenuItem checked={effective === "split"} onSelect={split}>
-                    Project + conversation
-                  </MenuItem>
-                )}
-              </div>
-              <MenuSeparator />
-              <MenuLabel>Conversation position</MenuLabel>
-              <div role="group" aria-label="Conversation position">
-                {(["left", "right", "bottom"] as const).map((side) => (
-                  <MenuItem
-                    key={side}
-                    checked={dock === side}
-                    onSelect={() => dockTo(side)}
-                  >
-                    {side === "left"
-                      ? "Left"
-                      : side === "right"
-                        ? "Right"
-                        : "Bottom"}
-                  </MenuItem>
-                ))}
-              </div>
-            </ViewMenu>
-            {active && onStop && effective === "project" && (
-              <button
-                type="button"
-                className="workspace-desk-button"
-                onClick={onStop}
-                disabled={stopping}
-              >
-                {stopping ? "Stopping…" : "Stop response"}
-              </button>
-            )}
-          </>
-        )}
-        {attentionCount > 0 && (
-          <span role="status">
-            {attentionCount === 1
-              ? "1 request needs attention"
-              : `${attentionCount} requests need attention`}
-          </span>
-        )}
-      </div>
+      {titleActions ? !hidden && createPortal(toolbar, titleActions) : toolbar}
       {feedback}
       {effective === "project" && assistantFeedback}
       <div

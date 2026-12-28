@@ -401,3 +401,46 @@ fn a_json_reply_cannot_grant_access_to_another_runs_captured_file() {
     run.progress.outputs["agent"] = other.clone();
     assert!(adapters::delivery::action_files(&m.store, &run, &binding, &other).is_err());
 }
+#[tokio::test]
+async fn retry_keeps_group_charges_while_a_sibling_is_in_free_backoff() {
+    let (_temp, m) = coordinator_fixture();
+    let mut group = chain(vec![step("leaf", Action::Delay { seconds: 0 })]);
+    group.limits.max_actions = 1;
+    let mut r = m
+        .store
+        .create(
+            "retry-group",
+            chain(vec![step(
+                "group",
+                Action::Chain {
+                    chain: Box::new(group),
+                },
+            )]),
+            Scope::default(),
+            json!({}),
+            now(),
+            true,
+        )
+        .unwrap();
+    let Advance::Ready(ready) = state::advance(&r.chain, &mut r.progress, &r.inputs) else {
+        panic!()
+    };
+    done(&mut r.progress, &ready[0], Value::Null);
+    r.progress.receipts.get_mut("group/leaf").unwrap().state = "failed".into();
+    r.progress.actions = 1;
+    r.state = "attention".into();
+    m.store.save(&mut r, "attention", "Failed").unwrap();
+    m.store.retry(&mut r).unwrap();
+    done(&mut r.progress, &ready[0], Value::Null);
+    let mut wait = r.progress.receipts.remove("group/leaf").unwrap();
+    wait.state = "retrying".into();
+    wait.address = "sibling".into();
+    wait.wake_at = Some(now() + 600);
+    r.progress.receipts.insert("sibling".into(), wait);
+    m.store.save(&mut r, "fixture", "waiting").unwrap();
+    m.tick().await.unwrap();
+    let after = m.store.get(&r.id).unwrap();
+    assert_eq!(after.state, "attention");
+    assert_eq!(after.progress.actions, 1);
+    assert!(!after.progress.receipts.contains_key("group/leaf"));
+}

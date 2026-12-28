@@ -116,9 +116,13 @@ On macOS with Apple silicon and Linux, `local_models/engine.rs` can also run a m
 itself, saved as `pipeline::publisher/model/file`. Loading is the riskiest thing
 Pipeline does to a computer, so every load goes through its memory check, and nothing
 else may start that engine. Reviews and Conversations hold separate claims on the one
-loaded model. The PDF parser asks for room first (`engine::make_room`). Downloads
-(`library.rs`) go in the shared Hugging Face folder, and only files in Pipeline's own
-record are ever removed.
+loaded model. A file lock covers startup through shutdown, including recovery
+of a server left behind by a previous process. The PDF parser asks for room
+first (`engine::make_room`). Downloads (`library.rs`) go in the shared Hugging
+Face folder. One process runs the download queue at a time. Other processes
+can read the library and merge updates under a separate lock. Each download
+has its own ID and partial files. Cleanup checks which files Pipeline created, whether they
+changed and whether another snapshot still needs the data.
 
 A model on this computer answers one review call at a time, in a line of its own
 that uses none of the app's model-call slots (`model_calls.rs`). Its requests start
@@ -202,8 +206,8 @@ Each module's header comment has the details.
 | `runs/exhibits.rs` | The list of figures and tables in **Sources**, worked out from the saved document on each read |
 | `auto_review/`, `auto_review/registry/` | Reviewer modules, local candidate retrieval, and role selection |
 | `pipeline/orient/` | Document inventory, review planning, and batched discovery |
-| `pipeline_config/` | Built-in workflows, validation, migrations |
-| `runs/`, `models/` | Review run storage, recovery, retention, and saved records; `runs/step_paths.rs` names a step's folder |
+| `pipeline_config/` | Built-in Workflows, validation and migrations. `order.rs` defines the step order for execution and recovery. `run_limits.rs` counts attempts, including merge retries. |
+| `runs/`, `models/` | Review storage, recovery, retention and saved records. `runs/step_paths.rs` names step folders. `runs/waves.rs` publishes and reads completion records, including separate files for large answers. |
 | `findings/`, `output/` | Published findings, report artifact contracts, and rendering |
 | `replication.rs`, `replication/` | The check of a replication package that needs no model |
 | `projects/`, `projects/revisions.rs`, `projects/ledger.rs`, `ledger/` | Group finished reviews by document and retain revision decisions across drafts. In `ledger/`, `scan.rs` reads findings, `matching.rs` pairs them, and `edits.rs` changes one |
@@ -222,6 +226,8 @@ Each module's header comment has the details.
 | `agent_runtime/claude.rs` | Claude subscription check |
 | `workbench/commands.rs`, `workbench/commands/` | Workspace command handlers, one file for each subject, which call the services below |
 | `workbench/error.rs`, `workbench/ids.rs` | The error every Workspace service returns, and what an identifier may look like |
+| `workbench/store/restore.rs` | Reconcile an interrupted restore against the database commit and the identities and contents of the installed folders |
+| `workbench/sync/` | Dropbox sync. `engine.rs` applies incoming records one at a time. `outbox.rs` uses the last inventory to queue missing revisions and publishes them in batches. |
 | `workbench/store/access.rs`, `workbench/store/pool.rs` | The gate and workers that every store operation goes through, including the exclusive gate for backup and restore, and the idle database connections it reuses |
 | `workbench/runtime/turns.rs`, `lease.rs`, `admission.rs`, `submission.rs` | One slot for each conversation with a running turn, the running turns the interface shows, and sending a message |
 | `workbench/runtime/codex_submission.rs`, `interrupt.rs`, `control.rs`, `reconcile.rs` | A turn sent to ChatGPT, the page's Send and Stop, when a cancellation is certain, and settling how a saved turn ended |
@@ -319,7 +325,8 @@ engine embeds, verifies, and refreshes it as a single executable script.
 1. **Ingest.** The launch reads the input as `document`, `latex_project`,
    `source_tree`, `batch`, or `none`. Extraction uses the configured method
    and never switches to another.
-2. **Prepare.** Capture the document and declared supporting inputs. Persist
+2. **Prepare.** Capture the document, declared supporting inputs, and optional
+   documents selected for this review. Persist
    the `DocumentBundle` before review planning.
 3. **Plan.** Automatic reviews prefetch routing cards from the local reviewer
    registry. A provider-neutral structured tool loop can batch catalog and
@@ -340,6 +347,14 @@ records before reusing a step. Changed instructions, inputs, or products
 invalidate the step and its graph dependents. Runs that predate the records
 can resume from their captured document. The run store verifies the images
 it restores and records missing visual evidence in the child bundle.
+
+Optional documents share the named-input capture and recovery path. Their
+ordered keys are reserved for the run and cannot be declared by a workflow.
+Only model steps with access receive their extracted text and private folder
+trees, on demand. By default this follows the primary input selector.
+`context.attachments` can override it per step. The planner and Pipeline
+checks receive only their existing inputs. Resume compares each reader's
+selected text and folder snapshots. The workflow stores no attachment paths.
 
 Every provider submission checks the review's call and elapsed-time limits.
 Direct API submissions reserve estimated list-price spend and settle it when
@@ -562,8 +577,10 @@ nothing is saved back. The host checks the expected connection, model and
 thinking level against the saved choice before dispatch. The renderer also
 sends the kind (`opinion`,
 `independent`, or `reply`), the answer an opinion is about, and any passage
-selected in it, which the instructions quote. The kind is also the submission
-ID's prefix, which is how synced devices label the turn.
+selected in it, which the instructions quote. Sync sends the kind with the
+turn. The receiving device uses it to reconstruct the submission ID prefix
+that identifies a second answer. These turns use sync format 4. Other
+records use format 3, and the reader accepts formats 1 through 4.
 Instructions for the turn travel with its history and are never stored as the
 message. The renderer identifies the first submission for an independent
 answer. The host checks the completed turn and its saved question, then
@@ -707,10 +724,12 @@ by `workbench/store/projection.rs`. Each gets a deterministic operation ID in
 their model, so after a send the turn records the thread's model, and the
 projection adds it to that turn's answers, as Claude and API answers carry it.
 
-**Recovery.** The event stream isn't the source of truth. On lag or resume,
+**Recovery.** Each thread can queue up to 128 events and 16 MiB of serialized
+data for storage. If either limit is reached, the router reserves the next
+slot for recovery and pauses delivery to that thread. On lag or resume,
 the supervisor reconciles from the app server's history with
-`thread/turns/list`, one turn per page. A heartbeat finds a terminal event the
-stream lost.
+`thread/turns/list`, one turn per page, applying the oldest first. A heartbeat
+finds a terminal event the stream lost.
 
 **Approvals.** A pending request is keyed by connection epoch, request ID, and
 method. The backend claims it before answering, so a duplicate click can't
@@ -909,7 +928,10 @@ blobs, conversation working files, private project edit copies, transcripts,
 and About you, which is kept beside the store. About you's notes, records, and
 extracted text are staged before conversation files and its original files
 last, so a full backup leaves out originals first. Restoring About you adds
-what is missing and replaces nothing.
+what is missing and replaces nothing. The restore journal tracks these files
+alongside the database so that an interrupted restore can recover both.
+Before exporting a private copy, Pipeline resolves interrupted saves and
+checks the copy against its recorded files. A disputed save stops export.
 Private copies include uncaptured regular files and empty directories. Missing,
 unreadable, changing, or oversized copy content stops export. Restored private
 Git worktrees become ordinary edit copies without the old host's Git link.

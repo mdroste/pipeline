@@ -1,5 +1,5 @@
 //! Resume reuse: checkpoint positions and the run output limit.
-use super::super::checkpoints::reuse_outputs;
+use super::super::checkpoints::{checkpoint_wave, reuse_outputs};
 use super::super::paths::step_write_dir;
 use super::*;
 use std::path::Path;
@@ -11,6 +11,28 @@ fn cached(id: &str) -> StepOutput {
         raw_text: "cached".into(),
         ..Default::default()
     }
+}
+
+#[tokio::test]
+async fn cached_siblings_cannot_overwrite_the_fresh_wave_at_the_same_position() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().to_str().unwrap();
+    for ids in [&["a_b"][..], &["a-b"], &["a", "b"]] {
+        let steps = ids.iter().map(|id| id.to_string()).collect();
+        let outputs: Vec<_> = ids.iter().map(|id| cached(id)).collect();
+        checkpoint_wave(Some(root), 0, steps, outputs)
+            .await
+            .unwrap();
+    }
+    let mut saved = Vec::new();
+    for entry in std::fs::read_dir(folder.path().join("checkpoints")).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let steps: Vec<String> = serde_json::from_value(record["steps"].clone()).unwrap();
+        saved.push(steps);
+    }
+    saved.sort();
+    assert_eq!(saved, [vec!["a", "b"], vec!["a-b"], vec!["a_b"]]);
 }
 
 #[tokio::test]
@@ -141,4 +163,49 @@ async fn a_reused_step_over_the_output_limit_fails_alone_and_sets_its_files_asid
     assert!(checkpoints
         .join(format!("0004_{}.json", step_slug("technical")))
         .is_file());
+}
+
+#[test]
+fn resumed_wave_and_recovery_use_the_same_order_as_fresh_prompts() {
+    let mut config = crate::pipeline_config::workflow_template().unwrap().config;
+    let mut check = make_step("check", Phase::Parallel);
+    check.kind = crate::pipeline_config::StepKind::Analyzer;
+    config.steps = vec![
+        make_step("a", Phase::Parallel),
+        make_step("b", Phase::Parallel),
+        check,
+    ];
+    let wave = Schedule::new(&config).next_wave().unwrap();
+    let mut fresh = vec![
+        cached("check"),
+        cached("a/item/claude"),
+        cached("a/item/codex"),
+        cached("b"),
+    ];
+    for output in &mut fresh {
+        output.raw_text = output.step_id.clone();
+    }
+    let prompt = |outputs: &[StepOutput]| {
+        expand_template(
+            "{prior_outputs} / {last_output}",
+            "",
+            "",
+            outputs,
+            "",
+            "",
+            "",
+        )
+        .unwrap()
+    };
+    let expected = prompt(&fresh);
+    assert!(expected.ends_with(" / b"));
+    for n in [1, 3] {
+        let mut resumed = fresh.clone();
+        resumed.rotate_left(n);
+        let mut recovered = resumed.clone();
+        wave.order(&mut resumed);
+        crate::pipeline_config::order::order_recovered_outputs(&config, &mut recovered);
+        assert_eq!(prompt(&resumed), expected);
+        assert_eq!(prompt(&recovered), expected);
+    }
 }

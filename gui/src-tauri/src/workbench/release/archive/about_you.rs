@@ -18,7 +18,7 @@ use crate::researcher::{Sample, MAX_SAMPLES};
 use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const PREFIX: &str = "about-you";
 
@@ -287,46 +287,15 @@ pub(super) fn validate(
     check(files, staging)
 }
 
-/// What a restore wrote. Dropped without `commit`, it takes those files back
-/// and leaves everything that was already there.
-pub(super) struct Installed {
-    folder: Option<PathBuf>,
-    created: Vec<PathBuf>,
-    /// What to tell the researcher, or `None` when the backup had no About you.
-    pub(super) note: Option<String>,
-}
-
-impl Installed {
-    pub(super) fn commit(&mut self) {
-        self.created.clear();
-        self.folder = None;
-    }
-}
-
-impl Drop for Installed {
-    fn drop(&mut self) {
-        for path in &self.created {
-            let _ = fs::remove_file(path);
-        }
-        // Only folders this restore left empty go; `remove_dir` refuses others.
-        if let Some(folder) = &self.folder {
-            let _ = fs::remove_dir(folder.join("writing"));
-            let _ = fs::remove_dir(folder);
-        }
-    }
-}
-
+/// New entries share the durable restore journal with copies and conversations.
 pub(super) fn install(
     store: &Store,
     files: &[BlobManifest],
     staging: &Path,
-) -> WorkbenchResult<Installed> {
+    attempt: &mut super::recovery::Attempt<'_>,
+) -> WorkbenchResult<Option<String>> {
     if files.is_empty() {
-        return Ok(Installed {
-            folder: None,
-            created: Vec::new(),
-            note: None,
-        });
+        return Ok(None);
     }
     let folder = crate::researcher::folder_beside(store.root_path())
         .ok_or_else(|| WorkbenchError::invalid("This store has no place for About you"))?;
@@ -335,13 +304,25 @@ pub(super) fn install(
         .map(|file| file.original_reference.clone())
         .collect::<Vec<_>>();
     let mut restored = Restored::default();
-    let result = backup::restore(&folder, &staging.join(PREFIX), &relatives, &mut restored);
-    let mut installed = Installed {
-        folder: Some(folder),
-        created: std::mem::take(&mut restored.created),
-        note: None,
-    };
-    result.map_err(|error| WorkbenchError::storage("Failed to restore About you", error))?;
+    let digests: HashMap<_, _> = files
+        .iter()
+        .map(|file| (file.original_reference.as_str(), file.sha256.as_str()))
+        .collect();
+    backup::restore(
+        &folder,
+        &staging.join(PREFIX),
+        &relatives,
+        &mut restored,
+        |name, source| {
+            let digest = digests
+                .get(name)
+                .ok_or_else(|| "Missing About you digest".to_string())?;
+            attempt
+                .publish_profile(name, source, digest)
+                .map_err(|e| e.message)
+        },
+    )
+    .map_err(|error| WorkbenchError::storage("Failed to restore About you", error))?;
     let mut note = String::from(if restored.notes_restored + restored.samples_restored > 0 {
         "About you was restored."
     } else {
@@ -362,8 +343,7 @@ pub(super) fn install(
             papers(restored.samples_over_limit)
         ));
     }
-    installed.note = Some(note);
-    Ok(installed)
+    Ok(Some(note))
 }
 
 #[cfg(test)]

@@ -177,6 +177,7 @@ What is the most important remaining issue?]"#
             Err(error) if crate::cancellation::is_pipeline_cancellation_error(&error) => {
                 return Err(error)
             }
+            Err(error) if super::budget::review::stopped(&error) => return Err(error),
             Err(error) if super::provider_error::is_usage_limit_error(&error) => return Err(error),
             Err(error) if super::provider_error::is_non_retryable_error(&error) => {
                 return Err(error)

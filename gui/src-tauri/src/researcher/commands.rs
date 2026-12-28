@@ -7,9 +7,15 @@ use std::path::PathBuf;
 async fn in_folder<T: Send + 'static>(
     work: impl FnOnce(PathBuf) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(move || work(super::folder()?))
-        .await
-        .map_err(|error| format!("About you could not finish: {error}"))?
+    // A restore publishes profile files before the matching database commit.
+    // Hold admission on the worker even when its caller closes Settings.
+    let gate = crate::storage::RESEARCH_DATA_GATE.read().await;
+    tokio::task::spawn_blocking(move || {
+        let _gate = gate;
+        work(super::folder()?)
+    })
+    .await
+    .map_err(|error| format!("About you could not finish: {error}"))?
 }
 
 #[tauri::command]

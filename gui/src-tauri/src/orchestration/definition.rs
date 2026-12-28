@@ -475,97 +475,151 @@ fn validate_steps(steps: &[Step], depth: usize, ids: &mut BTreeSet<String>) -> R
 const PROMPT_REFERENCE: &str = r"\{\{(output|input):([a-zA-Z0-9_-]+)(#[^}]*)?\}\}";
 pub fn render_prompt(template: &str, outputs: &Value, inputs: &Value) -> Result<String, String> {
     let regex = regex::Regex::new(PROMPT_REFERENCE).map_err(|e| e.to_string())?;
-    let mut missing = None;
-    let result = regex
-        .replace_all(template, |c: &regex::Captures<'_>| {
-            let root = if &c[1] == "output" { outputs } else { inputs };
-            let pointer = c.get(3).map(|v| &v.as_str()[1..]).unwrap_or("");
-            match root.get(&c[2]).and_then(|v| v.pointer(pointer)) {
-                Some(Value::String(v)) => v.clone(),
-                Some(v) if !v.is_null() => v.to_string(),
-                _ => {
-                    missing = Some(c[0].to_string());
-                    String::new()
-                }
+    use std::io::Write as _;
+    struct Limited(Vec<u8>);
+    impl std::io::Write for Limited {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if bytes.len() > 256 * 1024 - self.0.len() {
+                return Err(std::io::Error::other(LIMIT));
             }
-        })
-        .into_owned();
-    if let Some(key) = missing {
-        return Err(format!("Missing task input: {key}"));
+            self.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
     }
-    if result.len() > 256 * 1024 {
-        return Err("Task context exceeds 256 KiB; select a smaller output".into());
+    const LIMIT: &str = "Task context exceeds 256 KiB; select a smaller output";
+    let mut result = Limited(Vec::new());
+    let mut start = 0;
+    for c in regex.captures_iter(template) {
+        let matched = c.get(0).unwrap();
+        result
+            .write_all(&template.as_bytes()[start..matched.start()])
+            .map_err(|_| LIMIT)?;
+        start = matched.end();
+        let root = if &c[1] == "output" { outputs } else { inputs };
+        let pointer = c.get(3).map(|v| &v.as_str()[1..]).unwrap_or("");
+        match root.get(&c[2]).and_then(|v| v.pointer(pointer)) {
+            Some(Value::String(v)) => result.write_all(v.as_bytes()).map_err(|_| LIMIT)?,
+            Some(v) if !v.is_null() => serde_json::to_writer(&mut result, v).map_err(|_| LIMIT)?,
+            _ => return Err(format!("Missing task input: {}", &c[0])),
+        }
     }
-    Ok(result)
+    result
+        .write_all(&template.as_bytes()[start..])
+        .map_err(|_| LIMIT)?;
+    String::from_utf8(result.0).map_err(|e| e.to_string())
 }
 
-/// The named inputs these steps can't run without. One that a condition checks
-/// for, or that has a fallback, may be missing; `item` and `index` come from the
-/// enclosing **For each item**.
+/// A guard supplies a name only in a branch where it is guaranteed to
+/// exist. Loop variables likewise belong to their own lexical scope.
 pub(super) fn required_inputs(chain: &Chain) -> Result<BTreeSet<String>, String> {
-    #[derive(Default)]
-    struct Found {
-        needed: BTreeSet<String>,
-        optional: BTreeSet<String>,
-    }
-    impl Found {
-        fn binding(&mut self, value: &Binding, optional: bool) {
-            match value {
-                Binding::Input { key } => {
-                    let found = if optional {
-                        &mut self.optional
-                    } else {
-                        &mut self.needed
-                    };
-                    found.insert(key.clone());
+    type Names = BTreeSet<String>;
+    fn guaranteed(c: &Condition, truth: bool) -> Names {
+        match c {
+            Condition::Exists {
+                value: Binding::Input { key },
+            } if truth => Names::from([key.clone()]),
+            Condition::Not { condition } => guaranteed(condition, !truth),
+            Condition::All { conditions } | Condition::Any { conditions } => {
+                let sets = conditions.iter().map(|part| guaranteed(part, truth));
+                if matches!(c, Condition::All { .. }) == truth {
+                    sets.flatten().collect()
+                } else {
+                    sets.reduce(|mut common, set| {
+                        common.retain(|name| set.contains(name));
+                        common
+                    })
+                    .unwrap_or_default()
                 }
-                Binding::FirstAvailable { values } => {
-                    values.iter().for_each(|value| self.binding(value, true));
+            }
+            _ => Names::new(),
+        }
+    }
+    fn binding(input: &Binding, known: &Names, needed: &mut Names) {
+        // The choice of an available alternative is local to this binding.
+        if let Binding::Input { key } = input {
+            if !known.contains(key) {
+                needed.insert(key.clone());
+            }
+        }
+    }
+    fn condition_inputs(c: &Condition, known: &Names, needed: &mut Names) {
+        match c {
+            Condition::Equals { left, .. } | Condition::LessThan { left, .. } => {
+                binding(left, known, needed)
+            }
+            Condition::Not { condition } => condition_inputs(condition, known, needed),
+            Condition::Exists { .. } => {}
+            Condition::All { conditions } | Condition::Any { conditions } => {
+                // A missing name in an existence guard can itself determine
+                // the whole conjunction (or a negated guard, the disjunction).
+                let mut inside = known.clone();
+                inside.extend(guaranteed(c, matches!(c, Condition::All { .. })));
+                for part in conditions {
+                    condition_inputs(part, &inside, needed);
+                }
+            }
+        }
+    }
+    fn walk(steps: &[Step], known: &Names, needed: &mut Names, reference: &regex::Regex) {
+        for step in steps {
+            match &step.action {
+                Action::Workspace { prompt, .. } => {
+                    for c in reference.captures_iter(prompt) {
+                        if &c[1] == "input" && !known.contains(&c[2]) {
+                            needed.insert(c[2].to_owned());
+                        }
+                    }
+                }
+                Action::Review { input, .. }
+                | Action::Snapshot { input, .. }
+                | Action::Deliver { input } => binding(input, known, needed),
+                Action::ForEach { input, steps, .. } => {
+                    binding(input, known, needed);
+                    let mut inside = known.clone();
+                    inside.extend(["item".into(), "index".into()]);
+                    walk(steps, &inside, needed, reference);
+                }
+                Action::If {
+                    condition,
+                    then_steps,
+                    else_steps,
+                } => {
+                    condition_inputs(condition, known, needed);
+                    for (truth, body) in [(true, then_steps), (false, else_steps)] {
+                        let mut inside = known.clone();
+                        inside.extend(guaranteed(condition, truth));
+                        walk(body, &inside, needed, reference);
+                    }
+                }
+                Action::While {
+                    condition, steps, ..
+                } => {
+                    condition_inputs(condition, known, needed);
+                    let mut inside = known.clone();
+                    inside.extend(guaranteed(condition, true));
+                    walk(steps, &inside, needed, reference);
+                }
+                Action::Repeat { until, steps, .. } => {
+                    walk(steps, known, needed, reference);
+                    condition_inputs(until, known, needed);
+                }
+                Action::Chain { chain } => walk(&chain.steps, known, needed, reference),
+                Action::Parallel { branches } => {
+                    for branch in branches {
+                        walk(branch, known, needed, reference);
+                    }
                 }
                 _ => {}
             }
         }
-        fn condition(&mut self, value: &Condition) {
-            match value {
-                Condition::Equals { left, .. } | Condition::LessThan { left, .. } => {
-                    self.binding(left, false);
-                }
-                Condition::Exists { value } => self.binding(value, true),
-                Condition::Not { condition } => self.condition(condition),
-                Condition::All { conditions } | Condition::Any { conditions } => {
-                    conditions.iter().for_each(|value| self.condition(value));
-                }
-            }
-        }
     }
     let reference = regex::Regex::new(PROMPT_REFERENCE).map_err(|e| e.to_string())?;
-    let mut steps = Vec::new();
-    flatten(&chain.steps, &mut steps);
-    let mut found = Found::default();
-    for step in steps {
-        match &step.action {
-            Action::Workspace { prompt, .. } => found.needed.extend(
-                reference
-                    .captures_iter(prompt)
-                    .filter(|c| &c[1] == "input")
-                    .map(|c| c[2].to_owned()),
-            ),
-            Action::Review { input, .. }
-            | Action::Snapshot { input, .. }
-            | Action::Deliver { input }
-            | Action::ForEach { input, .. } => found.binding(input, false),
-            Action::If { condition, .. }
-            | Action::While { condition, .. }
-            | Action::Repeat {
-                until: condition, ..
-            } => found.condition(condition),
-            _ => {}
-        }
-    }
-    for known in ["item", "index"] {
-        found.needed.remove(known);
-    }
-    Ok(found.needed.difference(&found.optional).cloned().collect())
+    let mut needed = Names::new();
+    walk(&chain.steps, &Names::new(), &mut needed, &reference);
+    Ok(needed)
 }
 
 pub fn catalog() -> Result<Value, String> {

@@ -24,6 +24,70 @@ function artifactFanOutStep(): StepConfig {
   };
 }
 
+describe("optional documents in step inputs", () => {
+  function Inputs({ kind = "model" }: Pick<StepConfig, "kind">) {
+    const [step, setStep] = useState({ ...artifactFanOutStep(), kind });
+    return (
+      <AdvancedStepOptions
+        step={step}
+        otherSteps={[]}
+        defaultReportStepIds={[]}
+        namedInputs={[]}
+        inputMode="document"
+        surveyEnabled
+        conditionStepIds={[]}
+        section="inputs"
+        onChange={(patch) => setStep((current) => ({ ...current, ...patch }))}
+      />
+    );
+  }
+
+  it("follows primary access, keeps overrides during edits and resets to Auto", async () => {
+    const user = userEvent.setup();
+    render(<Inputs />);
+    const control = screen.getByRole("combobox", {
+      name: "Optional documents",
+    });
+    const text = screen.getByLabelText("Readable text");
+    expect(selectValue(control)).toBe("auto");
+    expect(screen.getByText("isolated")).toBeVisible();
+    await user.click(text);
+    expect(screen.getByText("input 1 · optional documents")).toBeVisible();
+    await chooseOption(user, control, "Never");
+    await user.click(screen.getByLabelText("Document overview JSON"));
+    expect(selectValue(control)).toBe("never");
+    expect(screen.getByText("input 1 · survey")).toBeVisible();
+    await chooseOption(user, control, "Always");
+    await user.click(text);
+    expect(screen.getByText("survey · optional documents")).toBeVisible();
+    await chooseOption(user, control, "Auto");
+    expect(screen.getByText("survey")).toBeVisible();
+  });
+
+  it("respects presets that promise to withhold other documents", async () => {
+    const user = userEvent.setup();
+    render(<Inputs />);
+    const control = screen.getByRole("combobox", {
+      name: "Optional documents",
+    });
+    await chooseOption(user, control, "Always");
+    expect(screen.getByText("optional documents")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Primary only" }));
+    expect(selectValue(control)).toBe("never");
+    expect(screen.getByLabelText("Readable text")).toBeChecked();
+    await chooseOption(user, control, "Always");
+    await user.click(screen.getByRole("button", { name: "Isolated" }));
+    expect(screen.getByText("isolated")).toBeVisible();
+  });
+
+  it("does not offer the model setting to Pipeline checks", () => {
+    render(<Inputs kind="analyzer" />);
+    expect(
+      screen.queryByLabelText("Optional documents"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("AdvancedStepOptions artifact fan-out", () => {
   const renderOptions = (step: StepConfig) => {
     const onChange = vi.fn();

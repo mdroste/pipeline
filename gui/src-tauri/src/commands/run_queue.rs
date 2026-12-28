@@ -46,6 +46,9 @@ pub enum QueuedRunStatus {
 #[serde(rename_all = "camelCase")]
 pub struct QueuedRun {
     pub key: String,
+    /// Native launch identity, also returned with each enqueue response.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch_id: Option<String>,
     /// "review" or "rerun".
     pub kind: String,
     pub label: String,
@@ -89,6 +92,8 @@ pub struct QueuedRun {
 pub struct RunQueueSnapshot {
     /// Reviews that may run at the same time.
     pub limit: usize,
+    /// Assigned under the queue lock. Two publishers can finish encoding out of order.
+    pub sequence: u64,
     pub runs: Vec<QueuedRun>,
 }
 
@@ -96,6 +101,12 @@ struct ReviewLaunch {
     paper_path: String,
     input_interpretation: Option<String>,
     diff: bool,
+    setup: std::sync::Arc<ReviewSetup>,
+}
+
+/// Frozen once at enqueue. Only admitted workers need owned copies.
+#[derive(Clone)]
+struct ReviewSetup {
     variables: std::collections::HashMap<String, String>,
     extra_inputs: std::collections::HashMap<String, String>,
     snapshot: RunSnapshot,
@@ -138,11 +149,10 @@ impl Launch {
 struct Entry {
     info: QueuedRun,
     launch: Option<Launch>,
-    /// Registered while queued or running, so cancellation reaches the run.
+    /// Queued entries have no workers. Register a scope at admission so dropping
+    /// a large waiting batch never scans the active-scope list per entry.
     run: Option<crate::run_scope::ActiveScope>,
     result: Option<std::sync::Arc<Retained>>,
-    /// The reviews started together from several documents.
-    batch: Option<String>,
 }
 
 #[derive(Default)]
@@ -205,7 +215,9 @@ impl crate::emit::Events for QueuedRunEvents {
 }
 
 fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
+    static SNAPSHOT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     RunQueueSnapshot {
+        sequence: SNAPSHOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         limit,
         runs: queue
             .entries
@@ -225,8 +237,11 @@ fn snapshot(queue: &Queue, limit: usize) -> RunQueueSnapshot {
 /// What the next launch needs to offer the waiting reviews again. Launch
 /// options, notes, and the settings snapshot stay in memory.
 fn waiting_reviews(queue: &Queue) -> Vec<waiting::WaitingReview> {
-    queue
-        .entries
+    waiting_rows(&queue.entries)
+}
+
+fn waiting_rows(entries: &[Entry]) -> Vec<waiting::WaitingReview> {
+    entries
         .iter()
         .filter(|entry| entry.info.status == QueuedRunStatus::Queued)
         .filter_map(|entry| {
@@ -243,7 +258,7 @@ fn waiting_reviews(queue: &Queue) -> Vec<waiting::WaitingReview> {
             };
             match entry.launch.as_ref()? {
                 Launch::Review(review) => {
-                    let snapshot = &review.snapshot;
+                    let snapshot = &review.setup.snapshot;
                     waiting.input_interpretation = review.input_interpretation.clone();
                     waiting.profile_id = snapshot.settings.active_profile.clone();
                     waiting.review_handoff_id = snapshot.review_handoff_id.clone();
@@ -323,8 +338,13 @@ fn prune(queue: &mut Queue) {
         .entries
         .iter()
         .filter(|entry| !is_finished(&entry.info.status))
-        .chain(queue.entries.iter().rfind(|entry| entry.batch.is_some()))
-        .filter_map(|entry| entry.batch.clone())
+        .chain(
+            queue
+                .entries
+                .iter()
+                .rfind(|entry| entry.info.batch_id.is_some()),
+        )
+        .filter_map(|entry| entry.info.batch_id.clone())
         .collect();
     let mut finished: Vec<(u64, usize)> = queue
         .entries
@@ -339,7 +359,8 @@ fn prune(queue: &mut Queue) {
     for (_, index) in finished.into_iter().take(excess) {
         let entry = &mut queue.entries[index];
         if entry
-            .batch
+            .info
+            .batch_id
             .as_ref()
             .is_some_and(|batch| kept_batches.contains(batch))
         {
@@ -365,22 +386,19 @@ fn enqueue(
     profile_name: String,
     plan: Vec<crate::pipeline::executor::ExecutionPlanStage>,
     launch: Launch,
-) -> QueuedRun {
+) -> Result<QueuedRun, String> {
     let entry = new_entry(kind, label, input_path, profile_name, plan, launch);
     let info = entry.info.clone();
-    enqueue_all(bus, vec![entry]);
-    info
+    enqueue_all(bus, vec![entry])?;
+    Ok(info)
 }
 
 /// Queue several reviews with one update to the window and to the list on disk.
-fn enqueue_all(bus: crate::emit::EventBus, entries: Vec<Entry>) {
-    {
-        let mut queue = lock_queue();
-        queue.bus = Some(bus);
-        queue.entries.extend(entries);
-    }
+fn enqueue_all(bus: crate::emit::EventBus, entries: Vec<Entry>) -> Result<(), String> {
+    waiting::admit(bus, entries)?;
     publish();
     pump();
+    Ok(())
 }
 
 fn new_entry(
@@ -393,6 +411,7 @@ fn new_entry(
 ) -> Entry {
     let key = next_run_key();
     let info = QueuedRun {
+        batch_id: None,
         key: key.clone(),
         kind: kind.to_string(),
         label,
@@ -420,9 +439,8 @@ fn new_entry(
     Entry {
         info,
         launch: Some(launch),
-        run: Some(crate::run_scope::ActiveScope::begin(key)),
+        run: None,
         result: None,
-        batch: None,
     }
 }
 
@@ -440,15 +458,13 @@ fn schedule_retry(queue: &mut Queue) {
 /// Start queued runs while slots are free. Called after every enqueue,
 /// completion, cancellation, and concurrency change.
 pub(crate) fn pump() {
-    // The next launch offers these. A slot freed while Pipeline closes must
-    // not start one only to stop it again.
-    if waiting::closing() {
-        return;
-    }
     let limit = concurrency_limit();
     loop {
         let started = {
-            let mut queue = lock_queue();
+            // A shutdown between slots can hand the waiting list to a new process.
+            let Some(mut queue) = waiting::for_start() else {
+                return;
+            };
             let running = queue
                 .entries
                 .iter()
@@ -488,11 +504,9 @@ pub(crate) fn pump() {
             entry.info.waiting = None;
             entry.info.started_at = Some(now_ms());
             let key = entry.info.key.clone();
-            let scope = entry
-                .run
-                .as_ref()
-                .map(|run| run.scope().clone())
-                .expect("queued run scope missing");
+            let active = crate::run_scope::ActiveScope::begin(&key);
+            let scope = active.scope().clone();
+            entry.run = Some(active);
             let launch = entry.launch.take().expect("queued run launch missing");
             let run_bus: crate::emit::EventBus = std::sync::Arc::new(QueuedRunEvents {
                 inner: bus,
@@ -508,14 +522,15 @@ pub(crate) fn pump() {
                 match launch {
                     Launch::Review(review) => {
                         let review = *review;
+                        let setup = std::sync::Arc::unwrap_or_clone(review.setup);
                         run_pipeline_inner_with_snapshot(
                             &bus,
                             &review.paper_path,
                             review.input_interpretation.as_deref(),
                             review.diff,
-                            review.variables,
-                            review.extra_inputs,
-                            Some(review.snapshot),
+                            setup.variables,
+                            setup.extra_inputs,
+                            Some(setup.snapshot),
                         )
                         .await
                     }
@@ -648,17 +663,51 @@ pub(super) fn cancel(key: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Cancel every queued and running review.
-pub(super) fn cancel_all() {
-    let keys: Vec<String> = lock_queue()
-        .entries
-        .iter()
-        .filter(|entry| !is_finished(&entry.info.status))
-        .map(|entry| entry.info.key.clone())
-        .collect();
-    for key in keys {
-        let _ = cancel(&key);
+/// Remove all matching waiting reviews together, before a freed slot can start
+/// another member of the batch. Running workers finalize their own receipts.
+fn stop_matching(
+    queue: &mut Queue,
+    batch: Option<&str>,
+) -> Vec<std::sync::Arc<crate::run_scope::RunScope>> {
+    let mut running = Vec::new();
+    let at = now_ms();
+    for entry in &mut queue.entries {
+        if batch.is_some() && entry.info.batch_id.as_deref() != batch {
+            continue;
+        }
+        match entry.info.status {
+            QueuedRunStatus::Queued => {
+                entry.info.status = QueuedRunStatus::Cancelled;
+                entry.info.finished_at = Some(at);
+                entry.info.waiting = None;
+                entry.launch = None;
+                entry.run = None;
+            }
+            QueuedRunStatus::Running => {
+                if let Some(active) = &entry.run {
+                    running.push(active.scope().clone());
+                }
+            }
+            _ => {}
+        }
     }
+    prune(queue);
+    running
+}
+
+fn cancel_group(batch: Option<&str>) {
+    let running = stop_matching(&mut lock_queue(), batch);
+    for scope in running {
+        scope.cancel();
+    }
+    if !waiting::closing() {
+        publish();
+        pump();
+    }
+}
+
+pub(super) fn cancel_all() {
+    cancel_group(None);
 }
 
 #[cfg(test)]

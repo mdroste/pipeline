@@ -3,7 +3,7 @@ import {
   type Application,
   type ProjectRecord,
 } from "../../../lib/projectClient";
-import { Button } from "../../../ui";
+import ApplicationAction from "./ApplicationAction";
 import { muted, type SurfaceApi } from "../shared";
 import { fileState } from "./labels";
 
@@ -48,24 +48,7 @@ export default function AcceptanceHistory({
               </li>
             ))}
           </ul>
-          {a.body.state === "applied" && (
-            <Button
-              size="sm"
-              onClick={() => void act({ action: "undo", applicationId: a.id })}
-            >
-              Undo
-            </Button>
-          )}
-          {["applying", "recovery_required"].includes(a.body.state) && (
-            <Button
-              size="sm"
-              onClick={() =>
-                void act({ action: "recover", applicationId: a.id })
-              }
-            >
-              Restore original files
-            </Button>
-          )}
+          <ApplicationAction record={a} act={act} />
         </div>
       ))}
     </section>

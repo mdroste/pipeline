@@ -146,11 +146,21 @@ export function paperText(manifest: RunManifest): string | null {
 /** What opens the paper: its PDF, its first page, or its text. */
 export function paperSelection(manifest: RunManifest): string | null {
   if (paperPdf(manifest)) return PAPER;
-  if ((manifest.page_artifacts?.count ?? 0) > 0) return pageSelection(1);
+  return pagePreview(manifest, null) ?? paperText(manifest);
+}
+
+/** Opening the paper can start at its first saved page. A citation must
+ *  match the requested page exactly, even in a sparse set of images. */
+export function pagePreview(manifest: RunManifest, page: number | null) {
+  if ((manifest.page_artifacts?.count ?? 0) >= (page ?? 1))
+    return pageSelection(page ?? 1);
   const pages = manifest.artifacts
     .filter(({ group }) => group === "pages")
     .sort((a, b) => pageNumber(a) - pageNumber(b));
-  return pages[0]?.rel_path ?? paperText(manifest);
+  const match = page
+    ? pages.find((item) => pageNumber(item) === page)
+    : pages[0];
+  return match?.rel_path ?? null;
 }
 
 export type SourcesPlace =

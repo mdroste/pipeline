@@ -52,20 +52,29 @@ pub fn app(app: LocalApp) -> Vec<Found> {
 /// The models in the folder Hugging Face tools share, leaving out any that is
 /// also in `elsewhere`, where an app can already run it.
 pub fn hugging_face(elsewhere: &[Found]) -> Vec<Found> {
+    shared_models(elsewhere, &HashSet::new())
+}
+
+pub(super) fn shared_models(elsewhere: &[Found], preferred: &HashSet<PathBuf>) -> Vec<Found> {
     let known: HashSet<u64> = elsewhere
         .iter()
         .flat_map(|found| found.fingerprints.iter().copied())
         .collect();
     let mut found = hugging_face::folder()
-        .map(|folder| hugging_face::scan(&folder))
+        .map(|folder| hugging_face::scan(&folder, preferred))
         .unwrap_or_default();
-    found.retain(|found| !found.fingerprints.iter().any(|one| known.contains(one)));
+    found.retain(|found| {
+        found
+            .file
+            .as_ref()
+            .is_some_and(|path| preferred.contains(path))
+            || !found.fingerprints.iter().any(|one| known.contains(one))
+    });
     found
 }
 
 /// Where Hugging Face tools keep what they download, whether or not any has
 /// made the folder yet.
-#[cfg(not(test))]
 pub fn shared_folder() -> Option<PathBuf> {
     hugging_face::place()
 }

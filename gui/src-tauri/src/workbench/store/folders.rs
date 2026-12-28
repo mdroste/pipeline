@@ -435,6 +435,9 @@ impl Store {
         request: FolderRequest,
     ) -> WorkbenchResult<ProjectFolder> {
         self.change_folder(request, "project_folder_removed", |transaction, _, folder| {
+            if crate::workbench::project::folders::holds_unfinished_work(transaction,&folder.id)?{
+                return Err(WorkbenchError::conflict("Resolve the unfinished edits in this folder before removing it."));
+            }
             transaction
                 .execute(
                     "UPDATE workspaces SET archived_at=?2,revision=revision+1,updated_at=?2 WHERE id=?1",

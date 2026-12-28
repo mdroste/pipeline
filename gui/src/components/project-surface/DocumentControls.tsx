@@ -14,7 +14,10 @@ import { resolveFileLink } from "../../lib/fileLinks";
 import { workspaceFileAdapter } from "../../lib/fileWorkspaceClient";
 import { notify } from "../DialogService";
 import Popover from "../../ui/Popover";
-import { Menu } from "../../ui/Menu";
+import WorkspaceMenu from "../WorkspaceMenu";
+import IconButton from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { Menu, MenuItem } from "../../ui/Menu";
 import { ContextMenu, useContextMenu } from "../../ui/ContextMenu";
 import DocumentMenuItems, {
   type DocumentMenuActions,
@@ -52,6 +55,9 @@ export default function DocumentControls({
   onOpenSource,
   onAskSource,
   saveSettings,
+  toolsRef,
+  onCompare,
+  onAttach,
   onCompareCaptured,
   onDiscover,
   comparing,
@@ -60,6 +66,9 @@ export default function DocumentControls({
   onToggleList,
   children,
 }: Pick<SurfaceApi, "data" | "workspaceId" | "run" | "reportError"> & {
+  toolsRef?: (node: HTMLDivElement | null) => void;
+  onCompare?: () => void;
+  onAttach?: () => void;
   onDiscover?: () => void;
   /** Show the list of documents in place of the reading toolbar. */
   listing?: boolean;
@@ -93,7 +102,6 @@ export default function DocumentControls({
   const [browse, setBrowse] = useState(false);
   const [menu, setMenu] = useState(false);
   const [details, setDetails] = useState<"source" | "details" | null>(null);
-  const sourceRef = useRef<HTMLButtonElement>(null);
   const { embeddedDialogs } = useProjectEnvironment();
   const [lockTarget, setLockTarget] = useState<{
     workspaceId: string;
@@ -194,11 +202,7 @@ export default function DocumentControls({
       researchClient.updateDocument({
         workspaceId,
         paperId: paper.id,
-        expectedUpdatedAt: paper.updatedAt,
-        title: paper.title,
-        documentType: documentType(paper),
-        pinned: Boolean(paper.pinned),
-        archived: Boolean(paper.archived),
+        expectedRevision: paper.revision,
         ...patch,
         operationId: op(),
       }),
@@ -237,6 +241,20 @@ export default function DocumentControls({
       ? null
       : documentLockFiles(document, root, source);
     return {
+      attach: open && !listing ? onAttach : undefined,
+      compare: open && !listing ? onCompare : undefined,
+      chooseSource:
+        open &&
+        !listing &&
+        current &&
+        root &&
+        saveSettings &&
+        !(source && onOpenSource)
+          ? () => {
+              setBrowse(false);
+              setDetails("source");
+            }
+          : undefined,
       fileLocks: lockFiles
         ? () => {
             setBrowse(false);
@@ -341,6 +359,14 @@ export default function DocumentControls({
   };
   const versionLabel = versionName(revisionId);
   const title = selected?.paper.title;
+  const shortVersion = versionLabel
+    .replace(/^Version (\d+)/, "v$1")
+    .replace(" · Current", "");
+  const identity =
+    title &&
+    [title, versionLabel, selected?.paper.archived && "Archived"]
+      .filter(Boolean)
+      .join(" · ");
   useEffect(() => {
     if (revisionId && title)
       onIdentity?.(revisionId, title + " · " + versionLabel);
@@ -364,9 +390,13 @@ export default function DocumentControls({
     });
   };
   const toggle = onToggleList && (
-    <Button aria-pressed={listing} onClick={onToggleList}>
-      All documents
-    </Button>
+    <IconButton
+      label={listing ? "Return to document" : "All documents"}
+      tooltipSide="bottom"
+      onClick={onToggleList}
+    >
+      <Icon name={listing ? "arrow-left" : "book"} size="md" />
+    </IconButton>
   );
   const dialogs = (
     <>
@@ -415,16 +445,23 @@ export default function DocumentControls({
                 : document.revision!.id,
             )
           }
-          onContextMenu={documentMenu.onContextMenu}
+          menu={documentMenu}
           onAdd={onImport}
           lead={toggle}
           actions={
             <>
-              {onDiscover && (
-                <Button onClick={onDiscover}>Discover outputs</Button>
-              )}
-              {root && !embeddedDialogs && ordered.length > 0 && (
-                <Button onClick={lockMultiple}>Lock multiple outputs…</Button>
+              {(onDiscover ||
+                (root && !embeddedDialogs && ordered.length > 0)) && (
+                <WorkspaceMenu label="Document list actions">
+                  {onDiscover && (
+                    <MenuItem onSelect={onDiscover}>Discover outputs</MenuItem>
+                  )}
+                  {root && !embeddedDialogs && ordered.length > 0 && (
+                    <MenuItem onSelect={lockMultiple}>
+                      Lock multiple outputs…
+                    </MenuItem>
+                  )}
+                </WorkspaceMenu>
               )}
               {ordered.length > 0 && (
                 <Button variant="primary" onClick={onImport}>
@@ -438,16 +475,20 @@ export default function DocumentControls({
       </>
     );
   return (
-    <div className="document-toolbar">
+    <div className="document-toolbar" data-reading={!!toolsRef || undefined}>
       {dialogs}
       {toggle}
-      <button
+      <Button
         ref={pickerRef}
-        className="ui-button document-picker-trigger"
+        variant="quiet"
+        size="sm"
+        className="document-picker-trigger"
+        tooltip={identity}
+        tooltipSide="bottom"
         aria-label={
           comparing ? "Choose another version" : "Choose document and version"
         }
-        aria-description={title ? title + " · " + versionLabel : undefined}
+        aria-description={identity}
         aria-haspopup="dialog"
         aria-expanded={browse}
         onClick={() => setBrowse(!browse)}
@@ -455,41 +496,32 @@ export default function DocumentControls({
           selected ? documentMenu.onContextMenu(selected) : undefined
         }
       >
-        <span className="truncate">
-          {selected?.paper.title ?? "Choose a document"}
+        <span className="truncate text-ink">
+          {title ?? "Choose a document"}
         </span>
         {revisionId && (
-          <span className="shrink-0 text-ui-meta text-ink-muted">
-            {versionLabel}
+          <span className="shrink-0 text-ui-meta font-normal text-ink-muted">
+            {toolsRef ? shortVersion : versionLabel}
+            {selected?.paper.archived && " · Archived"}
           </span>
         )}
-      </button>
+        <Icon name="chevron-down" className="h-3.5 w-3.5 shrink-0" />
+      </Button>
       <div className="document-toolbar-actions">
-        {selected?.paper.archived ? (
-          <Button onClick={moreActions.archive?.toggle}>
-            Restore document
-          </Button>
-        ) : moreActions.source ? (
-          <Button onClick={moreActions.source}>Edit source</Button>
-        ) : selected &&
-          root &&
-          saveSettings &&
-          selected.revision?.id === revisionId ? (
-          <Button ref={sourceRef} onClick={() => setDetails("source")}>
-            Choose source
-          </Button>
-        ) : null}
+        {toolsRef && <div ref={toolsRef} className="contents" />}
         {children}
-        <Button
+        <IconButton
           ref={moreRef}
-          variant="quiet"
+          label="More"
+          tooltip="Document actions"
+          tooltipSide="bottom"
           aria-haspopup="menu"
           aria-expanded={menu}
           disabled={!selected && !addVersion}
           onClick={() => setMenu(!menu)}
         >
-          More
-        </Button>
+          <Icon name="more" />
+        </IconButton>
       </div>
       <Menu
         open={menu}
@@ -582,7 +614,7 @@ export default function DocumentControls({
       <Popover
         open={!!details && Boolean(selected)}
         onClose={() => setDetails(null)}
-        anchorRef={details === "source" ? sourceRef : moreRef}
+        anchorRef={moreRef}
         label="Document details"
         width={440}
       >
@@ -593,7 +625,7 @@ export default function DocumentControls({
             </h2>
             <DocumentDetails
               focusSource={details === "source"}
-              key={`${selected.paper.id}:${selected.paper.updatedAt}`}
+              key={`${selected.paper.id}:${selected.paper.revision}`}
               document={selected}
               update={update}
               source={

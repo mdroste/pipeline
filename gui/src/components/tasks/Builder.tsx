@@ -75,8 +75,11 @@ const repeats = (trigger: Trigger) =>
   trigger.kind !== "now" && trigger.kind !== "once";
 
 /** A draft an earlier version saved on open, before any edit. */
-function untouchedDraft(value: Draft & { selectedTemplate: string }) {
+function untouchedDraft(
+  value: Draft & { selectedTemplate: string; edited?: boolean },
+) {
   return (
+    !value.edited &&
     value.kind === value.selectedTemplate &&
     value.prompt === "" &&
     value.rounds === 3 &&
@@ -95,6 +98,7 @@ function untouchedDraft(value: Draft & { selectedTemplate: string }) {
 export default function Builder({
   initialSessionId,
   initialKind = "review",
+  initialTemplate,
   onChooseType,
   initialPath,
   onStarted,
@@ -105,7 +109,8 @@ export default function Builder({
 }: {
   initialSessionId?: string | null;
   initialKind?: TemplateKind;
-  onChooseType?: () => void;
+  initialTemplate?: SavedTemplate;
+  onChooseType?: (edited: boolean) => void;
   /** Prefill the review-and-revise template with this input file. */
   initialPath?: string | null;
   onStarted: (run: TaskRun) => void;
@@ -115,7 +120,12 @@ export default function Builder({
   background?: boolean | null;
   onBackgroundSetup?: () => void;
 }) {
-  const draftKey = automationDraftKey(initialKind);
+  // Each saved template gets its own draft, separate from Custom steps.
+  const startingPoint = initialTemplate
+    ? `saved:${initialTemplate.id}`
+    : initialKind;
+  const draftKey = automationDraftKey(startingPoint);
+  const embeddedPicker = !onChooseType;
   const [recovered] = useState(() =>
     readAutomationDraft<
       Draft & { session: string; operation: string; selectedTemplate: string }
@@ -146,9 +156,13 @@ export default function Builder({
   const [path, setPath] = useState(initialPath ?? recovered?.path ?? "");
   // While pristine, the outline regenerates from the quick fields above it;
   // the first structural edit takes ownership of the chain.
-  const [pristine, setPristine] = useState(recovered?.pristine ?? true);
+  const [pristine, setPristine] = useState(
+    recovered?.pristine ?? !initialTemplate,
+  );
   const [editedChain, setEditedChain] = useState<Chain | null>(
-    recovered?.editedChain ?? null,
+    () =>
+      recovered?.editedChain ??
+      (initialTemplate ? structuredClone(initialTemplate.chain) : null),
   );
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
   const [sessions, setSessions] = useState<SessionChoice[]>([]);
@@ -168,6 +182,7 @@ export default function Builder({
   const [notice, setNotice] = useState("");
   const [name, setName] = useState(
     recovered?.name ??
+      initialTemplate?.chain.name ??
       (initialKind === "blank"
         ? "New automation"
         : template(initialKind, "", "").name),
@@ -189,7 +204,7 @@ export default function Builder({
     target.current?.scrollIntoView?.({ block: "nearest" });
   }, [reviewing]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>(
-    recovered?.selectedTemplate ?? initialKind,
+    recovered?.selectedTemplate ?? startingPoint,
   );
   const drafts = useRef(new Map<string, Draft>());
   const [pathValid, setPathValid] = useState(!initialPath);
@@ -203,6 +218,7 @@ export default function Builder({
   const draftError = useAutomationDraft(
     draftKey,
     {
+      edited,
       kind,
       prompt,
       profile,
@@ -323,7 +339,7 @@ export default function Builder({
     void Promise.all([
       workflowProfileClient.profiles(),
       taskClient.sessions(),
-      taskClient.chains(),
+      embeddedPicker ? taskClient.chains() : Promise.resolve([]),
     ])
       .then(([p, s, c]) => {
         if (!alive) return;
@@ -344,7 +360,7 @@ export default function Builder({
     return () => {
       alive = false;
     };
-  }, [setError]);
+  }, [setError, embeddedPicker]);
   const blocked = !name.trim()
     ? {
         message: "Name the automation.",
@@ -464,8 +480,8 @@ export default function Builder({
     await run(async () => {
       const validated = await taskClient.validate(JSON.stringify(chain));
       await taskClient.saveChain(validated);
-      setSaved(await taskClient.chains());
-      setNotice(`Saved “${chain.name}” to My templates.`);
+      if (embeddedPicker) setSaved(await taskClient.chains());
+      setNotice(`Saved “${chain.name}” as a template.`);
     });
   }
   const title = selectedTemplate.startsWith("saved:")
@@ -476,7 +492,7 @@ export default function Builder({
   if (reviewing && prepared)
     return (
       <ReviewScreen
-        type={title}
+        type={prepared.run.name || title}
         headingRef={reviewHeading}
         error={starting.error}
         busy={starting.busy}
@@ -505,9 +521,11 @@ export default function Builder({
       <BuilderHeading
         title={title}
         headingRef={heading}
+        dirty={dirty}
+        edited={edited}
         onChangeType={onChooseType}
       />
-      {!onChooseType && (
+      {embeddedPicker && (
         <details className="task-disclosure">
           <summary>Change type</summary>{" "}
           <div
@@ -733,7 +751,11 @@ export default function Builder({
                 ? selectedTemplate.slice(6)
                 : ""
             }
-            onChoose={(item) => selectTemplate(`saved:${item.id}`, item.chain)}
+            onChoose={
+              embeddedPicker
+                ? (item) => selectTemplate(`saved:${item.id}`, item.chain)
+                : undefined
+            }
             saveDisabled={busy || !name.trim() || !chain.steps.length}
             onSave={() => void saveAsTemplate()}
             onImport={setChain}

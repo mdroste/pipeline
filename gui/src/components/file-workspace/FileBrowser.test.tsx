@@ -82,6 +82,104 @@ const intervals = (count: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(count * 2100);
   });
+it("retries a failed first root listing from Refresh", async () => {
+  const files = adapter();
+  vi.mocked(files.list!).mockRejectedValueOnce(new Error("Offline"));
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  expect(await screen.findByText(/Couldn't list this folder/)).toBeVisible();
+  fireEvent.contextMenu(screen.getByRole("region", { name: "Project folder" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Refresh" }));
+  expect(await screen.findByRole("treeitem", { name: "a.txt" })).toBeVisible();
+  expect(screen.queryByText(/Couldn't list this folder/)).toBeNull();
+});
+it("recovers an initial root failure on its next poll", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const files = adapter({ stat: async (paths) => stamped(paths) });
+  vi.mocked(files.list!).mockRejectedValueOnce(new Error("Offline"));
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  await screen.findByText(/Couldn't list this folder/);
+  await intervals(1);
+  expect(screen.getByRole("treeitem", { name: "a.txt" })).toBeVisible();
+  expect(screen.queryByText(/Couldn't list this folder/)).toBeNull();
+});
+it("releases a removed folder's listing until its files return", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  localStorage.setItem("pipeline.files.tree.test", JSON.stringify(["code"]));
+  let missing = false;
+  const files = adapter({
+    stat: async (paths) =>
+      stamped(paths).map((row) => ({
+        ...row,
+        stamp: missing && row.path === "code" ? null : row.stamp,
+      })),
+  });
+  const list = files.list!;
+  files.list = async (directory) => {
+    if (missing && directory === "code") throw { code: "file_missing" };
+    return list(directory);
+  };
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  await screen.findByRole("treeitem", { name: "run.do" });
+  missing = true;
+  await intervals(1);
+  expect(screen.queryByRole("treeitem", { name: "run.do" })).toBeNull();
+  missing = false;
+  await intervals(1);
+  expect(screen.getByRole("treeitem", { name: "run.do" })).toBeVisible();
+});
+it("retains a listing through a transient error, then retries the new stamp", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const files = adapter({ stat: async (paths) => stamped(paths) });
+  const list = vi.mocked(files.list!);
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  await screen.findByRole("treeitem", { name: "a.txt" });
+  list.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce({
+    directory: "",
+    entries: [entry("b.txt")],
+    truncated: false,
+  });
+  await intervals(1);
+  expect(screen.getByRole("treeitem", { name: "a.txt" })).toBeVisible();
+  await intervals(2);
+  expect(screen.queryByRole("treeitem", { name: "a.txt" })).toBeNull();
+  expect(screen.getByRole("treeitem", { name: "b.txt" })).toBeVisible();
+  expect(list).toHaveBeenCalledTimes(3);
+});
+it("checks every expanded folder, including prototype names and folders after the first 64", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const folders = [
+    "constructor",
+    "__proto__",
+    "toString",
+    ...Array.from({ length: 63 }, (_, i) => "dir" + i),
+  ];
+  localStorage.setItem("pipeline.files.tree.test", JSON.stringify(folders));
+  const stat = vi.fn(async (paths: string[]) => stamped(paths));
+  let changes = false;
+  const files = adapter({
+    stat,
+    list: async (directory) => ({
+      directory,
+      truncated: false,
+      stamp: changes ? "stamp" : "old",
+      entries: !directory
+        ? folders.map((path) => entry(path, "folder"))
+        : changes
+          ? [entry(directory + "/patch.txt")]
+          : [],
+    }),
+  });
+  render(<FileBrowser adapter={files} paths={[]} onOpen={vi.fn()} />);
+  await screen.findByRole("treeitem", { name: "dir62" });
+  changes = true;
+  await intervals(2);
+  expect(stat).toHaveBeenCalledTimes(2);
+  for (const [paths] of stat.mock.calls) {
+    expect(paths.length).toBeLessThanOrEqual(64);
+    expect(paths).toContain("");
+  }
+  expect(screen.getAllByText("patch.txt")).toHaveLength(folders.length);
+});
 it("lists folders once however often the parent renders", async () => {
   const files = adapter();
   const onOpen = vi.fn();

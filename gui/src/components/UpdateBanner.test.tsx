@@ -2,6 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import UpdateBanner from "./UpdateBanner";
+import {
+  publishDecisions,
+  forgetReportDraft,
+} from "../lib/reportDraftRecovery";
 import type {
   UpdateInfo,
   UpdateInstallState,
@@ -316,11 +320,20 @@ describe("UpdateBanner", () => {
       expect(screen.getByText("Version 1.1.0 is ready.")).toBeInTheDocument();
       expect(invoke).not.toHaveBeenCalledWith("update_install_restart");
 
+      publishDecisions(
+        "update",
+        { a: { note: "Last edit", status: "" } },
+        { text: "{}" },
+      );
       await userEvent
         .setup()
         .click(screen.getByRole("button", { name: "Restart now" }));
       expect(confirmRestart).toHaveBeenCalledTimes(1);
       expect(invoke).toHaveBeenCalledWith("update_install_restart");
+      expect(localStorage.getItem("pipeline.reportDraft.update")).toContain(
+        "Last edit",
+      );
+      forgetReportDraft("update");
     });
 
     it("keeps the app open if drafts cannot be retained before restart", async () => {

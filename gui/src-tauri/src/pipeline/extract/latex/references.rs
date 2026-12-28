@@ -2,13 +2,14 @@
 
 use super::{
     bibliography_targets, ext_eq, latex_without_comments, tex_file_name, LatexReference, Lookup,
-    TEX_GRAPHICS_PATTERN,
 };
 use std::path::{Path, PathBuf};
 
 /// `\input name`, which TeX reads up to the next space.
 pub(super) const BARE_INPUT_PATTERN: &str = r"\\input\s+([^\s{}%\\]+)";
 
+/// Literal dependencies other than graphics. Source ranking and size
+/// estimation never expand graphics search paths.
 pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<LatexReference> {
     fn collect(
         output: &mut Vec<LatexReference>,
@@ -48,8 +49,6 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
                     target: target.to_string(),
                     default_extensions: extensions,
                     recursive,
-                    // Graphics keep their authored name for root lookups.
-                    alias: extensions.contains(&"png").then(|| target.to_string()),
                     lookup,
                 })
             }));
@@ -76,44 +75,6 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
         true,
         false,
     );
-    collect(
-        &mut references,
-        &visible,
-        TEX_GRAPHICS_PATTERN,
-        1,
-        &["pdf", "png", "jpg", "jpeg", "webp", "eps", "svg"],
-        false,
-        false,
-    );
-    let graphics_paths = crate::regex_cache::regex(r"\\graphicspath\s*\{((?:\s*\{[^{}]*\})+)\s*\}")
-        .captures_iter(&visible)
-        .flat_map(|capture| {
-            crate::regex_cache::regex(r"\{([^{}]+)\}")
-                .captures_iter(capture.get(1).map(|value| value.as_str()).unwrap_or(""))
-                .filter_map(|entry| entry.get(1).map(|value| tex_file_name(value.as_str())))
-                .collect::<Vec<_>>()
-        })
-        .filter(|path| !path.is_empty() && !path.contains('#') && !path.contains('\\'))
-        .collect::<Vec<_>>();
-    let graphics = crate::regex_cache::regex(TEX_GRAPHICS_PATTERN);
-    for capture in graphics.captures_iter(&visible) {
-        let Some(target) = capture.get(1).map(|value| tex_file_name(value.as_str())) else {
-            continue;
-        };
-        for directory in &graphics_paths {
-            references.push(LatexReference {
-                target: format!(
-                    "{}/{}",
-                    directory.trim_end_matches('/'),
-                    target.trim_start_matches('/')
-                ),
-                default_extensions: &["pdf", "png", "jpg", "jpeg", "webp", "eps", "svg"],
-                recursive: false,
-                alias: Some(target.to_string()),
-                lookup: Lookup::Nearby,
-            });
-        }
-    }
     let import = crate::regex_cache::regex(
         r"\\(import|subimport|inputfrom|includefrom)\s*\{([^}]+)\}\s*\{([^}]+)\}",
     );
@@ -139,7 +100,6 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
             ),
             default_extensions: &["tex"],
             recursive: true,
-            alias: None,
             lookup: if &capture[1] == "subimport" {
                 Lookup::SubImport
             } else {
@@ -153,7 +113,6 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
                 target,
                 default_extensions: &["bib"],
                 recursive: false,
-                alias: None,
                 lookup: Lookup::Nearby,
             });
         }
@@ -208,7 +167,6 @@ pub(in crate::pipeline::extract) fn latex_references(content: &str) -> Vec<Latex
                 target: format!("beamer{kind}theme{name}"),
                 default_extensions: &["sty"],
                 recursive: true,
-                alias: None,
                 lookup: Lookup::Nearby,
             });
         }

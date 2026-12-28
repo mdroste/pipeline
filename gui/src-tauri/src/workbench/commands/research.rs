@@ -306,20 +306,25 @@ pub async fn workbench_export_research_archive(
     request: crate::workbench::release::ExportArchiveRequest,
     omitted_references: Option<Vec<String>>,
 ) -> WorkbenchResult<crate::workbench::release::ArchiveReport> {
-    run_storage_maintenance(move |store| {
+    let staged = run_storage_maintenance(move |store| {
         if crate::workbench::research::jobs::has_active() {
             return Err(WorkbenchError::invalid(
                 "Stop local jobs before exporting a consistent archive",
             ));
         }
         crate::workbench::release::refresh_retained_blobs(&store)?;
-        crate::workbench::release::export_archive_without(
+        crate::workbench::release::stage_archive(
             &store,
             request,
             &omitted_references.unwrap_or_default(),
         )
     })
-    .await
+    .await?;
+    // Only private staged files remain. New turns and reads can proceed while
+    // the database, transcripts and working files are compressed and synced.
+    tokio::task::spawn_blocking(move || staged.finish())
+        .await
+        .map_err(|error| WorkbenchError::worker(format!("Backup stopped: {error}"), true))?
 }
 
 #[tauri::command]

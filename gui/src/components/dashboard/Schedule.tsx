@@ -7,7 +7,8 @@ import Select from "../../ui/Select";
 import { taskClient } from "../../lib/taskClient";
 import { router } from "../../lib/router";
 import { projectMapClient } from "../../lib/project-map/client";
-import { actions, useRows, useSource, type Project } from "./data";
+import { actions, useSource, type Project } from "./data";
+import { useActionItems } from "./useActionItems";
 import { date, List, primary, project, quiet, Row, type Props } from "./Rows";
 import { deadlineKinds, type Planning, taskKey } from "./plan";
 import { dayOf, daysUntil } from "./days";
@@ -185,14 +186,7 @@ export default function Schedule({
   const schedules = useSource("schedules", autoRevision, () =>
     taskClient.schedules(),
   );
-  const due = useRows(
-    "actions",
-    Object.keys(plan.due).length
-      ? projects.filter((p) => p.nextTask !== null).map((p) => p.id)
-      : [],
-    revision,
-    actions,
-  );
+  const due = useActionItems(projects, plan.due, revision, { onlyDue: true });
   function inScope(p?: string | null) {
     return ids.includes("all") || (!!p && ids.includes(p));
   }

@@ -1,7 +1,7 @@
 //! The LaTeX a plan looks in: one paper of the project's folder and every
 //! file it includes. Earlier drafts kept beside it are never searched.
 
-use super::{locate, plan, AcceptedChange, Placed, Plan, Reason, Unplaced};
+use super::{locate, plan, AcceptedChange, Near, Placed, Plan, Reason, Unplaced};
 use crate::workbench::project::map::{tex_papers, tex_sources, Folder, Prepared, SourceFile};
 use crate::workbench::project::{files, hash, inventory};
 use crate::workbench::store::{WorkbenchError, WorkbenchResult};
@@ -44,10 +44,12 @@ pub struct EditPlan {
 pub struct ParagraphSource {
     /// The main file, or None when the project has no LaTeX paper.
     pub root: Option<String>,
-    /// The file the paragraph is in and the line it starts on, when it was
-    /// found, so the editor can open there.
+    /// The file the paragraph is in and the line it starts on, so the editor
+    /// can open there. None when nothing in the paper is like it.
     pub path: Option<String>,
     pub line: Option<usize>,
+    /// Set when that is only the likeliest place, and how it differs.
+    pub near: Option<Near>,
     pub text: Option<String>,
     /// Why there is no text, when there is a paper.
     pub reason: Option<Reason>,
@@ -186,7 +188,8 @@ pub fn review_edit_plan(
     })
 }
 
-/// The LaTeX the project's paper has for `passage`, read as a plan reads it.
+/// The LaTeX the project's paper has for `passage`, read as a plan reads it, or
+/// else the likeliest place to look for it.
 pub fn paragraph_source(
     prepared: &Prepared,
     passage: &AcceptedChange,
@@ -195,38 +198,42 @@ pub fn paragraph_source(
     tex: bool,
 ) -> WorkbenchResult<ParagraphSource> {
     let (_, drafts) = drafts(prepared, reviewed, root)?;
-    let mut first = ParagraphSource::default();
-    for draft in drafts {
-        let found = locate(&draft.texts, passage, tex);
-        let (place, text) = match found {
-            Ok(found) => (Some((found.path, found.line)), found.text),
-            Err(reason) => (None, Err(reason)),
-        };
-        let (path, line) = place.unzip();
-        match text {
-            Ok(text) => {
-                return Ok(ParagraphSource {
-                    root: Some(draft.root),
-                    path,
-                    line,
-                    text: Some(text),
-                    reason: None,
-                })
-            }
-            // A paragraph that can't be shown whole can still be opened.
-            Err(reason) if first.root.is_none() || (first.path.is_none() && path.is_some()) => {
-                first = ParagraphSource {
-                    root: Some(draft.root),
-                    path,
-                    line,
-                    text: None,
-                    reason: Some(reason),
+    let mut best: Option<(f32, ParagraphSource)> = None;
+    for Draft { root, texts } in drafts {
+        let root = Some(root);
+        // A draft that has the paragraph comes before one that has it nearly,
+        // and one that can show it whole before both.
+        let (score, made) = match locate(&texts, passage, tex) {
+            Ok(found) => {
+                let (text, reason) = match found.text {
+                    Ok(text) => (Some(text), None),
+                    Err(reason) => (None, Some(reason)),
                 };
+                let score = found.score + if text.is_some() { 1.0 } else { 0.0 };
+                let made = ParagraphSource {
+                    root,
+                    path: Some(found.path),
+                    line: Some(found.line),
+                    near: found.near,
+                    text,
+                    reason,
+                };
+                (score, made)
             }
-            Err(_) => {}
+            Err(reason) => {
+                let made = ParagraphSource {
+                    root,
+                    reason: Some(reason),
+                    ..Default::default()
+                };
+                (-1.0, made)
+            }
+        };
+        if best.as_ref().is_none_or(|(other, _)| score > *other) {
+            best = Some((score, made));
         }
     }
-    Ok(first)
+    Ok(best.map(|(_, made)| made).unwrap_or_default())
 }
 
 #[cfg(test)]

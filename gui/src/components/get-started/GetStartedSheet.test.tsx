@@ -148,6 +148,76 @@ const step = (name: string) =>
   within(screen.getByRole("dialog")).getByRole("heading", { name });
 
 describe("Get started sheet", () => {
+  it("keeps examples available when PDF tools work but no model is connected", async () => {
+    const user = userEvent.setup();
+    invoke.mockImplementation((command: string) =>
+      command === "get_settings"
+        ? Promise.resolve({
+            settings: { ...makeSettings(), pdf_extractor: "pdftotext" },
+          })
+        : respond(command),
+    );
+    renderHost({
+      dependencies: {
+        ...dependencies,
+        deps: dependencies.deps.filter((tool) => tool.name !== "Claude CLI"),
+      },
+    });
+    const dialog = await sheet();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
+    );
+    const summary = within(dialog).getByRole("list", { name: "Setup summary" });
+    await waitFor(() =>
+      expect(summary).toHaveTextContent("Model access · None connected yet"),
+    );
+    expect(summary).toHaveTextContent("PDF reading · With pdftotext");
+    expect(
+      within(dialog).getByRole("button", {
+        name: "2. Setup summary, needs setup",
+      }),
+    ).toBeVisible();
+    expect(
+      within(summary).getByRole("button", { name: "Connect a model" }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: /^See an example review/ }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", {
+        name: /^Explore an example project/,
+      }),
+    ).toBeEnabled();
+  });
+
+  it("flags missing PDF tools separately from working and unverified connections", async () => {
+    const user = userEvent.setup();
+    renderHost({
+      dependencies: {
+        ...dependencies,
+        deps: dependencies.deps.filter((tool) => tool.name !== "pdftoppm"),
+      },
+    });
+    const dialog = await sheet();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
+    );
+    const summary = within(dialog).getByRole("list", { name: "Setup summary" });
+    await waitFor(() =>
+      expect(summary).toHaveTextContent("Model access · Claude"),
+    );
+    expect(summary).toHaveTextContent("Saved: Anthropic. Verify the key");
+    expect(summary).toHaveTextContent("PDF reading · Unavailable");
+    expect(within(summary).getByRole("alert")).toHaveTextContent(
+      "no method can read PDFs",
+    );
+    expect(
+      within(dialog).getByRole("button", {
+        name: "2. Setup summary, has a problem",
+      }),
+    ).toBeVisible();
+  });
+
   it("only marks a saved API key ready after a successful live credential check", async () => {
     const user = userEvent.setup();
     let resolveCatalog: ((catalog: unknown) => void) | undefined;
@@ -193,11 +263,11 @@ describe("Get started sheet", () => {
     ).toBeVisible();
     expect(within(dialog).getByText(/A model is connected/)).toBeVisible();
     await user.click(
-      within(dialog).getByRole("button", { name: /^2\. You’re ready/ }),
+      within(dialog).getByRole("button", { name: /^2\. Setup summary/ }),
     );
     expect(
       within(dialog).getByRole("list", { name: "Setup summary" }),
-    ).toHaveTextContent("Model · API key");
+    ).toHaveTextContent("Model access · Anthropic API");
   });
 
   it("opens once on a first launch and stays closed after it is dismissed", async () => {
@@ -212,7 +282,7 @@ describe("Get started sheet", () => {
     ).getAllByRole("button");
     expect(steps.map((button) => button.textContent)).toEqual([
       expect.stringMatching(/^1\. Connect a model/),
-      expect.stringMatching(/^2\. You’re ready/),
+      expect.stringMatching(/^2\. Setup summary/),
     ]);
     // Each step says whether it is done: Claude is signed in here.
     await waitFor(() =>
@@ -220,7 +290,7 @@ describe("Get started sheet", () => {
     );
     await waitFor(() =>
       expect(
-        within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+        within(dialog).getByRole("button", { name: "Next: Setup summary" }),
       ).toHaveFocus(),
     );
     await user.keyboard("{Escape}");
@@ -370,14 +440,14 @@ describe("Get started sheet", () => {
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
-    expect(step("You’re ready")).toHaveFocus();
+    expect(step("Setup summary")).toHaveFocus();
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     // The fixture settings chose the selected model in Settings.
     await waitFor(() =>
       expect(summary).toHaveTextContent(
-        "Reading PDFs · With your selected model",
+        "PDF reading · With your selected model",
       ),
     );
     await user.click(
@@ -400,17 +470,17 @@ describe("Get started sheet", () => {
       expect.anything(),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: /^2\. You’re ready/ }),
+      within(dialog).getByRole("button", { name: /^2\. Setup summary/ }),
     );
     expect(invoke).toHaveBeenCalledWith("workbench_detect_toolchains", {
       workspaceId: null,
     });
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Research tools · Found Python"),
+      expect(summary).toHaveTextContent("Optional tools · Found Python"),
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "Research tools details" }),
+      within(dialog).getByRole("button", { name: "Optional tools details" }),
     );
     const tools = within(dialog).getByRole("list", { name: "Research tools" });
     expect(within(tools).getByText("Python 3.12")).toBeVisible();
@@ -425,7 +495,7 @@ describe("Get started sheet", () => {
     // Moving between steps doesn't look again.
     await user.click(within(dialog).getByRole("button", { name: "Back" }));
     await user.click(
-      within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
     expect(
       invoke.mock.calls.filter(
@@ -439,16 +509,16 @@ describe("Get started sheet", () => {
     const { props } = renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
-    expect(step("You’re ready")).toHaveFocus();
+    expect(step("Setup summary")).toHaveFocus();
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
-    await waitFor(() => expect(summary).toHaveTextContent("Model · Claude"));
-    expect(summary).toHaveTextContent(
-      "Reading PDFs · With your selected model",
-    );
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Research tools · Found Python"),
+      expect(summary).toHaveTextContent("Model access · Claude"),
+    );
+    expect(summary).toHaveTextContent("PDF reading · With your selected model");
+    await waitFor(() =>
+      expect(summary).toHaveTextContent("Optional tools · Found Python"),
     );
 
     await user.click(
@@ -456,7 +526,7 @@ describe("Get started sheet", () => {
     );
     expect(step("Connect a model")).toBeVisible();
     await user.click(
-      within(dialog).getByRole("button", { name: /^2\. You’re ready/ }),
+      within(dialog).getByRole("button", { name: /^2\. Setup summary/ }),
     );
 
     await user.click(
@@ -476,7 +546,7 @@ describe("Get started sheet", () => {
     const { props } = renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: /^2\. You’re ready/ }),
+      within(dialog).getByRole("button", { name: /^2\. Setup summary/ }),
     );
     await user.click(
       within(dialog).getByRole("button", { name: "New review" }),
@@ -498,7 +568,7 @@ describe("Get started sheet", () => {
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
     await user.click(
       within(dialog).getByRole("button", { name: "PDF settings" }),
@@ -512,7 +582,7 @@ describe("Get started sheet", () => {
     expect(screen.getByText("Continue setting up Pipeline.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Return to setup" }));
     expect(
-      within(await sheet()).getByRole("heading", { name: "You’re ready" }),
+      within(await sheet()).getByRole("heading", { name: "Setup summary" }),
     ).toBeVisible();
     expect(readGetStarted()).toMatchObject({
       step: 1,
@@ -527,7 +597,7 @@ describe("Get started sheet", () => {
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: /^2\. You’re ready/ }),
+      within(dialog).getByRole("button", { name: /^2\. Setup summary/ }),
     );
     await user.click(
       within(dialog).getByRole("button", { name: /^See an example review/ }),
@@ -540,7 +610,7 @@ describe("Get started sheet", () => {
       within(example).getByRole("button", { name: "Back to setup" }),
     );
     expect(
-      within(await sheet()).getByRole("heading", { name: "You’re ready" }),
+      within(await sheet()).getByRole("heading", { name: "Setup summary" }),
     ).toBeVisible();
     // Visiting the example is not a dismissal.
     expect(readGetStarted()?.dismissedAt ?? null).toBeNull();
@@ -551,11 +621,11 @@ describe("Get started sheet", () => {
     renderHost();
     const dialog = await sheet();
     await user.click(
-      within(dialog).getByRole("button", { name: "Next: You’re ready" }),
+      within(dialog).getByRole("button", { name: "Next: Setup summary" }),
     );
     const summary = within(dialog).getByRole("list", { name: "Setup summary" });
     await waitFor(() =>
-      expect(summary).toHaveTextContent("Research tools · Found Python"),
+      expect(summary).toHaveTextContent("Optional tools · Found Python"),
     );
     await user.click(
       within(dialog).getByRole("button", { name: /^See an example review/ }),
@@ -568,7 +638,7 @@ describe("Get started sheet", () => {
     const reopened = within(await sheet()).getByRole("list", {
       name: "Setup summary",
     });
-    expect(reopened).toHaveTextContent("Research tools · Found Python");
+    expect(reopened).toHaveTextContent("Optional tools · Found Python");
     expect(
       invoke.mock.calls.filter(
         ([name]) => name === "workbench_detect_toolchains",
@@ -588,7 +658,7 @@ describe("Get started sheet", () => {
     );
     renderHost();
     expect(
-      within(await sheet()).getByRole("heading", { name: "You’re ready" }),
+      within(await sheet()).getByRole("heading", { name: "Setup summary" }),
     ).toBeVisible();
   });
 });

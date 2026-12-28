@@ -1,7 +1,7 @@
 //! Portable `.pwrx` research-store snapshots and restore validation.
 
 use super::now;
-use crate::workbench::store::{Store, WorkbenchError, WorkbenchResult};
+use crate::workbench::store::{restore as recovery, Store, WorkbenchError, WorkbenchResult};
 #[cfg(test)]
 pub use export::export_archive;
 use std::fs::File;
@@ -21,7 +21,9 @@ mod restore;
 mod saved_files;
 mod transcripts;
 
+#[cfg(test)]
 pub use export::export_archive_without;
+pub(in crate::workbench) use export::stage_archive;
 pub use format::{ArchiveInspection, ArchiveReport, ExportArchiveRequest, ImportArchiveRequest};
 pub use inspection::inspect_archive;
 pub use omissions::{missing_backup_files, MissingBackupFile};

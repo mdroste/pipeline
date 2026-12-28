@@ -1,14 +1,14 @@
 import { Icon } from "../ui/icons";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { moveFocusInList } from "../ui/listKeys";
 import {
-  buildProgressStages,
   displayStatusState,
   passStatusState,
   type DisplayPassStatus,
   type DisplayStage,
   type DisplayStatus,
   type DisplaySubitem,
+  type ProgressStages,
 } from "../lib/progressStages";
 import { workStatus } from "../lib/workStatus";
 import {
@@ -20,23 +20,14 @@ import {
   subitemSelection,
   type RunSelection,
 } from "../lib/runInspector";
-import type {
-  PipelineState,
-  PassTiming,
-  RuntimeStage,
-  ReviewRoutingSummary,
-} from "../lib/reviewRuntimeTypes";
-import type { ExecutionPlanStage } from "../lib/reviewTypes";
+import type { PassTiming } from "../lib/reviewRuntimeTypes";
 import Elapsed from "./review-run/Elapsed";
 
 interface Props {
-  state: PipelineState;
+  progress: ProgressStages;
   passTimes?: Record<string, PassTiming>;
-  plan?: ExecutionPlanStage[];
-  stageHistory?: RuntimeStage[];
-  reviewRouting?: ReviewRoutingSummary | null;
-  /** Elapsed times still advance. Without it, they do until the run ends. */
-  active?: boolean;
+  /** Elapsed times still advance. */
+  active: boolean;
   /** The running step is on hold at the researcher's request. */
   paused?: boolean;
   /** The row shown on the right of the run page. */
@@ -156,27 +147,14 @@ function Row({
 /** The review's steps, one row each, with a row below for each reviewer when a
  *  step has several. On the run page every row that has started opens that
  *  step, and the running step's row opens the live view. */
-export default function PipelineProgress({
-  state,
-  plan,
-  stageHistory = [],
+function PipelineProgress({
+  progress: { stages, announcement },
   passTimes,
-  reviewRouting,
-  active,
+  active: running,
   paused = false,
   selection,
   onSelect,
 }: Props) {
-  // Elapsed times tick once a second, in their own text, while the run is
-  // active.
-  const running = active ?? (state.kind !== "error" && state.kind !== "done");
-
-  const { stages, announcement } = buildProgressStages({
-    state,
-    plan,
-    stageHistory,
-    reviewRouting,
-  });
   const live = liveStage(stages);
   const isCurrent = (target: RunSelection | null) =>
     !!target && !!selection && sameSelection(selection, target);
@@ -316,3 +294,6 @@ export default function PipelineProgress({
     </div>
   );
 }
+
+// New log lines update the live view without redrawing the step list.
+export default memo(PipelineProgress);

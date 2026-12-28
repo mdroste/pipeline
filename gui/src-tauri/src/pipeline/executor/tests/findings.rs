@@ -149,7 +149,7 @@ fn artifact_fan_out_expands_bounded_elements_with_lineage() {
     let artifact = r#"{"findings":[{"id":"first","title":"A"},{"id":"second","title":"B"},{"id":"third","title":"C"}]}"#;
     let settings = crate::settings::Settings::default();
     let bus: crate::emit::EventBus = std::sync::Arc::new(crate::emit::NullEvents);
-    let units = build_units(&step, &settings, "", &[artifact.to_owned()], &bus)
+    let units = build_units(&step, &settings, "", &[artifact], &bus)
         .unwrap()
         .units;
     // The cap bounds expansion; suffixes are deterministic by index and
@@ -172,7 +172,7 @@ fn artifact_fan_out_expands_bounded_elements_with_lineage() {
     );
 
     assert_eq!(
-        build_units(&step, &settings, "", &[artifact.to_owned()], &bus)
+        build_units(&step, &settings, "", &[artifact], &bus)
             .unwrap()
             .coverage_note
             .as_deref(),

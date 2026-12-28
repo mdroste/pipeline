@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -12,6 +13,8 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { scriptClient, type ScriptResult } from "../../lib/scriptClient";
 import { ScriptContext } from "./scriptContext";
 import SourceEditor from "../file-workspace/SourceEditor";
+import FileWorkspace from "../file-workspace/FileWorkspace";
+import ScriptRunControls from "./ScriptRunControls";
 import ScriptWorkbench from "./ScriptWorkbench";
 import Figures, { figures } from "./Figures";
 import type { ResearchExecution } from "../../lib/workbench/executionTypes";
@@ -26,12 +29,102 @@ vi.mock("../../lib/scriptClient", () => ({
   },
 }));
 vi.mock("../../lib/workbench/executionClient", () => ({
-  executionClient: { detectToolchains: async () => ({ tools: [] }) },
+  executionClient: {
+    detectToolchains: async () => ({ tools: [] }),
+    listExecutionProfiles: async () => [],
+    listExecutions: async () => [],
+  },
 }));
+function runScope(name: RegExp) {
+  fireEvent.click(screen.getByRole("button", { name: "Run options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
 beforeEach(() => vi.clearAllMocks());
 beforeAll(() => {
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+});
+it("keeps Run options and Tools beside the correct split editor", async () => {
+  const request = vi.fn();
+  const setup = vi.fn();
+  const paths = ["a.py", "b.py"];
+  localStorage.setItem(
+    "pipeline.files.layout.script-split",
+    JSON.stringify({
+      groups: paths.map((path) => ({ tabs: [path], active: { path } })),
+      focus: 0,
+      browser: false,
+    }),
+  );
+  render(
+    <ScriptContext.Provider
+      value={{
+        workspaceId: "ws",
+        paths,
+        busy: false,
+        beforeProfile: () => true,
+        request,
+        issues: null,
+        report: vi.fn(),
+      }}
+    >
+      <FileWorkspace
+        paths={paths}
+        adapter={{
+          id: "script-split",
+          read: async (path) => ({
+            path,
+            text: path === "a.py" ? "x=1" : "b=2\nprint(b)",
+            hash: path,
+            bytes: 12,
+            editable: true,
+            truncated: false,
+            externalPath: null,
+            mime: "text/plain",
+            base64: null,
+          }),
+        }}
+        runControls={({ path, dirty, save, execute }) => (
+          <ScriptRunControls
+            workspaceId="ws"
+            path={path}
+            dirty={dirty}
+            save={save}
+            execute={execute}
+            onSetup={setup}
+            onShowRun={vi.fn()}
+          />
+        )}
+      />
+    </ScriptContext.Provider>,
+  );
+  const second = await screen.findByRole("textbox", {
+    name: "Source editor: b.py",
+  });
+  const pane = second.closest<HTMLElement>(".file-pane")!;
+  const bar = within(pane.querySelector<HTMLElement>(".ui-pane-toolbar")!);
+  expect(bar.getByRole("button", { name: "Tools" })).toBeVisible();
+  expect(bar.getByRole("button", { name: "0 issues" })).toBeVisible();
+  expect(bar.queryByText("b.py")).toBeNull();
+  expect(pane.querySelector(".file-toolbar")).toBeNull();
+  const view = EditorView.findFromDOM(second)!;
+  act(() => view.dispatch({ selection: { anchor: 4, head: 12 } }));
+  fireEvent.click(bar.getByRole("button", { name: "Run options" }));
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Run selection / line" }),
+  );
+  expect(request).toHaveBeenCalledWith(
+    { path: "b.py", line: 2, code: "print(b)" },
+    false,
+  );
+  fireEvent.keyDown(second, { key: "Enter", ctrlKey: true, shiftKey: true });
+  await waitFor(() => expect(setup).toHaveBeenCalledWith("b.py"));
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.click(bar.getByRole("button", { name: "Changes" }));
+  expect(bar.queryByRole("button", { name: "Tools" })).toBeNull();
+  fireEvent.click(bar.getByRole("button", { name: "Run options" }));
+  expect(screen.queryByRole("menuitem", { name: "Run cell" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Run settings…" })).toBeVisible();
 });
 it("reviews the first cell, continues only in the returned session, and resets it for a clean run", async () => {
   const session = {
@@ -87,13 +180,13 @@ it("reviews the first cell, continues only in the returned session, and resets i
       persistent: true,
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Run cell" }));
+  runScope(/^Run cell/);
   await waitFor(() =>
     expect(scriptClient.submit).toHaveBeenLastCalledWith(
       expect.objectContaining({ sessionId: "python-a" }),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Run clean" }));
+  runScope(/^Run clean/);
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", {
       name: "Run clean",
@@ -173,6 +266,9 @@ it("loads the chosen data dictionary and offers the variables in CodeMirror", as
         <SourceEditor path="ws/test.do" scriptPath="test.do" value="" />
       </ScriptWorkbench>,
     );
+    const tools = screen.getByRole("button", { name: "Tools" });
+    expect(screen.queryByLabelText("Variable dictionary")).toBeNull();
+    fireEvent.click(tools);
     fireEvent.change(screen.getByLabelText("Variable dictionary"), {
       target: { value: "data/income.dta" },
     });
@@ -180,6 +276,14 @@ it("loads the chosen data dictionary and offers the variables in CodeMirror", as
       expect(dictionary).toHaveBeenCalledWith("data/income.dta"),
     );
     await screen.findByText(/1 variable/);
+    fireEvent.keyDown(screen.getByLabelText("Variable dictionary"), {
+      key: "Escape",
+    });
+    expect(tools).toHaveFocus();
+    fireEvent.click(tools);
+    expect(screen.getByLabelText("Variable dictionary")).toHaveValue(
+      "data/income.dta",
+    );
     const editor = EditorView.findFromDOM(
       screen.getByRole("textbox", { name: "Source editor" }),
     )!;
@@ -188,6 +292,14 @@ it("loads the chosen data dictionary and offers the variables in CodeMirror", as
       expect(
         currentCompletions(editor.state).map((completion) => completion.label),
       ).toContain("real_wage"),
+    );
+    fireEvent.click(tools);
+    fireEvent.change(screen.getByLabelText("Variable dictionary"), {
+      target: { value: "other/payroll.parquet" },
+    });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() =>
+      expect(dictionary).toHaveBeenLastCalledWith("other/payroll.parquet"),
     );
   } finally {
     mock.mockRestore();
@@ -296,7 +408,7 @@ it.each([
         <SourceEditor path={`ws/${path}`} scriptPath={path} value={code} />
       </ScriptWorkbench>,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run cell" }));
+    runScope(/^Run cell/);
     fireEvent.click(
       await screen.findByRole("button", { name: "Start session and run" }),
     );

@@ -42,6 +42,9 @@ export type PlanResult =
   | { kind: "ready"; prepared: PreparedLaunch }
   | { kind: "blocked"; readiness: DepsReport };
 
+const attachmentRequest = ({ attachments }: PendingRun) =>
+  attachments?.length ? { attachments } : {};
+
 /** Bind the plan for one draft. Throws when the backend refuses it. */
 export async function prepareReviewPlan(
   snapshot: PendingRun,
@@ -63,6 +66,7 @@ export async function prepareReviewPlan(
     ? primaryReview(defaults.settings, parallelOverrides)
     : withoutCombiningOverride(parallelOverrides);
   const request = {
+    ...attachmentRequest(snapshot),
     authorNote: snapshot.authorNote ?? null,
     matchWriting: snapshot.matchWriting === true,
     variables: variables ?? null,
@@ -74,7 +78,10 @@ export async function prepareReviewPlan(
   if (snapshot.inputSelection?.interpretation === "batch") {
     let paths = snapshot.inputSelection.paths;
     if (snapshot.inputSelection.selectionKind === "folder") {
-      paths = await appClient.inputFiles(snapshot.inputSelection.paths[0]);
+      paths = await appClient.inputFiles(
+        snapshot.inputSelection.paths[0],
+        snapshot.attachments,
+      );
     }
     if (paths.length === 0) {
       throw new Error(
@@ -145,6 +152,7 @@ export interface ReviewDraft {
   inputMode: string;
   paperPath: string | null;
   inputSelection: PrimaryInputSelection | null;
+  attachments: string[];
   parallelOverrides: RunParallelOverrides | null;
   authorNote: string;
   matchWriting: boolean;
@@ -156,6 +164,7 @@ interface DraftKey {
   inputMode: string;
   paperPath: string | null;
   inputSelection: PrimaryInputSelection | null;
+  attachments?: string[];
   parallelOverrides: RunParallelOverrides | null;
   authorNote: string | null;
   matchWriting: boolean;
@@ -168,6 +177,7 @@ function signature(key: DraftKey): string {
     profile: key.profileConfigSnapshotId,
     path: none ? "" : key.paperPath,
     selection: none ? null : key.inputSelection,
+    attachments: key.attachments ?? [],
     overrides: key.parallelOverrides,
     note: key.authorNote,
     match: key.matchWriting,
@@ -182,6 +192,7 @@ export function draftSignature(draft: ReviewDraft): string {
     inputMode: draft.inputMode,
     paperPath: draft.paperPath,
     inputSelection: draft.inputSelection,
+    attachments: draft.attachments,
     parallelOverrides: draft.parallelOverrides,
     authorNote: normalizeAuthorNote(draft.authorNote),
     matchWriting:
@@ -202,6 +213,7 @@ export function snapshotSignature(
     inputMode: snapshot.inputMode,
     paperPath: snapshot.paperPath,
     inputSelection: snapshot.inputSelection,
+    attachments: snapshot.attachments,
     parallelOverrides,
     authorNote: snapshot.authorNote ?? null,
     matchWriting: snapshot.matchWriting === true,
@@ -314,6 +326,7 @@ const parallelRequest = (launch: PreparedLaunch) =>
 /** What starts every document of a prepared batch as its own review. */
 export function batchRequest(launch: PreparedLaunch): StartBatchRequest {
   return {
+    ...attachmentRequest(launch.snapshot),
     authorNote: launch.snapshot.authorNote ?? null,
     matchWriting: launch.snapshot.matchWriting === true,
     paths: (launch.batchDocuments ?? []).map((doc) => doc.path),
@@ -329,6 +342,7 @@ export function batchRequest(launch: PreparedLaunch): StartBatchRequest {
 /** What starts a prepared launch of one review. */
 export function runRequest(launch: PreparedLaunch): EnqueueRunRequest {
   return {
+    ...attachmentRequest(launch.snapshot),
     authorNote: launch.snapshot.authorNote ?? null,
     matchWriting: launch.snapshot.matchWriting === true,
     paperPath: launch.snapshot.paperPath,

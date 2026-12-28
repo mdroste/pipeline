@@ -38,7 +38,7 @@ pub(super) async fn merge_wave(
     }
     let result = merge::merge_step_outputs(
         app,
-        outputs.clone(),
+        &outputs,
         config,
         &run.workers,
         write_dir,

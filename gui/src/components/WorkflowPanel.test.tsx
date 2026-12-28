@@ -170,7 +170,7 @@ describe("WorkflowPanel", () => {
       .setup()
       .click(screen.getByRole("button", { name: "Workflow actions" }));
     expect(
-      screen.getByRole("menuitem", { name: "Compare workflows…" }),
+      screen.getByRole("button", { name: "Compare workflows" }),
     ).toBeVisible();
     expect(
       screen.getByRole("menuitem", { name: "Edit workflow" }),
@@ -230,17 +230,21 @@ describe("WorkflowPanel", () => {
     mockLoad(makeConfig());
     const onProfileChange = vi.fn();
     renderPanel({ onProfileChange });
-    await chooseDesignAction(user, "Compare workflows…");
+    await user.click(
+      await screen.findByRole("button", { name: "Compare workflows" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "Compare workflows" }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Workflow actions" }),
+      screen.getByRole("button", { name: "Compare workflows" }),
     ).toHaveFocus();
 
-    await chooseDesignAction(user, "Compare workflows…");
+    await user.click(
+      await screen.findByRole("button", { name: "Compare workflows" }),
+    );
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getAllByRole("radio")).toHaveLength(profiles.length);
     expect(
@@ -285,7 +289,9 @@ describe("WorkflowPanel", () => {
         : load(cmd, args),
     );
     renderPanel();
-    await chooseDesignAction(user, "Compare workflows…");
+    await user.click(
+      await screen.findByRole("button", { name: "Compare workflows" }),
+    );
     const dialog = within(screen.getByRole("dialog"));
     await user.click(dialog.getByRole("radio", { name: /Slide Review/ }));
     await user.click(dialog.getByRole("button", { name: "Use workflow" }));
@@ -323,7 +329,9 @@ describe("WorkflowPanel", () => {
         : load(cmd, args),
     );
     renderPanel();
-    await chooseDesignAction(user, "Compare workflows…");
+    await user.click(
+      await screen.findByRole("button", { name: "Compare workflows" }),
+    );
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("radio", { name: /Old template/ })).toBeDisabled();
     expect(

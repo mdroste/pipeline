@@ -195,14 +195,44 @@ pub fn export_archive(
     export_archive_without(store, request, &[])
 }
 
-/// `approved` holds the portable references the researcher agreed to leave out,
-/// from `missing_backup_files`. Any other missing file still stops the backup,
-/// so a file lost after that choice is never left out unseen.
+#[cfg(test)]
 pub fn export_archive_without(
     store: &Store,
     request: ExportArchiveRequest,
     approved: &[String],
 ) -> WorkbenchResult<ArchiveReport> {
+    stage_archive(store, request, approved)?.finish()
+}
+
+/// The sealed database file and the counts the report needs. No live file
+/// paths or open SQLite connections leave the storage worker.
+struct Sealed {
+    path: PathBuf,
+    bytes: u64,
+    workspace_count: usize,
+    session_count: usize,
+    omitted_files: Vec<String>,
+}
+
+/// Everything still needed to publish a backup after leaving the live store.
+/// Drop open handles before their enclosing temporary directories on Windows.
+pub(in crate::workbench) struct PendingArchive {
+    zip: zip::ZipWriter<File>,
+    prepared: Sealed,
+    staged: StagedFiles,
+    temporary: tempfile::TempDir,
+    temporary_archive: tempfile::NamedTempFile,
+    target: PathBuf,
+}
+
+/// `approved` holds the portable references the researcher agreed to leave out,
+/// from `missing_backup_files`. Any other missing file still stops the backup,
+/// so a file lost after that choice is never left out unseen.
+pub(in crate::workbench) fn stage_archive(
+    store: &Store,
+    request: ExportArchiveRequest,
+    approved: &[String],
+) -> WorkbenchResult<PendingArchive> {
     let target = validate_absolute_file(&request.path, "pwrx")?;
     if target.starts_with(store.root_path()) {
         return Err(WorkbenchError::invalid(
@@ -212,6 +242,7 @@ pub fn export_archive_without(
     let temporary = tempfile::tempdir().map_err(|error| {
         WorkbenchError::storage("Failed to create archive staging directory", error)
     })?;
+    crate::workbench::project::prepare_backup(store)?;
     let mut prepared = prepare_database(store, temporary.path(), approved)?;
     let mut staged = stage_files(store, temporary.path(), &mut prepared)?;
     check_names(&staged)?;
@@ -228,35 +259,65 @@ pub fn export_archive_without(
     let file = temporary_archive
         .reopen()
         .map_err(|error| WorkbenchError::storage("Failed to open research archive", error))?;
-    let file = write_zip(file, temporary.path(), &prepared, &mut staged)?;
-    if file
-        .metadata()
-        .map_err(|e| WorkbenchError::storage("Inspect staged archive", e))?
-        .len()
-        > MAX_ARCHIVE_BYTES
-    {
-        return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
-    }
-    crate::safety::sync_file(&file)
-        .map_err(|error| WorkbenchError::storage("Failed to sync research archive", error))?;
-    drop(file);
-    crate::safety::persist_file(temporary_archive, &target).map_err(|error| {
-        WorkbenchError::storage("Failed to publish research archive", error.error)
-    })?;
-    let bytes = fs::metadata(&target)
-        .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
-        .len();
-    Ok(ArchiveReport {
-        path: target.to_string_lossy().into_owned(),
-        workspace_count: prepared.workspace_count,
-        session_count: prepared.session_count,
-        blob_count: staged.manifest.blobs.len(),
-        bytes,
-        native_bindings_retired: 0,
-        portability_note: staged.portability_note,
-        omitted_files: prepared.omitted_files,
-        left_out: staged.left_out,
+    // The saved blobs are the last live inputs. Compress those directly to
+    // the temporary archive here to avoid a second multi-gigabyte disk copy.
+    let zip = write_blobs(file, &prepared, &mut staged)?;
+    Ok(PendingArchive {
+        zip,
+        prepared: Sealed {
+            path: prepared.path,
+            bytes: prepared.bytes,
+            workspace_count: prepared.workspace_count,
+            session_count: prepared.session_count,
+            omitted_files: prepared.omitted_files,
+        },
+        staged,
+        temporary,
+        temporary_archive,
+        target,
     })
+}
+
+impl PendingArchive {
+    pub(in crate::workbench) fn finish(self) -> WorkbenchResult<ArchiveReport> {
+        let Self {
+            zip,
+            prepared,
+            staged,
+            temporary,
+            temporary_archive,
+            target,
+        } = self;
+        let file = write_zip(zip, temporary.path(), &prepared, &staged)?;
+        if file
+            .metadata()
+            .map_err(|e| WorkbenchError::storage("Inspect staged archive", e))?
+            .len()
+            > MAX_ARCHIVE_BYTES
+        {
+            return Err(WorkbenchError::invalid("Research archive exceeds 2 GiB"));
+        }
+        crate::safety::sync_file(&file)
+            .map_err(|error| WorkbenchError::storage("Failed to sync research archive", error))?;
+        drop(file);
+        crate::safety::persist_file(temporary_archive, &target).map_err(|error| {
+            WorkbenchError::storage("Failed to publish research archive", error.error)
+        })?;
+        let bytes = fs::metadata(&target)
+            .map_err(|error| WorkbenchError::storage("Failed to inspect research archive", error))?
+            .len();
+        Ok(ArchiveReport {
+            path: target.to_string_lossy().into_owned(),
+            workspace_count: prepared.workspace_count,
+            session_count: prepared.session_count,
+            blob_count: staged.manifest.blobs.len(),
+            bytes,
+            native_bindings_retired: 0,
+            portability_note: staged.portability_note,
+            omitted_files: prepared.omitted_files,
+            left_out: staged.left_out,
+        })
+    }
 }
 
 /// Where a backup says private storage was, on any computer.
@@ -498,7 +559,12 @@ fn stage_files(
         .iter()
         .map(|blob| blob.size_bytes)
         .sum::<u64>();
-    let (transcripts, transcript_bytes) = stage_transcripts(&prepared.snapshot, staging)?;
+    let transcript_budget = MAX_ARCHIVE_BYTES
+        .saturating_sub(blob_bytes)
+        .saturating_sub(copy_bytes)
+        .saturating_sub(prepared.bytes);
+    let (transcripts, transcript_bytes) =
+        stage_transcripts(&prepared.snapshot, staging, transcript_budget)?;
     let mut manifest = ArchiveManifest {
         format: "pipeline-workspace-research".into(),
         format_version: ARCHIVE_FORMAT_VERSION,
@@ -652,14 +718,12 @@ fn add_staged(
     Ok(())
 }
 
-/// Writes every entry. The saved files go first, since their hashes are taken
-/// as they are read and the manifest needs them; it goes last.
-fn write_zip(
+/// Saved files go first, since their hashes are taken as they are read.
+fn write_blobs(
     file: File,
-    staging: &Path,
     prepared: &Prepared,
     staged: &mut StagedFiles,
-) -> WorkbenchResult<File> {
+) -> WorkbenchResult<zip::ZipWriter<File>> {
     let manifest = &mut staged.manifest;
     let mut zip = zip::ZipWriter::new(file);
     for (blob, file) in manifest.blobs.iter_mut().zip(&prepared.saved.files) {
@@ -677,6 +741,17 @@ fn write_zip(
         }
         blob.sha256 = hash;
     }
+    Ok(zip)
+}
+
+/// Only staged files remain. This phase must never reopen live store paths.
+fn write_zip(
+    mut zip: zip::ZipWriter<File>,
+    staging: &Path,
+    prepared: &Sealed,
+    staged: &StagedFiles,
+) -> WorkbenchResult<File> {
+    let manifest = &staged.manifest;
     let manifest_json = serde_json::to_string_pretty(manifest).map_err(|error| {
         WorkbenchError::invalid(format!("Failed to encode archive manifest: {error}"))
     })?;
@@ -774,3 +849,6 @@ fn write_zip(
     zip.finish()
         .map_err(|error| WorkbenchError::storage("Failed to finalize research archive", error))
 }
+
+#[cfg(test)]
+mod tests;

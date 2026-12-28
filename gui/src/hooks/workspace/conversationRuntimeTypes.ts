@@ -4,6 +4,8 @@ export interface PendingSubmission {
   threadId?: string;
   turnId?: string;
   epoch?: number;
+  /** Connections lost while this send was waiting for its identity. */
+  closedEpochs?: Set<number>;
   /** Found running after its page closed, so no promise reports its outcome. */
   adopted?: boolean;
   /** Its text did not come from the composer, whose draft is left alone. */

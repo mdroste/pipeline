@@ -541,14 +541,13 @@ describe("App shell", () => {
     ).not.toBeInTheDocument();
 
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "Designer" }));
+    await user.click(screen.getByRole("button", { name: "Workflow designer" }));
     await user.click(await screen.findByRole("button", { name: "Gallery" }));
 
     expect(await screen.findByText("Gallery workspace")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Designer" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      screen.getByRole("button", { name: "Workflow designer" }),
+    ).toHaveAttribute("aria-current", "page");
   });
 
   it("shows run setup only in the new-review workspace", async () => {

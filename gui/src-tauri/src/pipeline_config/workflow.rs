@@ -230,7 +230,10 @@ fn validate_step(value: &serde_json::Value, path: &str) -> Result<(), String> {
     }
     if let Some(context) = value.get("context") {
         let context_path = format!("{path}.context");
-        reject_unknown(context, &context_path, &["include"])?;
+        reject_unknown(context, &context_path, &["include", "attachments"])?;
+        if context.get("attachments").is_some_and(|v| !v.is_boolean()) {
+            return Err(format!("{context_path}.attachments must be true or false"));
+        }
         each_array(context, "include", &context_path, validate_selector)?;
     }
     if let Some(condition) = value.get("run_if") {
@@ -437,6 +440,7 @@ pub fn steps_without_inputs(config: &PipelineConfig) -> Vec<String> {
                 && step.kind.is_model()
                 && step.for_each.is_none()
                 && step.context.include.is_empty()
+                && !step.reads_attachments()
         })
         .map(|step| {
             format!(
@@ -461,6 +465,7 @@ pub fn workflow_template() -> Result<WorkflowDocument, String> {
             include: vec![ArtifactSelector::Primary {
                 parts: vec![PrimaryArtifactPart::Text, PrimaryArtifactPart::Visuals],
             }],
+            ..Default::default()
         },
         ..Default::default()
     };
@@ -477,6 +482,7 @@ pub fn workflow_template() -> Result<WorkflowDocument, String> {
                 parts: vec![StepArtifactPart::Report],
                 glob: String::new(),
             }],
+            ..Default::default()
         },
         ..Default::default()
     };
@@ -535,6 +541,47 @@ mod tests {
         let reparsed = parse_workflow_document_strict(&template.canonical_json).unwrap();
         assert_eq!(template.fingerprint, reparsed.fingerprint);
         assert_eq!(reparsed.config.outputs.primary_step, "synthesis");
+    }
+
+    #[test]
+    fn optional_documents_follow_primary_access_and_round_trip_overrides() {
+        let template = workflow_template().unwrap();
+        assert!(!template.canonical_json.contains("\"attachments\""));
+        assert!(template.config.steps[0].reads_attachments());
+        assert!(!template.config.steps[1].reads_attachments());
+
+        let mut file: serde_json::Value = serde_json::from_str(&template.canonical_json).unwrap();
+        file["steps"][0]["context"]["attachments"] = false.into();
+        file["steps"][1]["context"]["attachments"] = true.into();
+        let validator = jsonschema::draft202012::options()
+            .build(&workflow_json_schema())
+            .unwrap();
+        validator.validate(&file).unwrap();
+        let parsed = parse_workflow_document_strict(&file.to_string()).unwrap();
+        let saved = parse_workflow_document_strict(&parsed.canonical_json).unwrap();
+        assert_ne!(saved.fingerprint, template.fingerprint);
+        assert_eq!(saved.fingerprint, parsed.fingerprint);
+        assert!(!saved.config.steps[0].reads_attachments());
+        assert!(saved.config.steps[1].reads_attachments());
+
+        file["steps"][1]["context"]["attachments"] = "false".into();
+        assert!(validator.validate(&file).is_err());
+        let error = parse_workflow_document_strict(&file.to_string()).unwrap_err();
+        assert!(error.contains(".context.attachments"), "{error}");
+    }
+
+    #[test]
+    fn a_step_can_select_only_optional_documents() {
+        let parsed = parse_workflow_document_strict(&portable_workflow(serde_json::json!([
+            {"id": "read", "label": "Read", "prompt": "Review it.", "enabled": true, "phase": "parallel",
+             "context": {"include": [], "attachments": true}},
+            {"id": "write", "label": "Write", "prompt": "Summarize.", "enabled": true, "phase": "sequential",
+             "context": {"include": [{"kind": "survey"}]}},
+        ])))
+        .unwrap();
+        assert!(parsed.config.steps[0].reads_attachments());
+        assert!(!parsed.config.steps[1].reads_attachments());
+        assert!(steps_without_inputs(&parsed.config).is_empty());
     }
 
     fn portable_workflow(steps: serde_json::Value) -> String {

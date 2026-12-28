@@ -193,6 +193,15 @@ describe("ComparePage", () => {
     backend(() => Promise.resolve({ ...report(""), step_outputs: [] }));
     render(<ComparePage runA="older" runB="newer" onBack={vi.fn()} />);
     expect(await screen.findByText(/no difference to/)).toBeVisible();
+    expect(
+      screen.queryByRole("group", { name: "Comparison navigation" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /Compare findings with AI/ }),
+    ).toBeEnabled();
+    expect(invoke.mock.calls.some(([name]) => name === "reconcile_runs")).toBe(
+      false,
+    );
     expect(await exportItem()).toBeDisabled();
   });
 
@@ -337,7 +346,7 @@ describe("ComparePage", () => {
     expect(screen.getAllByText("paper.pdf")).toHaveLength(2);
     expect(screen.getAllByText(/^Review · \w/)).toHaveLength(2);
     expect(
-      screen.getByRole("heading", { name: "Reviewer responses, line by line" }),
+      screen.getByRole("heading", { name: "Saved reviewer responses" }),
     ).toBeVisible();
     expect(screen.queryByText(/Sends both reports/)).not.toBeInTheDocument();
     await user.click(

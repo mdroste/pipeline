@@ -1,8 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import ReviewRunWorkspace from "./ReviewRunWorkspace";
+import * as progress from "../../lib/progressStages";
 import { queuedRun } from "../../test/queuedRunFixture";
 import type {
   LlmRequestDetails,
@@ -11,7 +12,7 @@ import type {
 } from "../../lib/reviewRuntimeTypes";
 
 const invoke = vi.hoisted(() =>
-  vi.fn((..._args: unknown[]) => Promise.resolve()),
+  vi.fn((..._args: unknown[]): Promise<unknown> => Promise.resolve()),
 );
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
@@ -158,6 +159,30 @@ const steps = () => screen.getByRole("complementary", { name: "Review steps" });
 
 describe("ReviewRunWorkspace", () => {
   beforeEach(() => invoke.mockClear());
+
+  it("shares the stage list and leaves its rows alone when only logs change", () => {
+    const build = vi.spyOn(progress, "buildProgressStages");
+    const passStatus = vi.spyOn(progress, "passStatusState");
+    try {
+      const { rerenderWith } = renderWorkspace();
+      expect(build).toHaveBeenCalledOnce();
+      expect(passStatus).toHaveBeenCalled();
+      passStatus.mockClear();
+      rerenderWith({
+        logs: [...logs, entry("Checking Table 3", { pass: "technical/codex" })],
+      });
+      expect(screen.getByText("Checking Table 3")).toBeVisible();
+      expect(build).toHaveBeenCalledOnce();
+      expect(passStatus).not.toHaveBeenCalled();
+
+      rerenderWith({ stageHistory: [...prep, wave("done"), validation()] });
+      expect(build).toHaveBeenCalledTimes(2);
+      expect(within(steps()).getByText("Validate feedback")).toBeVisible();
+    } finally {
+      build.mockRestore();
+      passStatus.mockRestore();
+    }
+  });
 
   it("opens on Now: the step, the clock, and each running reviewer's latest line", () => {
     renderWorkspace({
@@ -312,7 +337,7 @@ describe("ReviewRunWorkspace", () => {
     ).toBeVisible();
     expect(within(steps()).getByText("12s")).toBeVisible();
     await user.click(
-      within(running).getByRole("button", { name: "Stop this step" }),
+      within(running).getByRole("button", { name: "Stop step" }),
     );
     expect(invoke).toHaveBeenCalledWith("cancel_pass", {
       passKey: "validate",
@@ -321,6 +346,104 @@ describe("ReviewRunWorkspace", () => {
     expect(
       within(running).getByRole("button", { name: "Stopping…" }),
     ).toBeDisabled();
+  });
+
+  it("checks the same run before retrying a failed step stop across views", async () => {
+    const user = userEvent.setup();
+    renderWorkspace();
+    const target = { runKey: "draft", passKey: "technical/claude" };
+    invoke
+      .mockRejectedValueOnce(new Error("Request failed"))
+      .mockResolvedValueOnce({
+        runs: [queuedRun("draft", "running", { stages: [wave()] })],
+      });
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Claude\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Stop step" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t stop Technical (Claude)",
+    );
+    expect(invoke.mock.calls).toEqual([
+      ["cancel_pass", target],
+      ["list_run_queue"],
+    ]);
+    await user.keyboard("{Escape}");
+    const running = screen.getByRole("region", { name: "Running now" });
+    await user.click(within(running).getByRole("button", { name: "Retry" }));
+    expect(invoke).toHaveBeenLastCalledWith("cancel_pass", target);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Claude\)/ }),
+    );
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+  });
+
+  it("only rechecks status after an interruption and never retries a finished step", async () => {
+    const user = userEvent.setup();
+    renderWorkspace({
+      state: { kind: "synthesizing", passes: {} },
+      stageHistory: [...prep, wave("done"), validation()],
+    });
+    invoke
+      .mockRejectedValueOnce(new Error("Request interrupted"))
+      .mockRejectedValueOnce(new Error("Disconnected"))
+      .mockResolvedValueOnce({
+        runs: [
+          queuedRun("another", "running", { stages: [validation()] }),
+          queuedRun("draft", "done"),
+        ],
+      });
+    await user.click(screen.getByRole("button", { name: "Stop step" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn’t stop Validate feedback",
+    );
+    await user.click(screen.getByRole("button", { name: "Check status" }));
+    expect(
+      await screen.findByText("Validate feedback is no longer running."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Retry|Stop step/ }),
+    ).toBeNull();
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      "cancel_pass",
+      "list_run_queue",
+      "list_run_queue",
+    ]);
+  });
+
+  it("keeps finished output visible when the stop request loses a race", async () => {
+    const user = userEvent.setup();
+    const { rerenderWith } = renderWorkspace();
+    let reject!: () => void;
+    invoke
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_resolve, fail) => {
+            reject = () => fail(new Error("Already completed"));
+          }),
+      )
+      .mockResolvedValueOnce({
+        runs: [
+          queuedRun("draft", "running", {
+            stages: [wave("done"), validation()],
+          }),
+        ],
+      });
+    await user.click(
+      within(steps()).getByRole("button", { name: /Technical \(Claude\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Stop step" }));
+    rerenderWith({
+      state: { kind: "synthesizing", passes: {} },
+      stageHistory: [...prep, wave("done"), validation()],
+    });
+    await act(async () => reject());
+    expect(screen.getByText("The instrument is weak.")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Retry|Stop step|Stopping/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("explains a failed review and opens the step that failed", async () => {

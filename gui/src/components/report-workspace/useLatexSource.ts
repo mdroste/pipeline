@@ -5,7 +5,9 @@
 import {
   createElement,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -16,9 +18,10 @@ import {
   type LatexPaper,
 } from "../../lib/latexPaper";
 import type { RunManifest } from "../../lib/artifactTypes";
+import { fileName } from "../../lib/format";
 import type { DocumentEdit, EditSet } from "../../lib/reviewTypes";
 import { router } from "../../lib/router";
-import { studioClient } from "../../lib/studioClient";
+import { studioClient, type ParagraphSource } from "../../lib/studioClient";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 import { notify } from "../DialogService";
 import { latexProjects, type ReportOrigin } from "./LatexPaperFields";
@@ -68,15 +71,30 @@ async function read(
   return null;
 }
 
-/** Shows the paragraph of `edit` in the project's Files, at its line. When it
- *  isn't there, `another` offers a different project or paper. */
+/** Says why the place that opened isn't quite the paragraph. */
+const NEAR: Record<
+  NonNullable<ParagraphSource["near"]>,
+  (file: string) => string
+> = {
+  reworded: (file) =>
+    `The LaTeX reads differently here. This is the closest paragraph, in ${file}.`,
+  missing: (file) =>
+    `This paragraph isn’t in the project’s LaTeX. It belongs about here, in ${file}.`,
+  several: (file) =>
+    `The LaTeX has this passage more than once. This is one of them, in ${file}.`,
+};
+
+/** Shows the paragraph of `edit` in the project's Files, at its line, or the
+ *  closest one. When nothing is like it, `another` offers a different project
+ *  or paper. */
 async function open(
   runId: string,
-  projectId: string,
-  root: string | null,
+  { projectId, root }: { projectId: string; root: string | null },
   edit: DocumentEdit,
   another: () => void,
+  originProjectId?: string,
 ) {
+  const visit = router.getSnapshot();
   let problem: string;
   try {
     const found = await studioClient.reviewEditSource(
@@ -85,6 +103,7 @@ async function open(
       edit.id,
       root,
     );
+    if (router.getSnapshot() !== visit) return;
     if (found.path) {
       await router.navigate({
         page: "workspace",
@@ -93,16 +112,25 @@ async function open(
         destination: "files",
         file: found.path,
         ...(found.line ? { fileLine: found.line } : {}),
+        ...(found.near && {
+          reportSource: {
+            message: NEAR[found.near](fileName(found.path)),
+            runId,
+            editId: edit.id,
+            originProjectId,
+          },
+        }),
       });
       return;
     }
     problem = found.root
-      ? `This paragraph wasn’t found in ${found.root.split("/").pop()}.`
+      ? `This paragraph wasn’t found in ${fileName(found.root)} or the files it includes.`
       : "This project has no LaTeX paper.";
   } catch (cause) {
     problem = workbenchErrorMessage(cause);
   }
-  notify(problem, "info", { label: "Choose a project…", run: another });
+  if (router.getSnapshot() === visit)
+    notify(problem, "info", { label: "Choose a project…", run: another });
 }
 
 export default function useLatexSource(
@@ -111,6 +139,8 @@ export default function useLatexSource(
   manifest: RunManifest | null,
   /** The project the report was opened from. */
   projectId?: string,
+  /** An edit returned from Files to choose a different source. */
+  chooseFor?: string,
 ): LatexSource {
   const [chosen, setChosen] = useState<{
     runId: string | null;
@@ -130,22 +160,41 @@ export default function useLatexSource(
     () => (inputPath ? { inputPath, projectId, handoffId } : null),
     [inputPath, projectId, handoffId],
   );
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!runId || !origin || !chooseFor) return;
+    const edit = set?.edits.find((item) => item.whole && item.id === chooseFor);
+    if (!edit) return;
+    const target = JSON.stringify([runId, edit.id]);
+    if (followed.current === target) return;
+    followed.current = target;
+    setAsking(edit);
+  }, [runId, origin, chooseFor, set]);
   const openSource = useCallback(
     (edit: DocumentEdit) => {
       if (!runId || !origin) return;
-      const another = () => setAsking(edit);
+      const visit = router.getSnapshot();
+      const another = () => {
+        if (router.getSnapshot() === visit) setAsking(edit);
+      };
       if (paper) {
-        void open(runId, paper.projectId, paper.root, edit, another);
+        void open(runId, paper, edit, another, projectId);
         return;
       }
       // The project it was sent from, or the one that holds the file.
-      void latexProjects(origin, null).then(
-        ({ likely }) =>
-          likely ? open(runId, likely, null, edit, another) : another(),
-        another,
-      );
+      void latexProjects(origin, null).then(({ likely }) => {
+        if (router.getSnapshot() !== visit) return;
+        if (!likely) return another();
+        return open(
+          runId,
+          { projectId: likely, root: null },
+          edit,
+          another,
+          projectId,
+        );
+      }, another);
     },
-    [runId, origin, paper],
+    [runId, origin, paper, projectId],
   );
   const choose = useCallback(
     (next: LatexPaper | null) => {
@@ -154,11 +203,9 @@ export default function useLatexSource(
       setChosen({ runId, paper: next });
       // What waited for the choice goes on with it.
       if (next && asking)
-        void open(runId, next.projectId, next.root, asking, () =>
-          setAsking(asking),
-        );
+        void open(runId, next, asking, () => setAsking(asking), projectId);
     },
-    [runId, asking],
+    [runId, asking, projectId],
   );
   const answered = useCallback(() => setAsking(null), []);
   // Only a whole paragraph is written anew from its LaTeX.

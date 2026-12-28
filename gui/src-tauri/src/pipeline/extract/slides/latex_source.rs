@@ -75,22 +75,32 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
             let Ok(source) = String::from_utf8(raw) else {
                 continue;
             };
-            let mapped = |kind: staged::Resource, name: &str| -> Option<String> {
-                let name = crate::latex_text::tex_file_name(name);
-                let captured = captured
-                    .reference(kind, root, &original_dir, &name)
-                    .flatten()
-                    .or_else(|| captured.reference(kind, root, root, &name).flatten())?;
-                let relative = captured.strip_prefix(&canonical_root).ok()?;
-                let text = relative.to_str()?.replace('\\', "/");
-                // Do not introduce TeX syntax through a source filename.
-                (!text
-                    .chars()
-                    .any(|c| matches!(c, '{' | '}' | '%' | '#' | '\\')))
-                .then_some(text)
-            };
+            let mapped =
+                |kind: staged::Resource, name: &str, image: Option<usize>| -> Option<String> {
+                    let name = crate::latex_text::tex_file_name(name);
+                    let captured = image
+                        .and_then(|i| captured.build_graphic(root, relative, i, &name))
+                        .unwrap_or_else(|| {
+                            captured
+                                .reference(kind, root, &original_dir, &name)
+                                .flatten()
+                                .or_else(|| captured.reference(kind, root, root, &name).flatten())
+                        })?;
+                    let relative = captured.strip_prefix(&canonical_root).ok()?;
+                    let text = relative.to_str()?.replace('\\', "/");
+                    // Do not introduce TeX syntax through a source filename.
+                    (!text
+                        .chars()
+                        .any(|c| matches!(c, '{' | '}' | '%' | '#' | '\\')))
+                    .then_some(text)
+                };
             let mut edits = Vec::new();
+            let mut ordinal = 0;
             for capture in reference.captures_iter(&source) {
+                if crate::latex_text::inside_latex_comment(&source, capture.get(0).unwrap().start())
+                {
+                    continue;
+                }
                 let value = capture
                     .get(1)
                     .or_else(|| capture.get(2))
@@ -107,7 +117,11 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                 } else {
                     staged::Resource::Source
                 };
-                if let Some(mut target) = mapped(kind, value.as_str().trim()) {
+                let image = capture.get(1).map(|_| {
+                    ordinal += 1;
+                    ordinal - 1
+                });
+                if let Some(mut target) = mapped(kind, value.as_str().trim(), image) {
                     if capture[0]
                         .strip_prefix(r"\include")
                         .is_some_and(|tail| tail.trim_start().starts_with('{'))
@@ -123,7 +137,7 @@ pub(super) fn rebase_references(root: &Path, destination: &Path) -> Result<(), S
                     crate::latex_text::tex_file_name(&capture[1]).trim_end_matches('/'),
                     crate::latex_text::tex_file_name(&capture[2]).trim_start_matches('/')
                 );
-                if let Some(target) = mapped(staged::Resource::Source, &name) {
+                if let Some(target) = mapped(staged::Resource::Source, &name, None) {
                     let found = capture.get(0).unwrap();
                     edits.push((found.start(), found.end(), format!("\\input{{{target}}}")));
                 }

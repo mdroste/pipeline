@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { applyHighlights, clearHighlights, MAX_FIND_MARKS } from "./useFindBar";
+import { act, renderHook } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import {
+  applyHighlights,
+  clearHighlights,
+  MAX_FIND_MARKS,
+  useFindBar,
+} from "./useFindBar";
 
 function container(html: string): HTMLElement {
   const el = document.createElement("div");
@@ -43,6 +49,31 @@ describe("useFindBar highlight helpers", () => {
     expect(applyHighlights(el, "word").marks).toHaveLength(1);
   });
 
+  it("normalizes a dense paragraph once when clearing its marks", () => {
+    const text = "Again and again. ".repeat(100);
+    const el = container(`<p>${text}</p>`);
+    const paragraph = el.querySelector("p")!;
+    const normalize = vi.spyOn(paragraph, "normalize");
+    expect(applyHighlights(el, "again").marks).toHaveLength(200);
+    clearHighlights(el);
+    expect(normalize).toHaveBeenCalledTimes(1);
+    expect(paragraph.childNodes).toHaveLength(1);
+    expect(paragraph.textContent).toBe(text);
+  });
+
+  it("stops walking the document once a visible match exceeds the cap", () => {
+    const el = container("<p>hit</p>".repeat(100));
+    const next = vi.spyOn(TreeWalker.prototype, "nextNode");
+    try {
+      const { marks, capped } = applyHighlights(el, "hit", 2);
+      expect(marks).toHaveLength(2);
+      expect(capped).toBe(true);
+      expect(next.mock.calls.length).toBeLessThanOrEqual(4);
+    } finally {
+      next.mockRestore();
+    }
+  });
+
   it("caps the number of applied marks and reports the cap", () => {
     const el = container(`<p>${"hit ".repeat(5)}</p><p>hit hit</p>`);
     const { marks, capped } = applyHighlights(el, "hit", 3);
@@ -56,7 +87,9 @@ describe("useFindBar highlight helpers", () => {
   });
 
   it("does not report a cap when matches exactly reach the limit", () => {
-    const el = container("<p>one two one</p>");
+    const el = container(
+      '<p>one two <i>one</i></p><script>one</script><style>one</style><span class="katex-mathml">one</span>',
+    );
     const { marks, capped } = applyHighlights(el, "one", 2);
     expect(marks).toHaveLength(2);
     expect(capped).toBe(false);
@@ -77,4 +110,38 @@ describe("useFindBar highlight helpers", () => {
     expect(marks).toHaveLength(2);
     expect(el.querySelector(".katex-mathml mark")).toBeNull();
   });
+});
+
+it("keeps one current hit through wraparound, a new query and a content reset", () => {
+  const el = container("<p>alpha beta alpha beta alpha</p>");
+  const ref = { current: el };
+  const { result, rerender } = renderHook((key) => useFindBar(ref, key), {
+    initialProps: 0,
+  });
+  act(() => {
+    result.current.setOpen(true);
+    result.current.setQuery("alpha");
+  });
+  const check = (index: number) => {
+    const marks = el.querySelectorAll("mark.search-hit");
+    expect(result.current.current).toBe(index);
+    expect(el.querySelectorAll("mark.current")).toHaveLength(1);
+    expect(marks[index]).toHaveClass("current");
+  };
+  check(0);
+  act(result.current.prev);
+  check(2);
+  act(result.current.next);
+  check(0);
+  act(result.current.next);
+  check(1);
+  act(() => result.current.setQuery("beta"));
+  check(0);
+  act(result.current.next);
+  check(1);
+  el.innerHTML = "<p>beta</p>";
+  rerender(1);
+  check(0);
+  act(result.current.close);
+  expect(el.innerHTML).toBe("<p>beta</p>");
 });

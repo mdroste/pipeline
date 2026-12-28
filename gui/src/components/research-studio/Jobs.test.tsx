@@ -135,6 +135,51 @@ it("stops reading an ended job and reports its saved limit per stream", async ()
   expect(screen.queryByText(/Log limit reached/)).not.toBeInTheDocument();
 });
 
+it("reads saved pages through EOF without waiting for live polling", async () => {
+  mocks.jobs.mockResolvedValue([job("completed")]);
+  serveLog(["x".repeat(65536), "y".repeat(65536), "last line"]);
+  const view = render(<Jobs workspaceId="ws" onCompleted={vi.fn()} />);
+  await flush();
+  await openPanel(view.container);
+  fireEvent.click(screen.getByRole("button", { name: "python run.py" }));
+  await advance(50);
+  expect(screen.getByLabelText("Job log").textContent).toMatch(/last line$/);
+  expect(mocks.log.mock.calls.map((call) => call[3])).toEqual([
+    0, 65536, 131072, 131081,
+  ]);
+  await advance(3000);
+  expect(mocks.log).toHaveBeenCalledTimes(4);
+});
+
+it("resumes a hidden log at its offset and releases a pending resume on close", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get");
+  try {
+    mocks.jobs.mockResolvedValue([job("running")]);
+    serveLog(["first", "second"]);
+    const view = render(<Jobs workspaceId="ws" onCompleted={vi.fn()} />);
+    await flush();
+    await openPanel(view.container);
+    fireEvent.click(screen.getByRole("button", { name: "python run.py" }));
+    await flush();
+    visibility.mockReturnValue("hidden");
+    await advance(3000);
+    expect(mocks.log).toHaveBeenCalledOnce();
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await flush();
+    expect(mocks.log.mock.calls.map((call) => call[3])).toEqual([0, 5]);
+    visibility.mockReturnValue("hidden");
+    await advance(750);
+    view.unmount();
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await advance(1500);
+    expect(mocks.log).toHaveBeenCalledTimes(2);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
 it("labels a trimmed display without claiming the saved log was cut", async () => {
   mocks.jobs.mockResolvedValue([job("running")]);
   serveLog(["x".repeat(200_001)]);

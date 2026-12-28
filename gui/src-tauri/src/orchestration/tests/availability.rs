@@ -360,3 +360,17 @@ fn reserved_step_ids_are_rejected_before_they_can_shadow_decisions() {
     assert!(definition::validate(&gate(delay("0"))).is_err());
     assert_eq!(definition::validate(&gate(delay("inner"))), Ok(()));
 }
+
+#[test]
+fn expansion_stops_at_the_first_excess_byte_including_json_and_unicode() {
+    let inputs = json!({"a":"é".repeat(65536),"b":["x".repeat(262144)],"literal":"{{input:a}}"});
+    let exact = "{{input:a}}".repeat(2);
+    let render = |s: &str| render_prompt(s, &Value::Null, &inputs);
+    assert_eq!(render(&exact).unwrap().len(), 262144);
+    assert!(render(&(exact + "!")).is_err());
+    assert!(render("{{input:b}}").is_err());
+    assert!(render(&("{{input:a}}".repeat(512) + "{{input:missing}}"))
+        .unwrap_err()
+        .contains("256 KiB"));
+    assert_eq!(render("{{input:literal}}").unwrap(), "{{input:a}}");
+}

@@ -74,6 +74,7 @@ const renderPage = (
   );
 
 beforeEach(() => {
+  router.init({ page: "project-index" });
   vi.clearAllMocks();
   localStorage.clear();
   mocks.index.mockImplementation(async (archived, unfiled, query) => {
@@ -139,9 +140,7 @@ it("lists conversations across projects, newest first", async () => {
   const user = userEvent.setup();
   const onOpen = vi.fn().mockResolvedValue(true);
   renderPage(onOpen);
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
 
   const newest = await screen.findByRole("button", { name: "Bartik shares" });
   const older = screen.getByRole("button", { name: "Elasticity priors" });
@@ -158,12 +157,10 @@ it("lists conversations across projects, newest first", async () => {
 it("filters to unfiled and archived conversations and by search", async () => {
   const user = userEvent.setup();
   renderPage();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await screen.findByRole("button", { name: "Bartik shares" });
 
-  await user.click(screen.getByRole("radio", { name: "No project" }));
+  await user.click(screen.getByRole("radio", { name: "Unfiled" }));
   expect(
     screen.queryByRole("button", { name: "Elasticity priors" }),
   ).toBeNull();
@@ -194,10 +191,11 @@ it("opens on conversations with no project from Projects → Unfiled conversatio
     expect(
       screen.queryByRole("button", { name: "Elasticity priors" }),
     ).toBeNull();
-    expect(screen.getByRole("radio", { name: "No project" })).toBeChecked();
-    expect(
-      screen.getByRole("button", { name: "Browse conversations" }),
-    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("radio", { name: "Unfiled" })).toBeChecked();
+    expect(screen.getByRole("tab", { name: "Conversations" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     expect(scrolled).toHaveBeenCalled();
   } finally {
     router.init({ page: "home" });
@@ -209,11 +207,9 @@ it("reports a list that cannot load", async () => {
   const user = userEvent.setup();
   mocks.listWorkspaces.mockRejectedValue(new Error("store offline"));
   renderPage();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("store offline");
-  expect(screen.getByRole("button", { name: "Trade paper" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Projects" })).toBeVisible();
 });
 
 it("starts an independent chat and links a chat to its project", async () => {
@@ -221,9 +217,7 @@ it("starts an independent chat and links a chat to its project", async () => {
   const onNew = vi.fn();
   const onOpenProject = vi.fn().mockResolvedValue(undefined);
   renderPage(vi.fn(), onNew, onOpenProject);
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(onNew).toHaveBeenCalledOnce();
   expect(onOpenProject).not.toHaveBeenCalled();
@@ -235,7 +229,7 @@ it("starts an independent chat and links a chat to its project", async () => {
     screen.getByRole("searchbox", { name: "Search conversations" }),
     "Trade paper",
   );
-  expect(screen.getByRole("button", { name: "Trade paper" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Projects" })).toBeVisible();
   expect(
     await screen.findByRole("button", { name: "Elasticity priors" }),
   ).toBeVisible();
@@ -257,9 +251,7 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
     );
   });
   renderPage();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await user.click(
     await screen.findByRole("button", {
       name: "Move Bartik shares to project",
@@ -275,7 +267,7 @@ it("moves an unfiled chat into a project and refreshes its membership", async ()
     expectedRevision: 7,
     operationId: expect.any(String),
   });
-  await user.click(screen.getByRole("radio", { name: "No project" }));
+  await user.click(screen.getByRole("radio", { name: "Unfiled" }));
   expect(await screen.findByText(/No unfiled conversations/)).toBeVisible();
 });
 
@@ -284,9 +276,7 @@ it("keeps a failed move retryable and can remove a chat's project", async () => 
   mocks.sessionSnapshot.mockResolvedValue({ session: { revision: 9 } });
   mocks.moveSession.mockRejectedValueOnce(new Error("Chat is busy"));
   renderPage();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await user.click(
     await screen.findByRole("button", {
       name: "Move Elasticity priors to project",
@@ -307,23 +297,20 @@ it("keeps a failed move retryable and can remove a chat's project", async () => 
   });
 });
 
-it("loads conversations only after expanding Browse conversations", async () => {
+it("loads conversations only after selecting the Conversations tab", async () => {
   const user = userEvent.setup();
   renderPage();
-  expect(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  ).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("tab", { name: "Conversations" })).toHaveAttribute(
+    "aria-selected",
+    "false",
+  );
   expect(mocks.listWorkspaces).not.toHaveBeenCalled();
   expect(mocks.listSessions).not.toHaveBeenCalled();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   expect(
     await screen.findByRole("button", { name: "Bartik shares" }),
   ).toBeVisible();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Projects" }));
   expect(
     screen.queryByRole("region", { name: "Conversations" }),
   ).not.toBeInTheDocument();
@@ -332,33 +319,31 @@ it("loads conversations only after expanding Browse conversations", async () => 
 it("keeps project and conversation queries independent and waits for the index", async () => {
   const user = userEvent.setup();
   renderPage();
-  await user.click(
-    screen.getByRole("button", { name: "Browse conversations" }),
-  );
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   await screen.findByRole("button", { name: "Elasticity priors" });
+  await user.click(screen.getByRole("tab", { name: "Projects" }));
   await user.type(
     screen.getByRole("searchbox", { name: "Search projects" }),
     "unrelated project",
   );
-  expect(
-    screen.getByRole("button", { name: "Elasticity priors" }),
-  ).toBeVisible();
-  await user.type(
-    screen.getByRole("searchbox", { name: "Search conversations" }),
-    "Elasticity",
-  );
-  // Only the project list is filtered empty; conversations keep their match.
-  expect(screen.getAllByText(/No matches\./)).toHaveLength(1);
+  expect(screen.getByText("No matches.")).toBeVisible();
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  await user.type(screen.getByRole("searchbox"), "Elasticity");
   await screen.findByRole("button", { name: "Elasticity priors" });
-  expect(mocks.index).toHaveBeenLastCalledWith(
-    false,
-    false,
-    "Elasticity",
-    false,
-    null,
-    undefined,
+  await waitFor(() =>
+    expect(mocks.index).toHaveBeenLastCalledWith(
+      false,
+      false,
+      "Elasticity",
+      false,
+      null,
+      undefined,
+    ),
   );
-  await user.clear(screen.getByRole("searchbox", { name: "Search projects" }));
+  await user.click(screen.getByRole("tab", { name: "Projects" }));
+  expect(screen.getByRole("searchbox")).toHaveValue("unrelated project");
+  await user.click(screen.getByRole("tab", { name: "Conversations" }));
   expect(
     screen.getByRole("searchbox", { name: "Search conversations" }),
   ).toHaveValue("Elasticity");

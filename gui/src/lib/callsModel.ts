@@ -1,5 +1,22 @@
 import type { PipelineConfig, StepConfig } from "./workflowTypes";
 
+/** Which model steps can consult optional documents (StepConfig::reads_attachments). */
+export function readsAttachments(step: StepConfig): boolean {
+  return (
+    step.kind !== "analyzer" &&
+    (step.context?.attachments ??
+      !!step.context?.include?.some(
+        (selector) => selector.kind === "primary" && selector.parts.length > 0,
+      ))
+  );
+}
+
+export function acceptsAttachments(
+  config: Pick<PipelineConfig, "steps">,
+): boolean {
+  return config.steps.some((step) => step.enabled && readsAttachments(step));
+}
+
 /** Whether the step gets the document overview, or runs only on what it says. */
 function readsOverview(step: StepConfig): boolean {
   return (

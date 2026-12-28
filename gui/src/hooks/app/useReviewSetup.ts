@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { appClient } from "../../lib/appClient";
+import { acceptsAttachments } from "../../lib/callsModel";
 import { router } from "../../lib/router";
 import {
   plannedInterpretation,
@@ -24,14 +25,27 @@ import type { AppPage } from "../../components/NavRail";
 import { workbenchErrorMessage } from "../../lib/workbenchError";
 
 export function useReviewSetup() {
+  const [attachments, setAttachments] = useState<string[]>([]);
   const [authorNote, setAuthorNote] = useState("");
   const [authorNoteFocusKey, setAuthorNoteFocusKey] = useState(0);
   // On whenever it applies; the researcher can turn it off for one review.
   const [matchWriting, setMatchWriting] = useState(true);
   const [matchWritingAvailable, setMatchWritingAvailable] = useState(false);
   const [paperPath, setPaperPath] = useState<string | null>(null);
-  const [inputSelection, setInputSelection] =
+  const [inputSelection, selectPrimary] =
     useState<PrimaryInputSelection | null>(null);
+  const setInputSelection = useCallback(
+    (selection: PrimaryInputSelection | null) => {
+      selectPrimary(selection);
+      // A reference promoted to the main document or a batch member no longer
+      // belongs in the context shared by the reviews.
+      if (selection)
+        setAttachments((paths) =>
+          paths.filter((path) => !selection.paths.includes(path)),
+        );
+    },
+    [],
+  );
   const [depsReport, setDepsReport] = useState<DepsReport | null>(null);
   const [depsLoading, setDepsLoading] = useState(true);
   const [depsError, setDepsError] = useState<string | null>(null);
@@ -65,8 +79,18 @@ export function useReviewSetup() {
   >([]);
   const [setupInputs, setSetupInputs] = useState<Record<string, string>>({});
   const [pendingRun, setPendingRun] = useState<PendingRun | null>(null);
-  const selectedInputRef = useRef({ inputMode, paperPath, inputSelection });
-  selectedInputRef.current = { inputMode, paperPath, inputSelection };
+  const selectedInputRef = useRef({
+    inputMode,
+    paperPath,
+    inputSelection,
+    attachments,
+  });
+  selectedInputRef.current = {
+    inputMode,
+    paperPath,
+    inputSelection,
+    attachments,
+  };
   const parallelOverridesRef = useRef(parallelOverrides);
   parallelOverridesRef.current = parallelOverrides;
   const [showDeps, setShowDeps] = useState(false);
@@ -128,6 +152,9 @@ export function useReviewSetup() {
       setDepsError(null);
       try {
         const plan = await appClient.executionPlan({
+          ...(includeInput && selected.attachments.length
+            ? { attachments: selected.attachments }
+            : {}),
           readinessOnly: true,
           variables: null,
           extraInputs: null,
@@ -178,6 +205,12 @@ export function useReviewSetup() {
         setPendingRun(null);
         setSelectionKey((key) => key + 1);
       }
+      if (
+        !config?.steps ||
+        nextInputMode !== inputMode ||
+        !acceptsAttachments(config)
+      )
+        setAttachments([]);
       setSetupInputs({});
       setInputSlots([]);
       setRunProfileConfigSnapshotId(null);
@@ -193,7 +226,7 @@ export function useReviewSetup() {
       setConfigVersion((version) => version + 1);
       setProfileChanges((changes) => changes + 1);
     },
-    [inputMode],
+    [inputMode, setInputSelection],
   );
 
   // Refreshes setup status without repeating the preflight of a selected input,
@@ -204,6 +237,8 @@ export function useReviewSetup() {
   }, [profileChanges, runDependencyCheck]);
 
   return {
+    attachments,
+    setAttachments,
     authorNote,
     setAuthorNote,
     matchWriting,

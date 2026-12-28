@@ -38,30 +38,35 @@ fn paper_review_checks_legacy_document_paths_as_manuscript_evidence() {
     );
     step.step_id = "review".into();
     config.outputs.findings_step = step.step_id.clone();
-    let mut products = build_run_products(&config, &[step]);
-    crate::pipeline::analyzers::quotes::verify_run(
-        &mut products,
-        None,
-        &crate::models::ExtractionResult {
-            text: "The estimate is positive.".into(),
-            method: "text".into(),
-            source_path: "paper.pdf".into(),
-            paper_hash: "fixture".into(),
-            quality_notes: Vec::new(),
-        },
-        None,
-    );
-    let findings = products.findings.unwrap();
-    let evidence = &findings.findings[0].evidence;
-    assert_eq!(evidence.len(), 4);
-    for item in &evidence[..2] {
-        assert!(item.source_path.is_empty());
-        assert_eq!(item.page, Some(1));
-        assert_eq!(item.verification_status, "verified");
-    }
-    for item in &evidence[2..] {
-        assert_eq!(item.source_path, "document.md");
-        assert_eq!(item.verification_status, "not_checkable");
+    let extraction = crate::models::ExtractionResult {
+        text: "<!-- PAGE 1 -->\nThe estimate is positive.".into(),
+        method: "text".into(),
+        source_path: "paper.pdf".into(),
+        paper_hash: "fixture".into(),
+        quality_notes: Vec::new(),
+    };
+    let root = tempfile::tempdir().unwrap();
+    let captured = crate::document_bundle::build(&extraction, root.path()).unwrap();
+    // Both legacy paths identify the manuscript. Only the captured bundle
+    // can establish that this passage belongs to page one.
+    for (bundle, expected) in [
+        (Some(&captured.bundle), "verified"),
+        (None, "partially_verified"),
+    ] {
+        let mut products = build_run_products(&config, std::slice::from_ref(&step));
+        crate::pipeline::analyzers::quotes::verify_run(&mut products, bundle, &extraction, None);
+        let findings = products.findings.unwrap();
+        let evidence = &findings.findings[0].evidence;
+        assert_eq!(evidence.len(), 4);
+        for item in &evidence[..2] {
+            assert!(item.source_path.is_empty());
+            assert_eq!(item.page, Some(1));
+            assert_eq!(item.verification_status, expected);
+        }
+        for item in &evidence[2..] {
+            assert_eq!(item.source_path, "document.md");
+            assert_eq!(item.verification_status, "not_checkable");
+        }
     }
 }
 

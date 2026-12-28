@@ -9,6 +9,7 @@ import { choose } from "./selectTesting";
 import { beforeEach, expect, it, vi } from "vitest";
 import ScheduleCard from "./ScheduleCard";
 import { type Schedule } from "../../lib/taskTypes";
+import { localZone, scheduledTime } from "./schedulePresentation";
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), confirm: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
@@ -195,7 +196,10 @@ it("cancels a timing edit without saving and restores the saved timing", () => {
   render(
     <ScheduleCard schedule={schedule} onUpdated={vi.fn()} onError={vi.fn()} />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit Weekly review" }));
+  expect(
+    screen.getByRole("textbox", { name: "Automation name" }),
+  ).toHaveFocus();
   const fields = screen.getAllByRole("spinbutton");
   fireEvent.change(fields[0], { target: { value: "99" } });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -205,7 +209,14 @@ it("cancels a timing edit without saving and restores the saved timing", () => {
     ),
   ).toBe(false);
   expect(screen.queryByRole("button", { name: "Save schedule" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(
+    screen.getByRole("button", { name: "Edit Weekly review" }),
+  ).toHaveFocus();
+  expect(mocks.invoke).not.toHaveBeenCalledWith(
+    "task_run_schedule",
+    expect.anything(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Edit Weekly review" }));
   expect(screen.getAllByRole("spinbutton")[0]).not.toHaveValue(99);
 });
 
@@ -263,9 +274,8 @@ it("describes an event schedule and what its next run answers", () => {
       onError={vi.fn()}
     />,
   );
-  expect(
-    screen.getByText(/^Next run .* · The build “Paper” failed$/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/^Next run /)).toHaveTextContent(localZone());
+  expect(screen.getByText(pendingEvent.summary)).toBeVisible();
   rerender(
     <ScheduleCard
       schedule={{
@@ -295,6 +305,83 @@ it("describes an event schedule and what its next run answers", () => {
   ).toBeInTheDocument();
 });
 
+it("links the actual blocking run for a pending event and keeps the latest outcome distinct", async () => {
+  const open = vi.fn().mockResolvedValue(undefined);
+  const blocked: Schedule = {
+    ...afterBuilds,
+    pendingEvent: {
+      kind: "build",
+      summary: "Two builds finished",
+      at: 100,
+      count: 2,
+    },
+    nextDueAt: 160,
+    blockingRun: { id: "unresolved", state: "attention" },
+    lastRun: { id: "latest", state: "finished", updatedAt: 120 },
+  };
+  const updated = vi.fn();
+  const card = (s: Schedule) => (
+    <ScheduleCard
+      schedule={s}
+      onOpenRun={open}
+      onUpdated={updated}
+      onError={vi.fn()}
+    />
+  );
+  const view = render(card(blocked));
+  expect(screen.getByText("Two builds finished")).toBeVisible();
+  expect(
+    screen.getByText("Waiting for the previous run · Needs you"),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /^Last run .*Finished$/ }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Open previous run" }));
+  expect(open).toHaveBeenCalledWith("unresolved");
+  expect(mocks.invoke).not.toHaveBeenCalled();
+
+  view.rerender(card({ ...blocked, enabled: false }));
+  expect(screen.getByText("Paused")).toBeVisible();
+  expect(screen.queryByText("Two builds finished")).toBeNull();
+  expect(screen.queryByText(/^Waiting for the previous run/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Open previous run" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+  expect(mocks.invoke).toHaveBeenCalledWith("task_update_schedule", {
+    id: "weekly",
+    revision: 4,
+    enabled: true,
+    trigger: null,
+    refresh: false,
+  });
+});
+
+it("shows an unresolved run once and reports failure to open it", async () => {
+  const failed = vi.fn();
+  render(
+    <ScheduleCard
+      schedule={{
+        ...schedule,
+        blockingRun: { id: "prior", state: "running" },
+        lastRun: { id: "prior", state: "running", updatedAt: 100 },
+      }}
+      onError={failed}
+      onUpdated={vi.fn()}
+      onOpenRun={async () => {
+        throw new Error("Run unavailable.");
+      }}
+    />,
+  );
+  expect(
+    screen.getByText("Waiting for the previous run · Running"),
+  ).toBeVisible();
+  expect(screen.queryByText(/^Last run/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open previous run" }));
+  await waitFor(() => expect(failed).toHaveBeenCalledWith("Run unavailable."));
+});
+
 it("pauses, retimes, and deletes an event schedule like any other", async () => {
   const updated = vi.fn();
   mocks.confirm.mockResolvedValue(true);
@@ -314,7 +401,7 @@ it("pauses, retimes, and deletes an event schedule like any other", async () => 
     trigger: null,
     refresh: false,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit Check the paper" }));
   await choose(
     screen.getByRole("combobox", { name: "Event" }),
     "When files change",
@@ -373,7 +460,7 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   );
   expect(screen.getByText(/Next run .*America\/New_York/)).toBeVisible();
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Weekly review" }));
   });
   expect(screen.queryByRole("radio", { name: "Now" })).toBeNull();
   expect(screen.queryByRole("radio", { name: "Once" })).toBeNull();
@@ -382,12 +469,59 @@ it("offers valid recurring rules and labels the calendar schedule's zone", async
   expect(screen.getByRole("radio", { name: "After an event" })).toBeEnabled();
 });
 
-it("runs now unless an earlier run holds it back", async () => {
+it("shows the next occurrence and previous outcome in the schedule’s zone over the autumn transition", () => {
+  const timezone = "America/New_York";
+  const previous = Date.parse("2026-10-25T05:30:00Z") / 1000;
+  const after = Date.parse("2026-11-08T06:30:00Z") / 1000;
+  const card = (at: number) => (
+    <ScheduleCard
+      schedule={{
+        ...schedule,
+        trigger: {
+          kind: "calendar",
+          timezone,
+          hour: 1,
+          minute: 30,
+          weekdays: [6],
+        },
+        nextDueAt: at,
+        lastRun: { id: "prior", state: "finished", updatedAt: previous },
+        scope: { ...schedule.scope, projectName: "Port Harlan" },
+      }}
+      onUpdated={vi.fn()}
+      onError={vi.fn()}
+    />
+  );
+  const first = Date.parse("2026-11-01T05:30:00Z") / 1000;
+  const view = render(card(first));
+  expect(screen.getByText("Every Sunday · Port Harlan")).toBeVisible();
+  expect(screen.getByText(/^Next run/)).toHaveTextContent(
+    `Next run ${scheduledTime(first, timezone)} · America/New_York (GMT-4)`,
+  );
+  expect(screen.getByText(/^Last run/)).toHaveTextContent(
+    `Last run ${scheduledTime(previous, timezone)} · Finished`,
+  );
+  view.rerender(card(after));
+  expect(screen.getByText(/^Next run/)).toHaveTextContent(
+    `Next run ${scheduledTime(after, timezone)} · America/New_York (GMT-5)`,
+  );
+});
+
+it("runs only from the action menu, unless an earlier run holds it back", async () => {
   const updated = vi.fn();
   const { rerender } = render(
     <ScheduleCard schedule={schedule} onUpdated={updated} onError={vi.fn()} />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+  expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+  fireEvent.click(screen.getByRole("article"));
+  const menu = screen.getByRole("button", {
+    name: "Actions for Weekly review",
+  });
+  fireEvent.click(menu);
+  expect(screen.queryByRole("menuitem", { name: "Pause" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Edit" })).toBeNull();
+  expect(mocks.invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
   await waitFor(() => expect(updated).toHaveBeenCalledOnce());
   expect(mocks.invoke).toHaveBeenLastCalledWith("task_run_schedule", {
     id: "weekly",
@@ -401,6 +535,15 @@ it("runs now unless an earlier run holds it back", async () => {
     />,
   );
   expect(screen.queryByRole("button", { name: "Run now" })).toBeNull();
+  fireEvent.click(menu);
+  const blocked = screen.getByRole("menuitem", { name: /^Run now/ });
+  expect(blocked).toBeDisabled();
+  fireEvent.click(blocked);
+  expect(
+    mocks.invoke.mock.calls.filter(
+      ([command]) => command === "task_run_schedule",
+    ),
+  ).toHaveLength(1);
 });
 
 it("lists its past runs from the last one and opens the one chosen", async () => {
@@ -458,7 +601,7 @@ it("saves new steps and what a failed run does", async () => {
       onError={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit Weekly review" }));
   fireEvent.click(screen.getByRole("button", { name: /^Compare/ }));
   fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), {
     target: { value: "Compare with last week" },
@@ -500,7 +643,7 @@ it("keeps an open edit through Pause, and says when leaving would lose it", asyn
     />
   );
   const { rerender } = render(card(saved));
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit Weekly review" }));
   expect(dirty).toHaveBeenLastCalledWith(false);
   fireEvent.click(screen.getByRole("button", { name: /^Compare/ }));
   const prompt = () => screen.getByRole("textbox", { name: "Prompt" });

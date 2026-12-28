@@ -234,18 +234,18 @@ pub struct Delivery {
     pub deferred: usize,
 }
 
-/// Every revision id with a file in the folder.
-pub fn present(root: &Path) -> WorkbenchResult<HashSet<String>> {
-    Ok(fs::read_dir(root.join("revisions"))
-        .map_err(err)?
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|name| name.strip_suffix(".json").map(str::to_string))
-        .filter(|name| hash_id(name))
-        .collect())
+#[cfg(test)]
+thread_local! {
+    pub(super) static INVENTORIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<Delivery> {
+pub fn read_versions(
+    root: &Path,
+    known: &BTreeSet<String>,
+    missing: &mut HashSet<String>,
+) -> WorkbenchResult<Delivery> {
+    #[cfg(test)]
+    INVENTORIES.set(INVENTORIES.get() + 1);
     let mut delivery = Delivery::default();
     let mut total_bytes = 0usize;
     for entry in fs::read_dir(root.join("revisions")).map_err(err)? {
@@ -256,11 +256,14 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         // Dropbox keeps every revision, so this folder only grows and has no
         // count limit: a known revision costs its name, and is not read.
-        if hash_id(name) && known.contains(name) {
-            continue;
+        if hash_id(name) {
+            missing.remove(name);
+            if known.contains(name) {
+                continue;
+            }
         }
         let size = fs::symlink_metadata(&path).map(|m| m.len()).unwrap_or(0) as usize;
-        if total_bytes > 0 && total_bytes + size > MAX_PASS_BYTES {
+        if total_bytes > 0 && total_bytes.saturating_add(size) > MAX_PASS_BYTES {
             delivery.deferred += 1;
             continue;
         }
@@ -268,9 +271,12 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match read_version(&path, name) {
-            Ok(version) => {
-                total_bytes += size;
+        match read_measured(&path, name) {
+            Ok((_, actual)) if actual > MAX_PASS_BYTES - total_bytes => {
+                delivery.deferred += 1;
+            }
+            Ok((version, actual)) => {
+                total_bytes += actual;
                 delivery.versions.push(version);
             }
             Err(error) => delivery.rejected.push(format!(
@@ -282,6 +288,10 @@ pub fn read_versions(root: &Path, known: &BTreeSet<String>) -> WorkbenchResult<D
     Ok(delivery)
 }
 pub(super) fn read_version(path: &Path, name: &str) -> WorkbenchResult<Version> {
+    read_measured(path, name).map(|(version, _)| version)
+}
+
+fn read_measured(path: &Path, name: &str) -> WorkbenchResult<(Version, usize)> {
     let bytes = read_bounded(path, MAX_RECORD_BYTES as u64)?;
     let version: Version = serde_json::from_slice(&bytes).map_err(|_| {
         WorkbenchError::invalid(
@@ -294,5 +304,5 @@ pub(super) fn read_version(path: &Path, name: &str) -> WorkbenchResult<Version> 
             "its filename does not match its verified contents.",
         ));
     }
-    Ok(version)
+    Ok((version, bytes.len()))
 }

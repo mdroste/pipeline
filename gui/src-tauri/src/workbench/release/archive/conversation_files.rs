@@ -265,28 +265,14 @@ pub(super) fn validate(
 }
 // Imported payload is installed only in a fresh conversation store. A failed DB
 // restore removes this new tree; existing local files are never overwritten.
-pub(super) struct Installed {
-    path: Option<PathBuf>,
-}
-impl Installed {
-    pub(super) fn commit(&mut self) {
-        self.path = None;
-    }
-}
-impl Drop for Installed {
-    fn drop(&mut self) {
-        if let Some(path) = &self.path {
-            let _ = fs::remove_dir_all(path);
-        }
-    }
-}
 pub(super) fn install(
     store: &Store,
     files: &[BlobManifest],
     staging: &Path,
-) -> WorkbenchResult<Installed> {
+    attempt: &mut super::recovery::Attempt,
+) -> WorkbenchResult<()> {
     if files.is_empty() {
-        return Ok(Installed { path: None });
+        return Ok(());
     }
     let jobs = store.root_path().join("jobs");
     directory(&jobs)?;
@@ -305,10 +291,7 @@ pub(super) fn install(
         fs::create_dir_all(target.parent().unwrap()).map_err(io)?;
         fs::copy(staging.join(&file.archive_path), target).map_err(io)?;
     }
-    crate::safety::rename_retrying(temp.path(), &destination).map_err(io)?;
-    Ok(Installed {
-        path: Some(destination),
-    })
+    attempt.publish(temp, super::recovery::Tree::Conversations)
 }
 
 #[cfg(test)]

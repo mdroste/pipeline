@@ -155,7 +155,7 @@ describe("App launch", () => {
   beforeEach(reset);
 
   it.each(["Choose test paper", "Choose two papers"])(
-    "shows system ready with ChatGPT alone but checks the review's providers for %s",
+    "shows Tools ready with ChatGPT alone but checks the review's providers for %s",
     async (selection) => {
       const defaultInvoke = invoke.getMockImplementation()!;
       invoke.mockImplementation(async (command: string, args: unknown) => {
@@ -191,7 +191,7 @@ describe("App launch", () => {
       });
       const user = userEvent.setup();
       render(<App />);
-      await screen.findByRole("button", { name: "System ready" });
+      await screen.findByRole("button", { name: "Tools ready" });
       expect(
         screen.queryByRole("dialog", { name: "Setup check" }),
       ).not.toBeInTheDocument();
@@ -199,7 +199,7 @@ describe("App launch", () => {
         screen.queryByRole("button", { name: "Setup needed" }),
       ).not.toBeInTheDocument();
 
-      await user.click(screen.getByRole("button", { name: "System ready" }));
+      await user.click(screen.getByRole("button", { name: "Tools ready" }));
       const systemCheck = await screen.findByRole("dialog", {
         name: "Setup check",
       });
@@ -233,9 +233,7 @@ describe("App launch", () => {
       expect(
         within(reviewCheck).getByText(/Check the required model connections/),
       ).toBeVisible();
-      expect(
-        screen.getByRole("button", { name: "System ready" }),
-      ).toBeVisible();
+      expect(screen.getByRole("button", { name: "Tools ready" })).toBeVisible();
       expect(enqueue).not.toHaveBeenCalled();
       expect(enqueueBatch).not.toHaveBeenCalled();
     },
@@ -297,7 +295,7 @@ describe("App launch", () => {
     });
     const user = userEvent.setup();
     render(<App />);
-    const status = await screen.findByRole("button", { name: "System ready" });
+    const status = await screen.findByRole("button", { name: "Tools ready" });
     held = true;
     await user.click(status);
 
@@ -591,7 +589,7 @@ describe("App launch", () => {
       await screen.findByRole("button", { name: "Choose DOCX" }),
     );
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "Designer" }));
+    await user.click(screen.getByRole("button", { name: "Workflow designer" }));
     await user.click(
       await screen.findByRole("button", {
         name: "Save document workflow",
@@ -626,7 +624,7 @@ describe("App launch", () => {
       await screen.findByRole("button", { name: "Choose test paper" }),
     );
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "Designer" }));
+    await user.click(screen.getByRole("button", { name: "Workflow designer" }));
     await user.click(
       await screen.findByRole("button", {
         name: "Switch to folder workflow",
@@ -981,7 +979,7 @@ describe("App launch", () => {
     expect(screen.getByText("Shown input: /tmp/test-paper.pdf")).toBeVisible();
 
     await openTools(user);
-    await user.click(screen.getByRole("button", { name: "Designer" }));
+    await user.click(screen.getByRole("button", { name: "Workflow designer" }));
     await user.click(
       await screen.findByRole("button", { name: "Close workflow editor" }),
     );

@@ -14,11 +14,7 @@ export default function WorkspaceResearchStudio(
 ) {
   const { tool } = props;
   return (
-    <div
-      className={
-        tool === "manuscript" ? "flex min-h-0 flex-1 flex-col" : "space-y-5"
-      }
-    >
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Jobs
         visible={props.active}
         quiet={tool === "manuscript"}

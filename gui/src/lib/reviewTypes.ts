@@ -493,6 +493,8 @@ export interface LeftReview {
 /** One review in the run queue (`runs:queue`, `list_run_queue`). */
 export interface QueuedRun {
   key: string;
+  /** Reviews started together share this identifier. */
+  batchId?: string | null;
   kind: "review" | "rerun";
   label: string;
   inputPath: string;
@@ -528,6 +530,8 @@ export interface QueuedRun {
 }
 
 export interface RunQueueSnapshot {
+  /** Assigned under the queue lock, before asynchronous delivery. */
+  sequence?: number;
   /** Reviews that may run at the same time. */
   limit: number;
   runs: QueuedRun[];

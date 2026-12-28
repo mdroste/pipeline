@@ -14,16 +14,14 @@
   gap: var(--ui-space-3);
   margin-bottom: var(--ui-space-3);
 }
-.automation-shell-heading h2 {
-  margin: 0;
-  font-size: var(--ui-text-display);
-  font-weight: 600;
-  letter-spacing: var(--ui-tracking-title);
-}
-.automation-shell-heading h2:focus {
+.automation-shell-heading h1:focus {
   outline: none;
 }
+.automation-setup .automation-shell-heading h1 {
+  scroll-margin-top: calc(var(--ui-space-12) + var(--ui-space-4));
+}
 .automation-shell-heading p {
+  overflow-wrap: anywhere;
   margin: 0;
 }
 .automation-heading-actions {

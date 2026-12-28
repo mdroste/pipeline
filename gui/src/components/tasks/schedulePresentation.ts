@@ -1,19 +1,29 @@
-import type { EventMatch, EventOutcome, Trigger } from "../../lib/taskTypes";
+import type {
+  EventMatch,
+  EventOutcome,
+  Schedule,
+  Trigger,
+} from "../../lib/taskTypes";
 
 export const localZone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-export function zoneLabel(zone: string, at = Date.now() / 1000) {
+function zoneOffset(zone: string, at: number) {
   try {
-    const offset = new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(undefined, {
       timeZone: zone,
       timeZoneName: "shortOffset",
     })
       .formatToParts(new Date(at * 1000))
       .find((part) => part.type === "timeZoneName")?.value;
-    return `${zone.replaceAll("_", " ").replaceAll("/", " / ")} (${offset})`;
   } catch {
-    return zone;
+    return undefined;
   }
+}
+export function zoneLabel(zone: string, at = Date.now() / 1000) {
+  const offset = zoneOffset(zone, at);
+  return offset
+    ? `${zone.replaceAll("_", " ").replaceAll("/", " / ")} (${offset})`
+    : zone;
 }
 export function scheduledTime(
   at: number | null | undefined,
@@ -125,6 +135,16 @@ function every(seconds: number) {
   const noun = { 60: "minute", 3600: "hour", 86400: "day" }[unit]!;
   return amount === 1 ? `Every ${noun}` : `Every ${amount} ${noun}s`;
 }
+function calendarDays(weekdays: number[]) {
+  const days = [...new Set(weekdays)]
+    .filter((day) => day >= 0 && day < 7)
+    .sort();
+  if (!days.length) return "No days chosen";
+  if (days.length === 7) return "Every day";
+  if (days.join() === "0,1,2,3,4") return "Every weekday";
+  return `Every ${prose(days.map((day) => DAYS[day]))}`;
+}
+
 /**
  * The pattern a trigger repeats in, in one sentence: "Every weekday at 9:00
  * AM (America/New_York)", "Every 6 hours", "Once on Dec 21 at 9:00 AM", or
@@ -152,21 +172,48 @@ export function describeTrigger(
     }
     case "interval":
       return every(trigger.seconds);
-    case "calendar": {
-      const days = [...new Set(trigger.weekdays)]
-        .filter((day) => day >= 0 && day < 7)
-        .sort();
-      const when = `at ${clock(trigger.hour, trigger.minute)} (${trigger.timezone})`;
-      if (!days.length) return `No days chosen ${when}`;
-      const pattern =
-        days.length === 7
-          ? "Every day"
-          : days.join() === "0,1,2,3,4"
-            ? "Every weekday"
-            : `Every ${prose(days.map((day) => DAYS[day]))}`;
-      return `${pattern} ${when}`;
-    }
+    case "calendar":
+      return `${calendarDays(trigger.weekdays)} at ${clock(trigger.hour, trigger.minute)} (${trigger.timezone})`;
     case "event":
       return eventDescription(trigger.on, projectName);
   }
+}
+
+/** Use the offset at this occurrence, including when two local times in
+ * autumn have the same clock reading. The scheduler owns the actual instant. */
+export function occurrenceTime(at: number, zone: string) {
+  const offset = zoneOffset(zone, at);
+  const suffix = offset && zone !== "UTC" ? ` (${offset})` : "";
+  return `${scheduledTime(at, zone)} · ${zone}${suffix}`;
+}
+
+/** An active run prevents a manual start immediately. It holds up an
+ * automatic run only when that run is due and, for events, has a match. */
+export function scheduleTiming(schedule: Schedule, nowMs: number) {
+  const { trigger, enabled, scope, nextDueAt, blockingRun } = schedule;
+  const event = trigger.kind === "event";
+  const pending = event && enabled ? schedule.pendingEvent : null;
+  const due = enabled && (!event || pending) ? nextDueAt : null;
+  const held = due != null && due * 1000 <= nowMs ? blockingRun : null;
+  const zone = trigger.kind === "calendar" ? trigger.timezone : localZone();
+  const cadence =
+    trigger.kind === "calendar" && due != null && !held
+      ? calendarDays(trigger.weekdays)
+      : describeTrigger(trigger, scope.projectName);
+  const watching = enabled && event && !pending;
+  const description = watching
+    ? null
+    : !event && scope.projectName
+      ? `${cadence} · ${scope.projectName}`
+      : cadence;
+  const next = !enabled
+    ? "Paused"
+    : watching
+      ? cadence
+      : held
+        ? "Waiting for the previous run"
+        : due == null
+          ? "No next run scheduled"
+          : `Next run ${occurrenceTime(due, zone)}`;
+  return { description, next, held, pending, zone };
 }

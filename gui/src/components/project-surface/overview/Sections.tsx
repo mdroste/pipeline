@@ -1,6 +1,6 @@
 // Overview's sections, top to bottom: the one next step, what needs
 // attention, where to pick up, the paper and its parts, and what changed
-// since the last visit. Each shows a few rows; "See all" opens the matching
+// since the last visit. Each shows a few rows; a named link opens the matching
 // project view, or shows the rest in place where there is none. Only the
 // brief, the build status and the theory view open a panel.
 import { useState } from "react";
@@ -55,7 +55,7 @@ export function NextStepRow({
   );
 }
 
-/** Open items after the next step; "See all" lists every one in place, with
+/** Open items after the next step; "Show more" lists every one in place, with
  * search and the items set aside for later. */
 export function NeedsAttention({
   model,
@@ -77,7 +77,6 @@ export function NeedsAttention({
         rest.length > SECTION_ROWS || setAside
           ? {
               onClick: () => setAll(!all),
-              label: all ? "Show fewer" : undefined,
               expanded: all,
             }
           : undefined
@@ -117,27 +116,32 @@ export function PickUp({
   resume,
   skip,
 }: LayoutProps & { skip?: string }) {
+  const [all, setAll] = useState(false);
   const tiles = model.tiles.filter((tile) => tile.id !== skip);
-  const picks = tiles.slice(0, SECTION_ROWS);
-  const documents = model.documents
-    .filter(
-      (doc) =>
-        doc !== model.primary && !model.recentIds.includes(doc.revision!.id),
-    )
-    .slice(0, SECTION_ROWS - picks.length);
-  if (!picks.length && !documents.length) return null;
-  const seeAll = model.own.length
-    ? () => project.setTab("conversations")
-    : model.documents.length > documents.length + (model.primary ? 1 : 0)
-      ? () => project.setTab("documents")
-      : undefined;
+  const saved = model.documents.filter(
+    (doc) =>
+      doc !== model.primary && !model.recentIds.includes(doc.revision!.id),
+  );
+  if (!tiles.length && !saved.length) return null;
+  const picks = all ? tiles : tiles.slice(0, SECTION_ROWS);
+  const documents = all ? saved : saved.slice(0, SECTION_ROWS - picks.length);
+  const seeAll = !tiles.length
+    ? { label: "All documents", onClick: () => project.setTab("documents") }
+    : !saved.length && tiles.every((tile) => tile.sessionId)
+      ? {
+          label: "All conversations",
+          onClick: () => project.setTab("conversations"),
+        }
+      : tiles.length + saved.length > SECTION_ROWS
+        ? { expanded: all, onClick: () => setAll(!all) }
+        : undefined;
   return (
     // The tour points at this region by name.
     <OverviewSection
       title="Pick up"
       label="Resume work"
       className="ov-pick"
-      seeAll={seeAll && { onClick: seeAll }}
+      seeAll={seeAll}
     >
       {picks.map((tile) => (
         <OverviewLine
@@ -171,7 +175,7 @@ export function PickUp({
   );
 }
 
-/** The paper's outline: sections with open items first. "See all" lists
+/** The paper's outline: sections with open items first. "Show more" lists
  * every section in the paper's order. */
 function PaperOutline({ model, act }: LayoutProps) {
   const [all, setAll] = useState(false);
@@ -197,7 +201,6 @@ function PaperOutline({ model, act }: LayoutProps) {
         rows.length > SECTION_ROWS
           ? {
               onClick: () => setAll(!all),
-              label: all ? "Show fewer" : undefined,
               expanded: all,
             }
           : undefined
@@ -253,7 +256,7 @@ function Theory({ model, act, open }: LayoutProps) {
     <OverviewSection
       title="Theory"
       meta={theorySummary(rows)}
-      seeAll={{ onClick: () => open("theory") }}
+      seeAll={{ label: "Open theory", onClick: () => open("theory") }}
     >
       {shown.map((row) => (
         <OverviewLine
@@ -284,7 +287,7 @@ function FolderSummary({ model, project, act }: LayoutProps) {
     <OverviewSection
       title="Folder"
       label="How Pipeline reads this folder"
-      seeAll={{ onClick: () => project.setTab("files") }}
+      seeAll={{ label: "All files", onClick: () => project.setTab("files") }}
     >
       {rows.slice(0, SECTION_ROWS).map((row) => (
         <OverviewLine
@@ -312,7 +315,7 @@ function FolderSummary({ model, project, act }: LayoutProps) {
   );
 }
 
-/** What changed since the last visit. "See all" shows the full catch-up in
+/** What changed since the last visit. "Show more" shows the full catch-up in
  * place: each change, who made it, what is waiting to merge, and a way to
  * ask for a summary. */
 export function SinceLastVisit({ model, act }: LayoutProps) {
@@ -340,7 +343,6 @@ export function SinceLastVisit({ model, act }: LayoutProps) {
         showCatchUp || activity.length > SECTION_ROWS
           ? {
               onClick: () => setAll(!all),
-              label: all ? "Show fewer" : undefined,
               expanded: all,
             }
           : undefined

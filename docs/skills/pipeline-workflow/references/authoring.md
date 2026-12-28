@@ -37,7 +37,9 @@ For a five-to-seven-step paper review, a useful decomposition is: orientation (h
 - Named input: `{"kind":"named_input","key":"appendix","parts":["text"]}`.
 - Prior step: `{"kind":"step","step":"proof_audit","parts":["report"]}`. Supporting files may use `"files"` and an optional `glob`.
 
-An empty `context.include` intentionally isolates the step, and `workflow validate` warns about it. A file where no step has a `context` key is read as an older export: each step gets what its phase implied. Leaving the key out of only some model steps is refused.
+Model steps that select any primary part can consult optional documents supplied with repeated `--attach PATH` arguments. Set `context.attachments` to `false` to exclude them or `true` to include them independently. Omit the field to follow primary access. Use a named input for material that has a required role.
+
+An empty `context.include` isolates the step unless `context.attachments` is `true`. `workflow validate` warns about isolated steps. A file where no step has a `context` key is read as an older export. Each step gets what its phase implied. Leaving the key out of only some model steps is refused.
 
 ## Providers, models, and tools
 

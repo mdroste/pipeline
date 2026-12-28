@@ -8,7 +8,7 @@ export interface GetStartedRecord {
   /** When the sheet was last closed; null while it has never been closed. */
   dismissedAt: string | null;
   /**
-   * The guide step to reopen at: 0 Connect a model, 1 You're ready. Records
+   * The guide step to reopen at: 0 Connect a model, 1 Setup summary. Records
    * from the earlier four-step guide may hold 2 or 3; the guide reopens
    * those at its last step.
    */

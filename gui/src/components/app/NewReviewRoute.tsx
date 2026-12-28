@@ -38,6 +38,8 @@ export default function NewReviewRoute({
     setRunConfigError,
     runConfigLoading,
     inputSlots,
+    attachments,
+    setAttachments,
     setupInputs,
     setSetupInputs,
     inputMode,
@@ -82,6 +84,11 @@ export default function NewReviewRoute({
       dependenciesError={depsError}
       dependencies={depsReport}
       inputSlots={inputSlots}
+      attachments={attachments}
+      onAttachmentsChange={(paths) => {
+        setAttachments(paths);
+        clearLaunchError();
+      }}
       extraInputs={setupInputs}
       onExtraInput={(key, value) =>
         setSetupInputs((old) => ({ ...old, [key]: value }))

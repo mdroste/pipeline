@@ -96,7 +96,7 @@ async function writeChanges(status: SyncStatus) {
       },
       published: status.published + sent.published,
       unpublished: sent.remaining,
-      computers: sent.computers,
+      computers: sent.remaining ? status.computers : sent.computers,
     };
     update({ status });
     if (!sent.remaining) return status;

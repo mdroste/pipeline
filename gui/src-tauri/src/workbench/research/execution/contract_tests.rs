@@ -324,7 +324,13 @@ fn an_input_within_the_snapshot_budget_is_kept_even_above_the_import_limit() {
         },
     )
     .unwrap();
-    let snapshots = super::outputs::snapshot_execution_inputs(&f.store, &profile, "execution");
+    let snapshots = super::outputs::snapshot_execution_inputs(
+        &f.store,
+        &profile,
+        "execution",
+        &super::input_manifest(&profile).unwrap().0,
+        256 * MIB,
+    );
     assert!(snapshots.get("notRetained").is_none(), "{snapshots}");
     assert_eq!(snapshots["artifacts"][0]["path"], "sample.dta");
     assert_eq!(snapshots["artifacts"][0]["sizeBytes"], 201 * MIB);
@@ -726,4 +732,57 @@ fn deleting_a_profile_keeps_its_runs_and_waits_for_one_that_is_active() {
         })
         .unwrap();
     assert_eq!(approvals, 0);
+}
+
+#[test]
+fn snapshot_rejects_over_budget_missing_and_substituted_inputs_before_adoption() {
+    let f = fixture();
+    for name in ["a", "b"] {
+        fs::write(f.root.join(name), "old").unwrap();
+    }
+    let profile = save_execution_profile(
+        &f.store,
+        SaveExecutionProfileRequest {
+            profile_id: None,
+            workspace_id: f.workspace_id.clone(),
+            name: "Copy".into(),
+            adapter: "command".into(),
+            argv: vec!["/bin/sh".into(), "-c".into(), "exit 0".into()],
+            cwd: f.root.to_string_lossy().into_owned(),
+            environment: json!({}),
+            inputs: vec!["a".into(), "b".into()],
+            timeout_seconds: 5,
+            outputs: vec![],
+            expected_revision: None,
+            operation_id: "save".into(),
+        },
+    )
+    .unwrap();
+    let approved = super::input_manifest(&profile).unwrap().0;
+    let check = |limit| {
+        let result =
+            super::outputs::snapshot_execution_inputs(&f.store, &profile, "test", &approved, limit);
+        assert!(result["notRetained"][0].is_object());
+        assert_eq!(artifact_count(&f.store), 0);
+    };
+    check(5);
+    fs::write(f.root.join("b"), "new").unwrap();
+    check(6);
+    fs::remove_file(f.root.join("b")).unwrap();
+    check(6);
+    // Restore both sources but corrupt the same-length private copy. Both
+    // inputs reuse this blob, first staged by the over-budget case above.
+    fs::write(f.root.join("b"), "old").unwrap();
+    let blob = f.store.root_path().join("blobs").join(format!(
+        "{}.bin",
+        approved["files"][0]["contentHash"].as_str().unwrap()
+    ));
+    assert_eq!(fs::read(&blob).unwrap(), b"old");
+    fs::write(&blob, b"bad").unwrap();
+    check(6);
+    assert_eq!(fs::read(&blob).unwrap(), b"bad");
+    fs::write(&blob, b"old").unwrap();
+    let result =
+        super::outputs::snapshot_execution_inputs(&f.store, &profile, "test", &approved, 6);
+    assert_eq!(result["artifacts"].as_array().unwrap().len(), 2);
 }

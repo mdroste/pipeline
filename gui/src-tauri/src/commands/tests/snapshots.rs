@@ -63,6 +63,27 @@ fn runtime_snapshot_identity_is_order_stable_and_value_sensitive() {
     .fingerprint;
     assert_ne!(first, changed);
 
+    // A batch and a single launch both compare this fingerprint with the
+    // preview. Changing an optional document invalidates it in either case.
+    let folder = tempfile::tempdir().unwrap();
+    let with_document = |name: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, "Context").unwrap();
+        let mut with_attachment = inputs.clone();
+        crate::commands::attachments::add(
+            &mut with_attachment,
+            vec![path.to_str().unwrap().to_owned()],
+        )
+        .unwrap();
+        bind_runtime_snapshot(snapshot(), &variables_a, &with_attachment)
+            .unwrap()
+            .fingerprint
+    };
+    let attached = with_document("notes.md");
+    assert_ne!(first, attached);
+    assert_eq!(attached, with_document("notes.md"));
+    assert_ne!(attached, with_document("appendix.md"));
+
     let first_launch = bind_foreground_launch(
         bind_runtime_snapshot(snapshot(), &variables_a, &inputs).unwrap(),
         "/papers/a.pdf",
