@@ -3,7 +3,7 @@
 Changes in each Pipeline release, newest first. Development before the first
 public release was not tracked as a stable release series.
 
-## Unreleased
+## 1.9.0 — 2026-12-30
 
 - Add reference papers, appendices, scripts, or folders of code under
   **Optional documents** in **New review**. **Details** shows which steps
